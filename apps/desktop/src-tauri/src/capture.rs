@@ -112,10 +112,14 @@ pub fn extract_links_from_text(text: &str) -> Vec<ExtractedLink> {
     extract_links_limited(text, MAX_LINKS_PER_TEXT)
 }
 
+pub(crate) fn extract_capture_batch_links(text: &str) -> Vec<ExtractedLink> {
+    unique_links(text, MAX_LINKS_PER_TEXT, build_source_link)
+}
+
 pub(crate) const MAX_SOURCE_LINKS: usize = 100;
 pub(crate) const SOURCE_TEXT_LIMIT_BYTES: usize = 64 * 1024;
 
-/// 新收集流程保留具体 Skill 文件。旧预览与投递仍按仓库去重。
+/// 从原文抽取候选并保留具体的 Skill 路径。
 pub(crate) fn extract_source_links(text: &str) -> Vec<ExtractedLink> {
     unique_links(text, MAX_SOURCE_LINKS, build_source_link)
 }
@@ -926,6 +930,7 @@ mod tests {
         let started = std::time::Instant::now();
         let links = extract_links_from_text(&many);
         assert_eq!(links.len(), MAX_LINKS_PER_TEXT);
+        assert_eq!(extract_capture_batch_links(&many).len(), MAX_LINKS_PER_TEXT);
         assert!(started.elapsed().as_secs_f64() < 2.0);
     }
 

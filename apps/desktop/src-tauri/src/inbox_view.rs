@@ -4,7 +4,7 @@
 //! 先看有没有被拦原因，再看是不是已收藏的仓库，再看收集箱里有没有同一条，最后才是新收。
 
 use crate::capture::{
-    extract_links_from_text, normalized_x_post_id, ExtractedLink,
+    extract_capture_batch_links, normalized_x_post_id, ExtractedLink,
     SOURCE_TEXT_LIMIT_BYTES as TEXT_LIMIT_BYTES,
 };
 use crate::v2_ops::{account_id, capture_link_status, CaptureLinkStatus};
@@ -179,7 +179,7 @@ pub fn preview_capture(db_path: &Path, text: &str) -> Result<CapturePreview, Str
     if text.len() > TEXT_LIMIT_BYTES {
         return Err("这段文字太长，请分几次粘贴".to_owned());
     }
-    let links = extract_links_from_text(text);
+    let links = extract_capture_batch_links(text);
     if links.is_empty() {
         return Ok(CapturePreview {
             rows: Vec::new(),
@@ -1082,6 +1082,63 @@ https://github.com/someone/else";
             committed.skipped,
             committed.already_starred + committed.already_in_inbox + committed.blocked
         );
+    }
+
+    #[test]
+    fn desktop_capture_saves_skills_separately_after_a_legacy_batch() {
+        use crate::v2_ops::{commit_capture, commit_capture_with, CaptureSource};
+
+        const REPO: &str = "https://github.com/octocat/hello";
+        const COVER: &str = "https://github.com/octocat/hello/blob/main/skills/cover/SKILL.md";
+        const SUMMARY: &str = "https://github.com/octocat/hello/blob/main/skills/summary/SKILL.md";
+        let db = prepare_mixed();
+        let legacy = commit_capture_with(
+            db.path(),
+            COVER,
+            "旧版投递",
+            &CaptureSource {
+                platform: "github",
+                via: "local_api",
+                original_text: None,
+            },
+        )
+        .expect("旧版投递应按仓库级链接处理");
+        assert_eq!(legacy.already_starred, 1);
+        assert_eq!(legacy.created, 0);
+
+        let preview = preview_capture(db.path(), COVER).expect("应能预览单条 Skill");
+        assert_eq!(preview.counts.r#new, 1);
+        assert_eq!(preview.rows[0].kind, "github_skill");
+        assert_eq!(preview.rows[0].normalized_url, COVER);
+
+        let first = commit_capture(db.path(), COVER, "").expect("应能收集单条 Skill");
+        assert_eq!(first.created, 1);
+        assert!(!first.duplicate_batch);
+        let retry = commit_capture(db.path(), COVER, "").expect("应能重试同一批次");
+        assert_eq!(retry.created, 0);
+        assert!(retry.duplicate_batch);
+
+        let text = format!("{COVER}\n{SUMMARY}\n{REPO}");
+        let preview = preview_capture(db.path(), &text).expect("应能预览同仓的多个 Skill");
+        assert_eq!(preview.counts.r#new, 1);
+        assert_eq!(preview.counts.inbox, 1);
+        assert_eq!(preview.counts.starred, 1);
+        let second = commit_capture(db.path(), &text, "").expect("应能收集同仓的另一个 Skill");
+        assert_eq!(second.created, 1);
+        assert_eq!(second.already_in_inbox, 1);
+        assert_eq!(second.already_starred, 1);
+
+        let inbox = list_inbox(db.path(), None, None, None).expect("应能读取收集箱");
+        for skill_url in [COVER, SUMMARY] {
+            assert_eq!(
+                inbox
+                    .items
+                    .iter()
+                    .filter(|item| item.normalized_url == skill_url)
+                    .count(),
+                1
+            );
+        }
     }
 
     #[test]

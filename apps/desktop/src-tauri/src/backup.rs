@@ -764,12 +764,25 @@ fn ensure_writable(path: &Path) -> Result<(), String> {
     let mut perms = fs::metadata(path)
         .map_err(|error| format!("恢复临时文件权限读取失败：{error}"))?
         .permissions();
-    if perms.readonly() {
-        perms.set_readonly(false);
-        fs::set_permissions(path, perms)
-            .map_err(|error| format!("恢复临时文件权限设置失败：{error}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        const OWNER_WRITE: u32 = 0o200;
+        let mode = perms.mode();
+        if mode & OWNER_WRITE != 0 {
+            return Ok(());
+        }
+        perms.set_mode(mode | OWNER_WRITE);
     }
-    Ok(())
+    #[cfg(not(unix))]
+    {
+        if !perms.readonly() {
+            return Ok(());
+        }
+        perms.set_readonly(false);
+    }
+    fs::set_permissions(path, perms).map_err(|error| format!("恢复临时文件权限设置失败：{error}"))
 }
 
 fn sync_file(path: &Path) -> Result<(), String> {
@@ -1863,6 +1876,9 @@ mod tests {
 
     #[test]
     fn apply_pending_restore_succeeds_for_readonly_backup_file() {
+        #[cfg(unix)]
+        use std::os::unix::fs::PermissionsExt;
+
         let dir = TempDir::new("readonly-backup");
         let data = dir.0.join("data");
         let backups = data.join("backups");
@@ -1875,6 +1891,9 @@ mod tests {
         let mut perms = fs::metadata(&saved)
             .expect("应能读取备份权限")
             .permissions();
+        #[cfg(unix)]
+        perms.set_mode(0o440);
+        #[cfg(not(unix))]
         perms.set_readonly(true);
         fs::set_permissions(&saved, perms).expect("应能将备份设为只读");
 
@@ -1891,10 +1910,20 @@ mod tests {
         assert_eq!(marker, "after");
         assert!(!data.join(PENDING_RESTORE_FILE).exists());
 
-        let mut restore_perms = fs::metadata(&saved)
-            .expect("应能读取备份权限")
-            .permissions();
-        restore_perms.set_readonly(false);
-        let _ = fs::set_permissions(&saved, restore_perms);
+        #[cfg(unix)]
+        {
+            let restored = fs::metadata(&db).expect("应能读取恢复库权限");
+            let backup = fs::metadata(&saved).expect("应能读取备份权限");
+            assert_eq!(restored.permissions().mode() & 0o777, 0o640);
+            assert_eq!(backup.permissions().mode() & 0o777, 0o440);
+        }
+        #[cfg(not(unix))]
+        {
+            let mut restore_perms = fs::metadata(&saved)
+                .expect("应能读取备份权限")
+                .permissions();
+            restore_perms.set_readonly(false);
+            let _ = fs::set_permissions(&saved, restore_perms);
+        }
     }
 }
