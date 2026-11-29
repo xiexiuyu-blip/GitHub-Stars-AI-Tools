@@ -1,0 +1,610 @@
+{
+  "version": 3,
+  "documents": [
+    {
+      "id": "521xueweihan/HelloGitHub",
+      "text": "分享 GitHub 上有趣、入门级的开源项目。Share interesting, entry-level open source projects on GitHub."
+    },
+    {
+      "id": "krahets/hello-algo",
+      "text": "《Hello 算法》：动画图解、一键运行的数据结构与算法教程，提供多种编程语言实现。"
+    },
+    {
+      "id": "justjavac/free-programming-books-zh_CN",
+      "text": "免费的计算机编程类中文书籍合集。"
+    },
+    {
+      "id": "ruanyf/weekly",
+      "text": "科技爱好者周刊，每周五发布。"
+    },
+    {
+      "id": "TapXWorld/ChinaTextbook",
+      "text": "收集小学、初中、高中和大学的 PDF 教材。"
+    },
+    {
+      "id": "PKUFlyingPig/cs-self-learning",
+      "text": "计算机科学自学指南和课程资源。"
+    },
+    {
+      "id": "ZhuLinsen/daily_stock_analysis",
+      "text": "LLM 驱动的多市场股票分析系统，提供多源行情、实时新闻、决策看板和自动推送。"
+    },
+    {
+      "id": "666ghj/BettaFish",
+      "text": "人人可用的多 Agent 舆情分析助手，用于还原舆情、预测走向和辅助决策。"
+    },
+    {
+      "id": "PDFMathTranslate/PDFMathTranslate",
+      "text": "完整保留排版的 PDF 科研论文双语翻译工具，支持命令行、图形界面和多种翻译服务。"
+    },
+    {
+      "id": "sunface/rust-course",
+      "text": "全面深入的 Rust 中文学习教程，包含讲解、示例和完整语言知识。"
+    },
+    {
+      "id": "microsoft/markitdown",
+      "text": "Python tool for converting files and Office documents to Markdown."
+    },
+    {
+      "id": "firecrawl/firecrawl",
+      "text": "An API to search, scrape, crawl, and interact with websites at scale."
+    },
+    {
+      "id": "rustdesk/rustdesk",
+      "text": "An open-source remote desktop application designed for self-hosting as an alternative to TeamViewer."
+    },
+    {
+      "id": "clash-verge-rev/clash-verge-rev",
+      "text": "A modern cross-platform proxy GUI client built with Tauri for Windows, macOS, and Linux."
+    },
+    {
+      "id": "github/spec-kit",
+      "text": "Toolkit to help software teams get started with Spec-Driven Development."
+    },
+    {
+      "id": "opendatalab/MinerU",
+      "text": "Transforms complex PDF and Office documents into LLM-ready Markdown and JSON."
+    },
+    {
+      "id": "microsoft/PowerToys",
+      "text": "A collection of Windows utilities that improve productivity and customization."
+    },
+    {
+      "id": "freeCodeCamp/freeCodeCamp",
+      "text": "An open-source curriculum for learning mathematics, programming, and computer science."
+    },
+    {
+      "id": "rtk-ai/rtk",
+      "text": "A Rust command-line proxy that reduces language model token consumption for common development commands."
+    },
+    {
+      "id": "tw93/Pake",
+      "text": "Turn any webpage into a lightweight desktop application with one command."
+    },
+    {
+      "id": "modelcontextprotocol/servers",
+      "text": "Official collection of Model Context Protocol (MCP) reference servers for connecting AI assistants to local files, Git, databases, and APIs."
+    },
+    {
+      "id": "browser-use/browser-use",
+      "text": "Make websites accessible for AI agents to automate browsing, form filling, and multi-step web workflows."
+    },
+    {
+      "id": "n8n-io/n8n",
+      "text": "Fair-code workflow automation platform with native AI nodes, visual builder, and 400+ integrations for self-hosting."
+    },
+    {
+      "id": "langchain-ai/langgraph",
+      "text": "Build resilient stateful multi-actor LLM agent workflows as graphs with persistence and human-in-the-loop control."
+    },
+    {
+      "id": "capture/x-post-claude-skills-workflow",
+      "text": "X 帖文摘录：分享如何用 SKILL.md 把团队代码评审、周报生成和发布检查封装成可复用的 Claude Code 技能包，避免每次重复写长提示词。"
+    },
+    {
+      "id": "capture/wechat-feishu-daily-digest",
+      "text": "公众号文章：使用飞书机器人收集群聊中的高频技术链接，每晚通过大模型自动去重并生成团队技术日报推送到多维表格。"
+    },
+    {
+      "id": "capture/screenshot-ocr-sqlite-wal",
+      "text": "截图 OCR 文本：SQLite WAL 模式在 iCloud Drive 或 OneDrive 直接同步时容易因 -wal/-shm 文件不同步导致数据库损坏，建议使用增量 JSONL 日志合并。"
+    },
+    {
+      "id": "capture/blog-tauri-updater-minisign",
+      "text": "技术博客：Tauri 2 桌面应用接入 tauri-plugin-updater 与 minisign 签名校验，配置 latest.json 公开资产地址实现跨平台自动更新。"
+    },
+    {
+      "id": "local-skill/codex-review-checklist",
+      "text": "本机已发现 Skill（codex-review-checklist）：在提交 PR 前自动检查 Rust unwrap、SQL 注入、密钥泄露和前端并发竞态的只读审查清单。"
+    },
+    {
+      "id": "astral-sh/uv",
+      "text": "An extremely fast Python package and project manager written in Rust, replacing pip, pip-tools, poetry, and virtualenv."
+    }
+  ],
+  "groups": [
+    {
+      "name": "zh-zh",
+      "queries": [
+        {
+          "id": "zh-zh-01",
+          "query": "适合新手发现有趣开源项目的合集",
+          "positive": [
+            "521xueweihan/HelloGitHub"
+          ]
+        },
+        {
+          "id": "zh-zh-02",
+          "query": "用动画图解学习数据结构与算法",
+          "positive": [
+            "krahets/hello-algo"
+          ]
+        },
+        {
+          "id": "zh-zh-03",
+          "query": "免费的中文计算机编程书籍",
+          "positive": [
+            "justjavac/free-programming-books-zh_CN"
+          ]
+        },
+        {
+          "id": "zh-zh-04",
+          "query": "每周发布的科技爱好者周刊",
+          "positive": [
+            "ruanyf/weekly"
+          ]
+        },
+        {
+          "id": "zh-zh-05",
+          "query": "中小学和大学 PDF 教材",
+          "positive": [
+            "TapXWorld/ChinaTextbook"
+          ]
+        },
+        {
+          "id": "zh-zh-06",
+          "query": "计算机专业自学路线和课程指南",
+          "positive": [
+            "PKUFlyingPig/cs-self-learning"
+          ]
+        },
+        {
+          "id": "zh-zh-07",
+          "query": "大模型分析股票行情新闻并自动推送",
+          "positive": [
+            "ZhuLinsen/daily_stock_analysis"
+          ]
+        },
+        {
+          "id": "zh-zh-08",
+          "query": "多个智能体协作分析网络舆情",
+          "positive": [
+            "666ghj/BettaFish"
+          ]
+        },
+        {
+          "id": "zh-zh-09",
+          "query": "保留论文排版的 PDF 双语翻译",
+          "positive": [
+            "PDFMathTranslate/PDFMathTranslate"
+          ]
+        },
+        {
+          "id": "zh-zh-10",
+          "query": "系统学习 Rust 的中文教程",
+          "positive": [
+            "sunface/rust-course"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "en-en",
+      "queries": [
+        {
+          "id": "en-en-01",
+          "query": "convert Office files into Markdown",
+          "positive": [
+            "microsoft/markitdown"
+          ]
+        },
+        {
+          "id": "en-en-02",
+          "query": "API for crawling and scraping websites at scale",
+          "positive": [
+            "firecrawl/firecrawl"
+          ]
+        },
+        {
+          "id": "en-en-03",
+          "query": "self-hosted open source remote desktop",
+          "positive": [
+            "rustdesk/rustdesk"
+          ]
+        },
+        {
+          "id": "en-en-04",
+          "query": "cross-platform Tauri proxy desktop client",
+          "positive": [
+            "clash-verge-rev/clash-verge-rev"
+          ]
+        },
+        {
+          "id": "en-en-05",
+          "query": "toolkit for spec driven software development",
+          "positive": [
+            "github/spec-kit"
+          ]
+        },
+        {
+          "id": "en-en-06",
+          "query": "extract complex PDFs into LLM ready Markdown",
+          "positive": [
+            "opendatalab/MinerU"
+          ]
+        },
+        {
+          "id": "en-en-07",
+          "query": "Windows utilities for productivity and customization",
+          "positive": [
+            "microsoft/PowerToys"
+          ]
+        },
+        {
+          "id": "en-en-08",
+          "query": "open source programming and computer science curriculum",
+          "positive": [
+            "freeCodeCamp/freeCodeCamp"
+          ]
+        },
+        {
+          "id": "en-en-09",
+          "query": "reduce LLM token usage for shell commands",
+          "positive": [
+            "rtk-ai/rtk"
+          ]
+        },
+        {
+          "id": "en-en-10",
+          "query": "package a website as a lightweight desktop app",
+          "positive": [
+            "tw93/Pake"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "zh-en",
+      "queries": [
+        {
+          "id": "zh-en-01",
+          "query": "把 Office 文件转换成 Markdown",
+          "positive": [
+            "microsoft/markitdown"
+          ]
+        },
+        {
+          "id": "zh-en-02",
+          "query": "大规模抓取和搜索网站内容的接口",
+          "positive": [
+            "firecrawl/firecrawl"
+          ]
+        },
+        {
+          "id": "zh-en-03",
+          "query": "可以自己部署的开源远程桌面",
+          "positive": [
+            "rustdesk/rustdesk"
+          ]
+        },
+        {
+          "id": "zh-en-04",
+          "query": "使用 Tauri 开发的跨平台代理客户端",
+          "positive": [
+            "clash-verge-rev/clash-verge-rev"
+          ]
+        },
+        {
+          "id": "zh-en-05",
+          "query": "规格驱动软件开发工具包",
+          "positive": [
+            "github/spec-kit"
+          ]
+        },
+        {
+          "id": "zh-en-06",
+          "query": "将复杂 PDF 提取成大模型可用的 Markdown",
+          "positive": [
+            "opendatalab/MinerU"
+          ]
+        },
+        {
+          "id": "zh-en-07",
+          "query": "提升 Windows 效率和定制能力的工具集",
+          "positive": [
+            "microsoft/PowerToys"
+          ]
+        },
+        {
+          "id": "zh-en-08",
+          "query": "免费的编程与计算机科学学习课程",
+          "positive": [
+            "freeCodeCamp/freeCodeCamp"
+          ]
+        },
+        {
+          "id": "zh-en-09",
+          "query": "减少终端命令输出消耗的大模型令牌",
+          "positive": [
+            "rtk-ai/rtk"
+          ]
+        },
+        {
+          "id": "zh-en-10",
+          "query": "把网页打包成轻量桌面应用",
+          "positive": [
+            "tw93/Pake"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "en-zh",
+      "queries": [
+        {
+          "id": "en-zh-01",
+          "query": "beginner friendly collection of interesting GitHub projects",
+          "positive": [
+            "521xueweihan/HelloGitHub"
+          ]
+        },
+        {
+          "id": "en-zh-02",
+          "query": "animated visual tutorial for algorithms and data structures",
+          "positive": [
+            "krahets/hello-algo"
+          ]
+        },
+        {
+          "id": "en-zh-03",
+          "query": "free Chinese computer programming books",
+          "positive": [
+            "justjavac/free-programming-books-zh_CN"
+          ]
+        },
+        {
+          "id": "en-zh-04",
+          "query": "weekly newsletter for technology enthusiasts",
+          "positive": [
+            "ruanyf/weekly"
+          ]
+        },
+        {
+          "id": "en-zh-05",
+          "query": "PDF textbooks for school and university students",
+          "positive": [
+            "TapXWorld/ChinaTextbook"
+          ]
+        },
+        {
+          "id": "en-zh-06",
+          "query": "self study roadmap for computer science",
+          "positive": [
+            "PKUFlyingPig/cs-self-learning"
+          ]
+        },
+        {
+          "id": "en-zh-07",
+          "query": "LLM stock market analysis with news and notifications",
+          "positive": [
+            "ZhuLinsen/daily_stock_analysis"
+          ]
+        },
+        {
+          "id": "en-zh-08",
+          "query": "multi agent public opinion analysis assistant",
+          "positive": [
+            "666ghj/BettaFish"
+          ]
+        },
+        {
+          "id": "en-zh-09",
+          "query": "bilingual translation of PDF research papers preserving layout",
+          "positive": [
+            "PDFMathTranslate/PDFMathTranslate"
+          ]
+        },
+        {
+          "id": "en-zh-10",
+          "query": "comprehensive Chinese tutorial for learning Rust",
+          "positive": [
+            "sunface/rust-course"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "exact-id",
+      "queries": [
+        {
+          "id": "exact-01",
+          "query": "HelloGitHub",
+          "positive": [
+            "521xueweihan/HelloGitHub"
+          ]
+        },
+        {
+          "id": "exact-02",
+          "query": "PDFMathTranslate",
+          "positive": [
+            "PDFMathTranslate/PDFMathTranslate"
+          ]
+        },
+        {
+          "id": "exact-03",
+          "query": "markitdown",
+          "positive": [
+            "microsoft/markitdown"
+          ]
+        },
+        {
+          "id": "exact-04",
+          "query": "MinerU",
+          "positive": [
+            "opendatalab/MinerU"
+          ]
+        },
+        {
+          "id": "exact-05",
+          "query": "clash-verge-rev",
+          "positive": [
+            "clash-verge-rev/clash-verge-rev"
+          ]
+        },
+        {
+          "id": "exact-06",
+          "query": "rtk-ai/rtk",
+          "positive": [
+            "rtk-ai/rtk"
+          ]
+        },
+        {
+          "id": "exact-07",
+          "query": "tw93/Pake",
+          "positive": [
+            "tw93/Pake"
+          ]
+        },
+        {
+          "id": "exact-08",
+          "query": "astral-sh/uv",
+          "positive": [
+            "astral-sh/uv"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paraphrase-hard",
+      "queries": [
+        {
+          "id": "para-01",
+          "query": "我想把英文学术论文翻成中文但公式和双栏排版别乱",
+          "positive": [
+            "PDFMathTranslate/PDFMathTranslate"
+          ]
+        },
+        {
+          "id": "para-02",
+          "query": "把 Word 和 Excel 这类办公文件批量转成纯文本 Markdown",
+          "positive": [
+            "microsoft/markitdown"
+          ]
+        },
+        {
+          "id": "para-03",
+          "query": "复杂扫描版或学术 PDF 解析成给大模型喂的 JSON 和 Markdown",
+          "positive": [
+            "opendatalab/MinerU"
+          ]
+        },
+        {
+          "id": "para-04",
+          "query": "有没有类似 TeamViewer 但可以自己搭服务器的免费远控",
+          "positive": [
+            "rustdesk/rustdesk"
+          ]
+        },
+        {
+          "id": "para-05",
+          "query": "平时跑命令行输出太长太费 token，有没有压缩代理省钱的工具",
+          "positive": [
+            "rtk-ai/rtk"
+          ]
+        },
+        {
+          "id": "para-06",
+          "query": "让 AI 自己操作浏览器点击网页、填表单完成多步骤任务",
+          "positive": [
+            "browser-use/browser-use"
+          ]
+        },
+        {
+          "id": "para-07",
+          "query": "替代 pip 和 poetry 的超快 Rust 版 Python 包管理工具",
+          "positive": [
+            "astral-sh/uv"
+          ]
+        },
+        {
+          "id": "para-08",
+          "query": "能自托管的可视化工作流编排平台，带 AI 节点连接各种应用",
+          "positive": [
+            "n8n-io/n8n"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "capture-mixed",
+      "queries": [
+        {
+          "id": "cap-01",
+          "query": "把群聊里大家发的链接自动收进飞书并汇总成每日技术日报",
+          "positive": [
+            "capture/wechat-feishu-daily-digest"
+          ]
+        },
+        {
+          "id": "cap-02",
+          "query": "为什么不能直接用 iCloud 网盘同步 SQLite 数据库文件",
+          "positive": [
+            "capture/screenshot-ocr-sqlite-wal"
+          ]
+        },
+        {
+          "id": "cap-03",
+          "query": "用 SKILL.md 封装团队代码评审和发布流程给 Claude Code 用",
+          "positive": [
+            "capture/x-post-claude-skills-workflow"
+          ]
+        },
+        {
+          "id": "cap-04",
+          "query": "Tauri 2 桌面端怎么配置 minisign 签名和 latest.json 自动更新",
+          "positive": [
+            "capture/blog-tauri-updater-minisign"
+          ]
+        },
+        {
+          "id": "cap-05",
+          "query": "PR 提交前检查 Rust unwrap 和密钥泄露的本机审查技能",
+          "positive": [
+            "local-skill/codex-review-checklist"
+          ]
+        },
+        {
+          "id": "cap-06",
+          "query": "让 AI 助手通过标准协议连接本地文件、Git 和数据库的官方服务集合",
+          "positive": [
+            "modelcontextprotocol/servers"
+          ]
+        },
+        {
+          "id": "cap-07",
+          "query": "stateful graph framework for multi-agent LLM workflows with human approval",
+          "positive": [
+            "langchain-ai/langgraph"
+          ]
+        },
+        {
+          "id": "cap-08",
+          "query": "how to avoid SQLite WAL corruption when syncing across two laptops",
+          "positive": [
+            "capture/screenshot-ocr-sqlite-wal"
+          ]
+        }
+      ]
+    }
+  ]
+}
