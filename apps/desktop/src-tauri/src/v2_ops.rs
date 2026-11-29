@@ -1,4 +1,4 @@
-use crate::capture::{extract_links_from_text, ExtractedLink};
+use crate::capture::{extract_capture_batch_links, extract_links_from_text, ExtractedLink};
 use crate::db::migrations::migrate_database;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -797,7 +797,7 @@ pub fn commit_capture(
     text: &str,
     source_context: &str,
 ) -> Result<CaptureCommit, String> {
-    commit_capture_with(
+    commit_capture_links(
         path,
         text,
         source_context,
@@ -806,6 +806,7 @@ pub fn commit_capture(
             via: "paste_batch",
             original_text: None,
         },
+        extract_capture_batch_links(text),
     )
 }
 
@@ -815,7 +816,22 @@ pub fn commit_capture_with(
     source_context: &str,
     source: &CaptureSource<'_>,
 ) -> Result<CaptureCommit, String> {
-    let links = extract_links_from_text(text);
+    commit_capture_links(
+        path,
+        text,
+        source_context,
+        source,
+        extract_links_from_text(text),
+    )
+}
+
+fn commit_capture_links(
+    path: &Path,
+    text: &str,
+    source_context: &str,
+    source: &CaptureSource<'_>,
+    links: Vec<ExtractedLink>,
+) -> Result<CaptureCommit, String> {
     let mut result = CaptureCommit {
         links_found: links.len(),
         ..CaptureCommit::default()
@@ -835,7 +851,17 @@ pub fn commit_capture_with(
     });
     let mut connection = open_db(path)?;
     let account = account_id(&connection)?;
-    let hash = format!("{:x}", Sha256::digest(text.trim().as_bytes()));
+    // Skill 批次按账号单独去重，允许旧版按仓库处理过的链接按文件重新收集。
+    let hash = if links.iter().any(|link| link.kind == "github_skill") {
+        let digest = Sha256::new()
+            .chain_update(account.as_bytes())
+            .chain_update([0])
+            .chain_update(text.trim().as_bytes())
+            .finalize();
+        format!("skill-{digest:x}")
+    } else {
+        format!("{:x}", Sha256::digest(text.trim().as_bytes()))
+    };
     let batch_id = format!("batch-{hash}");
     let context: String = source_context.chars().take(2000).collect();
     // 整批放进一个事务：中途出错整批都不留痕，不会出现「写了一半、却被记成已收过」。
