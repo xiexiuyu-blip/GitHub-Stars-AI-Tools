@@ -8081,6 +8081,19 @@ mod tests {
     }
 
     #[test]
+    fn local_api_search_token_commands_are_allowed_by_main_capability() {
+        let permissions = include_str!("../permissions/gsat-commands.toml");
+        let manifest = include_str!("../gen/schemas/acl-manifests.json");
+        for command in [
+            "get_local_api_search_token",
+            "rotate_local_api_search_token",
+        ] {
+            assert!(permissions.contains(&format!("\"{command}\"")), "{command}");
+            assert!(manifest.contains(&format!("\"{command}\"")), "{command}");
+        }
+    }
+
+    #[test]
     fn embedding_api_key_scope_is_bound_to_provider_and_endpoint() {
         let openai_scope = embedding_api_key_scope("openai", Some("https://api.openai.com/v1/"))
             .expect("OpenAI 凭据作用域应有效");
