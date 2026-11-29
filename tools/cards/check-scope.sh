@@ -4,8 +4,12 @@
 # 退出码：0 全部合规；1 有越界文件（逐行列出，由总控决定还原还是认可）。
 set -euo pipefail
 
+HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=./_paths.sh
+source "$HERE/_paths.sh"
+
 ID="${1:?用法: check-scope.sh <卡号-短名>}"
-WT="/Users/fox/WorkSpace/_infra/fox-stars-lab-wt/$ID"
+WT="$FSL_WT_ROOT/$ID"
 CARD="$WT/docs/rebuild/任务卡/$ID.md"
 [ -d "$WT" ] || { echo "没有工作区 $WT" >&2; exit 2; }
 [ -f "$CARD" ] || { echo "没有任务卡 $CARD" >&2; exit 2; }

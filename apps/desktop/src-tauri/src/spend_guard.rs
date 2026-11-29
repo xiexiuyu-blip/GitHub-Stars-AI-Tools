@@ -54,6 +54,8 @@ pub const REFUSAL_PREFIX: &str = "AI 额度：";
 
 /// 旧功能在账本里的标记（`ai_jobs.prompt_version`）。
 const LEGACY_TAG: &str = "legacy";
+/// 远程向量按输入用量在同一本账里结算。
+pub(crate) const EMBEDDING_TAG: &str = "embedding";
 /// 「找方案」AI 精选在账本里的标记。队列从不认领 `problem_answer`，所以它和旧功能一样只是账本行。
 pub const SOLVE_RERANK_TAG: &str = "solve-rerank";
 /// 「找方案」AI 精选每 24 小时最多用这么多 token（一次约 4k，够搜 70 次左右）。这是「上限的上限」：
@@ -152,6 +154,7 @@ fn reranking() -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Policy {
     Legacy,
+    Embedding,
     SolveRerank,
 }
 
@@ -159,6 +162,7 @@ impl Policy {
     fn tag(self) -> &'static str {
         match self {
             Policy::Legacy => LEGACY_TAG,
+            Policy::Embedding => EMBEDDING_TAG,
             Policy::SolveRerank => SOLVE_RERANK_TAG,
         }
     }
@@ -197,7 +201,24 @@ pub fn check_before_request(prompt: &str) -> Result<SpendPermit, String> {
     begin(database_in_use().as_deref(), prompt)
 }
 
+pub(crate) fn check_before_embedding_request(input: &str) -> Result<SpendPermit, String> {
+    begin_with_policy(database_in_use().as_deref(), input, Policy::Embedding)
+}
+
 fn begin(database: Option<&Path>, prompt: &str) -> Result<SpendPermit, String> {
+    let policy = if reranking() {
+        Policy::SolveRerank
+    } else {
+        Policy::Legacy
+    };
+    begin_with_policy(database, prompt, policy)
+}
+
+fn begin_with_policy(
+    database: Option<&Path>,
+    prompt: &str,
+    policy: Policy,
+) -> Result<SpendPermit, String> {
     let outermost = PERMIT_DEPTH.with(|depth| {
         let current = depth.get();
         depth.set(current + 1);
@@ -209,6 +230,9 @@ fn begin(database: Option<&Path>, prompt: &str) -> Result<SpendPermit, String> {
         _not_send: PhantomData,
     };
     if !outermost {
+        if policy == Policy::Embedding {
+            return Err(format!("{REFUSAL_PREFIX}生成向量需要独立的额度预留。"));
+        }
         return Ok(permit);
     }
     MAYBE_BILLED.with(|flag| flag.set(false));
@@ -222,15 +246,14 @@ fn begin(database: Option<&Path>, prompt: &str) -> Result<SpendPermit, String> {
             "{REFUSAL_PREFIX}每天额度的检查还没有准备好，AI 功能先不能用。重新打开应用再试。"
         ));
     };
-    if probing() {
+    if probing() && policy != Policy::Embedding {
         return Ok(permit);
     }
     let input = estimate_tokens(prompt);
-    let estimated = input.saturating_add(MIN_OUTPUT_ALLOWANCE_TOKENS.max(input));
-    let policy = if reranking() {
-        Policy::SolveRerank
+    let estimated = if policy == Policy::Embedding {
+        input.max(1)
     } else {
-        Policy::Legacy
+        input.saturating_add(MIN_OUTPUT_ALLOWANCE_TOKENS.max(input))
     };
     let id = reserve_with(database, &jobs::now_db_time(), estimated, policy)?;
     RESERVATION.with(|slot| {
@@ -561,7 +584,7 @@ fn reserve_with(
     // 全量整理进行中（Fox 亲手确认过、没超时、用量没超过刹车线）：这一轮不看每天额度。预留照常写，用量照常记账
     let unlimited = jobs::full_scan_open(&transaction, &control, now);
     match policy {
-        Policy::Legacy => refusal_for(&control, used, estimated, unlimited)?,
+        Policy::Legacy | Policy::Embedding => refusal_for(&control, used, estimated, unlimited)?,
         Policy::SolveRerank => {
             let rerank_used = rerank_tokens_used_since(&transaction, &cutoff)?.max(0) as u64;
             refusal_for_rerank(&control, rerank_used, estimated, unlimited)?

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::time::{Duration, Instant};
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -13,6 +13,9 @@ pub(crate) const AI_CONNECT_TIMEOUT_SECONDS: u16 = 15;
 pub(crate) const AI_REQUEST_TIMEOUT_SECONDS: u16 = 120;
 pub(crate) const AI_API_MAX_ATTEMPTS: usize = 3;
 pub(crate) const AI_API_RETRY_BASE_DELAY_MS: u64 = 350;
+const MAX_AI_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_AI_SSE_EVENT_BYTES: usize = 1024 * 1024;
+const MAX_AI_SAME_ORIGIN_REDIRECTS: usize = 5;
 const ANTHROPIC_SUMMARY_MAX_TOKENS: u16 = 1600;
 const ANTHROPIC_TAG_NETWORK_MAX_TOKENS: u16 = 2400;
 const ANTHROPIC_RECOMMENDATION_MAX_TOKENS: u16 = 1000;
@@ -354,6 +357,7 @@ struct OpenAiModelsResponse {
 #[derive(Deserialize)]
 struct OpenAiEmbeddingResponse {
     data: Vec<OpenAiEmbeddingRecord>,
+    usage: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -779,9 +783,12 @@ pub fn embed_text(
             ("Authorization", format!("Bearer {}", config.api_key.trim())),
         );
     }
+    let truncated_input = truncate_chars(normalized_text, 24_000);
+    // 远程 Embedding 同样受每日 AI 额度硬闸门保护，避免零预算或暂停状态下触发外部计费。
+    let _permit = crate::spend_guard::check_before_embedding_request(&truncated_input)?;
     let mut body = serde_json::json!({
         "model": config.model.trim(),
-        "input": truncate_chars(normalized_text, 24_000),
+        "input": truncated_input,
         "encoding_format": "float"
     });
     body["dimensions"] = serde_json::json!(config.dimensions);
@@ -798,8 +805,31 @@ pub fn embed_text(
             &response.body,
         ));
     }
-    let parsed = serde_json::from_str::<OpenAiEmbeddingResponse>(&response.body)
-        .map_err(|error| format!("Embedding 响应解析失败：{error}"))?;
+    let parsed = serde_json::from_str::<OpenAiEmbeddingResponse>(&response.body);
+    let usage = parsed
+        .as_ref()
+        .ok()
+        .and_then(|response| response.usage.as_ref())
+        .and_then(|usage| {
+            usage
+                .get("prompt_tokens")
+                .and_then(serde_json::Value::as_u64)
+                .or_else(|| {
+                    usage
+                        .get("total_tokens")
+                        .and_then(serde_json::Value::as_u64)
+                })
+        })
+        .map(|tokens| (tokens, 0));
+    // 服务商已处理请求时，向量校验失败也应按已报告的用量结算。
+    crate::spend_guard::record_after_request(
+        config.provider.trim(),
+        config.model.trim(),
+        &truncated_input,
+        "",
+        usage,
+    );
+    let parsed = parsed.map_err(|error| format!("Embedding 响应解析失败：{error}"))?;
     let vector = parsed
         .data
         .into_iter()
@@ -2211,10 +2241,42 @@ fn execute_json_post(
     execute_json_post_with(url, headers, body, &AiCallOptions::default())
 }
 
-/// `execute_json_post` 的完整形态：等多久、最多几次请求、严不严格由调用选项给；`Default` 就是原来的 120 秒 × 3 次，
-/// `single_request` / `bill_slow_failures` 关着时这里和以前逐行一样。
-/// `single_request`（只有「找方案」AI 精选）：整个请求合计限时、关掉 reqwest 自带的协议层重试、不跟随重定向，一次调用恰好一个请求；
-/// `bill_slow_failures`（同上）：等了很久才失败、没拿到可用回复的那一次，账本里至少记 `TIMEOUT_ATTEMPT_TOKEN_ESTIMATE`（`account_slow_failure`）。
+/// 请求凭据只随同源重定向发送。
+fn same_origin_redirect_policy(initial_url: &str) -> reqwest::redirect::Policy {
+    let origin = reqwest::Url::parse(initial_url)
+        .ok()
+        .map(|url| url.origin());
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() > MAX_AI_SAME_ORIGIN_REDIRECTS {
+            return attempt.error("AI 接口重定向次数过多");
+        }
+        if origin
+            .as_ref()
+            .is_some_and(|origin| *origin == attempt.url().origin())
+        {
+            attempt.follow()
+        } else {
+            attempt.error("AI 接口只允许同源重定向")
+        }
+    })
+}
+
+fn read_limited_response_text(reader: impl Read, limit: usize) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("AI 接口响应读取失败：{error}"))?;
+    if bytes.len() > limit {
+        return Err(format!(
+            "AI 接口响应内容超过大小上限（{limit} 字节），已中断读取。"
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| format!("AI 接口响应不是有效 UTF-8：{error}"))
+}
+
+/// 单次请求模式使用整个调用的时间上限，禁用重定向和协议层重试。
+/// `bill_slow_failures` 会给可能已经计费的慢失败保留用量。
 fn execute_json_post_with(
     url: &str,
     headers: &[(&str, String)],
@@ -2228,6 +2290,8 @@ fn execute_json_post_with(
         builder = builder
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none());
+    } else {
+        builder = builder.redirect(same_origin_redirect_policy(url));
     }
     let client = builder
         .build()
@@ -2281,7 +2345,7 @@ fn execute_json_post_with(
         };
         let answered_after = sent_at.elapsed();
         let status = response.status();
-        let body = match response.text() {
+        let body = match read_limited_response_text(response, MAX_AI_RESPONSE_BYTES) {
             Ok(text) => text,
             // 失败状态码的响应体读不出来（网关中途断开）：照样按状态码走重试 / 退回，别因为读不出错误详情就跳过
             Err(_) if !status.is_success() => String::new(),
@@ -2291,7 +2355,7 @@ fn execute_json_post_with(
                 if options.bill_slow_failures {
                     crate::spend_guard::account_slow_failure(output_cap);
                 }
-                return Err(format!("AI 接口响应读取失败：{error}"));
+                return Err(error);
             }
         };
         let api_response = HttpResponse {
@@ -2330,7 +2394,7 @@ fn execute_sse_post<F>(
     url: &str,
     headers: &[(&str, String)],
     body: &str,
-    mut on_data: F,
+    on_data: F,
 ) -> Result<String, String>
 where
     F: FnMut(&str, &mut String) -> Result<(), String>,
@@ -2338,6 +2402,7 @@ where
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(AI_REQUEST_TIMEOUT_SECONDS.into()))
+        .redirect(same_origin_redirect_policy(url))
         .build()
         .map_err(|error| format!("AI 接口请求初始化失败：{error}"))?;
     let mut request = client.post(url);
@@ -2346,7 +2411,7 @@ where
     }
 
     let sent_at = Instant::now();
-    let mut response = match request.body(body.to_owned()).send() {
+    let response = match request.body(body.to_owned()).send() {
         Ok(response) => response,
         Err(error) => {
             // 没发出去、或几秒内就断开：没有计费；否则请求可能已经发出去了，回退到普通请求时要记上这一笔
@@ -2362,62 +2427,50 @@ where
         if response_may_be_billed(Some(status.as_u16()), answered_after) {
             crate::spend_guard::mark_possibly_billed();
         }
-        let body = response.text().unwrap_or_default();
+        let body = read_limited_response_text(response, MAX_AI_RESPONSE_BYTES).unwrap_or_default();
         return Err(format_ai_http_error("AI", Some(status.as_u16()), &body));
     }
     // 收到了成功的状态行：服务商已经开始生成，之后不管怎么断掉都可能已经计费
     crate::spend_guard::mark_possibly_billed();
 
-    let mut buffer = String::new();
+    read_sse_response(response, MAX_AI_RESPONSE_BYTES, on_data)
+}
+
+fn read_sse_response<F>(reader: impl Read, limit: usize, mut on_data: F) -> Result<String, String>
+where
+    F: FnMut(&str, &mut String) -> Result<(), String>,
+{
+    let mut reader = BufReader::new(reader.take((limit as u64).saturating_add(1)));
+    let mut remaining = limit;
+    let mut line = String::new();
+    let mut event = String::new();
     let mut full_text = String::new();
-    let mut chunk = [0_u8; 4096];
     loop {
-        let bytes_read = response
-            .read(&mut chunk)
+        line.clear();
+        let line_limit = remaining.min(MAX_AI_SSE_EVENT_BYTES);
+        let bytes_read = (&mut reader)
+            .take((line_limit as u64).saturating_add(1))
+            .read_line(&mut line)
             .map_err(|error| format!("AI 流式响应读取失败：{error}"))?;
         if bytes_read == 0 {
             break;
         }
-        buffer.push_str(&String::from_utf8_lossy(&chunk[..bytes_read]));
-        drain_sse_buffer(&mut buffer, &mut full_text, &mut on_data)?;
+        if bytes_read > remaining {
+            return Err("AI 流式响应累计字节数超过上限，已中断读取。".to_owned());
+        }
+        remaining -= bytes_read;
+        if line == "\n" || line == "\r\n" {
+            handle_sse_event(&event, &mut full_text, &mut on_data)?;
+            event.clear();
+        } else {
+            if event.len().saturating_add(bytes_read) > MAX_AI_SSE_EVENT_BYTES {
+                return Err("AI 流式响应单个事件超过大小上限，已中断读取。".to_owned());
+            }
+            event.push_str(&line);
+        }
     }
-    drain_sse_buffer(&mut buffer, &mut full_text, &mut on_data)?;
 
     Ok(full_text)
-}
-
-fn drain_sse_buffer<F>(
-    buffer: &mut String,
-    full_text: &mut String,
-    on_data: &mut F,
-) -> Result<(), String>
-where
-    F: FnMut(&str, &mut String) -> Result<(), String>,
-{
-    while let Some(index) = find_sse_separator(buffer) {
-        let event = buffer[..index].to_owned();
-        let separator_len = if buffer[index..].starts_with("\r\n\r\n") {
-            4
-        } else {
-            2
-        };
-        buffer.drain(..index + separator_len);
-        handle_sse_event(&event, full_text, on_data)?;
-    }
-
-    if !buffer.contains('\n') && buffer.len() > 1024 * 1024 {
-        return Err("AI 流式响应过大且没有可解析事件，请检查服务是否支持 SSE。".to_owned());
-    }
-
-    Ok(())
-}
-
-fn find_sse_separator(buffer: &str) -> Option<usize> {
-    match (buffer.find("\r\n\r\n"), buffer.find("\n\n")) {
-        (Some(left), Some(right)) => Some(left.min(right)),
-        (Some(index), None) | (None, Some(index)) => Some(index),
-        (None, None) => None,
-    }
 }
 
 fn handle_sse_event<F>(event: &str, full_text: &mut String, on_data: &mut F) -> Result<(), String>
@@ -2428,11 +2481,7 @@ where
         .lines()
         .map(str::trim)
         .filter_map(|line| line.strip_prefix("data:").map(str::trim))
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>();
-    if data_lines.is_empty() {
-        return Ok(());
-    }
+        .filter(|line| !line.is_empty());
     for data in data_lines {
         if data == "[DONE]" {
             continue;
@@ -2492,6 +2541,7 @@ fn execute_json_get(url: &str, headers: &[(&str, String)]) -> Result<HttpRespons
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
+        .redirect(same_origin_redirect_policy(url))
         .build()
         .map_err(|error| format!("AI 模型列表请求初始化失败：{error}"))?;
     for attempt in 1..=AI_API_MAX_ATTEMPTS {
@@ -2509,8 +2559,7 @@ fn execute_json_get(url: &str, headers: &[(&str, String)]) -> Result<HttpRespons
             Err(error) => return Err(format_ai_request_error(error)),
         };
         let status = response.status();
-        let body = response
-            .text()
+        let body = read_limited_response_text(response, MAX_AI_RESPONSE_BYTES)
             .map_err(|error| format!("AI 模型列表响应读取失败：{error}"))?;
         let api_response = HttpResponse {
             status_success: status.is_success(),
@@ -2735,8 +2784,10 @@ fn estimate_tokens(value: &str) -> u64 {
 #[allow(dead_code)]
 mod card_chat {
     use super::{
-        build_endpoint, validate_request_config, AiRequestConfig, AI_CONNECT_TIMEOUT_SECONDS,
+        build_endpoint, read_limited_response_text, same_origin_redirect_policy,
+        validate_request_config, AiRequestConfig, AI_CONNECT_TIMEOUT_SECONDS,
         AI_REQUEST_TIMEOUT_SECONDS, DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_OPENAI_BASE_URL,
+        MAX_AI_RESPONSE_BYTES,
     };
     use serde_json::Value;
     use std::time::Duration;
@@ -3051,6 +3102,7 @@ mod card_chat {
         let client = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(u64::from(AI_CONNECT_TIMEOUT_SECONDS)))
             .timeout(Duration::from_secs(timeout_seconds))
+            .redirect(same_origin_redirect_policy(endpoint))
             .build()
             .map_err(|_| ChatError {
                 kind: ChatErrorKind::Network,
@@ -3070,10 +3122,16 @@ mod card_chat {
             .get("retry-after")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let response_body = response.text().map_err(|_| ChatError {
-            kind: ChatErrorKind::Network,
-            message: redact_api_key("AI 接口响应读取失败", api_key),
-        })?;
+        let response_body = match read_limited_response_text(response, MAX_AI_RESPONSE_BYTES) {
+            Ok(body) => body,
+            Err(_) if !status.is_success() => String::new(),
+            Err(message) => {
+                return Err(ChatError {
+                    kind: ChatErrorKind::Network,
+                    message: redact_api_key(&message, api_key),
+                });
+            }
+        };
         if !status.is_success() {
             let mut error =
                 classify_http_failure(status.as_u16(), &response_body, retry_after.as_deref());
@@ -6298,5 +6356,113 @@ mod tests {
             Duration::from_millis(1),
             0
         ));
+    }
+
+    #[test]
+    fn embed_text_respects_zero_budget_and_pause_during_connection_checks() {
+        let dir = crate::spend_guard::testing::Dir::new();
+        let _scope = dir.use_in_this_thread();
+        let config = EmbeddingRequestConfig {
+            enabled: true,
+            provider: "openai-compatible".to_owned(),
+            download_source: None,
+            api_key: String::new(),
+            base_url: Some("http://127.0.0.1:9".to_owned()),
+            model: "embedding-test".to_owned(),
+            dimensions: 3,
+            min_score: 0.72,
+            max_results: 8,
+        };
+        for control in [
+            r#"{"dailyBudgetTokens":0,"paused":false}"#,
+            r#"{"dailyBudgetTokens":100000,"paused":true}"#,
+        ] {
+            dir.control(control);
+            let error = crate::spend_guard::probe(|| embed_text(&config, "Rust semantic search"))
+                .expect_err("连接检查也必须遵守远程 Embedding 的额度限制");
+            assert!(crate::spend_guard::is_refusal(&error), "{error}");
+        }
+    }
+
+    #[test]
+    fn embed_text_records_real_prompt_tokens_into_ledger() {
+        let dir = crate::spend_guard::testing::Dir::new();
+        dir.control(r#"{"dailyBudgetTokens":100000,"paused":false}"#);
+        let _scope = dir.use_in_this_thread();
+        let (url, request_handle) = spawn_http_server(
+            "200 OK",
+            r#"{"data":[{"embedding":[0.1,0.2,0.3]}],"usage":{"prompt_tokens":42,"total_tokens":42}}"#,
+        );
+        let config = EmbeddingRequestConfig {
+            enabled: true,
+            provider: "openai-compatible".to_owned(),
+            download_source: None,
+            api_key: String::new(),
+            base_url: Some(url),
+            model: "embedding-test".to_owned(),
+            dimensions: 3,
+            min_score: 0.72,
+            max_results: 8,
+        };
+        let result = embed_text(&config, "Rust semantic search").expect("有预算时应成功返回向量");
+        assert_eq!(result.vector, vec![0.1, 0.2, 0.3]);
+        request_handle.join().expect("测试服务应正常退出");
+        let row: (String, i64, i64) = rusqlite::Connection::open(dir.path())
+            .expect("应能打开测试库")
+            .query_row(
+                "SELECT status, input_tokens, output_tokens FROM ai_jobs WHERE prompt_version = ?1 ORDER BY created_at DESC LIMIT 1",
+                [crate::spend_guard::EMBEDDING_TAG],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("账本中应记录 embedding 用量行");
+        assert_eq!(row, ("succeeded".to_owned(), 42, 0));
+    }
+
+    #[test]
+    fn ai_redirect_policy_rejects_another_origin() {
+        let (url, request_handle) = spawn_http_server(
+            "307 Temporary Redirect\r\nLocation: http://localhost:9/",
+            "",
+        );
+        let error = reqwest::blocking::Client::builder()
+            .redirect(same_origin_redirect_policy(&url))
+            .build()
+            .expect("应能建立测试客户端")
+            .get(&url)
+            .send()
+            .expect_err("其它来源的重定向应被拒绝");
+        assert!(error.is_redirect());
+        request_handle.join().expect("测试服务应正常退出");
+    }
+
+    #[test]
+    fn ai_response_reader_respects_byte_limit() {
+        let body = "资料".as_bytes();
+        assert_eq!(
+            read_limited_response_text(body, body.len()).unwrap(),
+            "资料"
+        );
+        let error = read_limited_response_text(body, body.len() - 1).unwrap_err();
+        assert!(error.contains("超过大小上限"));
+    }
+
+    #[test]
+    fn ai_stream_reader_counts_complete_response_and_preserves_unicode() {
+        let stream = ": heartbeat\r\n\r\ndata: 工具\r\n\r\n".as_bytes();
+        let collect = |data: &str, full: &mut String| {
+            full.push_str(data);
+            Ok(())
+        };
+        assert_eq!(
+            read_sse_response(stream, stream.len(), collect).unwrap(),
+            "工具"
+        );
+        let error = read_sse_response(stream, stream.len() - 1, collect).unwrap_err();
+        assert!(error.contains("累计字节数超过上限"));
+
+        let oversized_event = ": comment\n".repeat(MAX_AI_SSE_EVENT_BYTES / 10 + 1);
+        let error = read_sse_response(oversized_event.as_bytes(), MAX_AI_RESPONSE_BYTES, collect)
+            .unwrap_err();
+        assert!(error.contains("单个事件超过大小上限"));
     }
 }

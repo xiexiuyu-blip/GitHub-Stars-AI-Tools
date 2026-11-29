@@ -6,18 +6,23 @@
 # 用法：tools/cards/release.sh
 set -euo pipefail
 
-REPO="/Users/fox/WorkSpace/_infra/fox-stars-lab"
-INT="/Users/fox/WorkSpace/_infra/fox-stars-lab-wt/_integration"
+HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=./_paths.sh
+source "$HERE/_paths.sh"
+
+REPO="$FSL_REPO_DIR"
+INT="$FSL_INTEGRATION_DIR"
+mkdir -p "$FSL_TMP_DIR"
 
 cd "$INT"
 git diff --quiet HEAD || { echo "集成区有未提交的改动" >&2; exit 1; }
 echo "== 1/3 集成区完整检查"
-tools/cards/run.sh rust-fmt
-tools/cards/run.sh rust-test 2>&1 | tee /tmp/fsl-release-rust.log
-grep -q "^test result: ok" /tmp/fsl-release-rust.log && ! grep -q "FAILED" /tmp/fsl-release-rust.log || { echo "Rust 测试没有全过，不发布" >&2; exit 1; }
-tools/cards/run.sh web-build 2>&1 | tee /tmp/fsl-release-build.log
-tools/cards/run.sh web-test 2>&1 | tee /tmp/fsl-release-web.log
-! grep -qE "failed|FAIL" /tmp/fsl-release-web.log || { echo "前端测试有失败，不发布" >&2; exit 1; }
+bash "$INT/tools/cards/run.sh" rust-fmt
+bash "$INT/tools/cards/run.sh" rust-test 2>&1 | tee "$FSL_TMP_DIR/fsl-release-rust.log"
+grep -q "^test result: ok" "$FSL_TMP_DIR/fsl-release-rust.log" && ! grep -q "FAILED" "$FSL_TMP_DIR/fsl-release-rust.log" || { echo "Rust 测试没有全过，不发布" >&2; exit 1; }
+bash "$INT/tools/cards/run.sh" web-build 2>&1 | tee "$FSL_TMP_DIR/fsl-release-build.log"
+bash "$INT/tools/cards/run.sh" web-test 2>&1 | tee "$FSL_TMP_DIR/fsl-release-web.log"
+! grep -qE "failed|FAIL" "$FSL_TMP_DIR/fsl-release-web.log" || { echo "前端测试有失败，不发布" >&2; exit 1; }
 
 cd "$REPO"
 git diff --quiet HEAD || { echo "主工作区有未提交的改动，不发布" >&2; exit 1; }
@@ -30,7 +35,7 @@ if [ -n "$BACK_CHANGED" ]; then
   echo "!! 本次包含后台（Rust）改动：开发版会重新编译，之后会弹一次钥匙串授权（只有 Fox 能点）。"
 fi
 # 钱的闸：开发版的每日 AI 预算必须是 0，除非 Fox 明确批准过。否则新版后台一启动就会自己开始花 token。
-DEV_QUEUE="$HOME/Library/Application Support/com.foxwork.fox-stars-lab.dev/fox-stars-lab.queue.json"
+DEV_QUEUE="$FSL_DEV_QUEUE"
 if ! BUDGET="$(python3 -c '
 import json, sys
 with open(sys.argv[1]) as handle:

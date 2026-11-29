@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Fox Stars Lab 剪藏",
+  "version": "0.1.0",
+  "description": "把当前网页的链接、标题和选中文字复制到 Fox Stars Lab 收集箱。",
+  "permissions": ["activeTab", "scripting", "clipboardWrite"],
+  "action": {
+    "default_title": "剪藏到 Fox Stars Lab",
+    "default_popup": "popup.html"
+  }
+}
