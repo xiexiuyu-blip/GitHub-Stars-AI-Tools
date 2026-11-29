@@ -4,8 +4,7 @@
 //! 先看有没有被拦原因，再看是不是已收藏的仓库，再看收集箱里有没有同一条，最后才是新收。
 
 use crate::capture::{
-    extract_capture_batch_links, normalized_x_post_id, ExtractedLink,
-    SOURCE_TEXT_LIMIT_BYTES as TEXT_LIMIT_BYTES,
+    extract_capture_batch_links, ExtractedLink, SOURCE_TEXT_LIMIT_BYTES as TEXT_LIMIT_BYTES,
 };
 use crate::v2_ops::{account_id, capture_link_status, CaptureLinkStatus};
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
@@ -69,6 +68,14 @@ pub struct InboxItem {
     pub user_note: String,
     pub status: String,
     pub repository_id: Option<String>,
+    #[serde(default)]
+    pub github_starred: bool,
+    #[serde(default)]
+    pub retained_locally: bool,
+    #[serde(default)]
+    pub star_import_state: Option<String>,
+    #[serde(default)]
+    pub star_import_error: String,
     pub created_at: String,
     pub fetch_status: String,
     pub fetch_error: String,
@@ -95,13 +102,19 @@ pub struct InboxSourceReference {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxStatusCounts {
     pub pending: i64,
     pub ready: i64,
     pub failed: i64,
     pub archived: i64,
+    #[serde(default)]
+    pub fetch_failed: i64,
+    #[serde(default)]
+    pub processing_failed: i64,
+    #[serde(default)]
+    pub imported: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,17 +134,34 @@ enum ListFilter {
     Ready,
     Failed,
     Archived,
+    FetchFailed,
+    ProcessingFailed,
+    Imported,
 }
+
+const INBOX_JOIN: &str = "FROM inbox_items i LEFT JOIN capture_star_imports op
+    ON op.account_id = i.account_id AND op.github_repository_id = i.star_github_repository_id";
 
 impl ListFilter {
     fn clause(self) -> &'static str {
         match self {
-            Self::Open => "status <> 'archived'",
+            Self::Open => "i.status <> 'archived'",
             Self::All => "1 = 1",
-            Self::Pending => "status = 'pending'",
-            Self::Ready => "status = 'ready'",
-            Self::Failed => "status = 'failed'",
-            Self::Archived => "status = 'archived'",
+            Self::Pending => {
+                "i.status IN ('pending', 'ready')
+                AND (COALESCE(op.state, '') <> 'imported' OR i.repository_id IS NULL)"
+            }
+            Self::Ready => "i.status = 'ready'",
+            // 兼容原来的失败页签。新调用方可以分别查读取失败和处理失败。
+            Self::Failed => {
+                "(i.status = 'failed' OR (i.status <> 'archived' AND i.fetch_status = 'failed'))"
+            }
+            Self::Archived => "i.status = 'archived'",
+            Self::FetchFailed => "i.status <> 'archived' AND i.fetch_status = 'failed'",
+            Self::ProcessingFailed => "i.status = 'failed'",
+            Self::Imported => {
+                "i.status <> 'archived' AND op.state = 'imported' AND i.repository_id IS NOT NULL"
+            }
         }
     }
 }
@@ -170,6 +200,9 @@ fn parse_list_filter(status: Option<&str>) -> Result<ListFilter, String> {
         "ready" => Ok(ListFilter::Ready),
         "failed" => Ok(ListFilter::Failed),
         "archived" => Ok(ListFilter::Archived),
+        "fetch_failed" => Ok(ListFilter::FetchFailed),
+        "processing_failed" => Ok(ListFilter::ProcessingFailed),
+        "imported" => Ok(ListFilter::Imported),
         _ => Err("收集状态不合法".to_owned()),
     }
 }
@@ -236,11 +269,14 @@ pub fn list_inbox(
 ) -> Result<InboxPage, String> {
     let filter = parse_list_filter(status)?;
     let (limit, offset) = page_window(limit, offset);
-    let connection = open_readonly(db_path)?;
-    let account = account_id(&connection)?;
-    let counts = status_counts(&connection, &account)?;
-    let total_count = filtered_count(&connection, &account, filter)?;
-    let items = load_items(&connection, &account, filter, limit, offset)?;
+    let mut connection = open_readonly(db_path)?;
+    let tx = connection
+        .transaction()
+        .map_err(|error| format!("收集箱读取失败：{error}"))?;
+    let account = account_id(&tx)?;
+    let counts = status_counts(&tx, &account)?;
+    let total_count = filtered_count(&tx, &account, filter)?;
+    let items = load_items(&tx, &account, filter, limit, offset)?;
     Ok(InboxPage {
         items,
         total_count,
@@ -249,31 +285,34 @@ pub fn list_inbox(
 }
 
 fn status_counts(connection: &Connection, account: &str) -> Result<InboxStatusCounts, String> {
-    let mut counts = InboxStatusCounts {
-        pending: 0,
-        ready: 0,
-        failed: 0,
-        archived: 0,
-    };
-    let mut statement = connection
-        .prepare("SELECT status, COUNT(*) FROM inbox_items WHERE account_id = ?1 GROUP BY status")
-        .map_err(|error| format!("收集箱计数失败：{error}"))?;
-    let rows = statement
-        .query_map(params![account], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })
-        .map_err(|error| format!("收集箱计数失败：{error}"))?;
-    for row in rows {
-        let (status, count) = row.map_err(|error| format!("收集箱计数失败：{error}"))?;
-        match status.as_str() {
-            "pending" => counts.pending = count,
-            "ready" => counts.ready = count,
-            "failed" => counts.failed = count,
-            "archived" => counts.archived = count,
-            _ => {}
-        }
-    }
-    Ok(counts)
+    let filters = [
+        ListFilter::Pending,
+        ListFilter::Ready,
+        ListFilter::Failed,
+        ListFilter::Archived,
+        ListFilter::FetchFailed,
+        ListFilter::ProcessingFailed,
+        ListFilter::Imported,
+    ]
+    .map(|filter| format!("COUNT(*) FILTER (WHERE {})", filter.clause()))
+    .join(", ");
+    connection
+        .query_row(
+            &format!("SELECT {filters} {INBOX_JOIN} WHERE i.account_id = ?1"),
+            params![account],
+            |row| {
+                Ok(InboxStatusCounts {
+                    pending: row.get(0)?,
+                    ready: row.get(1)?,
+                    failed: row.get(2)?,
+                    archived: row.get(3)?,
+                    fetch_failed: row.get(4)?,
+                    processing_failed: row.get(5)?,
+                    imported: row.get(6)?,
+                })
+            },
+        )
+        .map_err(|error| format!("收集箱计数失败：{error}"))
 }
 
 fn filtered_count(
@@ -282,7 +321,7 @@ fn filtered_count(
     filter: ListFilter,
 ) -> Result<i64, String> {
     let sql = format!(
-        "SELECT COUNT(*) FROM inbox_items WHERE account_id = ?1 AND {}",
+        "SELECT COUNT(*) {INBOX_JOIN} WHERE i.account_id = ?1 AND ({})",
         filter.clause()
     );
     connection
@@ -300,11 +339,30 @@ fn load_items(
     let sql = format!(
         "SELECT i.id, i.original_url, i.normalized_url, i.title, i.item_type,
                 COALESCE(s.platform, i.source_platform), i.source_context, i.user_note, i.status,
-                i.repository_id, i.created_at, i.fetch_status, i.fetch_error, i.page_author,
+                r.id, i.created_at, i.fetch_status, i.fetch_error, i.page_author,
                 i.page_excerpt, substr(COALESCE(NULLIF(s.body, ''), i.raw_excerpt), 1, 201),
-                i.page_repos, s.source_id IS NOT NULL, COALESCE(s.body <> '', 0)
-         FROM inbox_items i LEFT JOIN capture_sources s ON s.source_id = i.id
-         WHERE account_id = ?1 AND {}
+                i.page_repos, s.source_id IS NOT NULL, COALESCE(s.body <> '', 0),
+                CASE WHEN op.state = 'starred_pending_sync' THEN 1
+                     ELSE COALESCE(r.github_starred, 0) END,
+                COALESCE(r.retained_locally, 0),
+                CASE WHEN op.state = 'follow_up' THEN 'starred_pending_sync'
+                     WHEN op.state = 'imported' AND i.repository_id IS NULL THEN 'pending'
+                     ELSE op.state END,
+                i.star_import_error
+         {INBOX_JOIN}
+         LEFT JOIN capture_sources s ON s.source_id = i.id
+         LEFT JOIN repositories r ON r.account_id = i.account_id AND r.id = COALESCE(
+             i.repository_id,
+             (SELECT known.id FROM repositories known
+              WHERE known.account_id = i.account_id AND known.github_repository_id = i.star_github_repository_id),
+             CASE WHEN i.item_type = 'github_repository' AND i.star_github_repository_id IS NULL THEN (
+                 SELECT known.id FROM repositories known
+                 WHERE known.account_id = i.account_id AND known.sync_status = 'active'
+                   AND known.full_name = substr(i.normalized_url, length('https://github.com/') + 1) COLLATE NOCASE
+                 LIMIT 1
+             ) END
+         )
+         WHERE i.account_id = ?1 AND ({})
          ORDER BY i.created_at DESC, i.id ASC
          LIMIT ?2 OFFSET ?3",
         filter.clause()
@@ -331,22 +389,32 @@ fn load_items(
 fn read_inbox_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<(InboxItem, Vec<String>)> {
     let page_repos: String = row.get(16)?;
     let normalized_url: String = row.get(2)?;
-    let can_open_source =
-        row.get::<_, bool>(17)? || normalized_x_post_id(&normalized_url).is_some();
+    let item_type: String = row.get(4)?;
+    let fetch_status: String = row.get(11)?;
+    let can_open_source = crate::capture_source::can_open_source(
+        &normalized_url,
+        &item_type,
+        &fetch_status,
+        row.get(17)?,
+    );
     Ok((
         InboxItem {
             id: row.get(0)?,
             original_url: row.get(1)?,
             normalized_url,
             title: row.get(3)?,
-            item_type: row.get(4)?,
+            item_type,
             platform: row.get(5)?,
             source_context: row.get(6)?,
             user_note: row.get(7)?,
             status: row.get(8)?,
             repository_id: row.get(9)?,
+            github_starred: row.get(19)?,
+            retained_locally: row.get(20)?,
+            star_import_state: row.get(21)?,
+            star_import_error: row.get(22)?,
             created_at: row.get(10)?,
-            fetch_status: row.get(11)?,
+            fetch_status,
             fetch_error: row.get(12)?,
             page_author: row.get(13)?,
             excerpt: clip_chars(&row.get::<_, String>(14)?, EXCERPT_LIST_CHARS),
@@ -471,6 +539,7 @@ fn starred_full_names(
              FROM repositories
              WHERE account_id = ?1
                AND sync_status = 'active'
+               AND github_starred = 1
                AND lower(full_name) IN (SELECT lower(value) FROM json_each(?2))",
         )
         .map_err(|error| format!("已收藏仓库查询失败：{error}"))?;
@@ -1142,6 +1211,47 @@ https://github.com/someone/else";
     }
 
     #[test]
+    fn tutorial_paths_and_issue_stay_distinct_from_the_repository() {
+        let db = prepare_mixed();
+        let root = "https://github.com/octocat/hello";
+        let readme = "https://github.com/octocat/hello/blob/main/README.md";
+        let guide = "https://github.com/octocat/hello/blob/main/docs/Guide.md";
+        let issue = "https://github.com/octocat/hello/issues/12";
+        let input = format!(
+            "{root}\n{readme}#setup\n{guide}\n{issue}\nhttps://www.github.com/Octocat/Hello/blob/main/docs/Guide.md?utm_source=chat#examples"
+        );
+        let preview = preview_capture(db.path(), &input).unwrap();
+        assert_eq!(preview.counts.starred, 1);
+        assert_eq!(preview.counts.r#new, 3);
+        let links: Vec<_> = preview
+            .rows
+            .iter()
+            .map(|row| (row.kind.as_str(), row.normalized_url.as_str()))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("github_repo", root),
+                ("github", readme),
+                ("github", guide),
+                ("github", issue)
+            ]
+        );
+        let commit = crate::v2_ops::commit_capture(db.path(), &input, "").unwrap();
+        assert_eq!((commit.created, commit.already_starred), (3, 1));
+        let page = list_inbox(db.path(), Some("pending"), None, None).unwrap();
+        for url in [readme, guide, issue] {
+            let matches: Vec<_> = page
+                .items
+                .iter()
+                .filter(|item| item.normalized_url == url)
+                .collect();
+            assert_eq!(matches.len(), 1);
+            assert_eq!(matches[0].item_type, "webpage");
+        }
+    }
+
+    #[test]
     fn missing_account_is_rejected_when_a_link_needs_it() {
         let db = TempDb::new("no-account");
         checkpoint(db.path());
@@ -1189,25 +1299,78 @@ https://github.com/someone/else";
     fn list_inbox_filters_each_status() {
         let db = prepare_list();
         let cases = [
-            ("pending", vec!["b", "e"]),
-            ("ready", vec!["c"]),
-            ("failed", vec!["a"]),
-            ("archived", vec!["d"]),
+            (
+                "pending",
+                vec![("b", "pending"), ("c", "ready"), ("e", "pending")],
+            ),
+            ("ready", vec![("c", "ready")]),
+            ("failed", vec![("a", "failed")]),
+            ("processing_failed", vec![("a", "failed")]),
+            ("fetch_failed", vec![]),
+            ("imported", vec![]),
+            ("archived", vec![("d", "archived")]),
         ];
-        for (status, ids) in cases {
+        for (status, expected) in cases {
             let page = list_inbox(db.path(), Some(status), None, None)
                 .unwrap_or_else(|_| panic!("{status} 筛选应成功"));
             assert_eq!(
                 page.items
                     .iter()
-                    .map(|item| item.id.as_str())
+                    .map(|item| (item.id.as_str(), item.status.as_str()))
                     .collect::<Vec<_>>(),
-                ids,
+                expected,
                 "{status}"
             );
-            assert_eq!(page.total_count, ids.len() as i64, "{status}");
-            assert!(page.items.iter().all(|item| item.status == status));
+            assert_eq!(page.total_count, expected.len() as i64, "{status}");
         }
+    }
+
+    #[test]
+    fn fetch_failure_counts_independently_and_lets_webpage_receive_body() {
+        let db = prepare_list();
+        let connection = Connection::open(db.path()).unwrap();
+        connection
+            .execute(
+                "UPDATE inbox_items SET fetch_status = 'failed', fetch_error = '模拟读取失败'
+             WHERE id IN ('a', 'b', 'd', 'z')",
+                [],
+            )
+            .unwrap();
+        let fetch = list_inbox(db.path(), Some("fetch_failed"), None, None).unwrap();
+        assert_eq!(
+            fetch
+                .items
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        assert_eq!(fetch.counts.fetch_failed, 2);
+        assert_eq!(fetch.counts.processing_failed, 1);
+        assert_eq!(fetch.counts.failed, 2);
+        assert_eq!(fetch.counts.pending, 3);
+        assert_eq!(fetch.items[0].status, "pending");
+        assert!(fetch.items[0].can_open_source);
+        assert!(!fetch.items[0].has_source_body);
+        let failed = list_inbox(db.path(), Some("failed"), None, None).unwrap();
+        assert_eq!(failed.total_count, 2);
+
+        let saved = crate::capture_source::save_body(
+            db.path(),
+            "b",
+            "手动补正文，提到 https://github.com/acme/tool",
+        )
+        .unwrap();
+        assert_eq!(
+            saved.candidates[0].row.normalized_url,
+            "https://github.com/acme/tool"
+        );
+        let pending = list_inbox(db.path(), Some("pending"), None, None).unwrap();
+        let supplemented = &pending.items[0];
+        assert_eq!(supplemented.id, "b");
+        assert_eq!(supplemented.fetch_status, "failed");
+        assert_eq!(supplemented.fetch_error, "模拟读取失败");
+        assert!(supplemented.has_source_body);
     }
 
     #[test]
@@ -1236,10 +1399,12 @@ https://github.com/someone/else";
     fn list_inbox_counts_ignore_filter() {
         let db = prepare_list();
         let expected = InboxStatusCounts {
-            pending: 2,
+            pending: 3,
             ready: 1,
             failed: 1,
             archived: 1,
+            processing_failed: 1,
+            ..InboxStatusCounts::default()
         };
         let filtered = list_inbox(db.path(), Some("ready"), Some(1), Some(0)).expect("筛选应成功");
         assert_eq!(filtered.counts, expected);
@@ -1252,8 +1417,7 @@ https://github.com/someone/else";
         assert_eq!(everything.counts, expected);
         assert_eq!(
             everything.counts.pending
-                + everything.counts.ready
-                + everything.counts.failed
+                + everything.counts.processing_failed
                 + everything.counts.archived,
             5,
             "别的账号那一条不能算进当前账号"
@@ -1548,6 +1712,10 @@ https://github.com/someone/else";
             user_note: "先放着".to_owned(),
             status: "pending".to_owned(),
             repository_id: None,
+            github_starred: false,
+            retained_locally: false,
+            star_import_state: None,
+            star_import_error: String::new(),
             created_at: "2026-10-03T00:00:00.000Z".to_owned(),
             fetch_status: "pending".to_owned(),
             fetch_error: "".to_owned(),
@@ -1571,6 +1739,7 @@ https://github.com/someone/else";
                 ready: 1,
                 failed: 0,
                 archived: 1,
+                ..InboxStatusCounts::default()
             },
         };
 
@@ -1629,6 +1798,7 @@ https://github.com/someone/else";
                 "fetchError",
                 "fetchStatus",
                 "githubRepos",
+                "githubStarred",
                 "hasSourceBody",
                 "id",
                 "itemType",
@@ -1638,8 +1808,11 @@ https://github.com/someone/else";
                 "platform",
                 "quote",
                 "repositoryId",
+                "retainedLocally",
                 "sourceContext",
                 "sources",
+                "starImportError",
+                "starImportState",
                 "status",
                 "title",
                 "userNote",
@@ -1687,13 +1860,29 @@ https://github.com/someone/else";
         let inbox_counts = &page_json["counts"];
         assert_eq!(
             sorted_keys(inbox_counts),
-            vec!["archived", "failed", "pending", "ready"]
+            vec![
+                "archived",
+                "failed",
+                "fetchFailed",
+                "imported",
+                "pending",
+                "processingFailed",
+                "ready"
+            ]
         );
         assert_eq!(inbox_counts["pending"], 2);
         assert_eq!(inbox_counts["ready"], 1);
         assert_eq!(inbox_counts["failed"], 0);
         assert_eq!(inbox_counts["archived"], 1);
-        for key in ["pending", "ready", "failed", "archived"] {
+        for key in [
+            "pending",
+            "ready",
+            "failed",
+            "archived",
+            "fetchFailed",
+            "processingFailed",
+            "imported",
+        ] {
             assert!(inbox_counts[key].is_number(), "{key} 应是数字");
         }
     }
@@ -1844,6 +2033,7 @@ https://github.com/someone/else";
                 ready: 0,
                 failed: 0,
                 archived: 2,
+                ..InboxStatusCounts::default()
             }
         );
         assert_eq!(
@@ -1975,6 +2165,7 @@ https://github.com/someone/else";
                 ready: 0,
                 failed: 0,
                 archived: 1,
+                ..InboxStatusCounts::default()
             }
         );
         for (index, item) in page.items.iter().enumerate() {

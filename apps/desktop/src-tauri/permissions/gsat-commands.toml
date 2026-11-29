@@ -101,6 +101,7 @@ commands.allow = [
   "fetch_inbox_pending",
   "set_inbox_status",
   "set_inbox_note",
+  "star_inbox_repository",
   "get_graph_overview",
   "solve_problem",
   "solve_v2",

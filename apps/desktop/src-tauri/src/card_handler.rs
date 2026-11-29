@@ -340,6 +340,16 @@ pub fn enqueue_new_stars(db_path: &Path, repo_ids: &[String]) -> Result<usize, S
     let tx = conn
         .transaction()
         .map_err(|error| format!("新收藏入队失败：{error}"))?;
+    let inserted = enqueue_new_stars_in_transaction(&tx, repo_ids)?;
+    tx.commit()
+        .map_err(|error| format!("新收藏入队失败：{error}"))?;
+    Ok(inserted)
+}
+
+pub(crate) fn enqueue_new_stars_in_transaction(
+    tx: &rusqlite::Transaction<'_>,
+    repo_ids: &[String],
+) -> Result<usize, String> {
     let mut inserted = 0;
     for chunk in repo_ids.chunks(400) {
         let mut sql = format!(
@@ -365,8 +375,6 @@ pub fn enqueue_new_stars(db_path: &Path, repo_ids: &[String]) -> Result<usize, S
             .execute(&sql, params_from_iter(chunk.iter()))
             .map_err(|error| format!("新收藏入队失败：{error}"))?;
     }
-    tx.commit()
-        .map_err(|error| format!("新收藏入队失败：{error}"))?;
     Ok(inserted)
 }
 

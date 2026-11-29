@@ -6,6 +6,7 @@ mod capture_source;
 mod card_handler;
 mod card_pipeline;
 mod card_view;
+mod commands;
 mod community;
 mod db;
 mod dev_guard;
@@ -1199,114 +1200,6 @@ fn prepare_knowledge(app_handle: tauri::AppHandle) -> Result<String, String> {
     Ok(format!(
         "分类种子 {seeded}，规则归类 {classified}，旧摘要转理解卡 {cards}"
     ))
-}
-
-#[tauri::command]
-fn commit_capture_batch(
-    app_handle: tauri::AppHandle,
-    text: String,
-    source_context: Option<String>,
-) -> Result<v2_ops::CaptureCommit, String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    v2_ops::commit_capture(
-        storage.database_path(),
-        &text,
-        source_context.as_deref().unwrap_or(""),
-    )
-}
-
-#[tauri::command]
-fn save_capture_source(
-    app_handle: tauri::AppHandle,
-    request: capture_source::SourceInput,
-) -> Result<capture_source::SavedSource, String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    capture_source::save_source(storage.database_path(), request, "paste_batch")
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn get_capture_source(
-    app_handle: tauri::AppHandle,
-    id: String,
-) -> Result<capture_source::SourceView, String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    capture_source::get_source(storage.database_path(), &id)
-}
-
-#[tauri::command]
-fn save_capture_source_body(
-    app_handle: tauri::AppHandle,
-    id: String,
-    text: String,
-) -> Result<capture_source::SourceView, String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    capture_source::save_body(storage.database_path(), &id, &text)
-}
-
-#[tauri::command]
-fn collect_capture_candidates(
-    app_handle: tauri::AppHandle,
-    id: String,
-    urls: Vec<String>,
-) -> Result<capture_source::CollectedCandidates, String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    capture_source::collect_candidates(storage.database_path(), &id, &urls)
-}
-
-#[tauri::command]
-fn preview_capture(
-    app_handle: tauri::AppHandle,
-    text: String,
-) -> Result<inbox_view::CapturePreview, String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    inbox_view::preview_capture(storage.database_path(), &text)
-}
-
-#[tauri::command]
-fn list_inbox(
-    app_handle: tauri::AppHandle,
-    status: Option<String>,
-    limit: Option<i64>,
-    offset: Option<i64>,
-) -> Result<inbox_view::InboxPage, String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    inbox_view::list_inbox(storage.database_path(), status.as_deref(), limit, offset)
-}
-
-/// 读取收集箱里还没读过的公开链接。不登录、不带令牌，也不在启动时自动跑。
-#[tauri::command]
-async fn fetch_inbox_pending(
-    app_handle: tauri::AppHandle,
-    id: Option<String>,
-) -> Result<inbox_fetch::FetchSummary, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let storage = AppStorage::from_app_handle(&app_handle)?;
-        inbox_fetch::fetch_pending(
-            storage.database_path(),
-            &inbox_fetch::SafePageFetcher,
-            id.as_deref(),
-            20,
-        )
-    })
-    .await
-    .map_err(|_| "收集箱读取失败".to_owned())?
-}
-
-#[tauri::command]
-fn set_inbox_status(
-    app_handle: tauri::AppHandle,
-    id: String,
-    status: String,
-) -> Result<(), String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    inbox_view::set_inbox_status(storage.database_path(), &id, &status)
-}
-
-#[tauri::command]
-fn set_inbox_note(app_handle: tauri::AppHandle, id: String, note: String) -> Result<(), String> {
-    let storage = AppStorage::from_app_handle(&app_handle)?;
-    inbox_view::set_inbox_note(storage.database_path(), &id, &note)
 }
 
 #[tauri::command]
@@ -4440,7 +4333,7 @@ fn sync_complete_message(
     removed_count: usize,
 ) -> String {
     format!(
-        "同步完成：你现在共收藏 {active_count} 个，新增 {created_count} 个，有 {removed_count} 个是你在 GitHub 上取消收藏的（已从资料库隐藏）。"
+        "同步完成：你现在共收藏 {active_count} 个，新增 {created_count} 个，有 {removed_count} 个是你在 GitHub 上取消收藏的。"
     )
 }
 
@@ -4468,6 +4361,10 @@ fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSumm
     let user = verify_github_token_for_required_action(&storage, &token)?;
     let account_id = user.id.to_string();
     storage.upsert_github_account(&user)?;
+    let star_lock = github::star_reconciliation_lock(storage.database_path(), &account_id)?;
+    let star_guard = star_lock
+        .lock()
+        .map_err(|_| "GitHub 收藏操作暂不可用。".to_owned())?;
     let existing_states = storage.list_repository_sync_states(&account_id)?;
     emit_task_progress(
         &app_handle,
@@ -4505,11 +4402,11 @@ fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSumm
         );
         Ok(page_items)
     })?;
-    storage.upsert_repositories(&repositories)?;
+    let stored_ids = storage.upsert_repositories(&repositories)?;
 
-    let incoming_ids = repositories
+    let incoming_ids = stored_ids
         .iter()
-        .map(|repository| repository.id.as_str())
+        .map(String::as_str)
         .collect::<HashSet<_>>();
     let created_ids = incoming_ids
         .iter()
@@ -4521,7 +4418,8 @@ fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSumm
     let removed_ids = compute_removed_repository_ids(&existing_states, &incoming_ids);
     storage.mark_repositories_removed(&account_id, &removed_ids)?;
     let removed_count = removed_ids.len();
-    let active_count = storage.count_active_repositories_for_account(&account_id)?;
+    let active_count = storage.count_starred_repositories_for_account(&account_id)?;
+    drop(star_guard);
     emit_task_progress(
         &app_handle,
         TaskProgressEvent::succeeded(
@@ -7802,16 +7700,17 @@ pub fn run() {
             rotate_local_api_search_token,
             export_library_csv,
             prepare_knowledge,
-            commit_capture_batch,
-            save_capture_source,
-            get_capture_source,
-            save_capture_source_body,
-            collect_capture_candidates,
-            preview_capture,
-            list_inbox,
-            fetch_inbox_pending,
-            set_inbox_status,
-            set_inbox_note,
+            commands::capture_inbox::commit_capture_batch,
+            commands::capture_inbox::save_capture_source,
+            commands::capture_inbox::get_capture_source,
+            commands::capture_inbox::save_capture_source_body,
+            commands::capture_inbox::collect_capture_candidates,
+            commands::capture_inbox::preview_capture,
+            commands::capture_inbox::list_inbox,
+            commands::capture_inbox::fetch_inbox_pending,
+            commands::capture_inbox::set_inbox_status,
+            commands::capture_inbox::set_inbox_note,
+            commands::capture_inbox::star_inbox_repository,
             get_graph_overview,
             solve_problem,
             solve_v2,
@@ -7937,7 +7836,7 @@ mod tests {
         let message = sync_complete_message(497, 14, 2);
         assert_eq!(
             message,
-            "同步完成：你现在共收藏 497 个，新增 14 个，有 2 个是你在 GitHub 上取消收藏的（已从资料库隐藏）。"
+            "同步完成：你现在共收藏 497 个，新增 14 个，有 2 个是你在 GitHub 上取消收藏的。"
         );
         assert!(!message.contains("更新"), "{message}");
     }
@@ -8066,17 +7965,45 @@ mod tests {
     }
 
     #[test]
-    fn capture_source_commands_are_allowed_by_main_capability() {
+    fn capture_inbox_commands_are_registered_and_allowed_by_main_capability() {
         let permissions = include_str!("../permissions/gsat-commands.toml");
-        let manifest = include_str!("../gen/schemas/acl-manifests.json");
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../gen/schemas/acl-manifests.json")).unwrap();
+        let commands = &manifest["__app-acl__"]["permissions"]["allow-gsat-commands"]["commands"];
+        let allow = commands["allow"].as_array().expect("主窗口命令白名单");
+        let deny = commands["deny"].as_array().expect("主窗口拒绝命令表");
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        assert!(capability["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "main"));
+        assert!(capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "allow-gsat-commands"));
         for command in [
+            "commit_capture_batch",
             "save_capture_source",
             "get_capture_source",
             "save_capture_source_body",
             "collect_capture_candidates",
+            "preview_capture",
+            "list_inbox",
+            "fetch_inbox_pending",
+            "set_inbox_status",
+            "set_inbox_note",
+            "star_inbox_repository",
         ] {
             assert!(permissions.contains(&format!("\"{command}\"")), "{command}");
-            assert!(manifest.contains(&format!("\"{command}\"")), "{command}");
+            assert!(allow.iter().any(|entry| entry == command), "{command}");
+            assert!(!deny.iter().any(|entry| entry == command), "{command}");
+            assert!(
+                include_str!("lib.rs").contains(&format!("commands::capture_inbox::{command},")),
+                "{command}"
+            );
         }
     }
 

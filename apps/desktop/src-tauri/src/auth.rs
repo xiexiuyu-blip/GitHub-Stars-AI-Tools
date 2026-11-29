@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -28,6 +29,8 @@ const GITHUB_CONNECT_VERIFY_MAX_ATTEMPTS: usize = 1;
 const GITHUB_REQUEST_TIMEOUT_SECONDS: u16 = 45;
 const GITHUB_API_MAX_ATTEMPTS: usize = 3;
 const GITHUB_API_RETRY_BASE_DELAY_MS: u64 = 450;
+const GITHUB_API_RESPONSE_LIMIT_BYTES: usize = 16 * 1024 * 1024;
+const GITHUB_API_MAX_REDIRECTS: usize = 5;
 static SECURE_PASSWORD_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 static SECURE_STORE_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 
@@ -293,10 +296,24 @@ fn github_api_request_with_optional_body_options(
     body: Option<&str>,
     options: GitHubRequestOptions,
 ) -> Result<GitHubApiResponse, String> {
-    let client = reqwest::blocking::Client::builder()
+    let is_github_api = reqwest::Url::parse(url).is_ok_and(|url| is_github_api_origin(&url));
+    let mut builder = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(GITHUB_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(options.request_timeout_seconds))
-        .user_agent("Fox-Stars-Lab")
+        .user_agent("Fox-Stars-Lab");
+    if is_github_api {
+        // GitHub 会把已改名仓库的查询指向同源的仓库 ID 地址。
+        builder = builder.redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() <= GITHUB_API_MAX_REDIRECTS
+                && is_github_api_origin(attempt.url())
+            {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }));
+    }
+    let client = builder
         .build()
         .map_err(|error| format!("GitHub API 请求初始化失败：{error}"))?;
     let method = method
@@ -333,9 +350,13 @@ fn github_api_request_with_optional_body_options(
         };
         let status = response.status();
         let headers = response.headers().clone();
-        let body = response
-            .text()
-            .map_err(|error| format!("GitHub API 响应读取失败：{error}"))?;
+        let body = if is_github_api {
+            read_github_api_body(response, GITHUB_API_RESPONSE_LIMIT_BYTES)?
+        } else {
+            response
+                .text()
+                .map_err(|error| format!("GitHub API 响应读取失败：{error}"))?
+        };
         let api_response = GitHubApiResponse {
             status_success: status.is_success(),
             http_code: Some(status.as_u16()),
@@ -358,6 +379,26 @@ fn github_api_request_with_optional_body_options(
     }
 
     Err("GitHub API 请求多次重试后仍未成功，请稍后再试。".to_owned())
+}
+
+fn is_github_api_origin(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("api.github.com")
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn read_github_api_body(reader: impl Read, limit: usize) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("GitHub API 响应读取失败：{error}"))?;
+    if bytes.len() > limit {
+        return Err(format!("GitHub API 响应超过 {limit} 字节，已停止读取。"));
+    }
+    String::from_utf8(bytes).map_err(|_| "GitHub API 响应不是有效的 UTF-8 文本。".to_owned())
 }
 
 fn format_github_request_error(error: reqwest::Error, timeout_seconds: u64) -> String {
@@ -753,6 +794,37 @@ mod tests {
 
         assert_eq!(body, r#"{"ok":true}"#);
         assert_eq!(requests.len(), 2);
+    }
+
+    #[test]
+    fn github_api_redirects_stay_on_https_port_443() {
+        let allowed = [
+            "https://api.github.com/repos/fox/name",
+            "https://api.github.com:443/repositories/42",
+        ];
+        let blocked = [
+            "http://api.github.com/repositories/42",
+            "https://api.github.com:444/repositories/42",
+            "https://github.com/repositories/42",
+            "https://user@api.github.com/repositories/42",
+        ];
+        for url in allowed {
+            assert!(is_github_api_origin(&reqwest::Url::parse(url).unwrap()));
+        }
+        for url in blocked {
+            assert!(!is_github_api_origin(&reqwest::Url::parse(url).unwrap()));
+        }
+    }
+
+    #[test]
+    fn github_api_body_is_bounded_and_validated_as_utf8() {
+        assert_eq!(read_github_api_body("仓库".as_bytes(), 6).unwrap(), "仓库");
+        assert!(read_github_api_body("仓库".as_bytes(), 5)
+            .unwrap_err()
+            .contains("超过"));
+        assert!(read_github_api_body(&[0xff][..], 5)
+            .unwrap_err()
+            .contains("UTF-8"));
     }
 
     #[test]
