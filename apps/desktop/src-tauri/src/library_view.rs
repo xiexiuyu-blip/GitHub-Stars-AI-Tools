@@ -301,6 +301,14 @@ pub struct LibraryCaptureSource {
     pub platform: String,
     pub created_at: String,
     pub user_note: String,
+    pub kind: LibraryCaptureSourceKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryCaptureSourceKind {
+    Recommendation,
+    CaptureNote,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -594,17 +602,21 @@ fn library_capture_sources(
         escape(&format!("https://raw.githubusercontent.com/{lower_name}/"))
     );
     let mut statement = connection.prepare(
-        "SELECT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at, i.user_note
+        "SELECT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at, i.user_note,
+                (i.item_type = 'github_repository' AND i.repository_id IS ?2)
          FROM inbox_items i
          LEFT JOIN capture_sources s ON s.source_id = i.id
-         WHERE i.account_id = ?1 AND (
+         WHERE i.account_id = ?1
+           AND (i.item_type <> 'github_repository' OR i.repository_id IS NOT ?2 OR trim(i.user_note) <> '')
+           AND (
            i.repository_id = ?2 OR EXISTS (
              SELECT 1 FROM capture_source_links l
+             LEFT JOIN inbox_items target
+               ON target.account_id = ?1 AND target.normalized_url = l.target_url
              WHERE l.source_id = i.id AND (
-               l.target_url = ?3 OR l.target_url LIKE ?4 ESCAPE '!' OR l.target_url LIKE ?5 ESCAPE '!'
-               OR l.target_url IN (
-                 SELECT normalized_url FROM inbox_items
-                 WHERE account_id = ?1 AND repository_id = ?2
+               target.repository_id = ?2 OR (
+                 target.repository_id IS NULL
+                 AND (l.target_url = ?3 OR l.target_url LIKE ?4 ESCAPE '!' OR l.target_url LIKE ?5 ESCAPE '!')
                )
              )
            )
@@ -622,6 +634,11 @@ fn library_capture_sources(
                     platform: row.get(3)?,
                     created_at: row.get(4)?,
                     user_note: row.get(5)?,
+                    kind: if row.get(6)? {
+                        LibraryCaptureSourceKind::CaptureNote
+                    } else {
+                        LibraryCaptureSourceKind::Recommendation
+                    },
                 })
             },
         )
@@ -2165,6 +2182,10 @@ mod tests {
         assert_eq!(detail.capture_sources[0].title, "原帖");
         assert_eq!(detail.capture_sources[0].platform, "x");
         assert_eq!(
+            detail.capture_sources[0].kind,
+            LibraryCaptureSourceKind::Recommendation
+        );
+        assert_eq!(
             serde_json::to_value(&detail).unwrap()["captureSources"][0]["originalUrl"],
             "https://x.com/a/status/1"
         );
@@ -2173,6 +2194,63 @@ mod tests {
                 .unwrap()
         });
         assert!(get_library_detail(&lab.path, "repo")
+            .unwrap()
+            .capture_sources
+            .is_empty());
+    }
+
+    #[test]
+    fn detail_distinguishes_capture_notes_and_excludes_unannotated_repository_sources() {
+        let lab = Lab::new("capture-source-kinds");
+        lab.with(|conn| {
+            Repo::new("repo").save(conn);
+            let mut renamed = Repo::new("renamed");
+            renamed.full_name = "old/empty".to_owned();
+            renamed.save(conn);
+            for (id, url, note) in [
+                ("empty", "https://github.com/old/empty", ""),
+                ("spaces", "https://github.com/old/spaces", "   "),
+                ("noted", "https://github.com/old/noted", "留存时写的备注"),
+            ] {
+                conn.execute(
+                    "INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title,
+                                             item_type, repository_id, user_note)
+                     VALUES (?1, 'acct', ?2, ?2, ?1, 'github_repository', 'repo', ?3)",
+                    params![id, url, note],
+                ).unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, item_type)
+                 VALUES ('post', 'acct', 'https://x.com/a/status/1', 'https://x.com/a/status/1', '推荐帖', 'webpage');
+                 INSERT INTO capture_source_links(source_id, target_url)
+                 VALUES ('post', 'https://github.com/old/empty'), ('empty', 'https://github.com/old/empty');",
+            ).unwrap();
+        });
+
+        let detail = get_library_detail(&lab.path, "repo").unwrap();
+        assert_eq!(detail.capture_sources.len(), 2);
+        let sources: BTreeMap<_, _> = detail
+            .capture_sources
+            .iter()
+            .map(|source| (source.id.as_str(), (source.kind, source.user_note.as_str())))
+            .collect();
+        assert_eq!(
+            sources["post"],
+            (LibraryCaptureSourceKind::Recommendation, "")
+        );
+        assert_eq!(
+            sources["noted"],
+            (LibraryCaptureSourceKind::CaptureNote, "留存时写的备注")
+        );
+        let serialized = serde_json::to_value(detail).unwrap();
+        let kinds: BTreeSet<_> = serialized["captureSources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| source["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, BTreeSet::from(["capture_note", "recommendation"]));
+        assert!(get_library_detail(&lab.path, "renamed")
             .unwrap()
             .capture_sources
             .is_empty());

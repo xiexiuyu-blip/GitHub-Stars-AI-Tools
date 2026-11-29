@@ -154,21 +154,28 @@ pub(crate) async fn star_inbox_repository(
 ) -> Result<StarInboxRepositoryResult, String> {
     run_background_task("收藏收集箱仓库", move || {
         let storage = AppStorage::from_app_handle(&app_handle)?;
-        let remote = GitHubStarRemote(verified_token(&request.account_id));
-        import_inbox_repository(
-            storage.database_path(),
-            &request.account_id,
-            &request.item_id,
-            &remote,
-            |repo_id| {
-                let token = remote.token()?;
-                follow_new_inbox_repository(&storage, &request.account_id, &repo_id, &|id, name| {
-                    github::fetch_readme(token, id, name)
-                })
-            },
-        )
+        star_inbox_for_account(&storage, &request, verified_token)
     })
     .await
+}
+
+fn star_inbox_for_account(
+    storage: &AppStorage,
+    request: &StarInboxRepositoryRequest,
+    authenticate: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<StarInboxRepositoryResult, String> {
+    let token = authenticate(&request.account_id)?;
+    import_inbox_repository(
+        storage.database_path(),
+        &request.account_id,
+        &request.item_id,
+        &GitHubStarRemote(&token),
+        |repo_id| {
+            follow_new_inbox_repository(storage, &request.account_id, &repo_id, &|id, name| {
+                github::fetch_readme(&token, id, name)
+            })
+        },
+    )
 }
 
 fn verified_token(account_id: &str) -> Result<String, String> {
@@ -216,32 +223,26 @@ trait StarRemote {
     fn star(&self, full_name: &str) -> Result<(), String>;
 }
 
-struct GitHubStarRemote(Result<String, String>);
+struct GitHubStarRemote<'a>(&'a str);
 
-impl GitHubStarRemote {
-    fn token(&self) -> Result<&str, String> {
-        self.0.as_deref().map_err(Clone::clone)
-    }
-}
-
-impl StarRemote for GitHubStarRemote {
+impl StarRemote for GitHubStarRemote<'_> {
     fn repository(
         &self,
         account: &str,
         lookup: RepositoryLookup<'_>,
     ) -> Result<github::StarredRepository, String> {
         match lookup {
-            RepositoryLookup::Name(name) => github::fetch_repository(self.token()?, account, name),
-            RepositoryLookup::Id(id) => github::fetch_repository_by_id(self.token()?, account, id),
+            RepositoryLookup::Name(name) => github::fetch_repository(self.0, account, name),
+            RepositoryLookup::Id(id) => github::fetch_repository_by_id(self.0, account, id),
         }
     }
 
     fn is_starred(&self, full_name: &str) -> Result<bool, String> {
-        github::repository_is_starred(self.token()?, full_name)
+        github::repository_is_starred(self.0, full_name)
     }
 
     fn star(&self, full_name: &str) -> Result<(), String> {
-        github::star_repository(self.token()?, full_name)
+        github::star_repository(self.0, full_name)
     }
 }
 
@@ -395,7 +396,8 @@ fn import_inbox_repository(
         if let Err(save_error) = connection.execute(
             "UPDATE inbox_items
              SET star_import_error = ?1,
-                 status = CASE WHEN ?2 AND status <> 'archived' THEN 'failed' ELSE status END
+                 status = CASE WHEN ?2 AND status NOT IN ('archived', 'ready')
+                               THEN 'failed' ELSE status END
              WHERE account_id = ?3 AND id = ?4",
             params![error, failed, account, item],
         ) {

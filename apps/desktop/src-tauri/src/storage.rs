@@ -3967,57 +3967,70 @@ pub(crate) enum StarUpsert {
 
 /// 在调用方的事务内写入同一个 GitHub 仓库。已导入的旧记录继续使用原来的本机 ID。
 pub(crate) fn upsert_starred_repository(
-    connection: &Connection,
+    tx: &rusqlite::Transaction<'_>,
     repository: &StarredRepository,
     source: StarUpsert,
 ) -> Result<(String, bool), String> {
-    let github_id = repository.github_repository_id();
-    let existing = connection
+    let github_id = repository
+        .github_repository_id()
+        .ok_or_else(|| "GitHub 返回的仓库 ID 无效。".to_owned())?;
+    let existing_id: Option<String> = tx
         .query_row(
-            "SELECT id, github_repository_id, retained_locally FROM repositories
+            "SELECT id FROM repositories
              WHERE account_id = ?1 AND (
-               github_repository_id = ?2 OR id = ?3
-               OR full_name = ?4 COLLATE NOCASE
+               github_repository_id = ?2
+               OR (github_repository_id IS NULL AND full_name = ?3 COLLATE NOCASE)
              )
-             ORDER BY (github_repository_id = ?2) DESC, (id = ?3) DESC,
-                      (full_name = ?4) DESC, id LIMIT 1",
-            params![
-                repository.account_id,
-                github_id,
-                repository.id,
-                repository.full_name
-            ],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, bool>(2)?,
-                ))
-            },
+             ORDER BY (github_repository_id IS NOT NULL) DESC,
+                      (full_name = ?3) DESC, id LIMIT 1",
+            params![repository.account_id, github_id, repository.full_name],
+            |row| row.get(0),
         )
         .optional()
         .map_err(|error| format!("仓库身份读取失败：{error}"))?;
-    if let Some((_, Some(previous), retained)) = &existing {
-        if (*retained || matches!(source, StarUpsert::Inbox { .. }))
-            && github_id.is_some_and(|id| id != previous)
-        {
-            return Err("同名的本机仓库有不同的 GitHub ID。原记录与备注已保留。".to_owned());
+    let created = existing_id.is_none();
+    let id = match existing_id {
+        Some(id) => id,
+        None => {
+            let occupied: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM repositories WHERE id = ?1)",
+                    [&repository.id],
+                    |row| row.get(0),
+                )
+                .map_err(|error| format!("本机仓库 ID 读取失败：{error}"))?;
+            // 旧版本可能已经用同名的其他仓库占用了这个本机主键。
+            if occupied {
+                format!("github:{}", repository.id)
+            } else {
+                repository.id.clone()
+            }
         }
-    }
+    };
     let preserve_starred_at = matches!(
         source,
         StarUpsert::Inbox {
             already_starred: true
         }
     );
-    let id = existing
-        .as_ref()
-        .map_or(repository.id.as_str(), |(id, _, _)| id);
     let stars_count = i64::try_from(repository.stars_count)
         .map_err(|_| "GitHub 返回的仓库 Star 数超出范围。".to_owned())?;
     let forks_count = i64::try_from(repository.forks_count)
         .map_err(|_| "GitHub 返回的仓库 Fork 数超出范围。".to_owned())?;
-    let written = connection
+
+    // 先让旧记录腾出被占用的名称。旧库关系仍指向原主键，公开地址改用稳定 ID。
+    // 同批的旧记录轮到自己时会按 ID 写回最新名称，仓库交换名称也不受遍历顺序影响。
+    tx.execute(
+        "UPDATE repositories
+         SET full_name = full_name || ' (ID ' || COALESCE(github_repository_id, id) || ')',
+             html_url = COALESCE('https://api.github.com/repositories/' || github_repository_id, ''),
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE account_id = ?1 AND full_name = ?2 COLLATE NOCASE AND id <> ?3",
+        params![repository.account_id, repository.full_name, id],
+    )
+    .map_err(|error| format!("旧仓库名称让位失败：{error}"))?;
+
+    let written = tx
         .execute(
             "INSERT INTO repositories (
                id, account_id, owner, name, full_name, description, language, topics_json,
@@ -4038,9 +4051,12 @@ pub(crate) fn upsert_starred_repository(
                license_spdx = excluded.license_spdx, license_name = excluded.license_name,
                archived = COALESCE(excluded.archived, repositories.archived),
                sync_status = 'active', github_starred = 1,
-               github_repository_id = COALESCE(excluded.github_repository_id, repositories.github_repository_id),
+               github_repository_id = excluded.github_repository_id,
                updated_at = excluded.updated_at
-             WHERE repositories.account_id = excluded.account_id",
+             WHERE repositories.account_id = excluded.account_id
+               AND (repositories.github_repository_id = excluded.github_repository_id
+                    OR (repositories.github_repository_id IS NULL
+                        AND repositories.full_name = excluded.full_name COLLATE NOCASE))",
             params![
                 id, repository.account_id, repository.owner, repository.name, repository.full_name,
                 repository.description, repository.language, repository.topics_json,
@@ -4053,13 +4069,12 @@ pub(crate) fn upsert_starred_repository(
     if written != 1 {
         return Err("仓库记录与当前 GitHub 账号不一致。".to_owned());
     }
-    connection
-        .execute(
-            "INSERT OR IGNORE INTO annotations (repo_id, account_id) VALUES (?1, ?2)",
-            params![id, repository.account_id],
-        )
-        .map_err(|error| format!("仓库备注初始化失败：{error}"))?;
-    Ok((id.to_owned(), existing.is_none()))
+    tx.execute(
+        "INSERT OR IGNORE INTO annotations (repo_id, account_id) VALUES (?1, ?2)",
+        params![id, repository.account_id],
+    )
+    .map_err(|error| format!("仓库备注初始化失败：{error}"))?;
+    Ok((id, created))
 }
 
 fn sqlite_database_uses_current_schema(connection: &Connection) -> Result<bool, String> {
@@ -5636,7 +5651,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
     }
 
     #[test]
-    fn upsert_repositories_updates_license_on_both_conflicts() {
+    fn upsert_repositories_updates_license_by_id_and_for_unidentified_legacy_rows() {
         let (storage, database_path) = prepare_license_storage("license-update");
         let mut first = starred_for_license("1001:1", "owner/one");
         first.license_spdx = Some("MIT".to_owned());
@@ -5660,12 +5675,15 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
         storage
             .upsert_repositories(&[other_name])
             .expect("应能写入第二条");
+        storage
+            .execute_sql("UPDATE repositories SET github_repository_id = NULL WHERE id = '1001:2'")
+            .expect("模拟旧版导入的无 ID 仓库");
         let mut renamed_id = starred_for_license("1001:9", "owner/two");
         renamed_id.license_spdx = Some("GPL-3.0".to_owned());
         renamed_id.license_name = Some("GNU General Public License v3.0".to_owned());
         storage
             .upsert_repositories(&[renamed_id])
-            .expect("同 full_name 冲突应更新许可证");
+            .expect("无 GitHub ID 的同名记录应更新许可证");
         assert_eq!(
             license_cell(&storage, "1001:2"),
             "GPL-3.0,GNU General Public License v3.0"
@@ -5701,10 +5719,13 @@ SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'own
         storage
             .upsert_repositories(&[other])
             .expect("应能写入第二条");
+        storage
+            .execute_sql("UPDATE repositories SET github_repository_id = NULL WHERE id = '1001:2'")
+            .expect("模拟旧版导入的无 ID 仓库");
         let cleared_other = starred_for_license("1001:8", "owner/two");
         storage
             .upsert_repositories(&[cleared_other])
-            .expect("同 full_name 返回空许可证应清空");
+            .expect("无 GitHub ID 的同名记录返回空许可证应清空");
         assert_eq!(license_cell(&storage, "1001:2"), "<null>,<null>");
         let _ = remove_sqlite_database_files(&database_path);
     }
@@ -5785,7 +5806,7 @@ WHERE id = '{id}';
     }
 
     #[test]
-    fn upsert_repositories_updates_archived_on_full_name_conflict() {
+    fn upsert_repositories_updates_archived_for_unidentified_legacy_rows() {
         let (storage, database_path) = prepare_license_storage("archived-rename-id");
         let mut yes = starred_for_license("1001:2", "owner/two");
         yes.archived = Some(true);
@@ -5794,12 +5815,15 @@ WHERE id = '{id}';
         storage
             .upsert_repositories(&[yes, no])
             .expect("应能首次写入");
+        storage
+            .execute_sql("UPDATE repositories SET github_repository_id = NULL")
+            .expect("模拟旧版导入的无 ID 仓库");
 
         let mut renamed_yes = starred_for_license("1001:9", "owner/two");
         renamed_yes.archived = Some(false);
         storage
             .upsert_repositories(&[renamed_yes])
-            .expect("同 full_name 冲突应更新归档标记");
+            .expect("无 GitHub ID 的同名记录应更新归档标记");
         assert_eq!(archived_cell(&storage, "1001:2"), "0");
         let count = storage
             .query_sql(
@@ -5811,25 +5835,134 @@ SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'own
             .expect("应能计数");
         assert_eq!(count.trim(), "1");
 
-        let omitted_yes = starred_for_license("1001:10", "owner/two");
+        let omitted_yes = starred_for_license("1001:9", "owner/two");
         let omitted_no = starred_for_license("1001:11", "owner/three");
         storage
             .upsert_repositories(&[omitted_yes, omitted_no])
-            .expect("同 full_name 传空时应保留旧值");
+            .expect("归档标记为空时应保留旧值");
         assert_eq!(archived_cell(&storage, "1001:2"), "0");
         assert_eq!(archived_cell(&storage, "1001:3"), "0");
 
-        let mut back = starred_for_license("1001:12", "owner/two");
+        let mut back = starred_for_license("1001:9", "owner/two");
         back.archived = Some(true);
         storage
             .upsert_repositories(&[back])
-            .expect("同 full_name 应能重新标成已归档");
+            .expect("按 GitHub ID 应能重新标成已归档");
         assert_eq!(archived_cell(&storage, "1001:2"), "1");
-        let omitted_again = starred_for_license("1001:13", "owner/two");
+        let omitted_again = starred_for_license("1001:9", "owner/two");
         storage
             .upsert_repositories(&[omitted_again])
             .expect("已归档后再传空应保留 1");
         assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        let _ = remove_sqlite_database_files(&database_path);
+    }
+
+    #[test]
+    fn full_sync_keeps_notes_cards_and_ids_when_repositories_swap_names() {
+        for reverse in [false, true] {
+            let (storage, database_path) = prepare_license_storage("swap-repository-names");
+            let old = [
+                starred_for_license("1001:1", "owner/one"),
+                starred_for_license("1001:2", "owner/two"),
+            ];
+            storage.upsert_repositories(&old).expect("应能首次同步");
+            storage
+                .execute_sql(
+                    "UPDATE annotations SET note_md = '备注 ' || repo_id;
+                     INSERT INTO repo_ai_documents (
+                        repo_id, summary_zh, model, prompt_version, source_hash, generated_at, card_json
+                     )
+                     SELECT id, '旧摘要', 'test', 'test', 'hash', '2026-01-01',
+                            json_object('repoId', id)
+                     FROM repositories;",
+                )
+                .expect("应能为两条仓库写入备注和卡片");
+            let mut swapped = [
+                starred_for_license("1001:1", "OWNER/Two"),
+                starred_for_license("1001:2", "owner/one"),
+            ];
+            if reverse {
+                swapped.reverse();
+            }
+
+            assert_eq!(
+                storage
+                    .upsert_repositories(&swapped)
+                    .expect("互换仓库名应能整批同步"),
+                swapped
+                    .iter()
+                    .map(|repo| repo.id.clone())
+                    .collect::<Vec<_>>()
+            );
+            let rows = storage
+                .query_sql(
+                    ".mode json
+                     SELECT r.id, r.github_repository_id, r.full_name, a.note_md,
+                            json_extract(d.card_json, '$.repoId') AS card_repo
+                     FROM repositories r
+                     JOIN annotations a ON a.repo_id = r.id
+                     JOIN repo_ai_documents d ON d.repo_id = r.id
+                     ORDER BY r.id;",
+                )
+                .expect("应能读取备注和卡片关联");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&rows).unwrap(),
+                serde_json::json!([
+                    { "id": "1001:1", "github_repository_id": "1", "full_name": "OWNER/Two",
+                      "note_md": "备注 1001:1", "card_repo": "1001:1" },
+                    { "id": "1001:2", "github_repository_id": "2", "full_name": "owner/one",
+                      "note_md": "备注 1001:2", "card_repo": "1001:2" }
+                ])
+            );
+            let _ = remove_sqlite_database_files(&database_path);
+        }
+    }
+
+    #[test]
+    fn full_sync_adds_distinct_ids_when_a_previous_repository_name_is_reused() {
+        let (storage, database_path) = prepare_license_storage("reuse-repository-name");
+        storage
+            .upsert_repositories(&[starred_for_license("1001:1", "owner/reused")])
+            .expect("应能存入旧仓库");
+        storage
+            .execute_sql(
+                "UPDATE annotations SET note_md = '旧仓库的备注' WHERE repo_id = '1001:1';",
+            )
+            .expect("应能写入旧备注");
+
+        let incoming = [
+            starred_for_license("1001:2", "owner/reused"),
+            starred_for_license("1001:3", "owner/unrelated"),
+        ];
+        assert_eq!(
+            storage
+                .upsert_repositories(&incoming)
+                .expect("同名仓库与其他条目应一并同步"),
+            ["1001:2", "1001:3"]
+        );
+        assert_eq!(
+            storage.query_sql(
+                ".mode list
+                 SELECT r.id, r.github_repository_id, r.html_url, a.note_md
+                 FROM repositories r JOIN annotations a ON a.repo_id = r.id
+                 ORDER BY r.id;"
+            ).unwrap().trim_end(),
+            "1001:1|1|https://api.github.com/repositories/1|旧仓库的备注\n1001:2|2|https://github.com/owner/reused|\n1001:3|3|https://github.com/owner/unrelated|"
+        );
+
+        storage
+            .upsert_repositories(&[starred_for_license("1001:1", "owner/renamed")])
+            .expect("旧仓库再次出现时应按 ID 更新为新名称");
+        assert_eq!(
+            storage
+                .query_sql(
+                    ".mode list
+                 SELECT full_name, html_url FROM repositories WHERE id = '1001:1';"
+                )
+                .unwrap()
+                .trim(),
+            "owner/renamed|https://github.com/owner/renamed"
+        );
         let _ = remove_sqlite_database_files(&database_path);
     }
 

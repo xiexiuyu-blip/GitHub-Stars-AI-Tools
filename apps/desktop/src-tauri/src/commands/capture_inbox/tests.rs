@@ -80,6 +80,7 @@ struct MockGitHub {
     id_reads: AtomicUsize,
     renamed: AtomicBool,
     deny_star: AtomicBool,
+    fail_lookup: AtomicBool,
 }
 
 fn repository(id: &str, full_name: &str) -> github::StarredRepository {
@@ -111,6 +112,9 @@ impl StarRemote for MockGitHub {
         lookup: RepositoryLookup<'_>,
     ) -> Result<github::StarredRepository, String> {
         assert_eq!(account, "acct");
+        if self.fail_lookup.load(SeqCst) {
+            return Err("GitHub 仓库查询超时".to_owned());
+        }
         match lookup {
             RepositoryLookup::Name(name) => {
                 assert!(matches!(name, "old/name" | "fox/canonical"));
@@ -392,11 +396,6 @@ fn star_requires_current_account_and_repository_root_and_retries_remote_failure(
     assert!(import_inbox_repository(&db.path, "acct", &page, &remote, |_| Ok(())).is_err());
     assert_eq!(remote.name_reads.load(SeqCst), 0);
 
-    let invalid_token = GitHubStarRemote(Err("GitHub 账号连接超时".to_owned()));
-    assert_eq!(db.run(&item, &invalid_token).status, ImportStatus::Failed);
-    let failure = inbox_view::list_inbox(&db.path, Some("processing_failed"), None, None).unwrap();
-    assert_eq!(failure.items[0].star_import_error, "GitHub 账号连接超时");
-
     remote.deny_star.store(true, SeqCst);
     let failed = db.run(&item, &remote);
     assert_eq!(failed.status, ImportStatus::Failed);
@@ -414,6 +413,59 @@ fn star_requires_current_account_and_repository_root_and_retries_remote_failure(
     let page = inbox_view::list_inbox(&db.path, Some("imported"), None, None).unwrap();
     assert_eq!(page.counts.processing_failed, 0);
     assert!(page.items[0].star_import_error.is_empty());
+}
+
+#[test]
+fn star_authentication_errors_do_not_write_the_inbox() {
+    let db = TestDb::new();
+    let storage = AppStorage::for_test(db.path.clone());
+    let request = StarInboxRepositoryRequest {
+        account_id: "acct".to_owned(),
+        item_id: db.capture(CANONICAL_URL),
+    };
+    for error in [
+        "请先连接 GitHub 账号",
+        "Token 已失效",
+        "当前 GitHub 账号不一致",
+    ] {
+        let result = star_inbox_for_account(&storage, &request, |account| {
+            assert_eq!(account, "acct");
+            Err(error.to_owned())
+        });
+        assert_eq!(result.unwrap_err(), error);
+        let page = inbox_view::list_inbox(&db.path, Some("pending"), None, None).unwrap();
+        assert_eq!(page.counts.processing_failed, 0);
+        assert_eq!(page.items[0].id, request.item_id);
+        assert_eq!(page.items[0].status, "pending");
+        assert!(page.items[0].star_import_error.is_empty());
+        assert!(page.items[0].star_import_state.is_none());
+        assert_eq!(
+            db.query::<i64>("SELECT COUNT(*) FROM capture_star_imports"),
+            0
+        );
+    }
+}
+
+#[test]
+fn a_retry_failure_keeps_imported_and_archived_inbox_statuses() {
+    let db = TestDb::new();
+    let item = db.capture(CANONICAL_URL);
+    let remote = MockGitHub::default();
+    assert_eq!(db.run(&item, &remote).status, ImportStatus::Imported);
+    remote.fail_lookup.store(true, SeqCst);
+
+    for (status, filter) in [("ready", "imported"), ("archived", "archived")] {
+        inbox_view::set_inbox_status(&db.path, &item, status).unwrap();
+        let failed = db.run(&item, &remote);
+        assert_eq!(failed.status, ImportStatus::Failed);
+        assert_eq!(failed.error.as_deref(), Some("GitHub 仓库查询超时"));
+        let page = inbox_view::list_inbox(&db.path, Some(filter), None, None).unwrap();
+        assert_eq!(page.counts.processing_failed, 0);
+        assert_eq!(page.items[0].status, status);
+        assert_eq!(page.items[0].repository_id.as_deref(), Some(REPO_ID));
+        assert_eq!(page.items[0].star_import_error, "GitHub 仓库查询超时");
+        assert_eq!(page.items[0].star_import_state.as_deref(), Some("imported"));
+    }
 }
 
 #[test]
@@ -456,11 +508,12 @@ fn existing_star_links_inbox_row_and_retained_repo_survives_unstar() {
     );
     let page = inbox_view::list_inbox(&db.path, Some("imported"), None, None).unwrap();
     assert_eq!(page.total_count, 1);
+    assert_eq!(page.items[0].id, item);
     assert!(!page.items[0].github_starred && page.items[0].retained_locally);
     assert_eq!(page.items[0].star_import_state.as_deref(), Some("imported"));
     let detail = library_view::get_library_detail(&db.path, REPO_ID).unwrap();
     assert!(!detail.github_starred && detail.retained_locally);
-    assert_eq!(detail.capture_sources[0].id, item);
+    assert!(detail.capture_sources.is_empty());
     assert_eq!(
         inbox_view::preview_capture(&db.path, CANONICAL_URL)
             .unwrap()
@@ -486,17 +539,25 @@ fn same_name_with_another_github_id_never_reuses_its_notes() {
         .unwrap();
 
     let result = db.run(&item, &MockGitHub::default());
-    assert_eq!(result.status, ImportStatus::StarredPendingSync);
+    assert_eq!(result.status, ImportStatus::Imported);
     assert_eq!(result.github_repository_id.as_deref(), Some("42"));
-    assert!(result.repository_id.is_none());
-    assert!(result.error.unwrap().contains("不同的 GitHub ID"));
+    assert_eq!(result.repository_id.as_deref(), Some(REPO_ID));
+    assert!(result.error.is_none());
     assert_eq!(
-        db.query::<String>("SELECT github_repository_id FROM repositories"),
+        db.query::<String>("SELECT github_repository_id FROM repositories WHERE id = 'acct:9'"),
         "9"
     );
     assert_eq!(
         db.query::<String>("SELECT note_md FROM annotations WHERE repo_id = 'acct:9'"),
         "原仓库备注"
+    );
+    assert_eq!(
+        db.query::<String>("SELECT note_md FROM annotations WHERE repo_id = 'acct:42'"),
+        ""
+    );
+    assert_eq!(
+        db.query::<String>("SELECT full_name FROM repositories WHERE id = 'acct:42'"),
+        "fox/canonical"
     );
 }
 
@@ -508,15 +569,22 @@ fn older_full_sync_match_cannot_overwrite_another_identity_by_local_id() {
     storage
         .upsert_repositories(&[repository(REPO_ID, "fox/old-name")])
         .unwrap();
-    storage
-        .upsert_repositories(&[repository("acct:9", "fox/old-name")])
+    db.connection()
+        .execute(
+            "UPDATE repositories SET github_repository_id = '9' WHERE id = 'acct:42'",
+            [],
+        )
         .unwrap();
 
     let result = db.run(&item, &MockGitHub::default());
-    assert_eq!(result.status, ImportStatus::StarredPendingSync);
-    assert!(result.error.unwrap().contains("不同的 GitHub ID"));
+    assert_eq!(result.status, ImportStatus::Imported);
+    let new_repo_id = result.repository_id.unwrap();
+    assert_ne!(new_repo_id, REPO_ID);
     assert_eq!(
         db.query::<String>("SELECT full_name FROM repositories WHERE github_repository_id = '9'"),
         "fox/old-name"
     );
+    let again = db.run(&item, &MockGitHub::default());
+    assert_eq!(again.repository_id.as_deref(), Some(new_repo_id.as_str()));
+    assert_eq!(db.query::<i64>("SELECT COUNT(*) FROM repositories"), 2);
 }
