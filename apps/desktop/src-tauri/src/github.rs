@@ -2,6 +2,9 @@ use crate::auth::{github_api_get, github_api_get_optional, github_api_post, gith
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const STARRED_REPOSITORIES_API: &str = "https://api.github.com/user/starred";
@@ -10,6 +13,8 @@ const STARRED_ACCEPT: &str = "application/vnd.github.star+json";
 const README_ACCEPT: &str = "application/vnd.github+json";
 const GIST_API: &str = "https://api.github.com/gists";
 const SEARCH_REPOSITORIES_API: &str = "https://api.github.com/search/repositories";
+const REPOSITORIES_API: &str = "https://api.github.com/repos";
+const REPOSITORY_BY_ID_API: &str = "https://api.github.com/repositories";
 pub(crate) const ANNOTATION_GIST_FILE: &str = "fox-stars-lab-annotations.json";
 pub(crate) const REPOSITORY_LIBRARY_GIST_FILE: &str = "fox-stars-lab-repositories.json";
 const PAGE_SIZE: u16 = 100;
@@ -37,6 +42,40 @@ pub struct StarredRepository {
     pub license_name: Option<String>,
     /// GitHub `archived`。键不存在或 `null` 是 `None`（不知道）；`true` / `false` 原样。
     pub archived: Option<bool>,
+}
+
+impl StarredRepository {
+    pub(crate) fn github_repository_id(&self) -> Option<&str> {
+        let id = self
+            .id
+            .strip_prefix(self.account_id.as_str())?
+            .strip_prefix(':')?;
+        (id.parse::<u64>().ok()? > 0).then_some(id)
+    }
+}
+
+type StarLocks = HashMap<(PathBuf, String), Weak<Mutex<()>>>;
+static STAR_LOCKS: OnceLock<Mutex<StarLocks>> = OnceLock::new();
+
+/// 串行同一账号的 Star 写入和全量对账，避免全量扫描使用本次操作前的远端快照。
+pub(crate) fn star_reconciliation_lock(
+    database_path: &Path,
+    account_id: &str,
+) -> Result<Arc<Mutex<()>>, String> {
+    let mut locks = STAR_LOCKS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .map_err(|_| "GitHub 收藏操作暂不可用。".to_owned())?;
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    let entry = locks
+        .entry((database_path.to_path_buf(), account_id.to_owned()))
+        .or_default();
+    if let Some(lock) = entry.upgrade() {
+        return Ok(lock);
+    }
+    let lock = Arc::new(Mutex::new(()));
+    *entry = Arc::downgrade(&lock);
+    Ok(lock)
 }
 
 #[derive(Debug, Clone)]
@@ -354,13 +393,66 @@ pub fn search_repository_page(
 }
 
 pub fn star_repository(token: &str, full_name: &str) -> Result<(), String> {
+    github_api_put_empty(
+        token,
+        &repository_url(STAR_REPOSITORY_API, full_name)?,
+        README_ACCEPT,
+    )
+}
+
+pub(crate) fn repository_is_starred(token: &str, full_name: &str) -> Result<bool, String> {
+    github_api_get_optional(
+        token,
+        &repository_url(STAR_REPOSITORY_API, full_name)?,
+        README_ACCEPT,
+    )
+    .map(|response| response.is_some())
+}
+
+pub(crate) fn fetch_repository(
+    token: &str,
+    account_id: &str,
+    full_name: &str,
+) -> Result<StarredRepository, String> {
+    fetch_repository_at(
+        token,
+        account_id,
+        &repository_url(REPOSITORIES_API, full_name)?,
+    )
+}
+
+pub(crate) fn fetch_repository_by_id(
+    token: &str,
+    account_id: &str,
+    id: u64,
+) -> Result<StarredRepository, String> {
+    fetch_repository_at(token, account_id, &format!("{REPOSITORY_BY_ID_API}/{id}"))
+}
+
+fn fetch_repository_at(
+    token: &str,
+    account_id: &str,
+    url: &str,
+) -> Result<StarredRepository, String> {
+    let body = github_api_get(token, url, README_ACCEPT)?;
+    let repo: GitHubRepository =
+        serde_json::from_str(&body).map_err(|error| format!("GitHub 仓库信息解析失败：{error}"))?;
+    map_starred_repository(
+        account_id,
+        StarredRepositoryItem {
+            starred_at: current_iso_timestamp()?,
+            repo,
+        },
+    )
+}
+
+fn repository_url(base: &str, full_name: &str) -> Result<String, String> {
     let (owner, name) = split_repository_full_name(full_name)?;
-    let url = format!(
-        "{STAR_REPOSITORY_API}/{owner}/{name}",
+    Ok(format!(
+        "{base}/{owner}/{name}",
         owner = percent_encode(owner),
         name = percent_encode(name),
-    );
-    github_api_put_empty(token, &url, README_ACCEPT)
+    ))
 }
 
 fn build_repository_search_page_url(
@@ -390,10 +482,15 @@ fn split_repository_full_name(full_name: &str) -> Result<(&str, &str), String> {
     let Some((owner, name)) = normalized.split_once('/') else {
         return Err("GitHub 仓库名称必须是 owner/repo 格式".to_owned());
     };
-    if owner.trim().is_empty() || name.trim().is_empty() || name.contains('/') {
+    let owner = owner.trim();
+    let name = name.trim();
+    if [owner, name]
+        .iter()
+        .any(|part| matches!(*part, "" | "." | "..") || part.contains('/'))
+    {
         return Err("GitHub 仓库名称必须是 owner/repo 格式".to_owned());
     }
-    Ok((owner.trim(), name.trim()))
+    Ok((owner, name))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

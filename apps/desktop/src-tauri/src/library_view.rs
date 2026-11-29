@@ -300,6 +300,7 @@ pub struct LibraryCaptureSource {
     pub original_url: String,
     pub platform: String,
     pub created_at: String,
+    pub user_note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -324,6 +325,8 @@ pub struct LibraryDetail {
     pub topics: Vec<String>,
     pub forks_count: i64,
     pub readme_excerpt: Option<String>,
+    pub github_starred: bool,
+    pub retained_locally: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capture_sources: Vec<LibraryCaptureSource>,
 }
@@ -491,7 +494,7 @@ SELECT r.id, r.full_name, r.html_url, r.description, r.language, r.stars_count,
        r.starred_at, r.pushed_at, d.one_liner_zh, d.card_json, a.read_status,
        r.archived,
        r.forks_count, d.keywords_json, r.topics_json, rd.raw_markdown,
-       r.license_spdx, r.license_name, r.account_id
+       r.license_spdx, r.license_name, r.account_id, r.github_starred, r.retained_locally
 FROM repositories r
 LEFT JOIN annotations a ON a.repo_id = r.id
 LEFT JOIN repo_ai_documents d ON d.repo_id = r.id
@@ -509,6 +512,8 @@ WHERE r.id = ?1
                 row.get::<_, Option<String>>(16)?,
                 row.get::<_, Option<String>>(17)?,
                 row.get::<_, String>(18)?,
+                row.get::<_, bool>(19)?,
+                row.get::<_, bool>(20)?,
             ))
         })
         .optional()
@@ -522,6 +527,8 @@ WHERE r.id = ?1
         license_spdx,
         license_name,
         account,
+        github_starred,
+        retained_locally,
     )) = found
     else {
         return Err("找不到这个仓库".to_owned());
@@ -540,7 +547,7 @@ WHERE r.id = ?1
     }
     // 列表结构不带整张卡。详情字段从同一行再取一次。
     let card = load_card(&connection, id)?;
-    let capture_sources = library_capture_sources(&connection, &account, &item.full_name)?;
+    let capture_sources = library_capture_sources(&connection, &account, id, &item.full_name)?;
     Ok(LibraryDetail {
         item,
         what_it_is: card_string(&card, "what_it_is"),
@@ -560,6 +567,8 @@ WHERE r.id = ?1
         topics,
         forks_count,
         readme_excerpt: readme.as_deref().and_then(readme_excerpt),
+        github_starred,
+        retained_locally,
         capture_sources,
     })
 }
@@ -567,6 +576,7 @@ WHERE r.id = ?1
 fn library_capture_sources(
     connection: &Connection,
     account: &str,
+    repo_id: &str,
     full_name: &str,
 ) -> Result<Vec<LibraryCaptureSource>, String> {
     let exists: bool = connection.query_row(
@@ -584,22 +594,37 @@ fn library_capture_sources(
         escape(&format!("https://raw.githubusercontent.com/{lower_name}/"))
     );
     let mut statement = connection.prepare(
-        "SELECT DISTINCT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at
-         FROM capture_source_links l JOIN inbox_items i ON i.id = l.source_id
+        "SELECT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at, i.user_note
+         FROM inbox_items i
          LEFT JOIN capture_sources s ON s.source_id = i.id
-         WHERE i.account_id = ?1 AND (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!')
+         WHERE i.account_id = ?1 AND (
+           i.repository_id = ?2 OR EXISTS (
+             SELECT 1 FROM capture_source_links l
+             WHERE l.source_id = i.id AND (
+               l.target_url = ?3 OR l.target_url LIKE ?4 ESCAPE '!' OR l.target_url LIKE ?5 ESCAPE '!'
+               OR l.target_url IN (
+                 SELECT normalized_url FROM inbox_items
+                 WHERE account_id = ?1 AND repository_id = ?2
+               )
+             )
+           )
+         )
          ORDER BY i.created_at DESC, i.id ASC LIMIT 20"
     ).map_err(|error| format!("收集来源读取失败：{error}"))?;
     let rows = statement
-        .query_map(params![account, base, pattern, raw_pattern], |row| {
-            Ok(LibraryCaptureSource {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                original_url: row.get(2)?,
-                platform: row.get(3)?,
-                created_at: row.get(4)?,
-            })
-        })
+        .query_map(
+            params![account, repo_id, base, pattern, raw_pattern],
+            |row| {
+                Ok(LibraryCaptureSource {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    original_url: row.get(2)?,
+                    platform: row.get(3)?,
+                    created_at: row.get(4)?,
+                    user_note: row.get(5)?,
+                })
+            },
+        )
         .map_err(|error| format!("收集来源读取失败：{error}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("收集来源读取失败：{error}"))
@@ -3823,6 +3848,8 @@ mod tests {
             topics: vec!["Rust".to_owned()],
             forks_count: 0,
             readme_excerpt: None,
+            github_starred: true,
+            retained_locally: false,
             capture_sources: Vec::new(),
         };
         let detail_json = serde_json::to_value(&detail).unwrap();
@@ -3867,6 +3894,8 @@ mod tests {
                 "topics",
                 "forksCount",
                 "readmeExcerpt",
+                "githubStarred",
+                "retainedLocally",
             ])
         );
         for key in [

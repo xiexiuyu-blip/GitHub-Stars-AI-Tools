@@ -1,7 +1,7 @@
 //! 原文、候选与出处。候选确认和出处写入共用一个事务。
 use crate::capture::{
-    extract_source_links, normalized_x_post_id, source_origin_link, source_url_link, ExtractedLink,
-    MAX_SOURCE_LINKS, SOURCE_TEXT_LIMIT_BYTES,
+    extract_source_links, normalized_x_post_id, source_url_link, ExtractedLink, MAX_SOURCE_LINKS,
+    SOURCE_TEXT_LIMIT_BYTES,
 };
 use crate::inbox_view::CapturePreviewRow;
 use crate::v2_ops::{
@@ -102,7 +102,7 @@ pub fn save_source(
         .source_url
         .as_deref()
         .map(|url| {
-            source_origin_link(url).ok_or_else(|| {
+            source_url_link(url).ok_or_else(|| {
                 SaveSourceError::Invalid("原文链接无效，或不是公开网页地址".to_owned())
             })
         })
@@ -392,29 +392,46 @@ impl Source {
     }
 }
 
+pub(crate) fn can_open_source(
+    normalized_url: &str,
+    item_type: &str,
+    fetch_status: &str,
+    stored: bool,
+) -> bool {
+    stored
+        || normalized_x_post_id(normalized_url).is_some()
+        || (fetch_status == "failed" && matches!(item_type, "webpage" | "video"))
+}
+
 fn load_source(conn: &Connection, account: &str, id: &str) -> Result<Source, String> {
-    let (source, stored): (Source, bool) = conn
+    let (source, can_open) = conn
         .query_row(
             "SELECT i.title, i.original_url, i.normalized_url, COALESCE(s.platform, i.source_platform),
                     COALESCE(s.body, ''), i.page_excerpt, COALESCE(s.supplied_urls, '[]'),
-                    i.page_capture_links, s.source_id IS NOT NULL
+                    i.page_capture_links, i.item_type, i.fetch_status, s.source_id IS NOT NULL
              FROM inbox_items i LEFT JOIN capture_sources s ON s.source_id = i.id
              WHERE i.id = ?1 AND i.account_id = ?2",
             params![id, account],
-            |row| Ok((Source {
-                title: row.get(0)?,
-                original_url: row.get(1)?,
-                normalized_url: row.get(2)?,
-                platform: row.get(3)?,
-                body: row.get(4)?,
-                fetched_excerpt: row.get(5)?,
-                supplied_urls: row.get(6)?,
-                fetched_urls: row.get(7)?,
-            }, row.get(8)?)),
+            |row| {
+                let normalized_url: String = row.get(2)?;
+                let item_type: String = row.get(8)?;
+                let fetch_status: String = row.get(9)?;
+                let can_open = can_open_source(&normalized_url, &item_type, &fetch_status, row.get(10)?);
+                Ok((Source {
+                    title: row.get(0)?,
+                    original_url: row.get(1)?,
+                    normalized_url,
+                    platform: row.get(3)?,
+                    body: row.get(4)?,
+                    fetched_excerpt: row.get(5)?,
+                    supplied_urls: row.get(6)?,
+                    fetched_urls: row.get(7)?,
+                }, can_open))
+            },
         )
         .optional().map_err(read_error)?
         .ok_or_else(|| "找不到这条收集".to_owned())?;
-    if !stored && normalized_x_post_id(&source.normalized_url).is_none() {
+    if !can_open {
         return Err("这条收集没有原文".to_owned());
     }
     Ok(source)

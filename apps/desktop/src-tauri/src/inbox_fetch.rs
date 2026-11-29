@@ -3891,7 +3891,8 @@ Content-Type: text/html; charset=utf-8\r\n\
 
     #[test]
     fn fetch_command_is_registered_and_runs_in_spawn_blocking() {
-        let source = include_str!("lib.rs");
+        let source = include_str!("commands/capture_inbox.rs");
+        let root = include_str!("lib.rs");
         let permissions = include_str!("../permissions/gsat-commands.toml");
         let manifest = include_str!("../gen/schemas/acl-manifests.json");
         assert!(permissions.contains("\"fetch_inbox_pending\""));
@@ -3905,14 +3906,16 @@ Content-Type: text/html; charset=utf-8\r\n\
         assert!(body.contains("spawn_blocking"));
         assert!(body.contains("SafePageFetcher"));
         assert!(body.contains("20"));
-        let handler = source
+        let handler = root
             .find("generate_handler![")
             .expect("应有 generate_handler");
-        let handler_end = source[handler..]
+        let handler_end = root[handler..]
             .find("])")
             .map(|index| handler + index)
-            .unwrap_or(source.len());
-        assert!(source[handler..handler_end].contains("fetch_inbox_pending"));
+            .unwrap_or(root.len());
+        assert!(
+            root[handler..handler_end].contains("commands::capture_inbox::fetch_inbox_pending,")
+        );
     }
 
     #[test]

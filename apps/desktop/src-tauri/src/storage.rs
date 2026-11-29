@@ -1,7 +1,7 @@
 use crate::auth::GitHubUser;
 use crate::github::{GitHubRepositoryRecommendation, ReadmeDocument, StarredRepository};
 use crate::ranking_query::personal_ranking_order_clause;
-use rusqlite::{params, params_from_iter, types::ValueRef, Connection};
+use rusqlite::{params, params_from_iter, types::ValueRef, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -55,6 +55,9 @@ const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
             "starred_at",
             "pushed_at",
             "sync_status",
+            "github_repository_id",
+            "github_starred",
+            "retained_locally",
             "created_at",
             "updated_at",
         ],
@@ -812,99 +815,26 @@ LIMIT 1;
         }))
     }
 
-    pub fn upsert_repositories(&self, repositories: &[StarredRepository]) -> Result<(), String> {
+    pub fn upsert_repositories(
+        &self,
+        repositories: &[StarredRepository],
+    ) -> Result<Vec<String>, String> {
         if repositories.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
-
-        let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
-
-        for repository in repositories {
-            sql.push_str(&format!(
-                r#"
-INSERT INTO repositories (
-  id,
-  account_id,
-  owner,
-  name,
-  full_name,
-  description,
-  language,
-  topics_json,
-  html_url,
-  stars_count,
-  forks_count,
-  starred_at,
-  pushed_at,
-  license_spdx,
-  license_name,
-  archived,
-  sync_status,
-  updated_at
-)
-VALUES ({id}, {account_id}, {owner}, {name}, {full_name}, {description}, {language}, {topics_json}, {html_url}, {stars_count}, {forks_count}, {starred_at}, {pushed_at}, {license_spdx}, {license_name}, {archived}, 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(id) DO UPDATE SET
-  account_id = excluded.account_id,
-  owner = excluded.owner,
-  name = excluded.name,
-  full_name = excluded.full_name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  license_spdx = excluded.license_spdx,
-  license_name = excluded.license_name,
-  archived = COALESCE(excluded.archived, repositories.archived),
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-ON CONFLICT(account_id, full_name) DO UPDATE SET
-  owner = excluded.owner,
-  name = excluded.name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  license_spdx = excluded.license_spdx,
-  license_name = excluded.license_name,
-  archived = COALESCE(excluded.archived, repositories.archived),
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-INSERT OR IGNORE INTO annotations (repo_id, account_id)
-SELECT id, account_id
-FROM repositories
-WHERE account_id = {account_id}
-  AND full_name = {full_name};
-"#,
-                id = sql_text(&repository.id),
-                account_id = sql_text(&repository.account_id),
-                owner = sql_text(&repository.owner),
-                name = sql_text(&repository.name),
-                full_name = sql_text(&repository.full_name),
-                description = sql_optional_text(repository.description.as_deref()),
-                language = sql_optional_text(repository.language.as_deref()),
-                topics_json = sql_text(&repository.topics_json),
-                html_url = sql_text(&repository.html_url),
-                stars_count = repository.stars_count,
-                forks_count = repository.forks_count,
-                starred_at = sql_text(&repository.starred_at),
-                pushed_at = sql_optional_text(repository.pushed_at.as_deref()),
-                license_spdx = sql_optional_text(repository.license_spdx.as_deref()),
-                license_name = sql_optional_text(repository.license_name.as_deref()),
-                archived = sql_optional_bool(repository.archived),
-            ));
-        }
-
-        sql.push_str("COMMIT;\n");
-        self.execute_sql(&sql)
+        let mut connection = crate::v2_ops::open_db(self.database_path())?;
+        let tx = connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|error| format!("收藏仓库写入失败：{error}"))?;
+        let ids = repositories
+            .iter()
+            .map(|repository| {
+                upsert_starred_repository(&tx, repository, StarUpsert::FullSync).map(|(id, _)| id)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        tx.commit()
+            .map_err(|error| format!("收藏仓库保存失败：{error}"))?;
+        Ok(ids)
     }
 
     pub fn list_active_repositories(
@@ -2695,9 +2625,11 @@ INSERT INTO repositories (
   starred_at,
   pushed_at,
   sync_status,
+  github_starred,
+  retained_locally,
   updated_at
 )
-VALUES ({repository_id}, {account_id}, {owner}, {name}, {full_name}, {description}, {language}, {topics_json}, {html_url}, {stars_count}, {forks_count}, {starred_at}, {pushed_at}, 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+VALUES ({repository_id}, {account_id}, {owner}, {name}, {full_name}, {description}, {language}, {topics_json}, {html_url}, {stars_count}, {forks_count}, {starred_at}, {pushed_at}, 'active', 0, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ON CONFLICT(account_id, full_name) DO UPDATE SET
   owner = excluded.owner,
   name = excluded.name,
@@ -2710,6 +2642,7 @@ ON CONFLICT(account_id, full_name) DO UPDATE SET
   starred_at = excluded.starred_at,
   pushed_at = excluded.pushed_at,
   sync_status = 'active',
+  retained_locally = 1,
   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
 
 INSERT INTO annotations (repo_id, account_id, note_md, read_status, updated_at)
@@ -2768,11 +2701,10 @@ WHERE t.account_id = {account_id}
     }
 
     fn list_repository_ids(&self, account_id: &str) -> Result<HashSet<String>, String> {
-        let states = self.list_repository_sync_states(account_id)?;
-
-        Ok(states
+        Ok(self
+            .list_active_repositories(Some(account_id))?
             .into_iter()
-            .filter_map(|(id, status)| (status == "active").then_some(id))
+            .map(|repository| repository.id)
             .collect())
     }
 
@@ -2829,7 +2761,7 @@ SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
         let sql = format!(
             r#"
 .mode json
-SELECT id, sync_status
+SELECT id, CASE WHEN github_starred = 1 THEN sync_status ELSE 'removed' END AS sync_status
 FROM repositories
 WHERE account_id = {account_id};
 "#,
@@ -2844,6 +2776,16 @@ WHERE account_id = {account_id};
             .into_iter()
             .map(|row| (row.id, row.sync_status))
             .collect())
+    }
+
+    pub fn count_starred_repositories_for_account(
+        &self,
+        account_id: &str,
+    ) -> Result<usize, String> {
+        self.count_active_repositories(&format!(
+            "r.sync_status = 'active' AND r.github_starred = 1 AND r.account_id = {}",
+            sql_text(account_id)
+        ))
     }
 
     pub fn count_active_repositories_for_account(&self, account_id: &str) -> Result<usize, String> {
@@ -2870,10 +2812,12 @@ WHERE account_id = {account_id};
         let sql = format!(
             r#"
 UPDATE repositories
-SET sync_status = 'removed',
+SET github_starred = 0,
+    sync_status = CASE WHEN retained_locally = 1 THEN 'active' ELSE 'removed' END,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE account_id = {account_id}
   AND sync_status = 'active'
+  AND github_starred = 1
   AND id IN ({repository_id_list});
 "#,
             account_id = sql_text(account_id),
@@ -4014,6 +3958,108 @@ ORDER BY e.repo_id;
             Err(_) => Ok(false),
         }
     }
+}
+
+pub(crate) enum StarUpsert {
+    FullSync,
+    Inbox { already_starred: bool },
+}
+
+/// 在调用方的事务内写入同一个 GitHub 仓库。已导入的旧记录继续使用原来的本机 ID。
+pub(crate) fn upsert_starred_repository(
+    connection: &Connection,
+    repository: &StarredRepository,
+    source: StarUpsert,
+) -> Result<(String, bool), String> {
+    let github_id = repository.github_repository_id();
+    let existing = connection
+        .query_row(
+            "SELECT id, github_repository_id, retained_locally FROM repositories
+             WHERE account_id = ?1 AND (
+               github_repository_id = ?2 OR id = ?3
+               OR full_name = ?4 COLLATE NOCASE
+             )
+             ORDER BY (github_repository_id = ?2) DESC, (id = ?3) DESC,
+                      (full_name = ?4) DESC, id LIMIT 1",
+            params![
+                repository.account_id,
+                github_id,
+                repository.id,
+                repository.full_name
+            ],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| format!("仓库身份读取失败：{error}"))?;
+    if let Some((_, Some(previous), retained)) = &existing {
+        if (*retained || matches!(source, StarUpsert::Inbox { .. }))
+            && github_id.is_some_and(|id| id != previous)
+        {
+            return Err("同名的本机仓库有不同的 GitHub ID。原记录与备注已保留。".to_owned());
+        }
+    }
+    let preserve_starred_at = matches!(
+        source,
+        StarUpsert::Inbox {
+            already_starred: true
+        }
+    );
+    let id = existing
+        .as_ref()
+        .map_or(repository.id.as_str(), |(id, _, _)| id);
+    let stars_count = i64::try_from(repository.stars_count)
+        .map_err(|_| "GitHub 返回的仓库 Star 数超出范围。".to_owned())?;
+    let forks_count = i64::try_from(repository.forks_count)
+        .map_err(|_| "GitHub 返回的仓库 Fork 数超出范围。".to_owned())?;
+    let written = connection
+        .execute(
+            "INSERT INTO repositories (
+               id, account_id, owner, name, full_name, description, language, topics_json,
+               html_url, stars_count, forks_count, starred_at, pushed_at, license_spdx, license_name,
+               archived, sync_status, github_repository_id, github_starred, updated_at
+             ) VALUES (
+               ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+               'active', ?17, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             )
+             ON CONFLICT(id) DO UPDATE SET
+               owner = excluded.owner, name = excluded.name, full_name = excluded.full_name,
+               description = excluded.description, language = excluded.language,
+               topics_json = excluded.topics_json, html_url = excluded.html_url,
+               stars_count = excluded.stars_count, forks_count = excluded.forks_count,
+               starred_at = CASE WHEN ?18 AND repositories.github_starred = 1
+                                 THEN repositories.starred_at ELSE excluded.starred_at END,
+               pushed_at = excluded.pushed_at,
+               license_spdx = excluded.license_spdx, license_name = excluded.license_name,
+               archived = COALESCE(excluded.archived, repositories.archived),
+               sync_status = 'active', github_starred = 1,
+               github_repository_id = COALESCE(excluded.github_repository_id, repositories.github_repository_id),
+               updated_at = excluded.updated_at
+             WHERE repositories.account_id = excluded.account_id",
+            params![
+                id, repository.account_id, repository.owner, repository.name, repository.full_name,
+                repository.description, repository.language, repository.topics_json,
+                repository.html_url, stars_count, forks_count, repository.starred_at,
+                repository.pushed_at, repository.license_spdx, repository.license_name,
+                repository.archived, github_id, preserve_starred_at,
+            ],
+        )
+        .map_err(|error| format!("收藏仓库写入失败：{error}"))?;
+    if written != 1 {
+        return Err("仓库记录与当前 GitHub 账号不一致。".to_owned());
+    }
+    connection
+        .execute(
+            "INSERT OR IGNORE INTO annotations (repo_id, account_id) VALUES (?1, ?2)",
+            params![id, repository.account_id],
+        )
+        .map_err(|error| format!("仓库备注初始化失败：{error}"))?;
+    Ok((id.to_owned(), existing.is_none()))
 }
 
 fn sqlite_database_uses_current_schema(connection: &Connection) -> Result<bool, String> {
@@ -5223,15 +5269,6 @@ fn sql_text(value: &str) -> String {
 
 fn sql_optional_text(value: Option<&str>) -> String {
     value.map(sql_text).unwrap_or_else(|| "NULL".to_owned())
-}
-
-/// `Some(true)` → 1，`Some(false)` → 0，`None` → NULL。不拼 true / false 字面量。
-fn sql_optional_bool(value: Option<bool>) -> String {
-    match value {
-        Some(true) => "1".to_owned(),
-        Some(false) => "0".to_owned(),
-        None => "NULL".to_owned(),
-    }
 }
 
 #[cfg(test)]
