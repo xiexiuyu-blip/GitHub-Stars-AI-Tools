@@ -31,6 +31,7 @@
 | [rebuild/切库清单.md](rebuild/切库清单.md) | 正式版 **D2 原地升级 SOP**（备份 → 迁移演练 → 构建 → 替换 → 只读核验 → 回滚）及历史升级实录 |
 | [rebuild/文案审读.md](rebuild/文案审读.md) | 全应用统一中文用词表与多轮界面文案审读台账 |
 | [rebuild/微信联动接入.md](rebuild/微信联动接入.md) | 外部工具通过本地 API `POST /v1/capture` 向收集箱投递链接的接口说明 |
+| [从收集到使用的开发计划](plans/capture-to-use.md) | X 候选、收集箱直接 Star、稍后读回顾、教程关联及复验场景 |
 
 ---
 
