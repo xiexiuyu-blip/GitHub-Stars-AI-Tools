@@ -23,4 +23,4 @@ node --test tools/mcp/fox-stars-lab-mcp-server.test.mjs
 
 在 Chromium 浏览器的扩展管理页加载 `tools/web-clipper`。打开网页并选择一段文字，点击扩展后核对预览中的链接、标题和选段。点击「复制链接和摘录」，再粘贴到 Fox Stars Lab 的「收集」页预览并确认。可再试一次无选段的网页，验证仍能复制链接。 [扩展源码](../../../tools/web-clipper/)
 
-当前交付由用户通过剪贴板确认内容。后续自动投递方案需使用独立的收件权限并保留本机接口的来源校验。收件后的 Star、出处和稍后读按产品流程继续处理。 [收件开发计划](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/blob/c44598fe082e8a9a143a2b037ab2fec8e405785c/docs/plans/capture-to-use.md)
+当前交付由用户通过剪贴板确认内容。后续自动投递方案需使用独立的收件权限并保留本机接口的来源校验。收件后的 Star、出处和稍后读按产品流程继续处理。 [收件开发计划](../../plans/capture-to-use.md)

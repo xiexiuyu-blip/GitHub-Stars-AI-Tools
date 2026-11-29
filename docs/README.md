@@ -34,6 +34,7 @@
 | [rebuild/微信联动接入.md](rebuild/微信联动接入.md) | 外部工具通过本地 API `POST /v1/capture` 向收集箱投递链接的接口说明 |
 | [Gemini 审核交付与本地验收](reviews/gemini/README.md) | 复核后修复、外部接入原型、语义评测候选、审查事项和验收命令 |
 | [从收集到使用的开发计划](plans/capture-to-use.md) | X 候选、收集箱直接 Star、稍后读回顾、教程关联及复验场景 |
+| [v2.2–v2.3 分工推进清单](plans/v2.2-execution-split.md) | Codex 后端任务卡与主控前端/审查分工、批次排期及剩余安全项追踪 |
 
 ---
 
