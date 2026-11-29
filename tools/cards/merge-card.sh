@@ -4,11 +4,16 @@
 # 用法：tools/cards/merge-card.sh <卡号-短名> "<一句话说明>"
 set -euo pipefail
 
+HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=./_paths.sh
+source "$HERE/_paths.sh"
+
 ID="${1:?用法: merge-card.sh <卡号-短名> \"<一句话说明>\"}"
 MSG="${2:?请给一句话说明}"
-WT_ROOT="/Users/fox/WorkSpace/_infra/fox-stars-lab-wt"
+WT_ROOT="$FSL_WT_ROOT"
 WT="$WT_ROOT/$ID"
-INT="$WT_ROOT/_integration"
+INT="$FSL_INTEGRATION_DIR"
+mkdir -p "$FSL_TMP_DIR"
 
 cd "$WT"
 git diff --quiet HEAD || { echo "卡工作区有未提交的改动，先提交" >&2; exit 1; }
@@ -20,7 +25,7 @@ if ! git merge fox-integration -m "合并集成线进卡 $ID"; then
     # 唯一的冲突是生成文件：取集成线的版本，再让 cargo 按合并后的权限清单重新生成
     echo "只有生成文件 acl-manifests.json 冲突：按合并后的权限清单重新生成"
     git checkout --theirs "$ACL"
-    tools/cards/run.sh rust-check >/dev/null 2>&1 || { echo "重新生成时编译失败" >&2; exit 1; }
+    bash "$WT/tools/cards/run.sh" rust-check >/dev/null 2>&1 || { echo "重新生成时编译失败" >&2; exit 1; }
     git add "$ACL"
     git commit -q -m "合并集成线进卡 ${ID}：acl-manifests.json 冲突按合并后的权限清单重新生成"
   else
@@ -29,15 +34,15 @@ if ! git merge fox-integration -m "合并集成线进卡 $ID"; then
   fi
 fi
 echo "== 2/4 Rust：格式、编译、测试（按 run.sh 排除钥匙串用例）"
-tools/cards/run.sh rust-fmt
-tools/cards/run.sh rust-check
-tools/cards/run.sh rust-test 2>&1 | tee /tmp/fsl-merge-$ID.log
-grep -q "^test result: ok" /tmp/fsl-merge-$ID.log || { echo "Rust 测试没有全过，不合并" >&2; exit 1; }
-! grep -q "FAILED" /tmp/fsl-merge-$ID.log || { echo "有失败的测试，不合并" >&2; exit 1; }
+bash "$WT/tools/cards/run.sh" rust-fmt
+bash "$WT/tools/cards/run.sh" rust-check
+bash "$WT/tools/cards/run.sh" rust-test 2>&1 | tee "$FSL_TMP_DIR/fsl-merge-$ID.log"
+grep -q "^test result: ok" "$FSL_TMP_DIR/fsl-merge-$ID.log" || { echo "Rust 测试没有全过，不合并" >&2; exit 1; }
+! grep -q "FAILED" "$FSL_TMP_DIR/fsl-merge-$ID.log" || { echo "有失败的测试，不合并" >&2; exit 1; }
 echo "== 3/4 前端：类型检查与测试"
-tools/cards/run.sh web-build 2>&1 | tee /tmp/fsl-merge-$ID-build.log
-tools/cards/run.sh web-test 2>&1 | tee /tmp/fsl-merge-$ID-web.log
-! grep -qE "failed|FAIL" /tmp/fsl-merge-$ID-web.log || { echo "前端测试有失败，不合并" >&2; exit 1; }
+bash "$WT/tools/cards/run.sh" web-build 2>&1 | tee "$FSL_TMP_DIR/fsl-merge-$ID-build.log"
+bash "$WT/tools/cards/run.sh" web-test 2>&1 | tee "$FSL_TMP_DIR/fsl-merge-$ID-web.log"
+! grep -qE "failed|FAIL" "$FSL_TMP_DIR/fsl-merge-$ID-web.log" || { echo "前端测试有失败，不合并" >&2; exit 1; }
 echo "== 4/4 合并进集成线"
 cd "$INT"
 git diff --quiet HEAD || { echo "集成区有未提交的改动" >&2; exit 1; }

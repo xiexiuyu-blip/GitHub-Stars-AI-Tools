@@ -2,7 +2,7 @@
 # 把一张任务卡交给 Codex（Grok 额度用完后的开发者），在隔离工作区里无人值守开发。只有总控（Claude）运行。
 # 用法：tools/cards/dispatch-codex.sh <卡号-短名> [交接 / 续作文件]
 # 可选环境变量：CODEX_MODEL（默认 gpt-6.1-sol；难题 gpt-6-astra，纯文案杂活 gpt-6-luna）、CODEX_EFFORT（默认 xhigh）
-# 日志：/Users/fox/WorkSpace/_infra/fox-stars-lab-wt/_logs/<卡号>-<时间>.{prompt.md,jsonl,last.md}
+# 日志：$FSL_WT_ROOT/_logs/<卡号>-<时间>.{prompt.md,jsonl,last.md}
 #
 # 安全模型（Codex 自带的权限配置，见 codex-fs-profile.txt）：
 #   - 全盘可读，但正式库 / 开发库 / 钥匙串 / ssh / aws / gnupg / gh / Codex 自己的令牌，读写都被禁（报 Operation not permitted）；
@@ -13,14 +13,17 @@
 # 审核时仍要查日志：grep -c "com.foxwork" <卡>.jsonl，看它有没有碰过正式 / 开发数据目录（被禁的会报 Operation not permitted）。
 set -euo pipefail
 
+HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=./_paths.sh
+source "$HERE/_paths.sh"
+
 ID="${1:?用法: dispatch-codex.sh <卡号-短名> [交接 / 续作文件]}"
 HANDOFF="${2:-}"
-WT_ROOT="/Users/fox/WorkSpace/_infra/fox-stars-lab-wt"
+WT_ROOT="$FSL_WT_ROOT"
 WT="$WT_ROOT/$ID"
 LOGDIR="$WT_ROOT/_logs"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CARD="$WT/docs/rebuild/任务卡/$ID.md"
-CODEX="/opt/homebrew/bin/codex"
+CODEX="${CODEX_BIN:-$(command -v codex || echo /opt/homebrew/bin/codex)}"
 MODEL="${CODEX_MODEL:-gpt-6.1-sol}"
 EFFORT="${CODEX_EFFORT:-xhigh}"
 
@@ -64,14 +67,41 @@ $HANDOFF_LINE
 最后一条消息只写：一句话结论 + 报告在 .card-report.md。
 EOT
 
-RUN_TMP="$(mktemp -d "/private/tmp/fsl-codex-$ID.XXXXXX")"
+mkdir -p "$FSL_TMP_DIR"
+RUN_TMP="$(mktemp -d "$FSL_TMP_DIR/fsl-codex-$ID.XXXXXX")"
 trap 'rm -rf "$RUN_TMP"' EXIT
+FS_PROFILE="$(python3 - "$HERE/codex-fs-profile.txt" "$HOME" \
+  "${XDG_DATA_HOME:-}" "${APPDATA:-}" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+profile_file, user_dir, xdg_dir, appdata_dir = sys.argv[1:]
+data_dirs = {Path(user_dir) / ".local/share", Path(user_dir) / "AppData/Roaming"}
+configured_dirs = map(Path, (xdg_dir, appdata_dir))
+data_dirs.update(directory for directory in configured_dirs if directory.is_absolute())
+denied = {
+    str(directory / app_id)
+    for directory in data_dirs
+    for app_id in ("com.foxwork.fox-stars-lab", "com.foxwork.fox-stars-lab.dev")
+}
+replacements = {
+    "__HOME__": json.dumps(user_dir, ensure_ascii=False)[1:-1],
+    "__PLATFORM_DENIALS__": "".join(
+        f',{json.dumps(path, ensure_ascii=False)}="none"' for path in sorted(denied)
+    ),
+}
+template = Path(profile_file).read_text(encoding="utf-8")
+print(re.sub(r"__HOME__|__PLATFORM_DENIALS__", lambda match: replacements[match[0]], template))
+PY
+)"
 echo "派发 $ID | 模型 $MODEL ($EFFORT) | 提示词 $PROMPT | 日志 $LOG | 临时目录 $RUN_TMP"
 set +e
 env -i HOME="$HOME" PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" LANG=en_US.UTF-8 TERM=dumb TMPDIR="$RUN_TMP" \
   "$CODEX" exec --ignore-user-config --json \
   -m "$MODEL" -c "model_reasoning_effort=\"$EFFORT\"" \
-  -c 'default_permissions="fsl"' -c "permissions.fsl.filesystem=$(cat "$HERE/codex-fs-profile.txt")" \
+  -c 'default_permissions="fsl"' -c "permissions.fsl.filesystem=$FS_PROFILE" \
   -C "$WT" -o "$LAST" - < "$PROMPT" > "$LOG" 2>&1
 CODE=$?
 set -e

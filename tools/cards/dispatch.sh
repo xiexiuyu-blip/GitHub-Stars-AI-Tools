@@ -4,7 +4,7 @@
 #   tools/cards/dispatch.sh <卡号-短名>                  首次派发
 #   tools/cards/dispatch.sh <卡号-短名> <修改意见文件>    审核退回后续作（沿用同一会话）
 # 可选环境变量：MAX_TURNS（默认 200）、GROK_MODEL（默认 grok-4.7）、GROK_EFFORT（默认 high）
-# 日志：/Users/fox/WorkSpace/_infra/fox-stars-lab-wt/_logs/
+# 日志：$FSL_WT_ROOT/_logs/
 #
 # 安全模型（三层，缺一不可）：
 #   1. 内核沙盒 fsl-dev（.grok/sandbox.toml）：只能写工作区；正式库、开发库、钥匙串、各类凭据读写都被禁。
@@ -14,12 +14,16 @@
 # 改动范围（任务卡「允许改动」）由总控事后用 tools/cards/check-scope.sh 核对，越界的改动会被还原。
 set -euo pipefail
 
+HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=./_paths.sh
+source "$HERE/_paths.sh"
+
 ID="${1:?用法: dispatch.sh <卡号-短名> [修改意见文件]}"
 FEEDBACK_SRC="${2:-}"
-WT_ROOT="/Users/fox/WorkSpace/_infra/fox-stars-lab-wt"
+WT_ROOT="$FSL_WT_ROOT"
 WT="$WT_ROOT/$ID"
 LOGDIR="$WT_ROOT/_logs"
-GROK="$HOME/.grok/bin/grok"
+GROK="${GROK_BIN:-$HOME/.grok/bin/grok}"
 CARD="$WT/docs/rebuild/任务卡/$ID.md"
 
 [ -d "$WT" ] || { echo "没有工作区 $WT，先运行 tools/cards/new-card.sh $ID" >&2; exit 1; }
@@ -67,8 +71,10 @@ ARGS=(
   --output-format streaming-json
   --rules "$(cat "$WT/AGENTS.md")"
   # 数据与凭据（内核沙盒之外再加一层规则）
-  --deny 'Read(/Users/fox/Library/Application Support/com.foxwork.**)'
-  --deny 'Edit(/Users/fox/Library/Application Support/com.foxwork.**)'
+  --deny "Read($HOME/Library/Application Support/com.foxwork.**)"
+  --deny "Edit($HOME/Library/Application Support/com.foxwork.**)"
+  --deny "Read(${XDG_DATA_HOME:-$HOME/.local/share}/com.foxwork.**)"
+  --deny "Edit(${XDG_DATA_HOME:-$HOME/.local/share}/com.foxwork.**)"
   # git：只读命令放行，写命令一律拦截（提交与合并由总控做）
   --deny 'Bash(git add *)'
   --deny 'Bash(git commit *)'

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # AI 开发者唯一的构建/测试入口：固定命令、固定参数，不联网安装任何东西。
 # 用法：tools/cards/run.sh <web-build|web-test [过滤词]|rust-fmt|rust-fmt-fix|rust-check|rust-test [过滤词]|script-test|ui-test>
+unset BASH_ENV ENV CDPATH
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"

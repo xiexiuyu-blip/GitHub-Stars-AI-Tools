@@ -7,10 +7,14 @@
 #   fox-integration = 总控的集成线。每张卡审核通过后先合并到这里（在 ../fox-stars-lab-wt/_integration 里做）。
 set -euo pipefail
 
+HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=./_paths.sh
+source "$HERE/_paths.sh"
+
 ID="${1:?用法: new-card.sh <卡号-短名> [基线分支]}"
 BASE="${2:-fox-integration}"
-REPO="/Users/fox/WorkSpace/_infra/fox-stars-lab"
-WT_ROOT="/Users/fox/WorkSpace/_infra/fox-stars-lab-wt"
+REPO="$FSL_REPO_DIR"
+WT_ROOT="$FSL_WT_ROOT"
 WT="$WT_ROOT/$ID"
 BRANCH="card/$ID"
 
@@ -21,6 +25,6 @@ git cat-file -e "$BASE:docs/rebuild/任务卡/$ID.md" 2>/dev/null || { echo "基
 
 mkdir -p "$WT_ROOT/_logs"
 git worktree add -b "$BRANCH" "$WT" "$BASE"
-"$REPO/tools/cards/warm.sh" "$WT"
+bash "$REPO/tools/cards/warm.sh" "$WT"
 
 echo "工作区就绪：$WT（分支 $BRANCH，基于 $BASE 的 $(git rev-parse --short "$BASE")）"
