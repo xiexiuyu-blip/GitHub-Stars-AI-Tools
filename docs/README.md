@@ -33,6 +33,7 @@
 | [rebuild/文案审读.md](rebuild/文案审读.md) | 全应用统一中文用词表与多轮界面文案审读台账 |
 | [rebuild/微信联动接入.md](rebuild/微信联动接入.md) | 外部工具通过本地 API `POST /v1/capture` 向收集箱投递链接的接口说明 |
 | [Gemini 审核交付与本地验收](reviews/gemini/README.md) | 复核后修复、外部接入原型、语义评测候选、审查事项和验收命令 |
+| [从收集到使用的开发计划](plans/capture-to-use.md) | X 候选、收集箱直接 Star、稍后读回顾、教程关联及复验场景 |
 
 ---
 
