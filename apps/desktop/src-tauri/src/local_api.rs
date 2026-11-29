@@ -41,6 +41,8 @@ struct Runtime {
 }
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
+static CONTROL_LOCK: Mutex<()> = Mutex::new(());
+pub const SEARCH_SCOPE: &str = "search:read";
 
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,6 +124,9 @@ pub fn token(database_path: &Path) -> Option<String> {
 }
 
 pub fn rotate_token(database_path: &Path) -> Result<String, String> {
+    let _guard = CONTROL_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut control = read_control(database_path);
     let fresh = generate_token()?;
     control["token"] = json!(fresh);
@@ -138,16 +143,68 @@ pub fn capture_token(database_path: &Path) -> Option<String> {
 }
 
 pub fn ensure_capture_token(database_path: &Path) -> Result<String, String> {
-    if let Some(existing) = capture_token(database_path) {
-        return Ok(existing);
+    let _guard = CONTROL_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut control = read_control(database_path);
+    if let Some(existing) = control
+        .get("captureToken")
+        .and_then(Value::as_str)
+        .filter(|value| value.len() >= 32)
+    {
+        return Ok(existing.to_owned());
     }
-    rotate_capture_token(database_path)
+    let fresh = generate_token()?;
+    control["captureToken"] = json!(fresh);
+    write_control(database_path, &control)?;
+    Ok(fresh)
 }
 
 pub fn rotate_capture_token(database_path: &Path) -> Result<String, String> {
+    let _guard = CONTROL_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut control = read_control(database_path);
     let fresh = generate_token()?;
     control["captureToken"] = json!(fresh);
+    write_control(database_path, &control)?;
+    Ok(fresh)
+}
+
+/// 检索专用只读令牌（仅允许 `GET /v1/search`，供只读 MCP 桥接器使用）。
+pub fn search_token(database_path: &Path) -> Option<String> {
+    read_control(database_path)
+        .get("searchToken")
+        .and_then(Value::as_str)
+        .filter(|value| value.len() >= 32)
+        .map(str::to_owned)
+}
+
+pub fn ensure_search_token(database_path: &Path) -> Result<String, String> {
+    let _guard = CONTROL_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut control = read_control(database_path);
+    if let Some(existing) = control
+        .get("searchToken")
+        .and_then(Value::as_str)
+        .filter(|value| value.len() >= 32)
+    {
+        return Ok(existing.to_owned());
+    }
+    let fresh = generate_token()?;
+    control["searchToken"] = json!(fresh);
+    write_control(database_path, &control)?;
+    Ok(fresh)
+}
+
+pub fn rotate_search_token(database_path: &Path) -> Result<String, String> {
+    let _guard = CONTROL_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut control = read_control(database_path);
+    let fresh = generate_token()?;
+    control["searchToken"] = json!(fresh);
     write_control(database_path, &control)?;
     Ok(fresh)
 }
@@ -180,14 +237,23 @@ pub fn status(database_path: &Path) -> LocalApiStatus {
 }
 
 pub fn set_enabled(database_path: &Path, enabled: bool) -> Result<LocalApiStatus, String> {
-    let mut control = read_control(database_path);
-    control["enabled"] = json!(enabled);
-    control["host"] = json!(HOST);
-    control["port"] = json!(PORT);
-    if enabled && token(database_path).is_none() {
-        control["token"] = json!(generate_token()?);
+    {
+        let _guard = CONTROL_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut control = read_control(database_path);
+        control["enabled"] = json!(enabled);
+        control["host"] = json!(HOST);
+        control["port"] = json!(PORT);
+        let has_token = control
+            .get("token")
+            .and_then(Value::as_str)
+            .is_some_and(|value| value.len() >= 32);
+        if enabled && !has_token {
+            control["token"] = json!(generate_token()?);
+        }
+        write_control(database_path, &control)?;
     }
-    write_control(database_path, &control)?;
     if enabled {
         start(database_path.to_path_buf())?;
     } else {
@@ -343,17 +409,30 @@ fn read_request(stream: &mut impl Read) -> Result<Vec<u8>, (u16, &'static str)> 
     let (header_end, content_length) = loop {
         if let Some(end) = find_subslice(&buffer, b"\r\n\r\n") {
             let head = String::from_utf8_lossy(&buffer[..end]).into_owned();
-            let length = head
-                .lines()
-                .find_map(|line| {
-                    let (key, value) = line.split_once(':')?;
-                    key.trim()
-                        .eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().ok())
-                        .flatten()
-                })
-                .unwrap_or(0);
-            break (end + 4, length);
+            let mut declared_length: Option<usize> = None;
+            for line in head.lines().skip(1) {
+                let Some((key, value)) = line.split_once(':') else {
+                    continue;
+                };
+                let key = key.trim();
+                if key.eq_ignore_ascii_case("transfer-encoding") {
+                    return Err((400, "本地 API 不支持 Transfer-Encoding"));
+                }
+                if key.eq_ignore_ascii_case("content-length") {
+                    let parsed = value
+                        .trim()
+                        .parse::<usize>()
+                        .map_err(|_| (400, "Content-Length 格式无效"))?;
+                    if let Some(previous) = declared_length {
+                        if previous != parsed {
+                            return Err((400, "存在冲突的 Content-Length 请求头"));
+                        }
+                    } else {
+                        declared_length = Some(parsed);
+                    }
+                }
+            }
+            break (end + 4, declared_length.unwrap_or(0));
         }
         if buffer.len() > MAX_HEADER_BYTES {
             return Err((431, "请求头过大"));
@@ -458,7 +537,13 @@ pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
     if request.method == "GET" && path == "/v1/health" {
         return (
             200,
-            json!({ "ok": true, "host": HOST, "port": PORT }).to_string(),
+            json!({
+                "ok": true,
+                "host": HOST,
+                "port": PORT,
+                "searchScope": SEARCH_SCOPE,
+            })
+            .to_string(),
         );
     }
     let presented = request
@@ -467,34 +552,40 @@ pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
         .unwrap_or("");
     let full_token = token(database_path);
     let capture_only = capture_token(database_path);
+    let search_only = search_token(database_path);
     let full_ok = full_token
         .as_deref()
         .is_some_and(|expected| token_matches(presented, expected));
-    // 没有 captureToken 时 capture_only 是 None，空 Bearer 不会被当成收集专用令牌。
+    // 没有 captureToken / searchToken 时对应 Option 是 None，空 Bearer 不会被当成专用令牌。
     let capture_ok = capture_only
         .as_deref()
         .is_some_and(|expected| token_matches(presented, expected));
+    let search_ok = search_only
+        .as_deref()
+        .is_some_and(|expected| token_matches(presented, expected));
     if request.method == "POST" && path == "/v1/capture" {
+        if search_ok && !full_ok && !capture_ok {
+            return (403, error_body("检索专用令牌只能用于 GET /v1/search"));
+        }
         if !full_ok && !capture_ok {
             return (401, error_body("缺少或错误的令牌"));
         }
         return handle_capture(database_path, &request);
     }
-    // 收集专用令牌碰到别的接口：明确 403，不要落到后面的 401。
-    if capture_ok && !full_ok {
-        return (403, error_body("收集专用令牌只能用于 /v1/capture"));
-    }
-    if full_token.is_none() {
-        return (
-            503,
-            error_body("令牌还没生成，请在「自动整理与备份」里重新开启本地接口"),
-        );
-    }
-    if !full_ok {
-        return (401, error_body("缺少或错误的令牌"));
-    }
-    match (request.method.as_str(), path) {
-        ("GET", "/v1/search") => match v2_ops::list_workspace(
+    if request.method == "GET" && path == "/v1/search" {
+        if capture_ok && !full_ok && !search_ok {
+            return (403, error_body("收集专用令牌只能用于 /v1/capture"));
+        }
+        if !full_ok && !search_ok {
+            if full_token.is_none() && search_only.is_none() {
+                return (
+                    503,
+                    error_body("令牌还没生成，请在「自动整理与备份」里重新开启本地接口"),
+                );
+            }
+            return (401, error_body("缺少或错误的令牌"));
+        }
+        return match v2_ops::list_workspace(
             database_path,
             &query_value(&request.target, "q"),
             "",
@@ -507,7 +598,25 @@ pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
                 serde_json::to_string(&page).unwrap_or_else(|_| error_body("结果序列化失败")),
             ),
             Err(error) => (500, error_body(&error)),
-        },
+        };
+    }
+    // 专用令牌碰到非授权接口：明确 403，不要落到后面的 401。
+    if capture_ok && !full_ok {
+        return (403, error_body("收集专用令牌只能用于 /v1/capture"));
+    }
+    if search_ok && !full_ok {
+        return (403, error_body("检索专用令牌只能用于 GET /v1/search"));
+    }
+    if full_token.is_none() {
+        return (
+            503,
+            error_body("令牌还没生成，请在「自动整理与备份」里重新开启本地接口"),
+        );
+    }
+    if !full_ok {
+        return (401, error_body("缺少或错误的令牌"));
+    }
+    match (request.method.as_str(), path) {
         ("POST", "/v1/usage") => {
             let is_json = request
                 .header("content-type")
@@ -1956,5 +2065,69 @@ mod tests {
         // macOS 默认每个进程只有 256 个文件描述符；监听线程和数据库、curl 都要用
         assert!(MAX_CONNECTIONS <= 32);
         assert!(REQUEST_DEADLINE <= Duration::from_secs(10));
+    }
+
+    #[test]
+    fn health_declares_search_scope_for_readonly_mcp() {
+        let dir = std::env::temp_dir().join(format!(
+            "fsl-local-api-health-scope-{}",
+            generate_token().expect("token")
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let db = dir.join("test.sqlite3");
+        write_control(
+            &db,
+            &json!({ "enabled": true, "token": generate_token().unwrap() }),
+        )
+        .expect("write control");
+        let raw = format!("GET /v1/health HTTP/1.1\r\nHost: {HOST}:{PORT}\r\n\r\n");
+        let (status, body) = route(&db, raw.as_bytes());
+        assert_eq!(status, 200);
+        let parsed: Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["searchScope"], SEARCH_SCOPE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_token_is_scoped_to_readonly_search_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "fsl-local-api-search-scope-{}",
+            generate_token().expect("token")
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let db = dir.join("test.sqlite3");
+        write_control(
+            &db,
+            &json!({ "enabled": true, "token": generate_token().unwrap() }),
+        )
+        .expect("write control");
+        let search_tok = ensure_search_token(&db).expect("search token");
+        let capture_req = format!(
+            "POST /v1/capture HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nAuthorization: Bearer {search_tok}\r\nContent-Type: application/json\r\n\r\n{{}}"
+        );
+        let (cap_status, _) = route(&db, capture_req.as_bytes());
+        assert_eq!(cap_status, 403);
+        let usage_req = format!(
+            "POST /v1/usage HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nAuthorization: Bearer {search_tok}\r\nContent-Type: application/json\r\n\r\n{{}}"
+        );
+        let (usage_status, _) = route(&db, usage_req.as_bytes());
+        assert_eq!(usage_status, 403);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_request_rejects_transfer_encoding_and_conflicting_content_length() {
+        let mut te = std::io::Cursor::new(
+            b"POST /v1/capture HTTP/1.1\r\nHost: 127.0.0.1:39217\r\nTransfer-Encoding: chunked\r\n\r\n"
+                .to_vec(),
+        );
+        assert_eq!(read_request(&mut te).unwrap_err().0, 400);
+
+        let mut dup = std::io::Cursor::new(
+            b"POST /v1/capture HTTP/1.1\r\nHost: 127.0.0.1:39217\r\nContent-Length: 2\r\nContent-Length: 4\r\n\r\n{}"
+                .to_vec(),
+        );
+        assert_eq!(read_request(&mut dup).unwrap_err().0, 400);
     }
 }

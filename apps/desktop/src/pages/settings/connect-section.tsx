@@ -46,6 +46,12 @@ export function ConnectSection() {
               onCopy={() => void invoke<string>('get_local_api_capture_token').then((token) => navigator.clipboard.writeText(token)).then(() => say('收集专用口令已复制')).catch((reason: unknown) => say(errorText(reason)))}
               onReset={() => void invoke<string>('rotate_local_api_capture_token').then(() => say('收集专用口令已重置，旧的立刻失效，请把新的粘回对应工具')).catch((reason: unknown) => say(errorText(reason)))}
             />
+            <TokenRow
+              title="只读检索口令（用于外部 AI 助手查库）"
+              hint="复制后填到只读 MCP 配置（FSL_MCP_READ_TOKEN）。它只能按关键词查资料库标题和中文说明，不能写入，也看不到私密备注。"
+              onCopy={() => void invoke<string>('get_local_api_search_token').then((token) => navigator.clipboard.writeText(token)).then(() => say('只读检索口令已复制')).catch((reason: unknown) => say(errorText(reason)))}
+              onReset={() => void invoke<string>('rotate_local_api_search_token').then(() => say('只读检索口令已重置，旧的立刻失效，请把新的填回 AI 助手配置')).catch((reason: unknown) => say(errorText(reason)))}
+            />
             <details className="group">
               <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-on-surface-variant [&::-webkit-details-marker]:hidden">
                 <Icon name="chevron_right" size={16} className="transition-transform group-open:rotate-90" />
@@ -67,8 +73,8 @@ export function ConnectSection() {
       <Section
         icon="extension"
         hue={210}
-        title="AI 助手接入（MCP，规划预留）"
-        hint="后续版本将在此直接提供 Claude Code / Codex / Antigravity 的只读连接配置与调用记录，让外部 AI 助手自动检索你的收藏。"
+        title="AI 助手只读接入（MCP 原型）"
+        hint="支持通过本机桥接脚本 tools/mcp/fox-stars-lab-mcp-server.mjs 配合上方的只读检索口令（FSL_MCP_API_URL=http://127.0.0.1:39217 与 FSL_MCP_READ_TOKEN）接入 Claude Code、Codex 或 OpenClaw，只读检索你的收藏。"
       >
         <p className="m-0 text-xs leading-[1.6] text-on-surface-variant">
           接入时只复用上面的本机接口，不开放给外部网络，也不会替你调用付费 AI。

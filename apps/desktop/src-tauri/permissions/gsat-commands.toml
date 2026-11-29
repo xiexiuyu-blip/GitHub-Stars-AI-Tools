@@ -87,6 +87,8 @@ commands.allow = [
   "rotate_local_api_token",
   "get_local_api_capture_token",
   "rotate_local_api_capture_token",
+  "get_local_api_search_token",
+  "rotate_local_api_search_token",
   "export_library_csv",
   "prepare_knowledge",
   "commit_capture_batch",

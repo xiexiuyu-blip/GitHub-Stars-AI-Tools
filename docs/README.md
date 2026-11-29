@@ -27,11 +27,14 @@
 | [rebuild/spec/](rebuild/spec/) | 编译期内嵌规格文件（`ai_card.schema.json`、`discover_queries.json`、`scenarios_seed.json`、`taxonomy_seed.json`）。由 Rust `include_str!` 直接编译，**禁止移动路径** |
 | [quality/embedding-golden.json](quality/embedding-golden.json) | `embedding.rs` 单测内嵌的检索黄金评测集，**禁止移动路径** |
 | [quality/local-vector-search-acceptance.md](quality/local-vector-search-acceptance.md) | 本地向量检索实测验收标准（供 P1 上线混合语义检索时参考） |
+| [前端评审与同类工具参考](reviews/2026-11-29-frontend-and-references.md) | 2026 年 11 月 29 日实测问题、截图、竞品对照与待评估的版本建议 |
 | [licenses/embedding-runtime.md](licenses/embedding-runtime.md) | 本地 Embedding 运行时依赖的许可证与来源说明 |
 | [rebuild/切库清单.md](rebuild/切库清单.md) | 正式版 **D2 原地升级 SOP**（备份 → 迁移演练 → 构建 → 替换 → 只读核验 → 回滚）及历史升级实录 |
 | [rebuild/文案审读.md](rebuild/文案审读.md) | 全应用统一中文用词表与多轮界面文案审读台账 |
 | [rebuild/微信联动接入.md](rebuild/微信联动接入.md) | 外部工具通过本地 API `POST /v1/capture` 向收集箱投递链接的接口说明 |
 | [Gemini 审核交付与本地验收](reviews/gemini/README.md) | 复核后修复、外部接入原型、语义评测候选、审查事项和验收命令 |
+| [从收集到使用的开发计划](plans/capture-to-use.md) | X 候选、收集箱直接 Star、稍后读回顾、教程关联及复验场景 |
+| [v2.2–v2.3 分工推进清单](plans/v2.2-execution-split.md) | Codex 后端任务卡与主控前端/审查分工、批次排期及剩余安全项追踪 |
 
 ---
 
