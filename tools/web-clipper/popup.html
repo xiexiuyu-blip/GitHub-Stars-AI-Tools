@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Fox Stars Lab 剪藏</title>
+    <style>
+      :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+      body { box-sizing: border-box; margin: 0; padding: 16px; width: 340px; }
+      h1 { font-size: 16px; margin: 0 0 10px; }
+      textarea { box-sizing: border-box; font: inherit; padding: 8px; resize: vertical; width: 100%; }
+      button { font: inherit; margin-top: 6px; padding: 6px 12px; }
+      p { margin: 8px 0 0; min-height: 1.5em; }
+    </style>
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <h1>剪藏到 Fox Stars Lab</h1>
+    <textarea id="preview" rows="7" readonly aria-label="待复制的网页资料"></textarea>
+    <button id="copy" type="button" disabled>复制链接和摘录</button>
+    <p id="status" role="status">正在读取当前网页…</p>
+  </body>
+</html>
