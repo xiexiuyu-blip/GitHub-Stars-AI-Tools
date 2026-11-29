@@ -2469,6 +2469,9 @@ where
             event.push_str(&line);
         }
     }
+    if !event.is_empty() {
+        handle_sse_event(&event, &mut full_text, &mut on_data)?;
+    }
 
     Ok(full_text)
 }
@@ -6464,5 +6467,18 @@ mod tests {
         let error = read_sse_response(oversized_event.as_bytes(), MAX_AI_RESPONSE_BYTES, collect)
             .unwrap_err();
         assert!(error.contains("单个事件超过大小上限"));
+    }
+
+    #[test]
+    fn ai_stream_reader_flushes_trailing_event_without_blank_line() {
+        let stream = "data: 尾包内容".as_bytes();
+        let collect = |data: &str, full: &mut String| {
+            full.push_str(data);
+            Ok(())
+        };
+        assert_eq!(
+            read_sse_response(stream, MAX_AI_RESPONSE_BYTES, collect).unwrap(),
+            "尾包内容"
+        );
     }
 }

@@ -18,7 +18,6 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// 公众号文章单篇就有 3.5 MB 上下（正文不大，内联的脚本和样式很大），所以上限放到 6 MB；
@@ -1089,15 +1088,27 @@ struct HeaderDump(PathBuf);
 
 impl HeaderDump {
     fn create() -> Result<Self, FetchProblem> {
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-        Ok(Self(
-            std::env::temp_dir().join(format!("fsl-inbox-headers-{nanos}-{seq}.txt")),
-        ))
+        let dir = std::env::temp_dir();
+        for _ in 0..8 {
+            let mut random = [0_u8; 16];
+            getrandom::fill(&mut random)
+                .map_err(|_| FetchProblem::fail("无法生成安全临时文件名"))?;
+            let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+            let path = dir.join(format!("fsl-inbox-headers-{suffix}.txt"));
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            match options.open(&path) {
+                Ok(_) => return Ok(Self(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return Err(FetchProblem::fail("临时头文件创建失败")),
+            }
+        }
+        Err(FetchProblem::fail("临时头文件创建失败"))
     }
 
     fn path_arg(&self) -> Result<String, FetchProblem> {
