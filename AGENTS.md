@@ -18,7 +18,7 @@
    - 解析网页 HTML、README、用户粘贴文本与外部 API 返回数据时，必须采用线性时间逻辑（禁止回溯正则）、按 Unicode 字符边界切片（非测试 Rust 代码禁用 `unwrap()` / `expect()`）、设大小与超时上限，并配畸形/恶意压缩行单测夹具。
    - 对私网/回环/重绑定地址继续沿用 `capture.rs` 的 `url_is_safe` 校验；GitHub 令牌仅允许发往 `api.github.com`。
 4. **数据库向后兼容与编译期内嵌路径稳定**：
-   - 不修改既有迁移 `001–040`，只做顺序追加（下一个为 `041_*.sql`）并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
+   - 保留既有迁移，按编号顺序追加，并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。新编号以 `main` 的迁移清单和在审迁移 PR 的占用情况为准。
    - 不改名、不删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
    - **禁止移动** Rust 通过 `include_str!` 编译引用的路径：`docs/rebuild/spec/*.json` 与 `docs/quality/embedding-golden.json`。
 5. **诚实交付与不放水验收**：

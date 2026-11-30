@@ -55,7 +55,7 @@ tools/cards/run.sh script-test    # 工具链预算与发布门禁脚本测试�
 
 1. **不动正式数据**：开发与测试代码严禁读写正式数据目录（macOS 下为 `~/Library/Application Support/com.foxwork.fox-stars-lab/`）。
 2. **不绕过预算闸门**：任何新增 AI 对话调用必须走后台队列（`jobs.rs`）或经过 `spend_guard.rs`，不得新增绕过 `dailyBudgetTokens` 闸门的自动花钱路径。
-3. **迁移只追加**：SQLite 迁移编号严禁改动历史 `001–039`，新变更在 `packages/storage/migrations/fox/` 追加 `040_*.sql` 并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
+3. **按编号追加 SQLite 迁移。** 保留历史迁移。在 `main` 的迁移清单和在审迁移 PR 中确认空闲编号后，向 `packages/storage/migrations/fox/` 追加 SQL 并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
 4. **保持内嵌路径与公共列**：禁止移动 `docs/rebuild/spec/`、`docs/quality/embedding-golden.json` 路径；禁止重命名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
 5. **遵守界面文案约定**：新增或修改设置项与界面提示前，先核对 [apps/desktop/DESIGN.md](../apps/desktop/DESIGN.md)「文案与设置页写法」与 [docs/rebuild/文案审读.md](rebuild/文案审读.md)「统一用词表」，保证通过 `old-terms.test.ts`。
 

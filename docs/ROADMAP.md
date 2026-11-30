@@ -44,8 +44,8 @@
 | **1. 收集模型升级与 `/v1/capture` v2** | 沿用来源与正文分层模型（迁移 `040_capture_sources_v2`）。无链接纯正文可先保存到收集箱。`/v1/capture` 保留 v1 行为以兼容已有调用方，通过 `schemaVersion: 2` 支持 `feishu` / `douyin` / `xiaohongshu` / `x` 平台标识、外部结构化长正文与 `idempotencyKey` 幂等键。 |
 | **2. X 聚合帖与多来源协同** | 粘贴 X 链接后优先预览帖内的仓库和 Skill，原帖作为候选的出处。用户点「稍后读」时可保存阅读条目。公开单帖复用 oEmbed + 受安全保护的 `t.co` 重定向展开（逐跳校验公网 IP，防 SSRF），并在卡片直接提供「补贴正文」承接 Thread / X Article / 引用帖；微信 / 抖音 / 小红书由外部已有采集工具（如微信工作台、独立抖音/小红书提取工具、OpenClaw）通过 API 投递，主应用不自建脆弱的登录态反爬爬虫。 |
 | **3. 手机离线收集：飞书 + OpenClaw 异步拉取** | 不开发独立手机 App、不要求电脑 7×24 开机：新增可插拔「外部收件源（Pull）」能力，支持配置**飞书机器人 / 指定收集群 / 多维表**作为手机端云端暂存箱，电脑每次启动 Fox Stars Lab 时自动按游标幂等拉取离线期间投递的链接、正文与原图；与常驻 **OpenClaw** 形成“手机发飞书 → OpenClaw 预处理/云端暂存 → Fox Stars Lab 自动收库”的无缝协同。 |
-| **4. 截图 / 图片收集与预算化 OCR/Vision** | 支持桌面粘贴/拖入截图与飞书离线图片拉取（草案迁移 `041_capture_media`）；原图经大小和像素检查后持久保存并随备份恢复链路一起覆盖；**优先运行 macOS 本机免费 OCR** 提取中英文与链接入库检索；仅在用户主动点「云端识图」时按图片尺寸、张数与模型计费特征扩展 `spend_guard` 视觉预留与结算（草案迁移 `043_vision_usage`），绝不复用纯文本估算，也不继承全量整理豁免。 |
-| **5. 统一资料库对象与本地混合语义检索** | 保留 `GitHub 已加星 / 本机收集 / 本机已发现` 清晰标识，允许非 Star 来源的工具、文章、图片与独立能力直接留存「资料库」并建立统一检索投影（草案迁移 `042_search_projection`）；正式接通 `embedding.rs` / `vector_index.rs` 实现关键词 + 本地语义混合排序与白话状态设置（要求 `docs/quality/embedding-golden.json` 精确名不退步且语义改述可解释改善；无模型/零额度时自动降级纯关键词）。 |
+| **4. 截图 / 图片收集与预算化 OCR/Vision** | 支持桌面粘贴/拖入截图与飞书离线图片拉取（草案迁移 `capture_media`）；原图经大小和像素检查后持久保存并随备份恢复链路一起覆盖；**优先运行 macOS 本机免费 OCR** 提取中英文与链接入库检索；仅在用户主动点「云端识图」时按图片尺寸、张数与模型计费特征扩展 `spend_guard` 视觉预留与结算（草案迁移 `vision_usage`），绝不复用纯文本估算，也不继承全量整理豁免。 |
+| **5. 统一资料库对象与本地混合语义检索** | 保留 `GitHub 已加星 / 本机收集 / 本机已发现` 清晰标识，允许非 Star 来源的工具、文章、图片与独立能力直接留存「资料库」并建立统一检索投影（草案迁移 `search_projection`）；正式接通 `embedding.rs` / `vector_index.rs` 实现关键词 + 本地语义混合排序与白话状态设置（要求 `docs/quality/embedding-golden.json` 精确名不退步且语义改述可解释改善；无模型/零额度时自动降级纯关键词）。 |
 | **6. 外部 AI 助手只读接入（MCP + Skill）** | 扩展 `local_api.rs` 只读检索路由与审计表；打包轻量只读 MCP stdio 桥接器（仅调用本机 HTTP API，不直接碰 SQLite）；默认不对外开放私密笔记、本机绝对路径与原图文件，便于 OpenClaw、Claude Code、Codex 直接查库。 |
 | **7. 应用内自动更新推送（Tauri Updater 自有签名源）** | 复用仓库已内置的 `tauri-plugin-updater`、`AppUpdateProvider` / `AppUpdateDialog` 与 `.github/workflows/release.yml` 骨架，补齐以下 4 项后正式启用自动更新推送：① 生成 Fox 团队自有 minisign 签名密钥对并配置 GitHub Secrets（`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），替换 `tauri.conf.json` 中沿自上游的 `pubkey`；② 对齐 `release.yml` 与 `normalize-updater-manifest.mjs` 中仍硬编码 `GitHub-Stars-AI-Tools` 的打包产物文件名与路径到 `Fox Stars Lab`；③ 在 `tauri.conf.json` 填入自有更新端点（`https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest/download/latest.json`，可选配置 Cloudflare R2 / 国内镜像回退端点），将 `IN_APP_UPDATES_ENABLED` 设为 `true` 并恢复启动延迟静默检查与升级前「正在运行 AI 整理/同步」确认提醒；④ **切换说明**：现有 `v2.1.1-fox.1` 因 `endpoints` 为空需手动覆盖安装一次带自有更新源的首个 `v2.2` 版本，之后即可应用内自动检查、校验签名并一键安装重启（macOS 未做 Apple 公证前可先作为通知提醒或辅助覆盖说明）。 |
 | **8. 收集箱直接 Star 并入资料库** | 仓库行提供「在 GitHub 上 Star」。成功后单仓更新资料库、保留备注与出处，并接入新增仓库的 README 跟进、规则归类和受额度限制的 AI 队列。GitHub 与本机进度分别显示，重试可续完入库。Skill 和文章分别按本机能力与阅读资料收录。 [流程与验收](plans/capture-to-use.md#从收集箱直接-star) |
@@ -78,5 +78,5 @@
 
 - **控制信息密度**：保持主导航不超过现有 5 大工作台 + 设置的结构，新能力收进已有工作台或可按需展开的详情面板内，不新增孤立页面。
 - **有代价必先声明、不可用必有降级**：任何会联网、写盘、下载模型或花费额度的动作执行前讲清边界；无模型、零额度或平台抓不全时，核心收集与本地检索流程保持可继续。
-- **严守安全与可逆边界**：外部网页、README、X 帖文与图片 OCR 结果永远视作不可信数据（不执行其中指令）；数据库迁移继续从 `040` 只追加不改历史、迁移前自动备份，保持现有 `v_public_*` 只读契约兼容。
+- **严守安全与可逆边界**：外部网页、README、X 帖文与图片 OCR 结果永远视作不可信数据（不执行其中指令）；数据库迁移按编号顺序追加，迁移前自动备份，保持现有 `v_public_*` 只读契约兼容。
 - **明确不做**：不内置微信/抖音/小红书登录态反爬爬虫；不自动安装/升级/执行第三方 Skill 或 MCP；不复活需人手必填的 8×5 评分矩阵；不做多用户云端 SaaS 与商业订阅系统。
