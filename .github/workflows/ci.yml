@@ -172,7 +172,15 @@ jobs:
         env:
           FSL_PLAYWRIGHT_PATH: /tmp/pw-ci/node_modules/playwright
           FSL_ACCEPTANCE_OUT: acceptance-out
-        run: node tools/dev-ui/acceptance.mjs
+        run: |
+          node tools/dev-ui/acceptance.mjs
+          python3 -B - <<'PY'
+          from pathlib import Path
+          from tools.cards.verify import UI, browser_evidence
+          cases = browser_evidence(UI, Path("acceptance-out"))
+          if not all(cases.values()):
+              raise SystemExit("浏览器验收未全部通过")
+          PY
 
       - name: Upload UI acceptance report on failure
         if: failure()

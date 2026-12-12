@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { button, configure, pendingRead, releaseRead, settle } from './flow-helpers.mjs';
 import { connect, disconnect } from './flow-session.mjs';
 import { calls, filters, heading, initPages, more, ordered, row, search, unseen } from './library-helpers.mjs';
-import { runSearchTarget } from './upgrade.mjs';
 
 const back = (page) => button(page, '返回原列表');
 const open = async (page, text) => {
@@ -22,7 +21,6 @@ const position = (page) => row(page, 120).evaluate((node) => {
 });
 
 export async function runNavigationChecks({ run, nav }) {
-  await runSearchTarget({ run, nav });
   await run('84-lib-keyboard-id', async (page) => {
     await addSimilar(page);
     const opener = button(page, '打开命令面板');

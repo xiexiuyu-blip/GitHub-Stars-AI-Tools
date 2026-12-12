@@ -5,10 +5,11 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installFixture } from './acceptance-fixture.js';
+import { runReadingChecks } from './library-reading.mjs';
 import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
 import { runSyncChecks } from './sync.mjs';
-import { runUpgrade, runSyncCurrentView } from './upgrade.mjs';
+import { runUpgrade } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== '--upgrade')) {
@@ -356,8 +357,9 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.getByRole('button', { name: '查看原文', exact: true }).click();
     assert.equal(await dialog.getByText('这个工作流可以留到下次试。 第二段保留原文。', { exact: true }).textContent(), text);
   });
-  await runSyncCurrentView({ run, nav });
+  await runUpgrade({ run, nav, find, copyButton });
   await runSyncChecks({ run, nav });
   await runNavigationChecks({ run, nav });
+  await runReadingChecks({ run, nav });
   await runFlowChecks({ run, nav, find, copyButton });
 }

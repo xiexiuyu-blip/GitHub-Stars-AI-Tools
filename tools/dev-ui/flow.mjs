@@ -18,8 +18,6 @@ export async function runEditedQuestion({ run, find, copyButton }) {
 }
 
 export async function runFlowChecks({ run, nav, find, copyButton }) {
-  await runEditedQuestion({ run, find, copyButton });
-  await runSameQuestion({ run, find, copyButton });
   await runSelectionChecks({ run, nav, find, copyButton });
   await runSessionChecks({ run, nav, find, copyButton });
   await run('44-flow-edit-late', async (page) => {

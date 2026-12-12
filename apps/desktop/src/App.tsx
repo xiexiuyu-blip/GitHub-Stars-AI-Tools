@@ -237,6 +237,7 @@ function AppContent() {
         key={revision}
         drafts={drafts}
         starsRevision={workspace.starsRevision}
+        reading={library.reading}
         onOpenLibrary={library.openPreset}
         onOpenCapture={() => setCurrentPage('capture')}
         onOpenSolve={() => setCurrentPage('solve')}
@@ -259,6 +260,7 @@ function AppContent() {
             drafts={drafts}
             starsRevision={workspace.starsRevision}
             entry={library.entry}
+            reading={library.reading}
             onReturn={library.returnToList}
             onOpenSolve={(query) => {
               setSolveQuestion(query);

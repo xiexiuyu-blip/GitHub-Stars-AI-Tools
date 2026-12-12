@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN = "tools/cards/run.sh"
 UI = "ui-test"
 UPGRADE = "ui-upgrade"
-EXPECTED = {UI: {f"{i:02}" for i in range(1, 93)} | {"UI-01", "UI-02", "UI-03", "UI-05"},
-            UPGRADE: {f"UI-{i:02}" for i in range(1, 6)}}
+UPGRADE_IDS = {f"UI-{i:02}" for i in range(1, 6)}
+EXPECTED = {UI: {f"{i:02}" for i in range(1, 114)} | UPGRADE_IDS, UPGRADE: UPGRADE_IDS}
 NODE_SUITES = {
     "updater": "apps/desktop/scripts/normalize-updater-manifest.test.mjs",
     "mcp": "tools/mcp/fox-stars-lab-mcp-server.test.mjs",
@@ -30,11 +30,11 @@ def commands(profile):
         for name, script in NODE_SUITES.items():
             yield name, ["node", "--test", script]
         yield UI, [RUN, UI]
-    if profile in ("upgrade", "all"):
+    if profile == "upgrade":
         yield UPGRADE, [RUN, UI, "--upgrade"]
 
 
-def browser_evidence(name, folder):
+def browser_report(name, folder):
     """拒绝零项、部分执行、重复 ID、混用两套报告或只看进程退出码的假通过。"""
     data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
     if data["fixtureOnly"] is not True or not isinstance(data["results"], list):
@@ -46,10 +46,37 @@ def browser_evidence(name, folder):
             key = key.split("-", 1)[0]
         if not isinstance(key, str) or key in cases or type(row["passed"]) is not bool:
             raise ValueError("用例 ID 重复或结果无效")
+        if row["passed"] and (row.get("pageErrors") or row.get("error")):
+            raise ValueError("通过的用例仍有报错")
         cases[key] = row["passed"]
     if cases.keys() != EXPECTED[name]:
         raise ValueError("用例 ID 与预期集合不一致")
-    return cases
+    return data, cases
+
+
+def browser_evidence(name, folder):
+    return browser_report(name, folder)[1]
+
+
+def extract_upgrade(folder, daily):
+    """只从同轮有效日常报告中提取原始五项，日志和截图留在日常目录。"""
+    source = f"{UI}/results.json"
+    step = {"name": UPGRADE, "derivedFrom": source, "status": "BLOCKED"}
+    if daily["status"] == "BLOCKED":
+        return dict(step, reason="本轮缺少完整日常报告")
+    try:
+        data, cases = browser_report(UI, folder / UI)
+        if cases != daily["cases"]:
+            raise ValueError("日常结果不一致")
+        rows = [row for row in data["results"] if row["name"] in UPGRADE_IDS]
+        out = folder / UPGRADE
+        out.mkdir()
+        report = dict(data, results=rows, derivedFrom=source)
+        (out / "results.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        step["cases"] = browser_evidence(UPGRADE, out)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return dict(step, reason="本轮升级证据缺失或无效")
+    return dict(step, status="PASS" if all(step["cases"].values()) else "FAIL")
 
 
 def run_step(name, argv, folder, built):
@@ -109,6 +136,10 @@ def verify(profile, folder):
         save()
         failures = [k for k, ok in step.get("cases", {}).items() if not ok]
         print(step["status"], name, step.get("reason", ""), *failures, flush=True)
+    if profile == "all":
+        upgrade = extract_upgrade(folder, report["steps"][-1])
+        report["steps"].append(upgrade)
+        print(upgrade["status"], UPGRADE, "取自本轮", upgrade["derivedFrom"], flush=True)
     states = {step["status"] for step in report["steps"]}
     report["status"] = "FAIL" if "FAIL" in states else "BLOCKED" if "BLOCKED" in states else "PASS"
     save()

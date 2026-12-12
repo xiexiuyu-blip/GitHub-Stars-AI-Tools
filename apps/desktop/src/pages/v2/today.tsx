@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDetail, LibraryFilters, LibraryItem, ReadingGroup, ScenarioSummary, TodayView } from '@/lib/contracts';
 import {
   WEEK_NEW_LABEL,
@@ -9,7 +9,6 @@ import {
   itemsForReadingFilter,
   pickReason,
   pickWhyLine,
-  readingGroupLabel,
   todayEmptyCopy,
 } from '@/lib/item-format';
 import {
@@ -19,11 +18,11 @@ import {
   getTodayView,
   listLibraryView,
   listScenarios,
-  setLibraryReading,
 } from '@/lib/api';
 import { automationHint } from '@/lib/automation-view';
 import type { LibraryPreset } from '@/lib/library-filters';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
+import type { LibraryReading } from '@/hooks/use-library-reading';
 import type { StarsRevision } from '@/hooks/use-stars-workspace';
 import { useItemCopy } from '@/hooks/use-item-copy';
 import { useViewSelection } from '@/hooks/use-view-selection';
@@ -35,6 +34,7 @@ import { AutomationBanner, ItemDetail, ItemRow, PickCard, scenarioChipsOf } from
 import { cn } from '@/lib/utils';
 
 type TodayPageProps = {
+  reading: LibraryReading;
   drafts: SolveDraftStore;
   starsRevision?: StarsRevision | null;
   onOpenLibrary: (preset?: LibraryPreset) => void;
@@ -226,68 +226,20 @@ export function TodayPage(props: TodayPageProps) {
     return '';
   }
 
-  const readingSeqRef = useRef<Record<string, number>>({});
-  const readingChainRef = useRef<Record<string, Promise<void>>>({});
-
-  function enqueueReading(id: string, task: (opSeq: number) => Promise<void>): Promise<void> {
-    const opSeq = (readingSeqRef.current[id] ?? 0) + 1;
-    readingSeqRef.current[id] = opSeq;
-    const prev = readingChainRef.current[id] ?? Promise.resolve();
-    const next = prev.catch(() => undefined).then(() => task(opSeq));
-    readingChainRef.current[id] = next;
-    return next;
-  }
-
-  async function changeReading(id: string, group: ReadingGroup) {
+  function changeReading(id: string, group: ReadingGroup) {
     const previous = displayedGroup(id);
-    const server = findRaw(id)?.readingGroup ?? (detail?.id === id ? detail.readingGroup : null);
-    if (!previous || previous === group) return;
-    const projectName = labelOf(id);
-    setOverrides((current) => ({ ...current, [id]: group }));
-    setDetail((current) => (current && current.id === id ? { ...current, readingGroup: group } : current));
-    await enqueueReading(id, async (opSeq) => {
-      try {
-        await setLibraryReading([id], group);
-        toast.show({
-          title: `已标为「${readingGroupLabel(group)}」`,
-          sub: projectName || undefined,
-          actions: [{ label: '撤销', onClick: () => { void undoReading(id, previous, group); } }],
-        });
-        setRetainedId(null);
-        setListReloadKey((key) => key + 1);
-      } catch (reason) {
-        if (readingSeqRef.current[id] === opSeq) {
-          setOverrides((current) => {
-            if (current[id] !== group) return current;
-            const next = { ...current };
-            if (server && previous === server) delete next[id];
-            else next[id] = previous;
-            return next;
-          });
-          setDetail((current) => (current && current.id === id ? { ...current, readingGroup: previous } : current));
-        }
-        toast.show({ title: describeInvokeError(reason) });
-      }
-    });
+    if (previous) props.reading.write(id, labelOf(id), previous, group);
   }
 
-  async function undoReading(id: string, previous: ReadingGroup, written: ReadingGroup) {
-    setOverrides((current) => ({ ...current, [id]: previous }));
-    setDetail((current) => (current && current.id === id ? { ...current, readingGroup: previous } : current));
-    await enqueueReading(id, async (opSeq) => {
-      try {
-        await setLibraryReading([id], previous);
-        setRetainedId(null);
-        setListReloadKey((key) => key + 1);
-      } catch (reason) {
-        if (readingSeqRef.current[id] === opSeq) {
-          setOverrides((current) => (current[id] === previous ? { ...current, [id]: written } : current));
-          setDetail((current) => (current && current.id === id ? { ...current, readingGroup: written } : current));
-        }
-        toast.show({ title: describeInvokeError(reason) });
-      }
-    });
-  }
+  // 资料库的撤销提示切到今日后仍可点击，回执要刷新当前可见页。
+  useLayoutEffect(() => props.reading.subscribe((id, group) => {
+    if (group) {
+      setOverrides((current) => ({ ...current, [id]: group }));
+      setDetail((current) => current?.id === id ? { ...current, readingGroup: group } : current);
+      setRetainedId(null);
+    }
+    setListReloadKey((key) => key + 1);
+  }), [props.reading]);
 
   async function confirmCard(id: string) {
     try {

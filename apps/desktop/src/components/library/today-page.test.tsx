@@ -2,15 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ToastProvider } from '@/components/kit';
 import { createSolveDraftStore } from '@/lib/solve-draft';
+import { useLibraryReading } from '@/hooks/use-library-reading';
 import { TodayPage } from '@/pages/v2/today';
 // 页面源码原文：守住「叫法只在一处定义」（Vite 的 ?raw，不用 node 的类型）
 import todaySource from '../../pages/v2/today.tsx?raw';
 
 /** 今日页整页渲染一次（服务端渲染不跑 effect，所以是刚打开、还在读取的样子）：统计卡的名字都在。 */
+function Today() {
+  const reading = useLibraryReading(0);
+  return <TodayPage reading={reading} drafts={createSolveDraftStore()} onOpenLibrary={() => {}} onOpenCapture={() => {}} onOpenSolve={() => {}} />;
+}
+
 function renderPage(): string {
   return renderToStaticMarkup(
     <ToastProvider>
-      <TodayPage drafts={createSolveDraftStore()} onOpenLibrary={() => {}} onOpenCapture={() => {}} onOpenSolve={() => {}} />
+      <Today />
     </ToastProvider>,
   );
 }

@@ -247,6 +247,8 @@ export function installFixture(testName) {
       return { picks: items.slice(0, 3), weekNew: [...items], counts: { total, unseen: reading.unseen, weekNew: total, cardsPending: cardState.pending, cardsSuggested: cardState.done }, syncedAt };
     },
     set_library_reading: ({ ids, group }) => {
+      if (state.readingFailure === 'zero') return 0;
+      if (state.readingFailure === 'reject') throw new Error('隔离验收：保存失败');
       const statuses = { unseen: 'unread', want: 'want_to_try', tried: 'tried', in_use: 'in_use', dropped: 'deprecated' };
       if (!statuses[group]) throw new Error('无效的阅读状态');
       let changed = 0;

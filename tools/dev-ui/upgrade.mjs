@@ -40,7 +40,18 @@ export async function runUpgrade({ run, nav, find, copyButton }) {
 
   await runEditedQuestion({ run, find, copyButton });
 
-  await runSearchTarget({ run, nav });
+  await run('UI-03', async (page) => {
+    await nav(page, '资料库');
+    await row(page, 'cover').waitFor();
+    await page.getByRole('button', { name: /^待 AI 整理\s*1$/ }).click();
+    await page.getByRole('heading', { name: 'pending', exact: true }).waitFor();
+    assert.equal(await row(page, 'cover').count(), 0, '筛选必须先排除目标项目');
+    await page.keyboard.press('Meta+k');
+    await page.getByRole('combobox').fill('cover');
+    await page.getByRole('option', { name: /fixture\/cover/ }).click();
+    await page.getByRole('dialog', { name: '搜索与快捷操作' }).waitFor({ state: 'hidden' });
+    await expectVisible(page.getByRole('heading', { name: 'cover', exact: true }), '全局搜索选中的项目被资料库原有筛选挡住');
+  });
 
   await run('UI-04', async (page) => {
     await nav(page, '资料库');
@@ -62,19 +73,4 @@ export async function runUpgrade({ run, nav, find, copyButton }) {
   });
 
   await runSameQuestion({ run, find, copyButton });
-}
-
-export async function runSearchTarget({ run, nav }) {
-  await run('UI-03', async (page) => {
-    await nav(page, '资料库');
-    await row(page, 'cover').waitFor();
-    await page.getByRole('button', { name: /^待 AI 整理\s*1$/ }).click();
-    await page.getByRole('heading', { name: 'pending', exact: true }).waitFor();
-    assert.equal(await row(page, 'cover').count(), 0, '筛选必须先排除目标项目');
-    await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('cover');
-    await page.getByRole('option', { name: /fixture\/cover/ }).click();
-    await page.getByRole('dialog', { name: '搜索与快捷操作' }).waitFor({ state: 'hidden' });
-    await expectVisible(page.getByRole('heading', { name: 'cover', exact: true }), '全局搜索选中的项目被资料库原有筛选挡住');
-  });
 }
