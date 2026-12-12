@@ -20,9 +20,17 @@ export type LibrarySessionSnapshot = {
 };
 
 let currentSession: LibrarySessionSnapshot | null = null;
+let readPosition: (() => Pick<LibrarySessionSnapshot, 'scrollTop' | 'anchor'>) | undefined;
 
-export function saveLibrarySession(snapshot: LibrarySessionSnapshot | null): void {
+export function saveLibrarySession(snapshot: LibrarySessionSnapshot | null, position?: typeof readPosition): void {
   currentSession = snapshot;
+  readPosition = position;
+}
+
+/** 进命令面板后仍可能滚动。跳转即将发生时再采样，不在每帧遍历列表。 */
+export function captureLibrarySession(accountId?: number, revision?: number) {
+  const saved = loadLibrarySession(false, accountId, revision);
+  return saved && readPosition ? { ...saved, ...readPosition() } : saved;
 }
 
 /** 若带着初始筛选条件从别的页面跳进来，忽略历史会话；常规切回才恢复。 */

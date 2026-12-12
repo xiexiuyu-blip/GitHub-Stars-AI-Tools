@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { withInitial } from './library-filters';
-import { loadLibrarySession, saveLibrarySession, searchEntry, type LibrarySessionSnapshot } from './library-session';
+import { captureLibrarySession, loadLibrarySession, saveLibrarySession, searchEntry, type LibrarySessionSnapshot } from './library-session';
 
 function snapshot(overrides: Partial<LibrarySessionSnapshot> = {}): LibrarySessionSnapshot {
   const ui = withInitial('', null, null);
@@ -62,4 +62,15 @@ describe('资料库跳转', () => {
     expect(loadLibrarySession(false, 2, 2)).toBeNull();
     saveLibrarySession(null);
   });
+});
+
+it('在跳转当下保存可见行，不把旧页面的滚动写到另一个账号', () => {
+  const read = () => ({ scrollTop: 824, anchor: { id: 'repo-38', offset: -12 } });
+  const original = snapshot({ accountId: 1, revision: 2 });
+  saveLibrarySession(original, read);
+  expect(captureLibrarySession(1, 2)).toEqual({ ...original, ...read() });
+  expect(captureLibrarySession(1, 3)).toBeNull();
+  expect(captureLibrarySession(2, 2)).toBeNull();
+  saveLibrarySession(null);
+  expect(captureLibrarySession()).toBeNull();
 });

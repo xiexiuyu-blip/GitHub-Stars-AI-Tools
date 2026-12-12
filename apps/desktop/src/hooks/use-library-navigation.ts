@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLibraryReading } from './use-library-reading';
 import type { LibraryPreset } from '@/lib/library-filters';
-import { initialView, loadLibrarySession, searchEntry, type LibraryEntry } from '@/lib/library-session';
+import { captureLibrarySession, initialView, loadLibrarySession, searchEntry, type LibraryEntry } from '@/lib/library-session';
 
 /** 同名搜索也是一次新导航。切换连接后，原请求和返回位置都不能带入新会话。 */
 export function useLibraryNavigation(revision: number, accountId: number | undefined, active: boolean, show: () => void) {
@@ -28,7 +28,7 @@ export function useLibraryNavigation(revision: number, accountId: number | undef
     key: `${revision}-${accountId}-${request.sequence}`,
     entry: entry ?? { view: snapshot ?? fresh(), targetId: snapshot?.targetId, origin },
     search(keyword: string, id?: string) {
-      const current = active || id ? saved() ?? fresh() : fresh();
+      const current = active || id ? captureLibrarySession(accountId, revision) ?? fresh() : fresh();
       open(searchEntry(current, keyword, id, origin ?? current.origin));
     },
     openPreset(preset?: LibraryPreset) {

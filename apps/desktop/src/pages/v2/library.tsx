@@ -27,7 +27,7 @@ import {
   type LibraryUiState,
 } from '@/lib/library-filters';
 import type { LibraryReading } from '@/hooks/use-library-reading';
-import { LIBRARY_PAGE_SIZE, readLibraryPage, readRange } from '@/lib/library-range';
+import { exactMatch, LIBRARY_PAGE_SIZE, readLibraryPage, readRange } from '@/lib/library-range';
 import { automationHint } from '@/lib/automation-view';
 import { saveLibrarySession, type LibraryEntry } from '@/lib/library-session';
 import type { SolveDraftStore } from '@/lib/solve-draft';
@@ -137,22 +137,14 @@ export function LibraryPage(props: LibraryPageProps) {
     if (selectedId && selectedId !== exact.current) exact.current = undefined;
     const snapshot = {
       ...view, ui, keywordDraft, selectedId, cardStateTouched, detailOpen, origin, targetId: exact.current,
-      range: expanded.current, anchor: pendingScroll.current ? view.anchor : null,
+      range: expanded.current,
     };
-    function save() {
-      saveLibrarySession({
-        ...snapshot,
-        scrollTop: pendingScroll.current || list?.scrollTop || 0,
-      });
-    }
-    save();
-    list.addEventListener('scroll', save);
-    return () => {
-      list.removeEventListener('scroll', save);
-      if (list.clientHeight && list.scrollTop) {
-        saveLibrarySession({ ...snapshot, scrollTop: list.scrollTop, anchor: firstVisible(list) });
-      }
+    const position = () => {
+      if (!list.clientHeight) return { scrollTop: pendingScroll.current, anchor: view.anchor };
+      return { scrollTop: list.scrollTop, anchor: firstVisible(list) };
     };
+    saveLibrarySession(snapshot, position);
+    return () => saveLibrarySession({ ...snapshot, ...position() });
   }, [ui, keywordDraft, selectedId, cardStateTouched, detailOpen, listPhase, serverLoaded, view, origin, queryKey]);
 
   useEffect(() => {
@@ -216,8 +208,10 @@ export function LibraryPage(props: LibraryPageProps) {
       const initial = opening.current;
       const loaded = expanded.current;
       const start = snapshotSelection();
+      const target = exact.current;
+      const lookup = target ?? (initial ? view.selectedId : filterChanged ? null : start.id);
       const [read, summaries] = await Promise.all([
-        readRange(state, loaded, initial ? targetId ?? view.selectedId : filterChanged ? null : start.id, isCurrent, refreshing && !filterChanged && !offPage),
+        readRange(state, loaded, lookup, isCurrent, refreshing && !target && !filterChanged && !offPage),
         // “偏少”由后端按全场景判断，不能拿当前筛选的局部计数推算。
         refreshing ? listScenarios() : null,
       ]);
@@ -254,31 +248,29 @@ export function LibraryPage(props: LibraryPageProps) {
           toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清除筛选可查看全部收藏。' });
         }
       };
-      if (initial) {
-        const id = targetId ?? view.selectedId;
-        const visible = id && read.items.some((item) => item.id === id);
-        if (targetId && state.keyword && !visible && read.retainedId !== id) {
-          // 候选出现后项目可能改名。去掉旧名称再按同一 ID 核对一次，仍属于本次定位。
-          const neutral = { ...state, keyword: '' };
-          previousQueryKey.current = uiKey(neutral);
-          setKeywordDraft('');
-          setUi(neutral);
-          return;
-        }
-        opening.current = false;
-        if (id && (visible || read.retainedId === id)) {
-          select(id);
-          if (!visible) setRetainedId(id);
-          setDetailOpen(narrow && (Boolean(targetId) || view.detailOpen));
-        } else if (targetId) {
-          setMissingTarget(true);
-        }
-        publish();
-      } else if (exact.current && (!selectedIdRef.current || selectedIdRef.current === exact.current)
-        && !read.items.some((item) => item.id === exact.current) && read.retainedId !== exact.current) {
+      const match = exactMatch(exact.current, selectedIdRef.current, state.keyword, read);
+      if (match === 'retry') {
+        const neutral = { ...state, keyword: '' };
+        previousQueryKey.current = uiKey(neutral);
+        setKeywordDraft('');
+        setUi(neutral);
+        return;
+      }
+      opening.current = false;
+      if (match === 'missing') {
         select(null);
         setMissingTarget(true);
         setDetailOpen(false);
+        publish();
+      } else if (initial || (match && !selectedIdRef.current)) {
+        // 首开或失效的目标重新出现，不能让常规选择逻辑改选首行。
+        const visible = read.items.some((item) => item.id === lookup);
+        if (lookup && (visible || read.retainedId === lookup)) {
+          select(lookup);
+          if (!visible) setRetainedId(lookup);
+          setMissingTarget(false);
+          setDetailOpen(narrow && (Boolean(match) || view.detailOpen));
+        }
         publish();
       } else if (refreshing || loaded) {
         const remaining = read.totalCount > read.items.length ? toFilters(state, 0, 1) : undefined;
@@ -303,7 +295,7 @@ export function LibraryPage(props: LibraryPageProps) {
   }, [queryKey, listReloadKey, props.starsRevision]);
 
   useEffect(() => {
-    if (narrow) setDetailOpen(false);
+    if (narrow && !exact.current) setDetailOpen(false);
   }, [queryKey, narrow]);
 
   useEffect(() => {
@@ -360,7 +352,7 @@ export function LibraryPage(props: LibraryPageProps) {
   useListKeys({
     ids: items.map((item) => item.id),
     currentId: selectedId,
-    onMove: (id) => select(id),
+    onMove: selectManually,
     onStatus: (group) => {
       if (selectedId) void changeReading(selectedId, group);
     },
@@ -467,8 +459,9 @@ export function LibraryPage(props: LibraryPageProps) {
   }
 
   function editKeyword(value: string) {
-    // 首次定位还在读取时，手动改词应立即取代它，不能让旧结果清空新的输入。
-    if (opening.current && targetId && value !== ui.keyword) {
+    // 定位和同步重查期间，手动改词都立即取代旧目标。
+    if (exact.current && value !== ui.keyword) {
+      exact.current = undefined;
       listGeneration.current++;
       setUi({ ...ui, keyword: value });
     }
@@ -480,8 +473,16 @@ export function LibraryPage(props: LibraryPageProps) {
     setUi((current) => clearFilters(current));
   }
 
-  function pickRow(id: string) {
+  function selectManually(id: string) {
+    if (exact.current && id !== exact.current) {
+      exact.current = undefined;
+      setMissingTarget(false);
+    }
     select(id);
+  }
+
+  function pickRow(id: string) {
+    selectManually(id);
     if (narrow) setDetailOpen(true);
   }
 

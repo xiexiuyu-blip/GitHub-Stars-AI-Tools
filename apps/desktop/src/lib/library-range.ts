@@ -46,3 +46,16 @@ export function readLibraryPage(page: Partial<LibraryPageResult> | null | undefi
   const counts = page?.counts && typeof page.counts === 'object' ? page.counts : null;
   return { retainedId: page?.retainedId, items, totalCount, counts };
 }
+
+/** 用户改选后交还常规选择逻辑。目标失效时只去掉旧标题复核一次。 */
+export function exactMatch(
+  target: string | undefined,
+  selected: string | null,
+  keyword: string,
+  page: { items: readonly Pick<LibraryItem, 'id'>[]; retainedId?: string },
+) {
+  if (!target || (selected && selected !== target)) return null;
+  if (page.items.some((item) => item.id === target)) return 'visible';
+  if (page.retainedId === target) return 'retained';
+  return keyword ? 'retry' : 'missing';
+}
