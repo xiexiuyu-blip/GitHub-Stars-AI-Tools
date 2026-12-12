@@ -223,7 +223,9 @@
 
 ### SYNC-02　第二段 · 提交时记下待办，中断后续做
 
-**第二段后端待统筹独立验收 · 2026-12-12**　从 `114e5ed` 切出 `fix/sync-02-durable-followups`。统筹在 `2aba70c` 的提交通知中退出，重开后新增仓仍在，两张任务表都没有对应记录，再同步的新增列表为空。改前证据见 `target/verification/sync02-independent-rework/exit/full/results.json`。
+**第二段后端统筹发现 P1，返工中 · 2026-12-12**　从 `114e5ed` 切出 `fix/sync-02-durable-followups`。统筹在 `2aba70c` 的提交通知中退出，重开后新增仓仍在，两张任务表都没有对应记录，再同步的新增列表为空。改前证据见 `target/verification/sync02-independent-rework/exit/full/results.json`。
+
+**统筹复核与返工**　`25e9efc` 的快照 50、队列 99、原生与全量核对通过。统筹在 `target/verification/sync02-backend-independent-25e9efc/late/full/results.json` 复现两个 P1。新仓 README 超时，首张卡结算后再补回内容，派生的普通任务在零日额度旧全量窗口、切到其他账号时各触发 1 次模型替身，对照 0 次。先写仓内独立回归，再统一新仓、README 变化与旧队列的保护。验认领前后、重试、账本和全量收尾，保留显式授权与已确认卡片。复用现有结构，撤回前暂停队列并关闭旧授权窗口。暂不启动界面。
 
 **目标和边界**　完整快照、批次和逐新增仓库的 README、排队、规则归类进度一起提交。启动恢复和同步后仅续做未完成项，步骤可查原因。外部请求在事务外。复用 040 的 `jobs`、`ai_jobs` 和活跃目标约束，改名凭据 `stars-rename:v1:` 独立保留。主线 `6eb40df` 到 040，PR #7 本地 `48ed988` 使用 041。禁止对没有待办的历史仓库自动补排或沿用旧额外授权。
 
