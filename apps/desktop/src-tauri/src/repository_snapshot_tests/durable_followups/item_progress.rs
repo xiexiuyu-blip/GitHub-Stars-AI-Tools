@@ -101,6 +101,21 @@ fn queue_and_failed_card_stay_single_and_budgeted() {
     assert!(local(&db, Action::Card, &failed.version).is_err());
     assert_eq!(read(&db).card.state, "budget");
     assert_eq!(db.conn().query_row("SELECT count(*) FROM ai_jobs WHERE input_tokens=110 AND spend_authorized_until IS NULL AND status='queued'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    let gate = crate::jobs::BudgetGate {
+        paused: false,
+        unlimited: false,
+        daily_budget_tokens: 0,
+        full_scan_periods: vec![],
+    };
+    let types = [crate::jobs::ClaimCandidate {
+        job_type: "repo_card".into(),
+        spends_tokens: true,
+    }];
+    assert!(
+        crate::jobs::claim_next(&mut db.conn(), &crate::jobs::now_db_time(), &types, &gate)
+            .unwrap()
+            .is_none()
+    );
     let ctl = crate::jobs::queue_control_path(db.0.database_path());
     std::fs::write(&ctl, r#"{"paused":true}"#).unwrap();
     assert_eq!(read(&db).card.state, "paused");
@@ -145,4 +160,70 @@ fn no_invented_work_on_legacy_or_absent_readme() {
     assert!(!p.readme.retryable);
     assert!(p.classify.retryable);
     assert_eq!(counts(&db), (1, 0, 0, 0));
+}
+
+#[test]
+fn manual_slow_readme_does_not_exclude_a_different_project() {
+    let db = new_lab();
+    db.step(&recovery::pair());
+    let path = db.0.database_path();
+    let other = recovery::OTHER;
+    let q = item::read(path, "1001", other).unwrap();
+    item::retry(
+        path,
+        "1001",
+        NEW,
+        Action::Readme,
+        &read(&db).version,
+        |id, _| {
+            item::retry(
+                path,
+                "1001",
+                other,
+                Action::Queue,
+                &q.version,
+                |_, _| panic!(),
+            )
+            .unwrap();
+            assert_eq!(
+                item::read(path, "1001", other).unwrap().card.state,
+                "budget"
+            );
+            Ok(Some(doc(id)))
+        },
+    )
+    .unwrap();
+    assert_eq!(counts(&db), (1, 1, 0, 0));
+}
+
+#[test]
+fn failed_task_cannot_borrow_a_later_window_or_replace_a_confirmed_card() {
+    use crate::jobs;
+    let db = new_lab();
+    db.step(&incoming());
+    local(&db, Action::Queue, &read(&db).version).unwrap();
+    db.sql("UPDATE ai_jobs SET created_at='2020-01-01',finished_at='2020-01-02',status='failed',error_kind='timeout'");
+    let failed = read(&db);
+    assert!(failed.card.retryable);
+    let ctl = jobs::queue_control_path(db.0.database_path());
+    jobs::begin_full_scan(&ctl, &jobs::now_db_time(), 1).unwrap();
+    assert!(!read(&db).card.retryable);
+    assert!(local(&db, Action::Card, &failed.version).is_err());
+    jobs::stop_full_scan(&db.conn(), &ctl, &jobs::now_db_time()).unwrap();
+    db.sql("INSERT INTO repo_ai_documents(repo_id,summary_zh,model,prompt_version,source_hash,generated_at,one_liner_zh,card_json)
+        SELECT '1001:9',summary_zh,model,prompt_version,source_hash,generated_at,one_liner_zh,card_json FROM repo_ai_documents WHERE repo_id='1001:2'");
+    let confirmed = read(&db);
+    assert_eq!(confirmed.card.state, "confirmed");
+    assert!(local(&db, Action::Card, &failed.version).is_err());
+    assert!(local(&db, Action::Card, &confirmed.version).is_err());
+    assert_eq!(
+        db.conn()
+            .query_row(
+                "SELECT status FROM ai_jobs WHERE target_id='1001:9'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        "failed"
+    );
 }

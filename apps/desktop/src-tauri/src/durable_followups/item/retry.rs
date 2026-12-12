@@ -1,7 +1,7 @@
 use super::{load, snapshot, Action, Snapshot, STALE};
 use crate::{
     durable_followups::{
-        lock_followups,
+        locks,
         steps::{self, Phase, Target},
         store::Step,
     },
@@ -32,7 +32,7 @@ pub(crate) fn retry(
     version: &str,
     fetch: impl FnOnce(&str, &str) -> Result<Option<ReadmeDocument>, String>,
 ) -> Result<(), String> {
-    let _lock = lock_followups(path)?.ok_or("正在处理收藏，请稍后再试")?;
+    let _lock = locks::acquire(path, Some(id))?.ok_or("正在处理收藏，请稍后再试")?;
     let s = load(path, account, id)?;
     check(&s, action, version)?;
     if action == Action::Card {
