@@ -93,11 +93,23 @@
 
 ## LIB-01　选中哪一项就打开哪一项，改完状态列表不漏项
 
-**进行中 · 2026-12-12**　`fix/lib-01-navigation-pagination` 从 `a7259a0` 切出。本机改前证据在 `target/verification/lib01-review-before/README.md`、`cases.inc` 和 `browser/results.json`。UI-03、04 见 `all-amfsp3ej/ui-upgrade/results.json`，冷启动提示见 `sync01-review-rework/cold-start/results.json`。
+**待独立验收 · 2026-12-12**　分支 `fix/lib-01-navigation-pagination` 从 FLOW-01 实际验收头 `a7259a0` 切出。`baacb78` 只回填 FLOW-01 并登记本卡。开发自测已通过，未合入。以下证据目录均相对本机 `target/verification/`。
 
-1. 全局搜索明确点选或键盘选中时用稳定 ID 定位，普通回车仍搜词。可回到原关键词、筛选、排序、范围、选项和滚动位置。验证近似名称、重复选择、窄屏、删除、切换账号和迟到结果。
-2. 修改阅读状态与撤销后，重读当前范围和计数。验证 0、1、79、80、81、161 条，跨页选择与滚动、并发写入和分页迟到、写入零条或失败、读取失败后只重试本地。修复首次场景读取失败后加载提示不消失。
-3. 先留失败用例，再分两步交付。保留原日常 86 项与升级五项，UI-03、04 纳入日常，五项均通过后共用一次执行作为必过检查。
+**改前**　干净的 `baacb78` 执行 `tools/cards/run.sh verify upgrade` 返回 1。`upgrade-6ao5mz82/ui-upgrade/results.json` 与 `all-amfsp3ej/ui-upgrade/results.json` 的五条结果逐项相同。UI-03 被旧筛选挡住，UI-04 漏第 81 条。另核对 `lib01-review-before/README.md`、`cases.inc` 和 `browser/results.json` 的五组失败，以及 `sync01-review-rework/cold-start/results.json` 的同时显示加载和重试问题。
+
+| 提交 | 复现与改动 | 改后实测 |
+|---|---|---|
+| `e9f9993` · [定位与返回](../../tools/dev-ui/library-navigation.mjs) | `lib01-before-nav/` 复现 UI-03、84–90。更名、切页丢返回入口、删除后同步误选、挂起刷新时切页丢改选分别见 `lib01-before-rename/`、`lib01-before-restore/`、`lib01-before-switch/`。按 ID 核实，保留普通回车搜词，账号与连接分开记录。 | 84–92 通过。近似名称、同词重选、鼠标键盘、720×560 详情、删除、更名、换号及迟到响应均复核。86 恢复关键词 `paged-`、相关度排序、没看筛选、160 条和 `paged:120`。第 120 条相对滚动容器的纵坐标从 293.5625 回到 293.5625 像素。 |
+| `922bcb9` · [阅读状态与分页](../../tools/dev-ui/library-reading.mjs) | `lib01-before-pages/` 中 0、1、79、80 条原已通过，97–107 失败。81 与 161 条各漏一项。回执确认后作废旧页，按 SYNC-01 范围、选择与锚点刷新。保留 23 的插入用例，另按实际状态筛选和偏移取页。 | 93–107 通过。检查逐行顺序、计数、补位、撤销可达、两行回执反序、旧读取与分页迟到、写入 0 或失败、读取失败保留内容及本地重试。104 先扣除今日的 1 次场景读取，资料库首读、同步和重试共 3 次，实际同步 1 次。首读晚到时无残留加载提示。 |
+| 同一提交 · 跨页撤销和恢复 | `lib01-before-undo/` 复现 108–110，111 同项串行已通过。112、113 改前见 `lib01-before-failed-write/`、`lib01-before-restore-error/`。资料库的撤销提示在今日仍可点击，两页共用当前连接的写入队列与回执。 | 108–113 通过。读取失败时旧详情不会改回原状态。今日能撤销资料库的标记，更晚的修改不会被旧撤销覆盖。窄屏最后一项移出后显示空列表。后一次保存失败仍能撤销上次成功操作。恢复读取失败不误报空列表。 |
+
+**原脚本复跑**　使用 `922bcb9` 的构建，直接读取统筹原 `lib01-review-before/cases.inc`，输出到 `lib01-replay-922bcb9/browser/results.json`，开发侧 5/5 通过。详情打开 `cover`，切页后选中第 120 条，移出第 80 条后顺序为 1–79、81–161。两次标记后计数保持 79。写入 0 条时仍是没看，无成功提示。
+
+**完整自测**　干净提交 `922bcb9`，macOS arm64，环境同[基线](../quality/baseline.md)。`tools/cards/run.sh verify all` 返回 0。见 `all-9ggt8mq1/summary.json`、逐步日志、`ui-test/results.json` 和 `ui-upgrade/results.json`。9 个进程退出码均为 0，另有 1 步提取升级结果。构建、Rust 格式和编译通过，Rust 仍有原有 19 条编译警告。Vitest 50 文件 967 通过，Rust 1,525 通过、5 忽略、1 过滤，Python 20 通过，更新清单 3 和 MCP 2 通过。Rust 临时库覆盖阅读筛选、统计、稳定翻页、页外选择与跳过已移除项目。
+
+日常 118/118，逐名保留原 86 项，新增 84–113 及 UI-03、04。五项先在 `lib01-upgrade-current/` 独立跑通，随后整组并入日常和 CI。原 `upgrade.mjs` 与 `a7259a0` 相同。最终 5/5 从同轮日常报告原样提取并核对，`derivedFrom` 标记来源。单独 `verify upgrade` 仍可用。冷启动首轮校验曾把今日的一次读取算进资料库，见 `lib01-pages-check/`。修正计数起点后见 `lib01-cold/`，完整自测沿用同一断言。
+
+**验收边界和撤回**　浏览器使用生产前端构建、合成账号、内存剪贴板、Tauri 与网络替身。排序恢复用例覆盖默认收藏时间和有关键词的相关度，非默认星数排序由单测核对。未跑本卡的原生 Tauri 窗口、系统剪贴板、安装版、远端 CI、真实外部读写和付费服务。系统钥匙串测试按仓库规则过滤。独立复核看 `a7259a0..922bcb9` 及原脚本结果。回退功能时先 `git revert 922bcb9`，需要同时撤回定位再 `git revert e9f9993`，保留 SYNC-01 和 FLOW-01 原分支与验收记录。没有迁移和数据回滚。回退后按当时版本重跑 `verify all` 并记录重新出现的 UI 编号。
 
 ## COST-01　把确认内容变成后台实际约束
 

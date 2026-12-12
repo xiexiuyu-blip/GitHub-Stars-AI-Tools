@@ -39,7 +39,7 @@ flowchart LR
 | 用户动作 | 入口与状态归属 |
 |---|---|
 | 启动、连接、手动或自动同步 | `App.tsx`、`providers/workspace-provider.tsx`、`hooks/use-stars-workspace.ts`。欢迎页还会调用缺失 README 下载流程 |
-| 查看今日、筛选资料库 | `pages/v2/{today,library}.tsx` 各自管理请求、列表及详情。`lib/{library-filters,library-session}.ts` 管筛选与会话恢复 |
+| 查看今日、筛选资料库 | `pages/v2/{today,library}.tsx` 各自管理请求、列表及详情。`lib/{library-filters,library-session,library-range}.ts` 管筛选、会话恢复和分页。`hooks/use-library-reading.ts` 处理两页的阅读状态回执 |
 | 快搜、找方案、生成交接单 | `components/command-palette.tsx`、`pages/v2/solve.tsx`、`lib/{solve-view,solve-draft,solve-result,solve-selection,solve-pack-state,codex-prompts}.ts` |
 | 发现和收集 | `pages/v2/{discover,capture}.tsx` 与同名组件目录，展示规则在 `lib/{discover-view,capture-view}.ts` |
 | 配置、整理和恢复 | `pages/settings/` 六个页签，`hooks/{use-settings,use-ai-automation,use-regenerate}.ts`、`lib/automation-view.ts` |
@@ -102,6 +102,14 @@ flowchart LR
 `use-view-selection.ts` 在请求列表前记录选择和序号。原项目被挤到下一页时至多补读一页。等列表或详情期间发生改选，新项目若在页外，以原筛选、最新 `selectedId` 和 `limit: 1` 核实。匹配首行或返回 `retainedId` 才保留，移除或不符时改选相邻项或清空。每次等待读取后检查请求和选择是否仍有效。重试相同项目不清除页外标记，加载回原行即撤掉标记。
 
 切换账号作废旧请求。现有查询仍按本地库活跃项目取数，跨账号数据隔离归 DATA-01。请求序号仅在当前窗口有效，跳过或中断的归类如何续做归 SYNC-02。今日最近 7 天列表仍限 60 条。验收与本地提交见[任务卡](plans/first-cycle.md#sync-01)。
+
+### LIB-01　定位、返回和阅读状态
+
+[命令面板](../apps/desktop/src/components/command-palette.tsx)只在明确点选或用方向键选中后提交项目 ID 和标题。普通回车按关键词查询。[导航](../apps/desktop/src/hooks/use-library-navigation.ts)按连接、账号与请求序号区分每次跳转。先保存[原列表](../apps/desktop/src/lib/library-session.ts)，临时解除筛选。按 `selectedId` 查活跃收藏，目标必须在本页或由 `retainedId` 证实。标题可能已变，首次未命中时去掉旧标题复查一次。仍不存在则显示提示，禁止自动打开近似项。
+
+「返回原列表」恢复筛选、排序、搜索框文字、已展开范围和选择。首读完成前保留原快照，重读中继续记录改选和滚动。恢复时优先按 SYNC-01 的可见行锚点对齐，锚点消失时沿用滚动距离。快照只存窗口内存，同账号重新连接也会更换会话。
+
+[阅读状态](../apps/desktop/src/hooks/use-library-reading.ts)按项目串行提交，允许不同项目并行。写入恰好一条才更新当前页，失败和零条均给出提示。撤销核对本连接最近一次成功写入，跨页时再核实项目当前状态。页面收到回执后作废旧读取，使用[原范围查询](../apps/desktop/src/lib/library-range.ts)和 SYNC-01 的选择逻辑，一起更新结果、计数和详情。重读按 80 条一页计算，单次最多 160 条。失败后只重读本地，保留已确认的状态。首开场景仍在等待时若同步刷新失败，结束加载提示并提供重试。实测见[任务卡](plans/first-cycle.md#lib-01)。
 
 ### FLOW-01　交接单跟随当前任务
 

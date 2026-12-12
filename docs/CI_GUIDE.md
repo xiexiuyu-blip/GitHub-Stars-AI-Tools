@@ -64,7 +64,7 @@
 
 ## 3. 推送前在本地跑全套检查
 
-本地可直接运行 `tools/cards/run.sh verify all`，覆盖下方各项、Node 脚本和两组浏览器验收。默认 CI 中的 UI 作业运行 01–83 和 UI-01、02、05，共 86 条。升级套件保留 UI-01 至 UI-05 全部 5 条。UI-03、04 由 LIB-01 修复后纳入日常保护。见[测试计划](TEST_PLAN.md)。
+本地运行 `tools/cards/run.sh verify all`，覆盖下方各项、Node 脚本和 118 条日常浏览器旅程（01–113、UI-01 至 UI-05）。CI 的 `UI Browser Acceptance` 同样跑这 118 条，要求进程成功、编号完整且唯一、结果全部通过。五项升级验收在日常中各执行一次。`verify all` 从本轮日常结果单列五项，`verify upgrade` 可独立构建并只运行五项。见[测试计划](TEST_PLAN.md)。
 
 准备好 Node.js `>= 24`、pnpm `>= 11` 与 Rust 稳定版工具链后，在仓库根目录**统一使用 `tools/cards/run.sh`**（内置离线 `COREPACK_HOME="$PWD/.corepack"` 与防误连网配置，详见 [HANDOFF.md](HANDOFF.md)）：
 
