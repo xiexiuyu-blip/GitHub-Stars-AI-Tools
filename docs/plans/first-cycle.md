@@ -45,7 +45,7 @@
 
 ## FLOW-01　交接单只交当前任务
 
-**待验收 · 2026-12-12**　开发分支 `fix/flow-01-handoff` 从 `7b3f24f` 切出。统筹复现记录在本机 `target/verification/flow01-review-before/README.md`。本卡由同一开发对话写入，按改题复制和同题重查两步交付。
+**待合入 · 2026-12-12**　开发分支 `fix/flow-01-handoff` 从 `7b3f24f` 切出。统筹复现记录在本机 `target/verification/flow01-review-before/README.md`。本卡由同一开发对话写入，按改题复制和同题重查两步交付。
 
 - **复现**　UI-02 先复制再改题，UI-05 先手改工具再查同题。原 15 在改题后重新找，原 17 通过命令面板开新任务，两者都要保留。
 - **边界**　从 `src/pages/v2/solve.tsx`、`src/lib/solve-draft.ts` 和交接单生成调用入手。当前任务 ID、已提交题目、正在编辑文本、选择和格式共同决定可复制版本。编辑使旧包立即失效，过期响应不能重新启用按钮。显式新任务才清空选择，同题重查优先保留人工勾选及取消，失效项目标明原因。
@@ -84,6 +84,20 @@
 **完整自测**　收到新的 401 路径后停止 `ed182f5` 的过程校验，`all-73u0_a8u/` 为 `INCOMPLETE`。最终在干净的 `e912658` 上重新运行 `tools/cards/run.sh verify all`，环境同[基线](../quality/baseline.md)。前 9 步通过。构建、Rust 格式和编译通过。Vitest 965 通过，Rust 1,525 通过、5 忽略、1 过滤，Python 18 通过，更新清单 3 和 MCP 2 通过。日常 86/86，保留原 62 项并新增 60–83。升级 3/5，UI-01、02、05 通过，UI-03、04 的失败记录与 `all-d6s_oir5/` 一致，归 LIB-01。升级和总命令退出码均为 1，综合状态 `FAIL`。报告在 `all-amfsp3ej/summary.json`、`ui-test/results.json`、`ui-upgrade/results.json` 和逐步日志中。
 
 **交接**　复核 `914aaa2..e912658`。本次只改前端会话、复制和测试。浏览器使用合成账号、Tauri 调用替身和内存剪贴板。README 与 Gist 分别实测迟到错误，其余共用入口核对代码及现有回归。未用真实服务、正式库或系统剪贴板。数据库多账号隔离归 DATA-01。若有回归，保留新旧连接隔离与旧稿禁复制保护，按对应提交单独修正，回归 60–83 并复跑两份原脚本。
+
+### 统筹独立复验 · 2026-12-12
+
+`e912658` 本地验收通过，待合入。独立浏览器 10/10。实际构建通过 macOS Tauri 和真实 Rust 渲染器读取临时 SQLite，两种模式三种格式共 6 组通过。跨页单工具晚到后仍为 7 次写入，换账号后 B 主动复制才有第 8 次，内容只属于 B。登录和周边响应使用合成账号与替身，剪贴板在隔离窗口内存里。系统剪贴板权限和安装版未验。日常 86/86，升级 3/5，UI-03、04 的错误与前三次对照一致。详见本机 `target/verification/flow01-review-rework/README.md`、`browser/results.json` 和 `native/native.log`。分支保留在 `a7259a0`。
+
+<a id="lib-01"></a>
+
+## LIB-01　选中哪一项就打开哪一项，改完状态列表不漏项
+
+**进行中 · 2026-12-12**　`fix/lib-01-navigation-pagination` 从 `a7259a0` 切出。本机改前证据在 `target/verification/lib01-review-before/README.md`、`cases.inc` 和 `browser/results.json`。UI-03、04 见 `all-amfsp3ej/ui-upgrade/results.json`，冷启动提示见 `sync01-review-rework/cold-start/results.json`。
+
+1. 全局搜索明确点选或键盘选中时用稳定 ID 定位，普通回车仍搜词。可回到原关键词、筛选、排序、范围、选项和滚动位置。验证近似名称、重复选择、窄屏、删除、切换账号和迟到结果。
+2. 修改阅读状态与撤销后，重读当前范围和计数。验证 0、1、79、80、81、161 条，跨页选择与滚动、并发写入和分页迟到、写入零条或失败、读取失败后只重试本地。修复首次场景读取失败后加载提示不消失。
+3. 先留失败用例，再分两步交付。保留原日常 86 项与升级五项，UI-03、04 纳入日常，五项均通过后共用一次执行作为必过检查。
 
 ## COST-01　把确认内容变成后台实际约束
 
