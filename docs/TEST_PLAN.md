@@ -16,7 +16,7 @@ tools/cards/run.sh verify all
 
 | 命令末尾 | 实际执行范围 | 怎么使用 |
 |---|---|---|
-| `verify baseline` | 共享包与前端构建、Vitest、Rust 格式/编译/库测试、Python 脚本、更新清单和 MCP 的 Node 测试、34 条日常浏览器旅程（01–33、UI-01） | 核对既有行为。Rust 排除一条系统钥匙串测试，默认忽略项另列 |
+| `verify baseline` | 共享包与前端构建、Vitest、Rust 格式/编译/库测试、Python 脚本、更新清单和 MCP 的 Node 测试、44 条日常浏览器旅程（01–43、UI-01） | 核对既有行为。Rust 排除一条系统钥匙串测试，默认忽略项另列 |
 | `verify upgrade` | 构建 + UI-01 至 UI-05 五条升级验收 | 修界面时看目标编号。初始版本预期有失败，不能用返回码 0 掩盖 |
 | `verify all` | 上述两组，构建只做一次 | 建立基线、跨域改动、合入前和候选版使用。不会发布、启动正式应用或调用真实模型 |
 
@@ -28,14 +28,14 @@ tools/cards/run.sh verify all
 
 | ID | 已有自动化入口 | 本卡通过条件及需补证据 |
 |---|---|---|
-| SYNC-01 | UI-01、原 10、23、[26–33](../tools/dev-ui/sync.mjs)、`use-view-selection.test.ts`、Rust `sync_commit` 和 `sync_selection` | 今日和资料库按本账号成功提交更新。保留筛选、滚动和有效详情。测零新增、同秒连续、漏事件、切账号、乱序和失败重试。原生 IPC 与焦点单验 |
+| SYNC-01 | UI-01、原 10、23、[26–43](../tools/dev-ui/sync.mjs)、`use-view-selection.test.ts`、Rust `sync_commit`、`sync_scenario`、`sync_selection`、`list_summary_sorts_counts_thin` | 今日和资料库按本账号成功提交更新。保留筛选、滚动和有效详情。测零新增、同秒连续、漏事件、切账号、跨页改选与重试、归类迟到、全场景标签与局部计数。原生 IPC 与焦点单验 |
 | COST-01 | Rust `full_scan`、`spend_guard`，原 02、20 | 专项 COST-01。补同批授权、并发预留、过期与计费后本地失败。比较确认数、请求数、账本，不真实扣费 |
 | CAP-01 | 原 24，PR 分支的单仓测试 | 专项 CAP-01。在 PR 最新头部先复现，核对 ID、路径、出处和 HTTP 写入次数 |
 | FLOW-01 | UI-02、UI-05、原 06–08、14–18 | 无旧文复制，同题保留、显式新任务重置。补连续换题、旧响应最后返回、生成中断、三格式内容一致 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts` | 注册、权限、生成清单与调用者逐项核对。抽一个迁移命令在原生窗口回放允许与拒绝路径，见 API-01.3 |
 | SYNC-02 | Rust `authoritative_star_scan`、`jobs`、`readme_follow` | 专项 SYNC-02。补文件库中断重开、同仓重复、无权限、失败复原与单项状态 |
 | DATA-01 | Rust `migrations`、`backup`、`scenarios` | 专项 DATA-01。在临时库比较升级、恢复前后关联和人工值，含第二账号与错误版本 |
-| LIB-01 | UI-03、UI-04、原 03、13、16、23 | 补 0、1、79、80、81、161 条，筛选中增删、来回切页和键盘焦点。结果集合、计数、顺序与明细一致 |
+| LIB-01 | UI-03、UI-04、原 03、13、16、23 | 补 0、1、79、80、81、161 条，筛选中增删、来回切页和键盘焦点。结果集合、计数、顺序与明细一致。首次打开时，趁场景还在加载点同步，再模拟场景读取失败。显示重试时应结束加载提示，重试只读本地 |
 | ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10 | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
 | ARCH-03 | Rust 存储及各域测试 | 同一临时库比较改造前后查询结果、错误与事件顺序，注入事务中途失败无半写。移除旧命令前按 ARCH-01 回查 |
 | API-01 | Node MCP、Rust `local_api`、`capture` | 专项 API-01。补外部检索私有词对照与桌面真权限。外部文章内容不能触发执行 |
@@ -52,7 +52,7 @@ tools/cards/run.sh verify all
 
 ## 3　固定样本和执行方法
 
-**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–33](../tools/dev-ui/sync.mjs) 和 UI-01。UI-01 与[升级 5 条](../tools/dev-ui/upgrade.mjs)共用一份实现。两组使用同一生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
+**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–43](../tools/dev-ui/sync.mjs) 和 UI-01。UI-01 与[升级 5 条](../tools/dev-ui/upgrade.mjs)共用一份实现。两组使用同一生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
 
 | 用例 | 复现 | 唯一可接受的核心结果 |
 |---|---|---|
