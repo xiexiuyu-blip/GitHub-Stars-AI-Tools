@@ -101,6 +101,8 @@ export function installFixture(testName) {
   // UI-04 需要真实跨过一页的边界。保留原第 23 项的插入场景，两个夹具互不影响。
   if (testName === 'UI-04') items.splice(0, items.length, ...pagedItems.slice(0, 81));
   if (testName === '30-sync-scroll' || testName.includes('-sync-reselect-')) items.splice(0, items.length, ...pagedItems);
+  const seo = testName === '43-sync-thin';
+  if (seo) items.splice(0, items.length, ...pagedItems.slice(0, 14).map((item) => ({ ...item, scenarioIds: ['scn-seo'] })));
   const scenarios = [{ id: 'design', slug: 'design', nameZh: '图文设计', count: items.length, sortOrder: 1, thin: false }];
   function libraryCounts() {
     if (!syncTest && testName !== 'UI-04') return counts;
@@ -156,7 +158,10 @@ export function installFixture(testName) {
     has_ai_api_key: () => false, has_embedding_api_key: () => false,
     list_repositories: () => ({ items: [], totalCount: 0, limit: 80, offset: 0 }),
     get_repository_filter_counts: () => ({ totalCount: 0, languageCounts: {}, tagCounts: {} }),
-    list_scenarios: () => scenarios,
+    // 对照 Rust，偏少看场景全部有效收藏，筛选栏的数字看当前结果。
+    list_scenarios: () => seo
+      ? [{ id: 'scn-seo', slug: 'seo', nameZh: '搜索优化', count: items.length, sortOrder: 1, thin: items.length <= 14 }]
+      : scenarios,
     preview_capture: ({ text }) => {
       const rows = captureRows(text);
       const fresh = rows.filter((row) => row.status === 'new').length;
@@ -279,7 +284,9 @@ export function installFixture(testName) {
       const rows = found.slice(offset, offset + limit);
       const retainedId = filters.selectedId && !rows.some((row) => row.id === filters.selectedId)
         ? found.find((item) => item.id === filters.selectedId)?.id : undefined;
-      return { items: rows, retainedId, totalCount: found.length, counts: libraryCounts() };
+      const totals = libraryCounts();
+      if (seo) totals.scenarios = { 'scn-seo': found.length };
+      return { items: rows, retainedId, totalCount: found.length, counts: totals };
     },
     list_discover: ({ scenarioId = null }) => ({ scenarios: [], selected: scenarioId, candidates: [] }),
     list_discover_feed: ({ feedId = 'trending_daily', language = null }) => {

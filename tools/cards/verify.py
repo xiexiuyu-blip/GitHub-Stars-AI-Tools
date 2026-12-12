@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN = "tools/cards/run.sh"
 UI = "ui-test"
 UPGRADE = "ui-upgrade"
-EXPECTED = {UI: {f"{i:02}" for i in range(1, 43)} | {"UI-01"},
+EXPECTED = {UI: {f"{i:02}" for i in range(1, 44)} | {"UI-01"},
             UPGRADE: {f"UI-{i:02}" for i in range(1, 6)}}
 NODE_SUITES = {
     "updater": "apps/desktop/scripts/normalize-updater-manifest.test.mjs",

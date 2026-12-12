@@ -448,4 +448,34 @@ export async function runSyncChecks({ run, nav }) {
     assert.equal(await row(page, 'new-star').count(), 0);
     assert.equal(await hint.count(), 1);
   });
+
+  await run('43-sync-thin', async (page) => {
+    await nav(page, '资料库');
+    await detail(page, 1, 'paged:1');
+    const seo = button(page, /^搜索优化/);
+    const label = async () => (await seo.innerText()).replace(/\s/g, '');
+    assert.equal(await label(), '搜索优化偏少14');
+    const before = await calls(page, 'list_scenarios');
+    await sync(page);
+    await detail(page, 2, 'paged:1');
+    assert.equal(await label(), '搜索优化15', '跨过全场景阈值后应去掉偏少');
+    assert.equal(await calls(page, 'list_scenarios'), before + 1);
+    await page.getByRole('textbox', { name: '搜索资料库' }).fill('paged-2');
+    await heading(page, 'paged-2');
+    assert.equal(await label(), '搜索优化1', '局部筛选只有 1 条不能推断全场景偏少');
+    await page.evaluate(() => {
+      const f = window.__FSL_ACCEPTANCE__;
+      f.items.splice(f.items.findIndex((item) => item.id === 'paged:14'), 1);
+      f.failNext = 'list_scenarios';
+    });
+    await sync(page);
+    await button(page, '重试刷新').waitFor();
+    await detail(page, 2, 'paged:2');
+    assert.equal(await label(), '搜索优化1');
+    await button(page, '重试刷新').click();
+    await detail(page, 3, 'paged:2');
+    assert.equal(await label(), '搜索优化偏少1', '零新增但全场景回到 14 条时恢复偏少');
+    assert.equal(await calls(page, 'sync_github_stars'), 2);
+    return { label: await label(), scenarioReads: (await calls(page, 'list_scenarios')) - before };
+  });
 }
