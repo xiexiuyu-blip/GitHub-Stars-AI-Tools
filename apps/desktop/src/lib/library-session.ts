@@ -5,6 +5,7 @@ import type { LibraryUiState } from '@/lib/library-filters';
  * 只保存在内存里，应用关闭即清空。
  */
 export type LibrarySessionSnapshot = {
+  accountId?: number;
   ui: LibraryUiState;
   keywordDraft: string;
   selectedId: string | null;
@@ -19,6 +20,6 @@ export function saveLibrarySession(snapshot: LibrarySessionSnapshot | null): voi
 }
 
 /** 若带着初始筛选条件从别的页面跳进来，忽略历史会话；常规切回才恢复。 */
-export function loadLibrarySession(hasInitialOverride: boolean): LibrarySessionSnapshot | null {
-  return hasInitialOverride ? null : currentSession;
+export function loadLibrarySession(hasInitialOverride: boolean, accountId?: number): LibrarySessionSnapshot | null {
+  return hasInitialOverride || currentSession?.accountId !== accountId ? null : currentSession;
 }

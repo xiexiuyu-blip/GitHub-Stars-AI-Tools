@@ -45,6 +45,7 @@ export function ItemRow(props: {
           ? 'bg-primary/10 before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[3px] before:rounded-r-[3px] before:bg-primary'
           : 'hover:bg-surface-container-low',
       )}
+      data-repo-id={props.item.id}
       onClick={props.onSelect}
       aria-current={props.selected ? 'true' : undefined}
     >

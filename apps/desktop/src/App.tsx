@@ -237,6 +237,8 @@ function AppContent() {
   function renderTodayPage() {
     return (
       <TodayPage
+        key={workspace.authState.user?.id ?? 'offline'}
+        starsRevision={workspace.starsRevision}
         onOpenLibrary={(preset) => {
           setLibraryPreset(preset ?? null);
           setCurrentPage('library');
@@ -258,6 +260,9 @@ function AppContent() {
       case 'library':
         return (
           <V2LibraryPage
+            key={workspace.authState.user?.id ?? 'offline'}
+            accountId={workspace.authState.user?.id}
+            starsRevision={workspace.starsRevision}
             initialKeyword={libraryKeyword}
             initialPreset={libraryPreset}
             onInitialConsumed={() => {

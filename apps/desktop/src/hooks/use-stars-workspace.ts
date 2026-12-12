@@ -72,12 +72,24 @@ type RepositoryAiStreamState = {
   updatedAt: string;
 };
 
+type SyncRequest = { requestId: number; accountId: string; committed: boolean };
+export type StarsRevision = {
+  requestId: number;
+  createdCount: number;
+  /** 顶栏同步时间和今日共用这一次本地读取。 */
+  today: ReturnType<typeof getTodayView>;
+};
+
 export function useStarsWorkspace() {
   const repositoryLoadSequence = useRef(0);
   const annotationLoadSequence = useRef(0);
   const selectedRepositoryIdRef = useRef<string | null>(null);
   const [status, setStatus] = useState<BackendStatus | null>(null);
-  const [authState, setAuthState] = useState<GitHubAuthState>(initialAuthState);
+  const [authState, updateAuthState] = useState<GitHubAuthState>(initialAuthState);
+  const currentUser = useRef<GitHubUser | null>(null);
+  const syncSequence = useRef(0);
+  const activeSync = useRef<SyncRequest | null>(null);
+  const [starsRevision, setStarsRevision] = useState<StarsRevision | null>(null);
   const [token, setToken] = useState('');
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [isSavingToken, setIsSavingToken] = useState(false);
@@ -137,10 +149,45 @@ export function useStarsWorkspace() {
   );
   const repositoryStats = useMemo(() => getRepositoryStats(repositoryPage), [repositoryPage]);
 
+  function setAuthState(next: GitHubAuthState) {
+    // 欢迎页可能在连接成功的同一轮回调里发起同步。
+    if (currentUser.current?.id !== next.user?.id) {
+      activeSync.current = null;
+      setIsSyncingStars(false);
+      setSyncSummary(null);
+      setStarsRevision(null);
+      setLastSyncedAt(null);
+      setTaskProgress((progress) => progress?.taskId === 'sync-stars' ? null : progress);
+    }
+    currentUser.current = next.user;
+    updateAuthState(next);
+  }
+
+  function publishCommit(request: SyncRequest, createdCount: number) {
+    if (activeSync.current !== request || request.committed) return;
+    request.committed = true;
+    const today = getTodayView();
+    void today.then((view) => {
+      if (currentUser.current?.id.toString() === request.accountId && syncSequence.current === request.requestId) {
+        setLastSyncedAt(view.syncedAt);
+      }
+    }).catch(() => undefined);
+    setStarsRevision({ requestId: request.requestId, createdCount, today });
+  }
+
   useEffect(() => {
     let unlistenProgress: (() => void) | null = null;
     let unlistenAiStream: (() => void) | null = null;
     void listen<TaskProgressEvent>('task-progress', (event) => {
+      const { taskId, status, syncCommit } = event.payload;
+      if (taskId === 'sync-stars' && !activeSync.current) return;
+      if (taskId === 'sync-stars' && status === 'succeeded') {
+        if (!syncCommit) return;
+        const request = activeSync.current;
+        if (!request || request.committed || request.requestId !== syncCommit.requestId
+          || request.accountId !== syncCommit.accountId) return;
+        publishCommit(request, syncCommit.createdCount);
+      }
       invalidateRepoReadmesForProgress(event.payload);
       setTaskProgress(event.payload);
     }).then((nextUnlisten) => {
@@ -195,9 +242,11 @@ export function useStarsWorkspace() {
 
   useEffect(() => {
     let cancelled = false;
+    if (isLoadingAuth) return;
+    const sequence = syncSequence.current;
     void getTodayView()
       .then((view) => {
-        if (!cancelled) {
+        if (!cancelled && sequence === syncSequence.current) {
           setLastSyncedAt(view.syncedAt);
         }
       })
@@ -205,7 +254,7 @@ export function useStarsWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isLoadingAuth, authState.user?.id]);
 
   useEffect(() => {
     if (taskProgress?.status !== 'succeeded') {
@@ -610,29 +659,44 @@ export function useStarsWorkspace() {
     }
   }
 
-  async function refreshLastSyncedAt() {
-    try {
-      const view = await getTodayView();
-      setLastSyncedAt(view.syncedAt);
-    } catch {
-      // 读不到就留着上次成功的时间。从没读到过时仍是空，顶栏写「还没同步过」。
-    }
-  }
-
   async function handleSyncStars(options?: { throwOnError?: boolean }) {
+    const user = currentUser.current;
+    if (activeSync.current) return;
+    if (!user) {
+      setError('请先连接 GitHub 账号。');
+      if (options?.throwOnError) throw new Error('请先连接 GitHub 账号。');
+      return;
+    }
+    const request = { requestId: ++syncSequence.current, accountId: String(user.id), committed: false };
+    activeSync.current = request;
     setIsSyncingStars(true);
     setError(null);
     setAuthMessage(null);
     setTaskProgress(buildRunningTaskProgress('sync-stars', 'sync', '正在准备同步收藏'));
 
     try {
-      const summary = await invoke<StarSyncSummary>('sync_github_stars');
+      const summary = await invoke<StarSyncSummary>('sync_github_stars', { requestId: request.requestId });
+      if (activeSync.current !== request) return;
+      const sameAccount = summary.accountId != null
+        ? summary.accountId === request.accountId : summary.accountLogin === user.login;
+      if (!sameAccount) {
+        setTaskProgress(null);
+        setError('同步使用的账号已变更，请重新连接 GitHub。');
+        return;
+      }
+      // 旧后端或窗口漏收事件时由命令返回补一次。已通知过的提交不会重复刷新。
+      if (!request.committed) {
+        publishCommit(request, summary.createdCount);
+        const completed = buildSucceededTaskProgress('sync-stars', 'sync', formatSyncComplete(summary));
+        invalidateRepoReadmesForProgress(completed);
+        setTaskProgress((current) => current?.taskId === 'sync-stars' ? completed : current);
+      }
       setSyncSummary(summary);
       setReadmeSummary(null);
-      await refreshRepositoryWorkspace();
-      await refreshLastSyncedAt();
-      setAuthMessage(formatSyncComplete(summary));
+      await refreshRepositoryWorkspace(request.accountId);
+      if (activeSync.current === request) setAuthMessage(formatSyncComplete(summary));
     } catch (reason) {
+      if (activeSync.current !== request) return;
       const message = toErrorMessage(reason);
       const displayMessage = '同步没完成。你的资料都还在。点「重试」；还不行就重启应用，再不行把这条截图发给开发者。';
       setError(displayMessage);
@@ -647,7 +711,10 @@ export function useStarsWorkspace() {
         throw new Error(displayMessage);
       }
     } finally {
-      setIsSyncingStars(false);
+      if (activeSync.current === request) {
+        activeSync.current = null;
+        setIsSyncingStars(false);
+      }
     }
   }
 
@@ -1592,6 +1659,7 @@ export function useStarsWorkspace() {
     showTaskProgress: setTaskProgress,
     status,
     syncSummary,
+    starsRevision,
     lastSyncedAt,
     tags,
     taskProgress,

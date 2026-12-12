@@ -29,6 +29,8 @@ export type ScenarioSummary = {
 
 /** 命令 `list_library_view({ filters })` → LibraryPage */
 export type LibraryFilters = {
+  /** 同步后核实选中项，不改变查询条件。 */
+  selectedId?: string;
   scenario?: string | null;
   reading?: ReadingGroup | null;
   /** done = 已有理解卡（卡片一句话非空）；pending = 还没有；all = 不筛。默认 done */
@@ -93,6 +95,8 @@ export type LibraryCounts = {
 };
 
 export type LibraryPage = {
+  /** 本页之外仍然符合当前筛选、可保留详情的选中项。 */
+  retainedId?: string;
   items: LibraryItem[];
   /** 当前筛选下的总数（用于分页） */
   totalCount: number;

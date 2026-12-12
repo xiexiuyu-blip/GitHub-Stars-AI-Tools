@@ -26,6 +26,14 @@ describe('library-session', () => {
     expect(loadLibrarySession(false)).toEqual(saved);
   });
 
+  it('切换账号不恢复前一个账号的搜索、选择和滚动', () => {
+    const saved = snapshot({ accountId: 1 });
+    saveLibrarySession(saved);
+    expect(loadLibrarySession(false, 2)).toBeNull();
+    expect(loadLibrarySession(false)).toBeNull();
+    expect(loadLibrarySession(false, 1)).toEqual(saved);
+  });
+
   it('从外页带着初始筛选/关键词进入时忽略历史会话', () => {
     saveLibrarySession(snapshot());
     expect(loadLibrarySession(true)).toBeNull();

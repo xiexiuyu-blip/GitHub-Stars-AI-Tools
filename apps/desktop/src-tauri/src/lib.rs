@@ -116,6 +116,7 @@ struct AppIdentity {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StarSyncSummary {
+    account_id: String,
     account_login: String,
     active_count: usize,
     created_count: usize,
@@ -152,7 +153,17 @@ struct FetchReadmesRequest {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+struct StarSyncCommit {
+    request_id: u32,
+    account_id: String,
+    created_count: usize,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct TaskProgressEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sync_commit: Option<StarSyncCommit>,
     task_id: &'static str,
     task_type: &'static str,
     status: &'static str,
@@ -188,6 +199,7 @@ impl TaskProgressEvent {
         repository_name: Option<String>,
     ) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "running",
@@ -207,6 +219,7 @@ impl TaskProgressEvent {
         message: impl Into<String>,
     ) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "succeeded",
@@ -226,6 +239,7 @@ impl TaskProgressEvent {
         message: impl Into<String>,
     ) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "partial",
@@ -239,6 +253,7 @@ impl TaskProgressEvent {
 
     fn failed(task_id: &'static str, task_type: &'static str, message: impl Into<String>) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "failed",
@@ -4008,14 +4023,17 @@ fn runtime_check_skipped_with_action(
 }
 
 #[tauri::command]
-async fn sync_github_stars(app_handle: tauri::AppHandle) -> Result<StarSyncSummary, String> {
+async fn sync_github_stars(
+    app_handle: tauri::AppHandle,
+    request_id: Option<u32>,
+) -> Result<StarSyncSummary, String> {
     let progress_handle = app_handle.clone();
     run_background_task_with_failure_progress(
         "Stars 同步",
         progress_handle,
         "sync-stars",
         "sync",
-        move || sync_github_stars_worker(app_handle),
+        move || sync_github_stars_worker(app_handle, request_id),
     )
     .await
 }
@@ -4444,7 +4462,10 @@ fn sync_complete_message(
     )
 }
 
-fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSummary, String> {
+fn sync_github_stars_worker(
+    app_handle: tauri::AppHandle,
+    request_id: Option<u32>,
+) -> Result<StarSyncSummary, String> {
     emit_task_progress(
         &app_handle,
         TaskProgressEvent::running(
@@ -4522,16 +4543,20 @@ fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSumm
     storage.mark_repositories_removed(&account_id, &removed_ids)?;
     let removed_count = removed_ids.len();
     let active_count = storage.count_active_repositories_for_account(&account_id)?;
-    emit_task_progress(
-        &app_handle,
-        TaskProgressEvent::succeeded(
-            "sync-stars",
-            "sync",
-            incoming_ids.len(),
-            incoming_ids.len(),
-            sync_complete_message(active_count, created_count, removed_count),
-        ),
+    // 账号取自实际写入的快照。请求序号仅用于窗口内去重，旧调用方可以省略。
+    let mut completed = TaskProgressEvent::succeeded(
+        "sync-stars",
+        "sync",
+        incoming_ids.len(),
+        incoming_ids.len(),
+        sync_complete_message(active_count, created_count, removed_count),
     );
+    completed.sync_commit = request_id.map(|request_id| StarSyncCommit {
+        request_id,
+        account_id: account_id.clone(),
+        created_count,
+    });
+    emit_task_progress(&app_handle, completed);
     // 后面这些都联网、都慢：顺序见 `run_post_sync_steps`（新收藏先抓 README、先排队，老 README 的批量刷新放最后）。
     // 失败只记日志，同步结果照常返回。
     run_post_sync_steps(
@@ -4548,6 +4573,7 @@ fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSumm
     );
 
     Ok(StarSyncSummary {
+        account_id,
         account_login: user.login,
         active_count,
         created_count,
@@ -7930,6 +7956,29 @@ mod tests {
     use super::*;
     use std::sync::{mpsc, Arc};
     use std::time::Duration;
+
+    #[test]
+    fn sync_commit_preserves_progress_and_identifies_the_account_even_without_new_stars() {
+        let mut event = TaskProgressEvent::succeeded("sync-stars", "sync", 4, 4, "完成");
+        assert!(serde_json::to_value(&event)
+            .unwrap()
+            .get("syncCommit")
+            .is_none());
+        event.sync_commit = Some(StarSyncCommit {
+            request_id: 7,
+            account_id: "42".to_owned(),
+            created_count: 0,
+        });
+        let value = serde_json::to_value(&event).unwrap();
+        assert_eq!(value["taskId"], "sync-stars");
+        assert_eq!(value["status"], "succeeded");
+        assert_eq!(
+            value["syncCommit"],
+            serde_json::json!({
+                "requestId": 7, "accountId": "42", "createdCount": 0
+            })
+        );
+    }
 
     #[test]
     fn the_sync_message_does_not_claim_how_many_were_updated() {
