@@ -140,7 +140,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const layout = narrow ? 'narrow' : belowFilter ? 'medium' : 'wide';
   const queryKey = uiKey(ui);
   const items = useMemo(() => projectItems(serverItems, overrides, ui.reading), [serverItems, overrides, ui.reading]);
-  const { selectedId, selectedIdRef, select, detail, setDetail, detailError, refreshSelection, offPage, setRetainedId } =
+  const { selectedId, selectedIdRef, select, detail, setDetail, detailError, snapshotSelection, refreshSelection, offPage, setRetainedId } =
     useViewSelection(items, listScrollRef, restoredSession?.selectedId);
   detailRef.current = detail;
   const previousQueryKey = useRef(queryKey);
@@ -260,7 +260,8 @@ export function LibraryPage(props: LibraryPageProps) {
 
     void (async () => {
       const loaded = refreshing && !filterChanged ? serverLoadedRef.current : 0;
-      const read = await readRange(state, loaded, loaded ? selectedIdRef.current : null, isCurrent, !offPage);
+      const start = snapshotSelection();
+      const read = await readRange(state, loaded, loaded ? start.id : null, isCurrent, !offPage);
       if (!read || !isCurrent()) return;
       if (!fallbackChecked.current && read.counts) {
         fallbackChecked.current = true;
@@ -288,7 +289,8 @@ export function LibraryPage(props: LibraryPageProps) {
         }
       };
       if (refreshing) {
-        await refreshSelection(projectItems(read.items, overridesRef.current, state.reading), isCurrent, publish, read.retainedId);
+        const remaining = read.totalCount > read.items.length ? toFilters(state, 0, 1) : undefined;
+        await refreshSelection(projectItems(read.items, overridesRef.current, state.reading), isCurrent, publish, start, read.retainedId, remaining);
       } else {
         publish();
       }

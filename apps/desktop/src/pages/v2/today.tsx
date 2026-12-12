@@ -100,7 +100,7 @@ export function TodayPage(props: TodayPageProps) {
   const filterRef = useRef(filter);
   const { picks, rest } = visibleGroups(filter, today, filteredItems, overrides);
   const ordered = [...picks, ...rest];
-  const { selectedId, selectedIdRef, select, detail, setDetail, detailError, refreshSelection, offPage, setRetainedId } = useViewSelection(ordered, listScrollRef);
+  const { selectedId, select, detail, setDetail, detailError, snapshotSelection, refreshSelection, offPage, setRetainedId } = useViewSelection(ordered, listScrollRef);
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 899px)');
@@ -150,7 +150,8 @@ export function TodayPage(props: TodayPageProps) {
       setLoadError(null);
     }
     void (async () => {
-      const selectedId = refreshing && !filterChanged ? selectedIdRef.current ?? undefined : undefined;
+      const start = snapshotSelection();
+      const selectedId = refreshing && !filterChanged ? start.id ?? undefined : undefined;
       const filtered = filter === 'week' ? null : listLibraryView({ ...FILTER_QUERY[filter], selectedId });
       // 阅读状态统计会忽略自身的筛选。待整理列表有额外的卡片条件，仍需单读全库统计。
       const counts = !reloadToday ? null : filter === 'want' || filter === 'in_use'
@@ -180,7 +181,8 @@ export function TodayPage(props: TodayPageProps) {
       };
       if (refreshing) {
         const groups = visibleGroups(filter, view, rows, overridesRef.current);
-        await refreshSelection([...groups.picks, ...groups.rest], () => !cancelled, publish, page?.retainedId);
+        const remaining = filter !== 'week' && page && page.totalCount > rows.length ? FILTER_QUERY[filter] : undefined;
+        await refreshSelection([...groups.picks, ...groups.rest], () => !cancelled, publish, start, page?.retainedId, remaining);
       } else {
         publish();
       }

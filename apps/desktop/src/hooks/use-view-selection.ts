@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { describeInvokeError, getLibraryDetail } from '@/lib/api';
-import type { LibraryDetail, LibraryItem } from '@/lib/contracts';
+import { describeInvokeError, getLibraryDetail, listLibraryView } from '@/lib/api';
+import type { LibraryDetail, LibraryFilters, LibraryItem } from '@/lib/contracts';
 
 /** 刷新时先找原项目。它已移除时，优先看原位置上的下一项，末尾则退一项。 */
 export function nextSelection(previous: string[], current: string | null, ids: string[]) {
@@ -69,33 +69,60 @@ export function useViewSelection(items: LibraryItem[], listRef: RefObject<HTMLEl
     if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - saved.offset;
   });
 
-  async function refreshSelection(rows: LibraryItem[], isCurrent: () => boolean, publish: () => void, retained?: string) {
+  // 要在发起列表请求之前记录选择，列表和详情等待期间都可能有人改选。
+  function snapshotSelection() {
+    return { id: selectedIdRef.current, sequence: sequence.current };
+  }
+
+  async function refreshSelection(
+    rows: LibraryItem[],
+    isCurrent: () => boolean,
+    publish: () => void,
+    start: ReturnType<typeof snapshotSelection>,
+    retained?: string,
+    remainingFilters?: LibraryFilters,
+  ) {
     const nextIds = rows.map((item) => item.id);
-    const request = sequence.current;
-    const current = selectedIdRef.current;
-    const next = retained && retained === current ? retained : nextSelection(ids, current, nextIds);
-    // 即使用户切到了其他项目又切回来，后发出的详情读取也优先。
-    const changed = () => sequence.current !== request && nextIds.includes(selectedIdRef.current ?? '');
-    let fresh: LibraryDetail | null = null;
-    try {
-      if (next) fresh = await getLibraryDetail(next);
-    } catch (error) {
-      if (!changed()) throw error;
+    while (isCurrent()) {
+      const { id, sequence: request } = snapshotSelection();
+      const visible = id !== null && nextIds.includes(id);
+      let keep = id !== null && id === retained;
+      let next: string | null;
+      let useManualDetail: boolean;
+      let fresh: LibraryDetail | null = null;
+      try {
+        // 原列表只核过当时的选项。改选后只按新 ID 和同一筛选复查，不能凭详情可读判定仍在收藏里。
+        if (id && id !== start.id && !visible && remainingFilters) {
+          const check = await listLibraryView({ ...remainingFilters, selectedId: id, offset: 0, limit: 1 });
+          if (!isCurrent()) return;
+          if (sequence.current !== request) continue;
+          keep = check.retainedId === id || check.items.some((item) => item.id === id);
+        }
+        next = keep ? id : nextSelection(ids, id, nextIds);
+        // 改选时 select 已经读了更新的详情，含切走再切回。只有选择失效才补读相邻项。
+        useManualDetail = request !== start.sequence && (visible || keep);
+        if (next && !useManualDetail) fresh = await getLibraryDetail(next);
+      } catch (error) {
+        if (sequence.current !== request) continue;
+        throw error;
+      }
+      if (!isCurrent()) return;
+      if (sequence.current !== request) continue;
+      anchor.current = firstVisible(listRef.current);
+      setRetainedId(keep && !visible ? id : null);
+      if (!useManualDetail) {
+        sequence.current++;
+        selectedIdRef.current = next;
+        setSelectedId(next);
+        setDetail((current) => current && fresh && current.id === fresh.id && current.cardReview === 'confirmed'
+          ? { ...fresh, cardReview: 'confirmed' } : fresh);
+        setDetailError(null);
+      }
+      publish();
+      return;
     }
-    if (!isCurrent()) return;
-    anchor.current = firstVisible(listRef.current);
-    if (!changed()) {
-      sequence.current++;
-      selectedIdRef.current = next;
-      setSelectedId(next);
-      setRetainedId(next && next === retained && !nextIds.includes(next) ? next : null);
-      setDetail((current) => current && fresh && current.id === fresh.id && current.cardReview === 'confirmed'
-        ? { ...fresh, cardReview: 'confirmed' } : fresh);
-      setDetailError(null);
-    }
-    publish();
   }
 
   const offPage = Boolean(retainedId && !ids.includes(retainedId));
-  return { selectedId, selectedIdRef, select, detail, setDetail, detailError, refreshSelection, offPage, setRetainedId };
+  return { selectedId, selectedIdRef, select, detail, setDetail, detailError, snapshotSelection, refreshSelection, offPage, setRetainedId };
 }
