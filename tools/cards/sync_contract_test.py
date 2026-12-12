@@ -2,8 +2,12 @@
 import json
 from pathlib import Path
 import re
-import tomllib
 import unittest
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    tomllib = None
 
 APP = Path(__file__).resolve().parents[2] / "apps/desktop/src-tauri"
 ALLOW = "allow-gsat-commands"
@@ -26,12 +30,24 @@ export_repository_library_gist export_library_markdown export_library_csv
 """.split())
 
 
+def permission_310(text):
+    # 只接受仓内单条权限和双引号命令数组。出现其他 TOML 结构时必须报错，不能略过。
+    match = re.fullmatch(
+        r'\s*\[\[permission\]\]\s+identifier\s*=\s*("[-\w]+")\s+'
+        r'description\s*=\s*("[^"\n]*")\s+commands\.allow\s*=\s*\[([^]]*)\]\s*', text)
+    if not match:
+        raise ValueError("Python 3.10 无法识别此权限格式，请核对 gsat-commands.toml")
+    identifier, description, items = match.groups()
+    return {"identifier": json.loads(identifier), "description": json.loads(description),
+            "commands": {"allow": json.loads("[" + items.rstrip().removesuffix(",") + "]")}}
+
+
 def source():
     def read(name):
         return json.loads((APP / name).read_text(encoding="utf-8"))
 
-    with (APP / "permissions/gsat-commands.toml").open("rb") as stream:
-        permissions = tomllib.load(stream)["permission"]
+    text = (APP / "permissions/gsat-commands.toml").read_text(encoding="utf-8")
+    permissions = tomllib.loads(text)["permission"] if tomllib else [permission_310(text)]
     return dict(rust=(APP / "src/lib.rs").read_text(encoding="utf-8"),
                 permission=next(p for p in permissions if p["identifier"] == ALLOW),
                 acl=read("gen/schemas/acl-manifests.json")["__app-acl__"]["permissions"][ALLOW],
@@ -80,6 +96,12 @@ def check(rust, permission, acl, capability, generated, app):
 
 
 class SyncWiring(unittest.TestCase):
+    def test_permission_compatibility(self):
+        text = (APP / "permissions/gsat-commands.toml").read_text(encoding="utf-8")
+        self.assertEqual(permission_310(text), source()["permission"])
+        with self.assertRaises(ValueError):
+            permission_310(text + '\ncommands.deny = ["sync_github_stars"]')
+
     def test_broken_samples(self):
         for layer, error in [("permission", "TOML"), ("acl", "生成 ACL"), ("rust", "处理器注册"),
                              ("capability", "主窗口"), ("generated", "主窗口"), ("deny", "生成 ACL")]:
