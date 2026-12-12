@@ -332,7 +332,7 @@ pub fn enqueue_cards(
     let tx = conn
         .transaction()
         .map_err(|error| format!("理解卡入队失败：{error}"))?;
-    let inserted = insert_scoped(&tx, scope, priority)?;
+    let inserted = insert_scoped(&tx, scope, priority, None)?;
     tx.commit()
         .map_err(|error| format!("理解卡入队失败：{error}"))?;
     Ok(inserted)
@@ -646,9 +646,12 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
         (Some(scan), true) => Some(FullScanView {
             started_at: scan.started_at.clone(),
             until: scan.until.clone(),
-            tokens_used: jobs::tokens_used_since(&conn, &scan.started_at)?.max(0),
+            tokens_used: crate::durable_followups::authorization::scan_tokens(
+                &conn,
+                &scan.started_at,
+            )?,
             total: scan.total,
-            remaining: jobs::count_open_cards(&conn)?,
+            remaining: crate::durable_followups::authorization::remaining(&conn, &scan.started_at)?,
             failed: jobs::count_failed_cards_since(&conn, &scan.started_at)?,
         }),
         _ => None,
@@ -707,8 +710,13 @@ pub fn start_full_scan(
     if jobs::read_control(&control_path).full_scan_active(&now) {
         return automation_status(db_path, settings);
     }
-    enqueue_cards(&mut conn, CardEnqueueScope::Missing, BACKFILL_PRIORITY)?;
-    enqueue_cards(&mut conn, CardEnqueueScope::Outdated, BACKFILL_PRIORITY)?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("全量整理入队失败：{e}"))?;
+    for scope in [CardEnqueueScope::Missing, CardEnqueueScope::Outdated] {
+        insert_scoped(&tx, scope, BACKFILL_PRIORITY, Some(&now))?;
+    }
+    tx.commit().map_err(|e| format!("全量整理入队失败：{e}"))?;
     let total = jobs::count_open_cards(&conn)?;
     if total == 0 {
         return Err("没有需要整理的仓库了。".to_owned());
@@ -901,6 +909,7 @@ fn insert_scoped(
     tx: &Transaction<'_>,
     scope: CardEnqueueScope,
     priority: i64,
+    confirmed_at: Option<&str>,
 ) -> Result<usize, String> {
     let extra = match scope {
         CardEnqueueScope::Missing => {
@@ -911,14 +920,14 @@ fn insert_scoped(
     };
     let sql = format!(
         "INSERT OR IGNORE INTO ai_jobs(id, account_id, job_type, target_type, target_id, priority, status)
-         SELECT lower(hex(randomblob(8))), repositories.account_id, 'repo_card', 'repository', repositories.id, ?1, 'queued'
+         SELECT coalesce('scan-card:v1:'||?2||':','')||lower(hex(randomblob(8))), repositories.account_id, 'repo_card', 'repository', repositories.id, ?1, 'queued'
          FROM repositories
          LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
          WHERE repositories.sync_status = 'active'
            AND {extra}
            AND {NOT_CONFIRMED_SQL}"
     );
-    tx.execute(&sql, params![priority])
+    tx.execute(&sql, params![priority, confirmed_at])
         .map_err(|error| format!("理解卡入队失败：{error}"))
 }
 

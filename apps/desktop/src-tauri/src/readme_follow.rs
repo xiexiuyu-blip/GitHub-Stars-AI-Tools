@@ -711,7 +711,7 @@ fn insert_job(
     let inserted = tx
         .execute(
             "INSERT OR IGNORE INTO ai_jobs(id, account_id, job_type, target_type, target_id, priority, status)
-             VALUES (lower(hex(randomblob(8))), ?1, 'repo_card', 'repository', ?2, ?3, 'queued')",
+             VALUES ('stars-card:v1:'||lower(hex(randomblob(16))), ?1, 'repo_card', 'repository', ?2, ?3, 'queued')",
             params![account_id, repo_id, README_CHANGED_PRIORITY],
         )
         .map_err(|error| format!("README 跟进入队失败：{error}"))?;

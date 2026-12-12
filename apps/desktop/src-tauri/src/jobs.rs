@@ -13,6 +13,7 @@
 //! `spend_authorized_until` 还没过期时，认领可以不看每天额度。别的行照旧。暂停照样拦。
 //! 授权写在任务行上，不进控制文件，也不是全局开关。
 //!
+use crate::durable_followups::authorization;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -22,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
+
 use std::time::Duration;
 
 const MAX_DAILY_BUDGET: u64 = 2_000_000;
@@ -505,13 +507,7 @@ pub fn claim_next(
     let mut bound: Vec<String> = Vec::new();
     bound.push(now.to_owned());
     append_job_type_clause(&mut sql, &mut bound, &direct, &needs_auth, now);
-    crate::durable_followups::authorization::append_claim_filter(
-        &mut sql,
-        &mut bound,
-        budget_gate,
-        spending_open,
-        now,
-    );
+    authorization::append_claim_filter(&mut sql, &mut bound, budget_gate, spending_open, now);
     sql.push_str(" ORDER BY MIN(ai_jobs.priority, 5) ASC, ");
     sql.push_str(ORDER_WITHIN_PRIORITY);
     sql.push_str(" LIMIT 1");
@@ -1284,30 +1280,10 @@ fn daily_tokens_excluding(
     now: &str,
 ) -> Result<i64, String> {
     let mut bound = vec![shift_db_time(now, -DAY_SECS)?];
-    // charged_at 和 tokens_used_since 的记账时间一致：已结束看 finished_at，在途预留看 updated_at。
-    let mut sql = String::from(
-        "WITH usage AS (
-           SELECT id, created_at, job_type, input_tokens + output_tokens AS tokens,
-                  CASE WHEN status IN ('succeeded', 'skipped', 'failed', 'cancelled') THEN finished_at
-                       WHEN status IN ('queued', 'running') AND input_tokens + output_tokens > 0 THEN updated_at
-                  END AS charged_at
-           FROM ai_jobs
-         ) SELECT COALESCE(SUM(tokens), 0) FROM usage WHERE charged_at >= ?",
-    );
-    if !periods.is_empty() {
-        sql.push_str(" AND NOT (job_type = 'repo_card' AND (");
-        for (index, period) in periods.iter().enumerate() {
-            if index > 0 {
-                sql.push_str(" OR ");
-            }
-            sql.push_str("(charged_at BETWEEN ? AND ? AND (id NOT GLOB '*stars-card:v1:*' OR created_at < ?))");
-            bound.push(period.started_at.clone());
-            bound.push(period.finished_at.clone());
-            bound.push(period.started_at.clone());
-        }
-        sql.push_str("))");
+    let sql = authorization::usage_sql(periods.len(), false);
+    for period in periods {
+        bound.extend([period.started_at.clone(), period.finished_at.clone()]);
     }
-    // 一次过滤求和：重叠时段只会排除一条任务一次，两端都包含。
     conn.query_row(&sql, params_from_iter(bound.iter()), |row| {
         row.get::<_, i64>(0)
     })
@@ -1342,13 +1318,7 @@ pub(crate) fn full_scan_failing_too_much(total: i64, failed: i64, succeeded: i64
 
 /// 从 `since` 起成功了几个理解卡任务（真的调过模型并成功的；跳过的不算）。
 pub(crate) fn count_succeeded_cards_since(conn: &Connection, since: &str) -> Result<i64, String> {
-    conn.query_row(
-        "SELECT COUNT(*) FROM ai_jobs
-         WHERE job_type = 'repo_card' AND status = 'succeeded' AND finished_at IS NOT NULL AND finished_at >= ?1",
-        [since],
-        |row| row.get(0),
-    )
-    .map_err(|error| format!("任务计数失败：{error}"))
+    authorization::completed(conn, since, "succeeded")
 }
 
 /// 还没整理完的理解卡任务数（排队 + 进行中）。
@@ -1363,13 +1333,7 @@ pub(crate) fn count_open_cards(conn: &Connection) -> Result<i64, String> {
 
 /// 从 `since` 起失败了几个理解卡任务。
 pub(crate) fn count_failed_cards_since(conn: &Connection, since: &str) -> Result<i64, String> {
-    conn.query_row(
-        "SELECT COUNT(*) FROM ai_jobs
-         WHERE job_type = 'repo_card' AND status = 'failed' AND finished_at IS NOT NULL AND finished_at >= ?1",
-        [since],
-        |row| row.get(0),
-    )
-    .map_err(|error| format!("任务计数失败：{error}"))
+    authorization::completed(conn, since, "failed")
 }
 
 /// 现在能不能不看每天额度：全量整理进行中，且用量没超过刹车线。只读，不收尾；读不出用量就当不能（保守）。
@@ -1380,7 +1344,7 @@ pub(crate) fn full_scan_open(conn: &Connection, control: &QueueControl, now: &st
     let Some(scan) = &control.full_scan else {
         return false;
     };
-    match tokens_used_since(conn, &scan.started_at) {
+    match authorization::scan_tokens(conn, &scan.started_at) {
         Ok(used) => used <= full_scan_ceiling(scan.total),
         Err(_) => false,
     }
@@ -1397,8 +1361,8 @@ pub(crate) fn settle_full_scan(
     let Some(scan) = control.full_scan.clone() else {
         return Ok(());
     };
-    let used = tokens_used_since(conn, &scan.started_at)?.max(0);
-    let remaining = count_open_cards(conn)?;
+    let used = authorization::scan_tokens(conn, &scan.started_at)?.max(0);
+    let remaining = authorization::remaining(conn, &scan.started_at)?;
     let failed = count_failed_cards_since(conn, &scan.started_at)?;
     let succeeded = count_succeeded_cards_since(conn, &scan.started_at)?;
     // 到时间：开始后满 48 小时（开始时间读不懂也算到时间）。时钟倒退（现在比开始时间还早）不算——
@@ -1431,8 +1395,8 @@ pub(crate) fn stop_full_scan(
     let Some(scan) = control.full_scan.clone() else {
         return Ok(());
     };
-    let used = tokens_used_since(conn, &scan.started_at)?.max(0);
-    let remaining = count_open_cards(conn)?;
+    let used = authorization::scan_tokens(conn, &scan.started_at)?.max(0);
+    let remaining = authorization::remaining(conn, &scan.started_at)?;
     let failed = count_failed_cards_since(conn, &scan.started_at)?;
     finish_full_scan(control_path, &scan, "stopped", used, remaining, failed, now)
 }
@@ -1600,22 +1564,11 @@ pub(crate) fn reserve_card_retry(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("任务额度检查失败：{e}"))?;
-    if spend_blocked_by_unsettled(&tx)? {
-        return Err("AI 额度：存在未结算用量，已暂停请求".to_owned());
-    }
-    let authorized: bool = tx.query_row(
-        "SELECT COALESCE(spend_authorized_until >= ?2, 0) FROM ai_jobs WHERE id = ?1 AND job_type = 'repo_card' AND status = 'running'",
-        params![id, now], |row| row.get(0),
-    ).map_err(|e| format!("任务额度检查失败：{e}"))?;
-    if control.paused {
-        return Err("AI 额度：整理已暂停，无法继续请求".to_owned());
-    }
+    let authorized = authorization::running_grant(&tx, id, &control, &now, None)?;
     let target = i64::try_from(spent.saturating_add(estimate)).unwrap_or(i64::MAX);
     let additional = target.saturating_sub(initial).saturating_sub(extra).max(0);
     let used = daily_tokens_used(&tx, &control, &now)?;
     if !authorized
-        && !(full_scan_open(&tx, &control, &now)
-            && crate::durable_followups::authorization::eligible_in_scan(&tx, id, &control)?)
         && (control.daily_budget_tokens == 0
             || (used as u64).saturating_add(additional as u64) > control.daily_budget_tokens)
     {
