@@ -2,7 +2,7 @@
 
 本页以 `6eb40df` 的源码为基线。桌面版本号为 `2.1.1-fox.1`，仓库已包含迁移 `040`、收集接口 v2 和只读 MCP 原型。版本号无法区分这些提交，也不能据此确定已安装应用包含哪些代码。
 
-[升级路线图](ROADMAP.md) 安排交付顺序，[测试计划](TEST_PLAN.md) 定义验收，[开发与交付指南](HANDOFF.md) 说明环境与操作。下文先列基线，再说明各项改造。SYNC-01 已记录本地实现，其余带任务编号的接口和数据结构仍是设计建议。
+[升级路线图](ROADMAP.md) 安排交付顺序，[测试计划](TEST_PLAN.md) 定义验收，[开发与交付指南](HANDOFF.md) 说明环境与操作。下文先列基线，再说明各项改造。SYNC-01、FLOW-01 已记录本地实现，其余带任务编号的接口和数据结构仍是设计建议。
 
 ## 一、现有运行路径
 
@@ -40,7 +40,7 @@ flowchart LR
 |---|---|
 | 启动、连接、手动或自动同步 | `App.tsx`、`providers/workspace-provider.tsx`、`hooks/use-stars-workspace.ts`。欢迎页还会调用缺失 README 下载流程 |
 | 查看今日、筛选资料库 | `pages/v2/{today,library}.tsx` 各自管理请求、列表及详情。`lib/{library-filters,library-session}.ts` 管筛选与会话恢复 |
-| 快搜、找方案、生成交接单 | `components/command-palette.tsx`、`pages/v2/solve.tsx`、`lib/{solve-view,solve-draft,codex-prompts}.ts` |
+| 快搜、找方案、生成交接单 | `components/command-palette.tsx`、`pages/v2/solve.tsx`、`lib/{solve-view,solve-draft,solve-result,solve-selection,solve-pack-state,codex-prompts}.ts` |
 | 发现和收集 | `pages/v2/{discover,capture}.tsx` 与同名组件目录，展示规则在 `lib/{discover-view,capture-view}.ts` |
 | 配置、整理和恢复 | `pages/settings/` 六个页签，`hooks/{use-settings,use-ai-automation,use-regenerate}.ts`、`lib/automation-view.ts` |
 | 追踪命令 | 先查 `lib/{api,contracts}.ts`，再查页面、组件和 Hook 里直接使用的 `invoke`、`listen`，包括 `task-progress` 和 `ai-stream` |
@@ -102,6 +102,14 @@ flowchart LR
 `use-view-selection.ts` 在请求列表前记录选择和序号。原项目被挤到下一页时至多补读一页。等列表或详情期间发生改选，新项目若在页外，以原筛选、最新 `selectedId` 和 `limit: 1` 核实。匹配首行或返回 `retainedId` 才保留，移除或不符时改选相邻项或清空。每次等待读取后检查请求和选择是否仍有效。重试相同项目不清除页外标记，加载回原行即撤掉标记。
 
 切换账号作废旧请求。现有查询仍按本地库活跃项目取数，跨账号数据隔离归 DATA-01。请求序号仅在当前窗口有效，跳过或中断的归类如何续做归 SYNC-02。今日最近 7 天列表仍限 60 条。验收与本地提交见[任务卡](plans/first-cycle.md#sync-01)。
+
+### FLOW-01　交接单跟随当前任务
+
+[找方案](../apps/desktop/src/pages/v2/solve.tsx) 分开保存输入和已提交题目。去掉首尾空白后内容不同时，立即收起结果、详情和交接单，作废旧搜索与精选。即使改回原文也需重新提交。搜索回包核对请求序号和整道题，交接单另按搜索轮次、重试次数、格式、日期和完整请求匹配。抽屉关闭、换题、换工具或再次复制，旧的单工具请求失去写剪贴板的资格。
+
+[草稿](../apps/desktop/src/lib/solve-draft.ts) 只保存在窗口内存中。搜索中断或失败可以保留输入和人工选择，不能恢复旧稿。当前页同题「找」和失败重试按[选择规则](../apps/desktop/src/lib/solve-selection.ts)核对本次命中与后备候选。只沿用工具 ID 和主次顺序，旧名称仅用于解释缺项。人工选择为空也生效，直接模式单独记录。AI 精选可以调整列表顺序，只有用户还没选择时才能改勾选。命令面板带入或点击示例按新任务初始化。
+
+三种交接单沿用原有 Rust 渲染器和快照。完整要求见 Markdown「这次要做的事」或 JSON `task.problem`。AGENTS.md 的作用是保留文件夹工作规则，其标题用 `problem_title` 摘要。见[任务卡](plans/first-cycle.md#flow-01)和[测试方法](TEST_PLAN.md)。
 
 ### SYNC-02　把后续工作与收藏一起记住
 
