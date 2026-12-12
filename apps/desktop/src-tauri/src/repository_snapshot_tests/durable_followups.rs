@@ -107,3 +107,45 @@ fn repeat_after_commit_exit_recovers_even_with_no_new_ids() {
         "重复同步不能只补 README 而漏掉排队和规则归类"
     );
 }
+
+use crate::durable_followups::store::{progress, Step, Work};
+fn work(db: &Lab, id: &str) -> Work {
+    progress(&db.conn(), "1001", id).unwrap().unwrap()
+}
+#[test]
+fn snapshot_records_batch_steps_or_nothing() {
+    let db = new_lab();
+    db.sql("CREATE TRIGGER skip_todo BEFORE INSERT ON jobs WHEN NEW.idempotency_key GLOB 'stars-follow:v1:*'
+       BEGIN SELECT RAISE(IGNORE); END;");
+    assert!(apply(&db.0, &incoming()).is_err());
+    assert_eq!(counts(&db), (0, 0, 0, 0));
+    assert_eq!(
+        db.conn()
+            .query_row("SELECT count(*) FROM jobs", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    db.sql("DROP TRIGGER skip_todo");
+    db.step(&incoming());
+    assert!(progress(&db.conn(), "1001", OLD).unwrap().is_none());
+    let w = work(&db, NEW);
+    assert_eq!(w.readme, Step::Pending);
+    assert_eq!(w.classify, Step::Pending);
+    assert_eq!(w.queue, Step::Pending);
+    let batch: String = db
+        .conn()
+        .query_row(
+            "SELECT json_extract(payload_json,'$.batch') FROM jobs
+        WHERE idempotency_key='stars-batch:v1:1001'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(w.batch, batch);
+    db.step(&incoming());
+    assert_eq!(w, work(&db, NEW));
+    db.step(&[repo(2, NAME)]);
+    let skipped = work(&db, NEW);
+    assert!(matches!(skipped.queue, Step::Skipped(_)));
+    assert!(!skipped.readme.pending() && !skipped.classify.pending());
+}

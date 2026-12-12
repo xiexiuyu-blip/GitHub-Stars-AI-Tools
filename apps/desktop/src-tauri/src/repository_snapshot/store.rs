@@ -56,6 +56,7 @@ pub(super) fn commit(
         return Err("写入的仓库与本次收藏不一致，已取消本次更新。".into());
     }
     super::changes::record(&tx, account, released)?;
+    crate::durable_followups::store::record(&tx, account, &created_ids, &removed, active_count)?;
     let receipt = Receipt {
         updated_count: active_count - created_ids.len(),
         created_ids,

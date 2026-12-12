@@ -323,6 +323,7 @@ pub struct RepositoryLibraryImportSummary {
     pub updated_repository_count: usize,
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
 struct RepositorySyncStateRow {
     id: String,
@@ -2499,6 +2500,7 @@ SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
         }
     }
 
+    #[cfg(test)]
     pub fn list_repository_sync_states(
         &self,
         account_id: &str,

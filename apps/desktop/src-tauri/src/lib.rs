@@ -11,6 +11,7 @@ mod db;
 mod dev_guard;
 mod discover;
 mod discover_feeds;
+mod durable_followups;
 mod embedding;
 mod embedding_state;
 mod github;

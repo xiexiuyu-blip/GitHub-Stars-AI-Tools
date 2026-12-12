@@ -230,7 +230,7 @@ fn rename_receipt_is_atomic_and_replay_creates_no_tasks() {
             "SELECT count(*)=1 AND type='sync_stars' AND status='succeeded'
         AND account_id='1001' AND json_extract(payload_json,'$.released.\"1001:2\"')='owner/two'
         AND (SELECT count(*) FROM repositories)=3 AND (SELECT count(*) FROM inbox_items)=0
-        AND (SELECT count(*) FROM kg_edges)=0 AND (SELECT count(*) FROM ai_jobs)=0 FROM jobs",
+        AND (SELECT count(*) FROM kg_edges)=0 AND (SELECT count(*) FROM ai_jobs)=0 FROM jobs WHERE idempotency_key GLOB 'stars-rename:v1:*'",
             [],
             |r| r.get(0),
         )
