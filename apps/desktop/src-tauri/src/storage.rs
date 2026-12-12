@@ -2853,36 +2853,6 @@ WHERE account_id = {account_id};
         ))
     }
 
-    pub fn mark_repositories_removed(
-        &self,
-        account_id: &str,
-        repository_ids: &[String],
-    ) -> Result<(), String> {
-        if repository_ids.is_empty() {
-            return Ok(());
-        }
-
-        let repository_id_list = repository_ids
-            .iter()
-            .map(|repository_id| sql_text(repository_id))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!(
-            r#"
-UPDATE repositories
-SET sync_status = 'removed',
-    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-WHERE account_id = {account_id}
-  AND sync_status = 'active'
-  AND id IN ({repository_id_list});
-"#,
-            account_id = sql_text(account_id),
-            repository_id_list = repository_id_list,
-        );
-
-        self.execute_sql(&sql)
-    }
-
     fn get_tag(&self, account_id: &str, tag_id: &str) -> Result<TagItem, String> {
         let sql = format!(
             r#"

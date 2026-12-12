@@ -557,7 +557,7 @@ WHERE r.id = ?1
     }
     // 列表结构不带整张卡。详情字段从同一行再取一次。
     let card = load_card(&connection, id)?;
-    let capture_sources = library_capture_sources(&connection, &account, &item.full_name)?;
+    let capture_sources = library_capture_sources(&connection, &account, id, &item.full_name)?;
     Ok(LibraryDetail {
         item,
         what_it_is: card_string(&card, "what_it_is"),
@@ -584,6 +584,7 @@ WHERE r.id = ?1
 fn library_capture_sources(
     connection: &Connection,
     account: &str,
+    repo_id: &str,
     full_name: &str,
 ) -> Result<Vec<LibraryCaptureSource>, String> {
     let exists: bool = connection.query_row(
@@ -604,19 +605,26 @@ fn library_capture_sources(
         "SELECT DISTINCT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at
          FROM capture_source_links l JOIN inbox_items i ON i.id = l.source_id
          LEFT JOIN capture_sources s ON s.source_id = i.id
-         WHERE i.account_id = ?1 AND (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!')
+         LEFT JOIN inbox_items target ON target.account_id=i.account_id AND target.normalized_url=l.target_url
+         WHERE i.account_id = ?1 AND (
+             target.repository_id = ?5 OR
+             (target.repository_id IS NULL AND (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!'))
+         )
          ORDER BY i.created_at DESC, i.id ASC LIMIT 20"
     ).map_err(|error| format!("收集来源读取失败：{error}"))?;
     let rows = statement
-        .query_map(params![account, base, pattern, raw_pattern], |row| {
-            Ok(LibraryCaptureSource {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                original_url: row.get(2)?,
-                platform: row.get(3)?,
-                created_at: row.get(4)?,
-            })
-        })
+        .query_map(
+            params![account, base, pattern, raw_pattern, repo_id],
+            |row| {
+                Ok(LibraryCaptureSource {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    original_url: row.get(2)?,
+                    platform: row.get(3)?,
+                    created_at: row.get(4)?,
+                })
+            },
+        )
         .map_err(|error| format!("收集来源读取失败：{error}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("收集来源读取失败：{error}"))

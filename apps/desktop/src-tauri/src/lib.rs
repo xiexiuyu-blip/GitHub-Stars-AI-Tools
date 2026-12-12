@@ -27,6 +27,7 @@ mod ranking_query;
 mod rankings_live;
 mod readme_follow;
 mod repo_facts;
+mod repository_snapshot;
 mod scenarios;
 mod solve;
 mod solve_rerank;
@@ -4496,7 +4497,6 @@ fn sync_github_stars_worker(
     let user = verify_github_token_for_required_action(&storage, &token)?;
     let account_id = user.id.to_string();
     storage.upsert_github_account(&user)?;
-    let existing_states = storage.list_repository_sync_states(&account_id)?;
     emit_task_progress(
         &app_handle,
         TaskProgressEvent::running(
@@ -4533,71 +4533,32 @@ fn sync_github_stars_worker(
         );
         Ok(page_items)
     })?;
-    storage.upsert_repositories(&repositories)?;
-
-    let incoming_ids = repositories
-        .iter()
-        .map(|repository| repository.id.as_str())
-        .collect::<HashSet<_>>();
-    let created_ids = incoming_ids
-        .iter()
-        .filter(|repository_id| !existing_states.contains_key(**repository_id))
-        .map(|repository_id| (*repository_id).to_owned())
-        .collect::<Vec<_>>();
-    let created_count = created_ids.len();
-    let updated_count = incoming_ids.len().saturating_sub(created_count);
-    let removed_ids = compute_removed_repository_ids(&existing_states, &incoming_ids);
-    storage.mark_repositories_removed(&account_id, &removed_ids)?;
-    let removed_count = removed_ids.len();
-    let active_count = storage.count_active_repositories_for_account(&account_id)?;
-    // 账号取自实际写入的快照。请求序号仅用于窗口内去重，旧调用方可以省略。
-    let mut completed = TaskProgressEvent::succeeded(
-        "sync-stars",
-        "sync",
-        incoming_ids.len(),
-        incoming_ids.len(),
-        sync_complete_message(active_count, created_count, removed_count),
-    );
-    completed.sync_commit = request_id.map(|request_id| StarSyncCommit {
+    repository_snapshot::finish(
+        &storage,
+        account_id.clone(),
+        user.login,
         request_id,
-        account_id: account_id.clone(),
-        created_count,
-    });
-    let commit = completed.sync_commit.clone();
-    emit_task_progress(&app_handle, completed);
-    let mut scenarios_changed = false;
-    // 后面这些都联网、都慢：顺序见 `run_post_sync_steps`（新收藏先抓 README、先排队，老 README 的批量刷新放最后）。
-    // 失败只记日志，同步结果照常返回。
-    run_post_sync_steps(
-        &mut PostSyncFlow {
-            // 归类事务已提交，先更新页面，不等待其余 README。返回值只用来补漏。
-            on_scenarios_changed: &mut || {
-                scenarios_changed = true;
-                if let Some(commit) = &commit {
-                    let _ = app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT, commit);
-                }
-            },
-            storage: &storage,
-            account_id: &account_id,
-            emit: &|event| emit_task_progress(&app_handle, event),
-            fetch: &|repo_id, full_name| github::fetch_readme(&token, repo_id, full_name),
-            now: &std::time::Instant::now,
-            new_star_limits: readme_follow::FetchLimits::for_new_stars(),
-            limits: readme_follow::FetchLimits::for_sync(),
+        &repositories,
+        |completed| emit_task_progress(&app_handle, completed),
+        |created_ids, on_scenarios_changed| {
+            run_post_sync_steps(
+                &mut PostSyncFlow {
+                    on_scenarios_changed,
+                    storage: &storage,
+                    account_id: &account_id,
+                    emit: &|event| emit_task_progress(&app_handle, event),
+                    fetch: &|repo_id, full_name| github::fetch_readme(&token, repo_id, full_name),
+                    now: &std::time::Instant::now,
+                    new_star_limits: readme_follow::FetchLimits::for_new_stars(),
+                    limits: readme_follow::FetchLimits::for_sync(),
+                },
+                created_ids,
+            );
         },
-        &created_ids,
-    );
-
-    Ok(StarSyncSummary {
-        account_id,
-        scenarios_changed,
-        account_login: user.login,
-        active_count,
-        created_count,
-        updated_count,
-        removed_count,
-        scanned_count: incoming_ids.len(),
-    })
+        |commit| {
+            let _ = app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT, commit);
+        },
+    )
 }
 
 fn collect_authoritative_star_pages<T, FetchPage>(
@@ -4624,22 +4585,6 @@ where
             .checked_add(1)
             .ok_or_else(|| "GitHub Stars 分页数量超出支持范围".to_owned())?;
     }
-}
-
-fn compute_removed_repository_ids(
-    existing_states: &HashMap<String, String>,
-    incoming_ids: &HashSet<&str>,
-) -> Vec<String> {
-    existing_states
-        .iter()
-        .filter_map(|(repository_id, sync_status)| {
-            if sync_status == "active" && !incoming_ids.contains(repository_id.as_str()) {
-                Some(repository_id.to_owned())
-            } else {
-                None
-            }
-        })
-        .collect()
 }
 
 #[tauri::command]
@@ -9322,7 +9267,8 @@ mod tests {
             ("account:3", "removed"),
         ]);
         let incoming_ids = HashSet::from(["account:1"]);
-        let mut removed_ids = compute_removed_repository_ids(&existing_states, &incoming_ids);
+        let mut removed_ids =
+            repository_snapshot::compute_removed_repository_ids(&existing_states, &incoming_ids);
         removed_ids.sort();
 
         assert_eq!(removed_ids, vec!["account:2".to_owned()]);

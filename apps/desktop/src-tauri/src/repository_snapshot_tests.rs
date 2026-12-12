@@ -10,25 +10,13 @@ const NAME: &str = "owner/two";
 
 type Counts = (Vec<String>, usize, usize, usize); // 新 ID、更新、移除、活跃
 
-// 改前照搬 worker 中逐次调用的顺序，避免为复现缺陷改动生产代码。
 fn apply(storage: &AppStorage, rows: &[StarredRepository]) -> Result<Counts, String> {
-    let previous = storage.list_repository_sync_states("1001")?;
-    storage.upsert_repositories(rows)?;
-    let incoming: std::collections::HashSet<_> = rows.iter().map(|r| r.id.as_str()).collect();
-    let mut created: Vec<_> = incoming
-        .iter()
-        .filter(|id| !previous.contains_key(**id))
-        .map(|id| (*id).to_owned())
-        .collect();
-    created.sort();
-    let removed = crate::compute_removed_repository_ids(&previous, &incoming);
-    storage.mark_repositories_removed("1001", &removed)?;
-    let active = storage.count_active_repositories_for_account("1001")?;
+    let saved = crate::repository_snapshot::commit_snapshot(storage, "1001", rows)?;
     Ok((
-        created.clone(),
-        incoming.len() - created.len(),
-        removed.len(),
-        active,
+        saved.created_ids,
+        saved.updated_count,
+        saved.removed_count,
+        saved.active_count,
     ))
 }
 
@@ -308,3 +296,5 @@ fn full_pages_only_and_replay() {
     assert_eq!(scan(false).unwrap(), (vec![], 3, 0, 3));
     db.check(&[(OLD, NAME), ("1001:4", "owner/c"), ("1001:5", "owner/d")]);
 }
+
+mod effects;
