@@ -301,3 +301,4 @@ fn full_pages_only_and_replay() {
 
 mod effects;
 mod history;
+mod restore;
