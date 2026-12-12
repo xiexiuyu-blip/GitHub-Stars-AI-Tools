@@ -206,3 +206,14 @@ fn version_one_roundtrip_keeps_numeric_identity_and_rejects_ambiguous_legacy_nam
     );
     db.check(&[(NEW, NAME)]);
 }
+
+#[test]
+fn old_annotation_with_bare_number_never_follows_a_reused_name() {
+    let db = Lab::new();
+    let mut backup = db.0.export_annotation_snapshot("1001").unwrap();
+    backup.repositories[0].repository_id = "2".into();
+    db.step(&[repo(9, NAME)]);
+    let summary = db.0.import_annotation_snapshot("1001", &backup).unwrap();
+    assert_eq!(summary.skipped_repository_count, 1);
+    db.check(&[(NEW, NAME)]);
+}

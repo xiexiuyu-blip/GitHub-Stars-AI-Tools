@@ -124,12 +124,33 @@ fn committed_ids_drive_real_readme_queue_and_classification() {
             .query_row("SELECT count(*) FROM ai_jobs", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
-        let valid:bool=c.query_row("SELECT target_id='1001:9' AND account_id='1001'
-            AND job_type='repo_card' AND status='queued' AND spend_authorized_until IS NULL FROM ai_jobs",[],|r|r.get(0)).unwrap();
+        let valid: bool = c.query_row(
+            "SELECT target_id='1001:9' AND account_id='1001'
+            AND job_type='repo_card' AND status='queued' AND spend_authorized_until IS NULL FROM ai_jobs",
+            [], |r|r.get(0),
+        ).unwrap();
         assert!(valid);
         for (id, excerpt) in [(OLD, "README-only-2"), (NEW, "做海报，也能做封面")] {
             let detail = library_view::get_library_detail(db.0.database_path(), id).unwrap();
             assert_eq!(detail.readme_excerpt.as_deref(), Some(excerpt));
         }
+    }
+}
+
+#[test]
+fn commit_error_or_missing_annotation_cannot_publish_a_snapshot() {
+    for trigger in [
+        "CREATE TRIGGER dropped_annotation BEFORE INSERT ON annotations
+            WHEN NEW.repo_id='1001:9' BEGIN SELECT RAISE(IGNORE); END;",
+        "CREATE TABLE delayed_failure(id TEXT REFERENCES repositories(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER deferred_error AFTER INSERT ON repositories
+            BEGIN INSERT INTO delayed_failure VALUES ('missing-id'); END;",
+    ] {
+        let db=Lab::new();
+        db.sql(trigger);
+        let result=repository_snapshot::finish(&db.0,"1001".into(),"alice".into(),None,
+            &[repo(9,NAME)], |_|panic!("没有完成提交"),|_,_| panic!("不能后处理"), |_|panic!("不能通知"));
+        assert!(result.is_err());
+        db.check(&[(OLD,NAME)]);
     }
 }

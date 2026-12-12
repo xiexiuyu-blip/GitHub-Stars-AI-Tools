@@ -1,6 +1,6 @@
 //! Gist v1 的旧条目可能只给项目名。已知名称转手时，宁可拒绝这份导入也不覆盖新仓。
 use super::github_id;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(crate) fn reused_names(path: &Path, account: &str) -> Result<HashSet<String>, String> {
@@ -44,4 +44,39 @@ pub(crate) fn library_id(
     Ok(local_id
         .cloned()
         .unwrap_or_else(|| format!("imported:{account}:{key}")))
+}
+
+/// 当前备份有账号前缀，早期备份只有数字。只有没有数字身份的旧记录才按无歧义的名字找回。
+pub(crate) struct AnnotationTargets {
+    pub active: HashSet<String>,
+    pub by_name: HashMap<String, String>,
+    pub reused: HashSet<String>,
+}
+
+impl AnnotationTargets {
+    pub fn find(
+        &self,
+        account: &str,
+        source_account: &str,
+        source_id: &str,
+        name: &str,
+    ) -> Option<&str> {
+        if let Some(id) = self.active.get(source_id) {
+            return Some(id);
+        }
+        let number = github_id(source_account, source_id).or_else(|| {
+            (!source_id.is_empty() && source_id.bytes().all(|ch| ch.is_ascii_digit()))
+                .then_some(source_id)
+        });
+        if let Some(number) = number {
+            return self
+                .active
+                .get(&format!("{account}:{number}"))
+                .map(String::as_str);
+        }
+        if source_id.starts_with("imported:") || self.reused.contains(name) {
+            return None;
+        }
+        self.by_name.get(name).map(String::as_str)
+    }
 }

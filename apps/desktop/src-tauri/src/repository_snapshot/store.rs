@@ -31,7 +31,22 @@ pub(super) fn commit(
     // 不拿输入量冒充提交量。触发器跳过写入或本地账号不匹配时也整批回滚。
     let stored = read_states(&tx, account).map_err(|e| format!("核对收藏失败：{e}"))?;
     let active_count = stored.status.values().filter(|s| *s == "active").count();
-    if active_count != snapshot.rows.len()
+    let missing_annotation: bool = tx
+        .query_row(
+            "SELECT EXISTS(
+            SELECT 1 FROM repositories r LEFT JOIN annotations a
+              ON a.repo_id=r.id AND a.account_id=r.account_id
+            WHERE r.account_id=?1 AND r.sync_status='active' AND a.repo_id IS NULL)",
+            [account],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("核对收藏注释失败：{e}"))?;
+    if missing_annotation
+        || active_count != snapshot.rows.len()
+        || stored.status.len() != previous.status.len() + created_ids.len()
+        || removed
+            .iter()
+            .any(|id| stored.status.get(id).map(String::as_str) != Some("removed"))
         || snapshot.rows.iter().any(|(id, row)| {
             stored.status.get(*id).map(String::as_str) != Some("active")
                 || stored.names.get(*id) != Some(&row.full_name)
@@ -85,7 +100,7 @@ fn release_names(
         if *next == id {
             continue;
         }
-        // 名称交换时两行都先让位，幸存者在下面写回新名。保留 owner/name 和原 ID。
+        // 名称交换时两行都先让位，本批仍在的项目随后写回新名。保留 owner/name 和原 ID。
         // 旧名称已被接管，不能把旧说明的地址指向新项目。
         let old_name = format!("{}（原仓库 {id}）", name.replace('/', "／"));
         let url = github_id(account, id)

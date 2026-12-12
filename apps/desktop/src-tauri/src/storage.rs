@@ -2345,9 +2345,14 @@ ORDER BY r.full_name COLLATE NOCASE ASC;
             return Err("不支持的注解快照版本".to_owned());
         }
 
-        let local_repository_ids = self.list_repository_ids(account_id)?;
-        let local_repository_ids_by_full_name =
-            self.list_repository_ids_by_full_name(account_id)?;
+        let targets = crate::repository_snapshot::restore::AnnotationTargets {
+            active: self.list_repository_ids(account_id)?,
+            by_name: self.list_repository_ids_by_full_name(account_id)?,
+            reused: crate::repository_snapshot::restore::reused_names(
+                self.database_path(),
+                account_id,
+            )?,
+        };
         let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
         let mut imported_repository_count = 0_usize;
         let mut skipped_repository_count = 0_usize;
@@ -2371,23 +2376,12 @@ ON CONFLICT(account_id, name) DO UPDATE SET
         }
 
         for repository in &snapshot.repositories {
-            let local_repository_id = match local_repository_ids
-                .contains(repository.repository_id.as_str())
-                .then_some(repository.repository_id.as_str())
-                .or_else(|| {
-                    // 已有稳定 ID 却未命中，不能按名字把旧备份的笔记写给接手者。
-                    if crate::repository_snapshot::github_id(
-                        &snapshot.account_id,
-                        &repository.repository_id,
-                    )
-                    .is_some()
-                    {
-                        return None;
-                    }
-                    local_repository_ids_by_full_name
-                        .get(repository.full_name.as_str())
-                        .map(String::as_str)
-                }) {
+            let local_repository_id = match targets.find(
+                account_id,
+                &snapshot.account_id,
+                &repository.repository_id,
+                &normalize_repository_full_name_lookup_key(&repository.full_name),
+            ) {
                 Some(repository_id) => repository_id,
                 None => {
                     skipped_repository_count += 1;
