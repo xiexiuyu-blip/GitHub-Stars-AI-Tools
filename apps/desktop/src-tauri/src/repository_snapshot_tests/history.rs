@@ -217,3 +217,20 @@ fn old_annotation_with_bare_number_never_follows_a_reused_name() {
     assert_eq!(summary.skipped_repository_count, 1);
     db.check(&[(NEW, NAME)]);
 }
+
+#[test]
+fn legacy_gist_cannot_ignore_a_known_previous_owner_after_a_live_rename() {
+    let db = Lab::new();
+    let mut saved =
+        serde_json::to_value(db.0.export_repository_library_snapshot("1001").unwrap()).unwrap();
+    saved["repositories"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("githubRepositoryId");
+    let legacy = serde_json::from_value(saved).unwrap();
+    // 两行都活跃，旧名的归属仍记录在改名前的原帖中。
+    db.step(&[repo(9, NAME), repo(2, "owner/renamed")]);
+    let result = db.0.import_repository_library_snapshot("1001", &legacy);
+    db.check(&[(OLD, "owner/renamed"), (NEW, NAME)]);
+    assert!(result.is_err());
+}

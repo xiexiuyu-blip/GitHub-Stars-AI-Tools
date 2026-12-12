@@ -15,8 +15,34 @@ pub(crate) fn reused_names(path: &Path, account: &str) -> Result<HashSet<String>
     let rows = stmt
         .query_map([account], |row| row.get(0))
         .map_err(|e| e.to_string())?;
-    rows.collect::<rusqlite::Result<_>>()
-        .map_err(|e| e.to_string())
+    let mut names = rows
+        .collect::<rusqlite::Result<HashSet<_>>>()
+        .map_err(|e| e.to_string())?;
+
+    // 原仓改名且仍活跃时没有让出旧名的隐藏行。原帖中保留的旧地址也能识别冲突。
+    let mut history = conn
+        .prepare(
+            "SELECT DISTINCT proof.value, r.full_name
+         FROM kg_edges e JOIN repositories r ON r.account_id=e.account_id AND r.id=e.dst_id
+         JOIN json_each(e.evidence_json) proof
+         WHERE e.account_id=?1 AND e.src_type='inbox_item' AND e.relation='mentions'
+           AND e.dst_type='repository' AND e.id LIKE 'sync-source:%'",
+        )
+        .map_err(|e| format!("读取仓库原始来源失败：{e}"))?;
+    let links = history
+        .query_map([account], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    for link in links {
+        let (url, current) = link.map_err(|e| e.to_string())?;
+        if let Some(name) = super::sources::github_name(&url) {
+            if !current.eq_ignore_ascii_case(&name) {
+                names.insert(name);
+            }
+        }
+    }
+    Ok(names)
 }
 
 pub(crate) fn library_id(
@@ -38,7 +64,8 @@ pub(crate) fn library_id(
     }
     if reused.contains(key) {
         return Err(
-            "这份旧备份缺少仓库 ID，且项目名曾被其他仓库使用。为保留原资料，未导入。".into(),
+            "这份旧备份缺少仓库 ID，且无法确认旧项目名现在对应哪个仓库。为保留原资料，未导入。"
+                .into(),
         );
     }
     Ok(local_id

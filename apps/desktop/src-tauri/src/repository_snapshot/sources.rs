@@ -4,7 +4,7 @@ use super::Snapshot;
 use rusqlite::{params, Transaction};
 use std::collections::HashMap;
 
-fn github_name(url: &str) -> Option<String> {
+pub(super) fn github_name(url: &str) -> Option<String> {
     let path = url
         .strip_prefix("https://github.com/")
         .or_else(|| url.strip_prefix("https://raw.githubusercontent.com/"))?;
