@@ -12,6 +12,29 @@ async function expectVisible(locator, message) {
   }
 }
 
+export async function runSyncCurrentView({ run, nav }) {
+  await run('UI-01', async (page) => {
+    await nav(page, '资料库');
+    await row(page, 'cover').waitFor();
+    await page.getByRole('heading', { name: 'cover', exact: true }).waitFor();
+    assert.equal(await row(page, 'new-star').count(), 0, '同步前不应存在新收藏');
+    await page.getByRole('button', { name: '同步', exact: true }).click();
+    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.items.some((item) => item.id === 'fixture:sync'));
+    await expectVisible(row(page, 'new-star'), '同步已写入新收藏，当前资料库却没有展示它');
+    assert.equal(await row(page, 'new-star').count(), 1, '同一收藏只能展示一次');
+    await page.getByRole('button', { name: /^全部\s*5$/ }).waitFor();
+    await page.getByText('详情版本 2 · fixture:1。', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '同步', exact: true }).waitFor();
+    const reads = await page.evaluate(() => {
+      const { calls } = window.__FSL_ACCEPTANCE__;
+      return calls.slice(calls.findIndex((call) => call.command === 'sync_github_stars'))
+        .filter((call) => ['list_library_view', 'get_library_detail'].includes(call.command)).map((call) => call.command);
+    });
+    assert.deepEqual(reads, ['list_library_view', 'get_library_detail']);
+    return { reads };
+  });
+}
+
 export async function runUpgrade({ run, nav, find, copyButton }) {
   async function copyPack(page) {
     await page.evaluate(() => { window.__FSL_ACCEPTANCE__.clipboard = ''; });
@@ -20,16 +43,7 @@ export async function runUpgrade({ run, nav, find, copyButton }) {
     return page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard);
   }
 
-  await run('UI-01', async (page) => {
-    await nav(page, '资料库');
-    await row(page, 'cover').waitFor();
-    assert.equal(await row(page, 'new-star').count(), 0, '同步前不应存在新收藏');
-    await page.getByRole('button', { name: '同步', exact: true }).click();
-    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.items.some((item) => item.id === 'fixture:sync'));
-    await expectVisible(row(page, 'new-star'), '同步已写入新收藏，当前资料库却没有展示它');
-    assert.equal(await row(page, 'new-star').count(), 1, '同一收藏只能展示一次');
-    await page.getByRole('button', { name: /^全部\s*5$/ }).waitFor();
-  });
+  await runSyncCurrentView({ run, nav });
 
   await run('UI-02', async (page) => {
     await find(page, '制作封面');

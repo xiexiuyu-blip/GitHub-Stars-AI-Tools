@@ -9,7 +9,14 @@ export function installFixture(testName) {
     oneLiner: title, form: 'app', scenarioIds: ['design'], readingStatus: 'unread', readingGroup: 'unseen',
     hasCard: index !== 3, confidence: 0.8, cardReview: 'suggested', matchReasons: ['name'], matchStars: 4,
   }));
+  const syncTest = testName === 'UI-01' || testName.includes('-sync-');
+  const autoSync = testName === '26-sync-auto-today';
   const state = {
+    pauseCommit: autoSync,
+    pauseReturn: autoSync,
+    pendingReads: [],
+    delayNext: '',
+    failNext: '',
     calls: [],
     pendingPacks: [],
     pendingSearches: [],
@@ -93,9 +100,10 @@ export function installFixture(testName) {
   }));
   // UI-04 需要真实跨过一页的边界。保留原第 23 项的插入场景，两个夹具互不影响。
   if (testName === 'UI-04') items.splice(0, items.length, ...pagedItems.slice(0, 81));
+  if (testName === '30-sync-scroll') items.splice(0, items.length, ...pagedItems);
   const scenarios = [{ id: 'design', slug: 'design', nameZh: '图文设计', count: items.length, sortOrder: 1, thin: false }];
   function libraryCounts() {
-    if (testName !== 'UI-01' && testName !== 'UI-04') return counts;
+    if (!syncTest && testName !== 'UI-04') return counts;
     const total = items.length;
     const reading = { unseen: 0, want: 0, tried: 0, in_use: 0, dropped: 0 };
     const maintenance = { active: 0, slow: 0, stale: 0, archived: 0 };
@@ -133,8 +141,15 @@ export function installFixture(testName) {
     fetchedAt: today,
   });
   const handlers = {
-    get_app_settings: () => ({ general: { showWelcomeOnStartup: false }, sync: { autoSync: false, autoSyncOnStartup: false }, ai: { enableAutoSummary: false }, theme: { mode: 'system' } }),
-    get_github_auth_state: () => auth,
+    get_app_settings: () => ({ general: { showWelcomeOnStartup: false }, sync: { enableAutoSync: autoSync }, ai: { enableAutoSummary: false }, theme: { mode: 'system' } }),
+    get_github_auth_state: () => ({ ...auth }),
+    clear_github_token: () => { auth.user = null; auth.hasToken = false; },
+    save_github_token: () => {
+      auth.user = { id: 2, login: 'fixture-second', name: '第二账号' };
+      auth.hasToken = true;
+      items.splice(0, items.length, { ...items[0], id: 'second:1', fullName: 'fixture/second' });
+      return auth.user;
+    },
     get_app_identity: () => ({ productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.1.1-fox.1', isDev: true }),
     get_backend_status: () => ({ backend: '隔离验收', storage: '测试夹具', worker: '未启动', provider: '无真实服务' }),
     has_ai_api_key: () => false, has_embedding_api_key: () => false,
@@ -259,7 +274,10 @@ export function installFixture(testName) {
       if (filters.cardState === 'done') found = found.filter((item) => item.hasCard);
       if (filters.reading) found = found.filter((item) => item.readingGroup === filters.reading);
       const { offset = 0, limit = 80 } = filters;
-      return { items: found.slice(offset, offset + limit), totalCount: found.length, counts: libraryCounts() };
+      const rows = found.slice(offset, offset + limit);
+      const retainedId = filters.selectedId && !rows.some((row) => row.id === filters.selectedId)
+        ? found.find((item) => item.id === filters.selectedId)?.id : undefined;
+      return { items: rows, retainedId, totalCount: found.length, counts: libraryCounts() };
     },
     list_discover: ({ scenarioId = null }) => ({ scenarios: [], selected: scenarioId, candidates: [] }),
     list_discover_feed: ({ feedId = 'trending_daily', language = null }) => {
@@ -288,7 +306,7 @@ export function installFixture(testName) {
       }
       return output;
     },
-    get_library_detail: ({ id }) => ({ ...items.find((item) => item.id === id), whatItIs: '隔离验收：用于制作封面和海报。', capabilities: ['批量制作封面'], problemsSolved: ['制作封面'], useWhen: ['准备图文素材'], notFor: ['不支持视频剪辑'], howToTry: '打开演示，导入一张图片。', integratesWith: [], alternativesHint: [], inspirationForFox: null, risks: ['请先用测试素材试用'], license: 'MIT', maturity: null, zhFriendly: true, keywords: ['封面'], topics: ['design'], forksCount: 1, readmeExcerpt: null }),
+    get_library_detail: ({ id }) => ({ ...items.find((item) => item.id === id), whatItIs: syncTest ? `详情版本 ${state.readmeVersion} · ${id}` : '隔离验收：用于制作封面和海报。', capabilities: ['批量制作封面'], problemsSolved: ['制作封面'], useWhen: ['准备图文素材'], notFor: ['不支持视频剪辑'], howToTry: '打开演示，导入一张图片。', integratesWith: [], alternativesHint: [], inspirationForFox: null, risks: ['请先用测试素材试用'], license: 'MIT', maturity: null, zhFriendly: true, keywords: ['封面'], topics: ['design'], forksCount: 1, readmeExcerpt: null }),
     get_repository_detail: () => ({ readme: state.readmeMissing ? null : { rawMarkdown: `# 隔离项目说明\n\nREADME验收版本${state.readmeVersion}\n\n用于制作封面。`, sourcePath: 'README.md' } }),
     get_ai_automation: () => ({ enabled: false, dailyBudgetTokens: 0, paused: false, pauseReason: null, tokens24h: 0, budgetRemaining: 0, queued: 1, running: 0, failed: 0, providerConfigured: false, model: null, unlimited: false, fullScan: null, lastFullScan: null, activeRepos: 4, needsOrganizing: 1 }),
     get_ai_queue_status: () => ({ succeeded24h: 0 }),
@@ -310,17 +328,26 @@ export function installFixture(testName) {
     },
     confirm_library_card: () => null,
     regenerate_library_card: () => Promise.reject('验收：还没配置 AI 服务'),
-    sync_github_stars: () => {
+    sync_github_stars: async ({ requestId }) => {
+      const user = auth.user;
+      if (state.pauseCommit) await new Promise((resolve) => { state.commit = resolve; });
       state.readmeVersion += 1;
-      const inserted = testName === 'UI-01' && !items.some((item) => item.id === 'fixture:sync') ? 1 : 0;
+      const bulk = testName === '33-sync-bulk';
+      const inserted = syncTest && !items.some((item) => item.id === 'fixture:sync') ? (bulk ? 251 : 1) : 0;
       if (inserted) {
         syncedAt = new Date().toISOString();
+        if (bulk) items.unshift(...pagedItems);
         items.unshift({ ...items[0], id: 'fixture:sync', fullName: 'fixture/new-star', htmlUrl: 'https://example.invalid/new-star', oneLiner: '同步新增的收藏', starredAt: syncedAt });
         scenarios[0] = { ...scenarios[0], count: items.length };
       }
       const total = items.length;
-      emit('task-progress', { taskId: 'sync-stars', taskType: 'sync', status: 'succeeded', stage: 'sync', current: total, total, message: '隔离同步完成', createdAt: syncedAt });
-      return { accountLogin: auth.user.login, activeCount: total, createdCount: inserted, updatedCount: total - inserted, removedCount: 0, scannedCount: total };
+      const accountId = String(user.id);
+      const syncCommit = { accountId, requestId, createdCount: inserted };
+      const event = { taskId: 'sync-stars', taskType: 'sync', status: 'succeeded', stage: 'done', current: total, total, message: '隔离同步完成', createdAt: syncedAt, syncCommit };
+      state.lastSync = event;
+      if (!state.omitEvent) emit('task-progress', event);
+      if (state.pauseReturn) await new Promise((resolve) => { state.finish = resolve; });
+      return { accountId, accountLogin: user.login, activeCount: total, createdCount: inserted, updatedCount: total - inserted, removedCount: 0, scannedCount: total };
     },
     get_repository_last_synced_at: () => syncedAt,
     get_repo_community: () => ({ issues: [], discussions: [], fetchedAt: null }),
@@ -330,6 +357,15 @@ export function installFixture(testName) {
       state.calls.push({ command, args });
       if (command === 'plugin:event|listen') { (state.listeners[args.event] ||= []).push(args.handler); return state.nextId++; }
       if (command.startsWith('plugin:')) return null;
+      if (state.failNext === command) {
+        state.failNext = '';
+        throw new Error('隔离验收：读取失败');
+      }
+      if (state.delayNext === command) {
+        state.delayNext = '';
+        const snapshot = structuredClone(handlers[command](args));
+        return new Promise((resolve) => state.pendingReads.push(() => resolve(snapshot)));
+      }
       if (handlers[command]) return handlers[command](args);
       if (command.startsWith('list_')) return [];
       return null;

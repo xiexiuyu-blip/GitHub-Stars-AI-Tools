@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN = "tools/cards/run.sh"
 UI = "ui-test"
 UPGRADE = "ui-upgrade"
-EXPECTED = {UI: {f"{i:02}" for i in range(1, 26)},
+EXPECTED = {UI: {f"{i:02}" for i in range(1, 34)} | {"UI-01"},
             UPGRADE: {f"UI-{i:02}" for i in range(1, 6)}}
 NODE_SUITES = {
     "updater": "apps/desktop/scripts/normalize-updater-manifest.test.mjs",
@@ -41,7 +41,9 @@ def browser_evidence(name, folder):
         raise ValueError("不是隔离浏览器报告")
     cases = {}
     for row in data["results"]:
-        key = row["name"] if name == UPGRADE else row["name"].split("-", 1)[0]
+        key = row["name"]
+        if name == UI and isinstance(key, str) and not key.startswith("UI-"):
+            key = key.split("-", 1)[0]
         if not isinstance(key, str) or key in cases or type(row["passed"]) is not bool:
             raise ValueError("用例 ID 重复或结果无效")
         cases[key] = row["passed"]

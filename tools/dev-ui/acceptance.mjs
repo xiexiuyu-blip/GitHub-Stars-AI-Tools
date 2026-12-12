@@ -5,7 +5,8 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installFixture } from './acceptance-fixture.js';
-import { runUpgrade } from './upgrade.mjs';
+import { runSyncChecks } from './sync.mjs';
+import { runUpgrade, runSyncCurrentView } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== '--upgrade')) {
@@ -44,9 +45,9 @@ try {
     try {
       await page.goto(url);
       await page.getByRole('heading', { name: /验收数据/ }).waitFor();
-      await test(page);
+      const evidence = await test(page);
       assert.deepEqual(errors, [], '未处理的页面异常');
-      results.push({ name, passed: true });
+      results.push({ name, passed: true, evidence });
     } catch (error) {
       results.push({ name, passed: false, error: error.message, pageErrors: errors });
       await page.screenshot({ path: path.join(output, `${name}-failed.png`), fullPage: true }).catch(() => {});
@@ -353,4 +354,6 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.getByRole('button', { name: '查看原文', exact: true }).click();
     assert.equal(await dialog.getByText('这个工作流可以留到下次试。 第二段保留原文。', { exact: true }).textContent(), text);
   });
+  await runSyncCurrentView({ run, nav });
+  await runSyncChecks({ run, nav });
 }
