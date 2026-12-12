@@ -266,4 +266,49 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
     await button(page, '返回').click();
     await verifyUnchanged(page);
   }, { viewport: { width: 800, height: 820 } });
+
+  // 同一 ID 断开再连也是新连接。旧请求只能结束自己的等待状态。
+  for (const [id, same, gist] of [['78', false, false], ['79', true, false], ['80', false, true]]) {
+    await run(`${id}-flow-stale-credential-${gist ? 'gist' : same ? 'same-id' : 'switch'}`, async (page) => {
+      await button(page, '打开设置').click();
+      await configure(page, { delayFailure: gist ? 'export_annotation_gist' : 'fetch_repository_readmes' });
+      if (gist) await button(page, '备份与导出').click();
+      await button(page, gist ? '备份我的标记' : '下载项目说明').click();
+      await pendingRead(page);
+      if (gist) await button(page, '账号与同步').click();
+      await button(page, '断开连接').click();
+      await connect(page, same);
+      await nav(page, '找方案');
+      const fresh = '刚连接后的任务，不能丢失';
+      await question(page).fill(fresh);
+      await releaseRead(page);
+      const value = await question(page).inputValue();
+      await button(page, '打开设置').click();
+      await settle(page);
+      const connected = await page.getByText(same ? '@fixture-user' : '@fixture-second', { exact: true }).first().isVisible();
+      assert.deepEqual({ value, connected }, { value: fresh, connected: true });
+      assert.equal(await page.getByText(/Token 无效或权限不足/).count(), 0);
+      await nav(page, '找方案');
+      assert.equal(await question(page).inputValue(), fresh);
+      await blocked(page, copyButton);
+    });
+  }
+
+  for (const expired of [true, false]) {
+    await run(expired ? '81-flow-current-credential' : '82-flow-readme-network-failure', async (page) => {
+      await button(page, '打开设置').click();
+      await configure(page, {
+        delayFailure: 'fetch_repository_readmes',
+        failureMessage: expired ? 'Token 无效或权限不足（HTTP 401）' : '验收：网络暂不可用',
+      });
+      await button(page, '下载项目说明').click();
+      await pendingRead(page);
+      await find(page, saved);
+      await releaseRead(page);
+      if (expired) await empty(page);
+      else assert.match(await copyPack(page, copyButton), /A 的历史任务/);
+      await button(page, '打开设置').click();
+      await button(page, expired ? '连接 GitHub' : '断开连接').waitFor();
+    });
+  }
 }

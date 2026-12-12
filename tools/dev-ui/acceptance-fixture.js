@@ -418,6 +418,11 @@ export function installFixture(testName) {
       state.calls.push({ command, args });
       if (command === 'plugin:event|listen') { (state.listeners[args.event] ||= []).push(args.handler); return state.nextId++; }
       if (command.startsWith('plugin:')) return null;
+      if (state.delayFailure === command) {
+        state.delayFailure = '';
+        const failure = state.failureMessage ?? 'Token 无效或权限不足（HTTP 401）';
+        return new Promise((_, reject) => state.pendingReads.push(() => reject(failure)));
+      }
       if (state.failNext === command) {
         state.failNext = '';
         throw new Error('隔离验收：读取失败');
