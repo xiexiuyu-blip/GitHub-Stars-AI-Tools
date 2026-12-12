@@ -219,15 +219,31 @@
 
 **限制与未验**　仅用合成数据与临时 SQLite 040。原生窗口验证到认证失败为止，成功路径使用替身响应、实际存储和事件测试。整库恢复替换凭据重置回调。未测生产登录和联网成功、实际 Gist 读写、付费、安装版、远端 CI 或与 PR #7 联合运行。账号验真写入独立于快照事务，提交成功后进程退出仍可能漏排。
 
+<a id="sync-02-followups"></a>
+
 ### SYNC-02　第二段 · 提交时记下待办，中断后续做
 
-**后端开发中 · 2026-12-12**　从 `114e5ed` 切出 `fix/sync-02-durable-followups`。统筹在 `2aba70c` 的提交通知中退出，重开后新增仓仍在，两张任务表都没有对应记录，再同步的新增列表为空。改前证据见 `target/verification/sync02-independent-rework/exit/full/results.json`。
+**第二段后端待统筹独立验收 · 2026-12-12**　从 `114e5ed` 切出 `fix/sync-02-durable-followups`。统筹在 `2aba70c` 的提交通知中退出，重开后新增仓仍在，两张任务表都没有对应记录，再同步的新增列表为空。改前证据见 `target/verification/sync02-independent-rework/exit/full/results.json`。
 
 **目标和边界**　完整快照、批次和逐新增仓库的 README、排队、规则归类进度一起提交。启动恢复和同步后仅续做未完成项，步骤可查原因。外部请求在事务外。复用 040 的 `jobs`、`ai_jobs` 和活跃目标约束，改名凭据 `stars-rename:v1:` 独立保留。主线 `6eb40df` 到 040，PR #7 本地 `48ed988` 使用 041。禁止对没有待办的历史仓库自动补排或沿用旧额外授权。
 
 **验收和撤回**　先提交独立失败回归。按 SYNC-02.2、.3 后端在文件库验证四处退出、两次重开、再同步、慢请求、故障、账号与取消、双消费者、暂停、零额度。复跑首段、原生与全量。撤回前暂停同步及消费者，保留整库和待办，不清表。逐仓界面和 .4 与单仓 Star 的真实并发另验，整卡开放。
 
-**原卡后续**　按[架构中的事务边界](../ARCHITECTURE.md)分步实现 SYNC-02。先在临时文件库证明提交后退出会漏项，再用同事务待办、可重入的后续任务、逐项进度依次解决。专项 SYNC-02 全过，零额度请求数为 0，旧数据不能自动触发补费。撤回时先暂停新消费者、保留未完成记录，验证恢复路径后再切换。迁移按实际合并顺序追加。
+**改前与故障证据**　以下路径相对 `target/verification/`。`71c595b` 只增加[文件库子进程回归](../../apps/desktop/src-tauri/src/repository_snapshot_tests/durable_followups.rs)。在成功通知中直接退出，重复同步新增为 0。按活跃仓库、README、整理任务、规则关联顺序，`sync02-durable/before.log` 实测为 `(1,1,0,0)`，预期 `(1,1,1,1)`。`9359b9b` 的 `claim-before.log` 还复现旧全量窗口下零额度能领 1 条、切号仍能领旧任务。`local-before.log` 记录只有本地补排仍索要凭据，已确认无 README 的仓重复请求 2 次。以上失败均已加入回归。
+
+| 检查项 | 后端自测与交接 |
+|---|---|
+| 功能 | `78bdcb0` 将最新批次摘要和首次新增 ID 的待办与快照一起提交。`9359b9b` 让启动与同步共用[续做入口](../../apps/desktop/src-tauri/src/durable_followups/mod.rs)。`bfcddfd` 扩到 C、D 两仓。分别在入库、README 保存、入队、归类提交后退出，重开两次再同步，两仓各有一份正确的 README、规则关联和一条无单行授权的任务。模拟已完结任务仍不重排。 |
+| 体验 | [慢请求与回滚](../../apps/desktop/src-tauri/src/repository_snapshot_tests/durable_followups/recovery.rs)中 C 等待时两仓已可查，另一连接能提交，D 已完成三步。C 超时仍入队，归类等待说明，重试只抓 C。换号或改名时丢弃过期响应，同名新仓另记，取消后跳过未完成步骤并取消未开始的普通任务。`12ceff8` 让本地补排无需联网或凭据，确认无说明时等新推送再检查。界面仍只显示原信息。 |
+| 架构 | [存储](../../apps/desktop/src-tauri/src/durable_followups/store.rs)按账号和仓库 ID 读 `progress`。批次摘要每账号只留最近一次，逐仓保留原批次。按库使用空文件 `.follow.lock` 互斥，退出由系统释放。[各步事务](../../apps/desktop/src-tauri/src/durable_followups/steps.rs)重新核对账号、ID、名称、批次与活跃状态。任何一步的进度写入出错，该步业务写入同时回滚。`62a938e` 在[认领和请求前](../../apps/desktop/src-tauri/src/durable_followups/authorization.rs)限制新任务的账号及授权。 |
+| 测试 | 干净 `12ceff8` 执行 `tools/cards/run.sh rust-test durable_followups` 15 项通过（含子进程入口），`rust-test repository_snapshot` 50 项通过（含首段 35 项），`sync-native` 通过。见 `sync02-durable/` 的 `follow-12ceff8.log`、`snapshot-12ceff8.log`、`native-12ceff8.log`。主窗口命令 141，探针执行 0 次，负数拒绝，新旧调用均到认证失败。[模型替身](../../apps/desktop/src-tauri/src/repository_snapshot_tests/durable_followups/spending.rs)在零额度、暂停和换号时合计 0 次，恢复有效账号及日额度后 1 次。无待办旧仓缺卡不补排，改名记录保留。 |
+| 维护 | [命令索引](../SYNC_COMMANDS.md#writes)和[接线检查](../../tools/cards/sync_contract_test.py)覆盖启动恢复、完整快照、提交后通知与原命令。重跑上述专项及 `tools/cards/run.sh verify all`。若未来清理 `jobs`，保留逐仓进度与独立的改名记录。计费时段的整体改造仍归 COST-01。 |
+
+**全量校验**　`all-gipc2p8i/summary.json` 记录干净 `12ceff8` 的 `verify all` 退出 0，10 步通过。构建、格式、编译通过，前端 974、Rust 1,576（另 5 忽略、1 条钥匙串测试过滤）、Python 24、更新清单 3、MCP 2 通过。与 `all-0905he7f` 逐名核对保留原 Rust 1,561 和浏览器 141 项，新增 Rust 15 项。`ui-test/results.json` 141/141，`ui-upgrade/results.json` 的 UI-01–05 与同轮原始记录一致。首段旧状态行和查询改为仅测试编译，编译警告由 21 条降至 19 条。旧改名回归中「只有一条」限定为改名记录，保留零 AI 任务断言，新增批次与逐仓记录由独立用例核对。
+
+**撤回**　先暂停同步与整理队列，停止全量整理，保留待办、账本和当前备份。逆序撤回本次交接文档、`12ceff8`、`bfcddfd`、`62a938e`、`9359b9b`、`78bdcb0`、`71c595b`、`39570ed`，保留 `114e5ed`。无需降级数据库。旧版不会续做这些待办，也缺少本段按账号及授权时间的限制。切回前用隔离库核对账号、待办、授权及费用，核清前保持队列暂停。
+
+**仍开放**　仅测临时 SQLite、合成账号、替身和隔离原生认证失败。未验真实凭据、联网成功、付费、安装版、远端 CI、与 PR #7 联合运行。仍需 .3 逐仓进度与恢复界面、.4 全量同步与单仓 Star 实际并发。入库先发事件，命令仍在后处理结束时返回。抢锁失败者不等待，新待办若未被本轮覆盖，留到下次启动或同步。
 
 ## 第一批交付演示
 

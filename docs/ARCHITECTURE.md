@@ -53,7 +53,7 @@ flowchart LR
 |---|---|
 | 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
 | 存储与备份 | `db/migrations.rs`、`storage.rs`、`backup.rs`。部分查询经 `execute_sqlite` 解析 `.mode json/list` 再转换结果，其他模块直接用 `rusqlite` 绑定参数。两者都在进程内执行 |
-| 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
+| 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
 | 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
 | 整理与计费 | `jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
 | 检索与交接 | `v2_ops.rs` 服务命令面板和本机检索，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |
@@ -65,7 +65,7 @@ flowchart LR
 | 观察到的现象 | 先查哪里 | 现有恢复能力与缺口 |
 |---|---|---|
 | 顶栏已更新，今日或资料库仍显示旧数 | 比对 `refreshRepositoryWorkspace` 与页面的 `reloadKey`、`queryKey`、`listReloadKey` | 旧列表刷新不会直接触发当前页面重读。切页后恢复只能说明两次读取结果有别 |
-| 新收藏抓取过程中直接退出，重开后缺卡 | 查 `created_ids`、`enqueue_new_stars` 和该仓库的 `ai_jobs` | 普通抓取失败和可捕获异常仍会入队。进程在入队前退出，内存中的新增名单丢失。下一次同步可以补 README，但 `readme_follow::candidate_sql` 要求已有卡片 |
+| 新收藏抓取过程中直接退出，重开后缺卡 | 查 `durable_followups::store::progress` 和对应 `ai_jobs` | 有待办时，启动或同步按未完成步骤续做。没有待办的旧仓不会因为缺卡自动补排。暂停、账号和额度也可能阻止认领 |
 | 点击失败重试没有效果 | 对照 `jobs::recover_running_jobs`、`v2_ops::retry_failed_jobs` 与 `card_handler::organizing_counts` | 前两者只处理已有的运行中或失败任务。缺卡计数包含从未入队的仓库。确认全量整理能补缺，但另有计费授权，不能当作自动恢复 |
 | 详情说“已经在整理队列里”，一直没有进度 | `components/library/item-detail.tsx::PendingNote` → `lib/automation-view.ts::itemPendingNote` | 读取的是全局队列数量，其他仓库在排队也会触发这句。现有 `lastReadmeCheck` 同样只有汇总信息 |
 
@@ -103,7 +103,7 @@ flowchart LR
 
 `use-view-selection.ts` 在请求列表前记录选择和序号。原项目被挤到下一页时至多补读一页。等列表或详情期间发生改选，新项目若在页外，以原筛选、最新 `selectedId` 和 `limit: 1` 核实。匹配首行或返回 `retainedId` 才保留，移除或不符时改选相邻项或清空。每次等待读取后检查请求和选择是否仍有效。重试相同项目不清除页外标记，加载回原行即撤掉标记。
 
-切换账号作废旧请求。现有查询仍按本地库活跃项目取数，跨账号数据隔离归 DATA-01。请求序号仅在当前窗口有效，跳过或中断的归类如何续做归 SYNC-02。今日最近 7 天列表仍限 60 条。验收与本地提交见[任务卡](plans/first-cycle.md#sync-01)。
+切换账号作废旧请求。现有查询仍按本地库活跃项目取数，跨账号数据隔离归 DATA-01。请求序号仅在当前窗口有效，新收藏的归类按 SYNC-02 持久记录续做。今日最近 7 天列表仍限 60 条。验收与本地提交见[任务卡](plans/first-cycle.md#sync-01)。
 
 ### LIB-01　定位、返回和阅读状态
 
@@ -131,25 +131,19 @@ flowchart LR
 
 ### SYNC-02　把后续工作与收藏一起记住
 
-**首段候选**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。实际让出原名的批次将[改名记录](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs)写入同一事务，供[备份恢复](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)核对。只有提交成功才发收藏通知并交出新增 ID。账号验真写入、抓 README、排队和归类各保留原边界。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
+**首段已通过本地验收**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。实际让出原名的批次将[改名记录](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs)写入同一事务，供[备份恢复](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)核对。只有提交成功才发收藏通知并交出新增 ID。账号验真写入仍在快照事务之外。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
 
-**后续设计**　当前新增名单仍在内存，尚无同步批次、逐仓待办和恢复界面。下面是后续模块内部的伪代码，IPC 保留现有命令名和响应字段。
+**第二段后端待验收**　[任务卡](plans/first-cycle.md#sync-02-followups)记录改前反例与复跑。IPC 仍使用原命令、请求序号和摘要。提交成功就通知收藏结果，命令在后处理结束后返回。
 
-```text
-fetch_all(account)                      -> CompleteSnapshot
-commit_snapshot(tx, account, snapshot)  -> { runId, revision, counts }
-resume_followups(account, runId)        -> { pending, done, failed }
-read_item_progress(account, repoId)     -> { step, state, reason, retryable }
-```
-
-1. **抓取**　在写事务外完成 GitHub 分页。途中失败时保留上次快照，禁止按半份清单推断取消收藏。
-2. **提交**　在同一事务比对并写入仓库、取消状态、同步批次及逐仓待办。按账号和 GitHub 仓库 ID 认定身份。处理旧的 `UNIQUE(account_id, full_name)` 冲突时先保留历史关联，同名新 ID 禁止继承旧笔记和已确认卡片。事务提交后即可返回收藏结果。
-3. **续做**　启动或同步结束时读取未完成步骤，沿用 `PostSyncSteps` 的抓取、时钟、事件注入点。以批次、仓库和步骤唯一标识去重，复用 `ai_jobs` 活跃目标唯一索引。入队与标记该步完成在同一事务执行。抓取失败仍可按现行策略先排队，单独记录 README 重试状态。任务认领前再次核对账号、收藏状态和授权。
-4. **展示**　事件通知页面重读，重启后按持久记录恢复进度。收藏入库、README、归类、排队、生成分别可见。只重试失败步骤，保留已确认卡片和已结算费用。既有缺卡但无待办的旧资料单列为历史补缺，防止升级触发未经确认的批量消费。
+1. **提交**　[存储](../apps/desktop/src-tauri/src/durable_followups/store.rs)复用 `jobs.type=sync_stars`。`stars-batch:v1:` 每账号记录最近提交和计数。`stars-follow:v1:` 按账号和仓库数字 ID 记录首次新增时的批次与三步进度。`stars-rename:v1:` 只用于备份辨认旧名。三种记录独立，禁止按类型统一执行或清理。
+2. **续做**　[启动](../apps/desktop/src-tauri/src/durable_followups/startup.rs)在待恢复备份处理与迁移成功后运行，只有需抓取 README 时才取凭据并验证账号。正常同步由 `PostSyncFlow` 调用同一[逐仓流程](../apps/desktop/src-tauri/src/durable_followups/mod.rs)，即使本次新增为零也能重试。按库互斥，文件锁随进程释放，完成状态只以数据库为准。外部等待不占写事务。
+3. **进度**　[每一步](../apps/desktop/src-tauri/src/durable_followups/steps.rs)单独复核身份和当前批次，业务写入与进度同事务。`store::progress` 可按账号和 ID 读取 `pending`、`done`、`retry`、`skipped`，后两者附原因。超时可先排队，规则归类等待说明成功或明确缺失。抓取限额外的条目留待下轮，取消收藏停止未完成项。已有卡片或活跃任务不重复加入。
+4. **费用**　新排任务不附单行授权。`stars-card:v1:` 认领和模型调用前核对账号、活跃状态、暂停与额度。旧全量窗口不覆盖后来入队的新仓，日用量仍计入。只有任务创建后开始的全量整理或单独确认的重做可按既有授权处理。更广的范围冻结和预算规则见 COST-01。
+5. **待验**　逐仓进度尚未接入界面。全量同步与单仓 Star 的双向并发仍须实测。旧仓缺卡且没有待办时不自动补排。
 
 ### COST-01　先明确哪些请求获得了授权
 
-当前确认框按近期成功卡片的平均用量估算，缺样本时每张用 9,000 token。界面提示超过预计四倍会停止，`jobs::full_scan_ceiling` 实际取初始张数 × 9,000 × 4 与 300 万的较大值。以 10 张且无历史样本为例，界面估算 9 万，按提示应在超过 36 万时停止，用量保护实际要超过 300 万才触发。其他失败或时间限制可能更早停止。现有全量状态只记录时段和初始总数，认领和日用量排除按任务类型与时间判断，期间新增任务也可能被纳入。
+当前确认框按近期成功卡片的平均用量估算，缺样本时每张用 9,000 token。界面提示超过预计四倍会停止，`jobs::full_scan_ceiling` 实际取初始张数 × 9,000 × 4 与 300 万的较大值。以 10 张且无历史样本为例，界面估算 9 万，按提示应在超过 36 万时停止，用量保护实际要超过 300 万才触发。其他失败或时间限制可能更早停止。现有全量状态只记录时段和初始总数，认领和日用量排除按任务类型与时间判断，除 SYNC-02 已限制的新仓任务外，期间新增的其他卡片任务也可能被纳入。
 
 建议先由后端返回同一份预估、停止阈值和待整理范围，确认时核对范围并冻结批次成员。只给该批次中的任务及经检查的重试使用本轮授权。新任务默认受滚动 24 小时额度约束，保留单张确认的独立 30 分钟授权和全量最长 48 小时限制。达到停止条件后不再发起新请求，已在途的用量继续结算。
 
