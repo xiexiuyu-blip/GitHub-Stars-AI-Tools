@@ -99,5 +99,26 @@ class SyncWiring(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     check(**sample)
 
+    def test_command_delivers_the_two_stages(self):
+        # 部分成功通知早于联网收尾，真实成功路径不能用本地凭据跑。只查生产接线，
+        # 参数类型和序列化另由 sync_contract_tests、窗口与浏览器验证。
+        rust = source()["rust"]
+        command = rust.split("async fn sync_github_stars(", 1)[1].split("\n}", 1)[0]
+        worker = rust.split("fn sync_github_stars_worker(", 1)[1].split("\n}", 1)[0]
+        code = re.sub(r"\s+", "", re.sub(r"//[^\n]*", "", command + worker))
+        cursor = 0
+        for piece in (
+            "request_id:Option<u32>", "sync_github_stars_worker(app_handle,request_id)",
+            "storage.upsert_repositories(", "storage.mark_repositories_removed(",
+            'TaskProgressEvent::succeeded("sync-stars","sync",',
+            "completed.sync_commit=request_id.map(", "account_id:account_id.clone()",
+            "emit_task_progress(&app_handle,completed)", "run_post_sync_steps(",
+            "scenarios_changed=true", "ifletSome(commit)=&commit",
+            "app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT,commit)", "Ok(StarSyncSummary{",
+        ):
+            at = code.find(piece, cursor)
+            self.assertGreaterEqual(at, 0, f"同步通知接线或顺序变更，请核对 {piece}")
+            cursor = at + len(piece)
+
     def test_project_wiring(self):
         check(**source())

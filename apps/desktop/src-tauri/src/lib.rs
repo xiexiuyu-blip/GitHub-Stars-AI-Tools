@@ -7969,6 +7969,9 @@ pub fn run() {
 }
 
 #[cfg(test)]
+mod sync_contract_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::{mpsc, Arc};
