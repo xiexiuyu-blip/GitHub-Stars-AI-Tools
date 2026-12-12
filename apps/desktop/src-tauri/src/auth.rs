@@ -660,6 +660,13 @@ fn format_secure_store_error(action: &str, error: keyring::Error) -> String {
     )
 }
 
+/// 只在独立原生测试进程里调用。已有初始化或缓存时拒绝启动。
+#[cfg(test)]
+pub(crate) fn block_secure_store_for_test(message: &str) {
+    assert!(SECURE_PASSWORD_CACHE.get().is_none());
+    assert!(SECURE_STORE_INIT.set(Err(message.to_owned())).is_ok());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

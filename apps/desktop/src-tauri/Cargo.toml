@@ -46,3 +46,8 @@ windows-native-keyring-store = "1.1.0"
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rust"] }
+
+# 原生 ACL 专项需要由 macOS 主线程运行窗口。只在显式指定 example 时执行。
+[[example]]
+name = "sync_acl"
+harness = false
