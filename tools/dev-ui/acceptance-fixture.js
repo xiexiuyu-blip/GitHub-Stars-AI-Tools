@@ -321,8 +321,18 @@ export function installFixture(testName) {
     get_ai_queue_status: () => ({ succeeded24h: 0 }),
     get_local_api_status: () => ({ enabled: false, host: '127.0.0.1', port: 39217, listening: false, hasToken: false }),
     get_backup_status: () => ({ lastAutoAt: null, nextAutoAt: null, lastRestore: null }),
-    solve_v2: ({ query }) => ({ query, intents: ['封面'], extras: [], hits: items.map((item) => ({ ...item, matched: ['封面'], missing: [], why: '可处理封面素材', score: 100, fullMatch: true })), moreHits: [], preselected: [items[0].id, items[1].id], fullMatchCount: 4, gapIntents: [], suggestedScenarioId: 'design', suggestedScenarioCount: 4, pendingMatches: 0 }),
-    solve_rerank_v2: () => ({ status: 'refused', items: [], noneFit: false, note: null, reason: 'AI 额度：验收未开启', usage: null }),
+    solve_v2: ({ query }) => {
+      const hits = items.map((item) => ({ ...item, matched: ['封面'], missing: [], why: '可处理封面素材', score: 100, fullMatch: true }));
+      const byId = new Map(hits.map((hit) => [hit.id, hit]));
+      const take = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
+      const shown = state.hitIds ? take(state.hitIds) : hits;
+      return {
+        query, intents: ['封面'], extras: [], hits: shown, moreHits: take(state.moreIds ?? []),
+        preselected: state.defaults ?? [items[0].id, items[1].id], fullMatchCount: shown.length,
+        gapIntents: [], suggestedScenarioId: 'design', suggestedScenarioCount: shown.length, pendingMatches: 0,
+      };
+    },
+    solve_rerank_v2: () => state.rerankOutput ?? ({ status: 'refused', items: [], noneFit: false, note: null, reason: 'AI 额度：验收未开启', usage: null }),
     scan_local_capabilities: () => [],
     copy_item_for_codex: ({ repoId, problem }) => `工具 ${repoId} 任务：${problem}`,
     build_reference_pack_v2: ({ request, format }) => {

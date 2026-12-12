@@ -43,6 +43,8 @@ export async function runEditedQuestion({ run, find, copyButton }) {
 
 export async function runFlowChecks({ run, nav, find, copyButton }) {
   await runEditedQuestion({ run, find, copyButton });
+  await runSameQuestion({ run, find, copyButton });
+  await runSelectionChecks({ run, nav, find, copyButton });
   await run('44-flow-edit-late', async (page) => {
     await find(page);
     await configure(page, { delayPacks: true });
@@ -171,5 +173,171 @@ export async function runFlowChecks({ run, nav, find, copyButton }) {
     await blocked(page, copyButton);
     await submit(page);
     assert.equal(JSON.parse(await copyPack(page, copyButton)).task.problem, '制作封面');
+  });
+}
+
+export async function runSameQuestion({ run, find, copyButton }) {
+  await run('UI-05', async (page) => {
+    // 当前页同题重查，区别于基线第 17 项通过命令面板显式开启新任务。
+    await find(page);
+    await page.getByRole('button', { name: '从交接单移除 fixture/legacy', exact: true }).click();
+    await page.getByRole('button', { name: '加入交接单 fixture/archived', exact: true }).click();
+    await page.locator('label').filter({ has: page.getByRole('radio', { name: /程序用/ }) }).click();
+    const copiedIds = async () => JSON.parse(await copyPack(page, copyButton)).items.map((item) => item.repoId);
+    const manual = ['fixture:1', 'fixture:3'];
+    assert.deepEqual(await copiedIds(), manual, '重查前必须已采用人工勾选');
+    await submit(page);
+    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.filter((call) => call.command === 'solve_v2').length === 2);
+    assert.deepEqual(await copiedIds(), manual, '同题重查丢失了人工勾选或重新加入已取消的工具');
+  });
+}
+
+async function runSelectionChecks({ run, nav, find, copyButton }) {
+  const [cover, legacy, archived, pending] = ['fixture:1', 'fixture:2', 'fixture:3', 'fixture:4'];
+  const ai = (repoId) => ({
+    status: 'ok', items: [{ repoId, fit: 'best', reason: '验收推荐' }],
+    noneFit: false, note: null, message: null, tokens: 0,
+  });
+  const remove = (page, name) => button(page, `从交接单移除 fixture/${name}`).click();
+  const add = (page, name) => button(page, `加入交接单 fixture/${name}`).click();
+  const ready = (page) => page.getByRole('button', { name: /交接单 fixture\// }).first().waitFor();
+  async function manual(page) {
+    await remove(page, 'legacy');
+    await add(page, 'archived');
+    await button(page, '设为主参考').click();
+    await format(page, /程序用/);
+  }
+  async function checkPack(page, ids, mode = 'use_tools') {
+    const data = JSON.parse(await copyPack(page, copyButton));
+    assert.deepEqual(data.task, { problem: '制作封面', mode });
+    assert.deepEqual(data.items.map((i) => [i.repoId, i.rank, i.role]), ids.map((id, n) => [id, n + 1, n ? 'alternative' : 'main']));
+  }
+
+  await run('50-flow-empty-is-manual', async (page) => {
+    await find(page);
+    await remove(page, 'cover');
+    await remove(page, 'legacy');
+    await blocked(page, copyButton);
+    await submit(page);
+    await ready(page);
+    assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
+    assert.equal(await button(page, '改回挑工具').count(), 0);
+    await blocked(page, copyButton);
+    await format(page, /程序用/);
+    await button(page, '不用这些工具，直接交给 AI 助手').press('Enter');
+    await checkPack(page, [], 'direct');
+    await submit(page);
+    await checkPack(page, [], 'direct');
+    await button(page, '改回挑工具').click();
+    await blocked(page, copyButton);
+    assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
+  });
+
+  await run('51-flow-keep-backup-main', async (page) => {
+    await find(page);
+    await manual(page);
+    await checkPack(page, [archived, cover]);
+    await nav(page, '今日');
+    await nav(page, '找方案');
+    await configure(page, { hitIds: [pending, cover, legacy], moreIds: [archived], defaults: [pending, legacy] });
+    await submit(page);
+    await checkPack(page, [archived, cover]);
+    assert.equal(await button(page, '从交接单移除 fixture/archived').count(), 1);
+  });
+
+  await run('52-flow-unavailable', async (page) => {
+    await find(page);
+    await manual(page);
+    await configure(page, { hitIds: [legacy, cover, pending], defaults: [legacy, pending] });
+    await submit(page);
+    await checkPack(page, [cover]);
+    await page.getByText(/这次没找到 fixture\/archived，已从交接单移除/).waitFor();
+    await configure(page, { hitIds: [pending, legacy] });
+    await submit(page);
+    await page.getByText(/这次没找到 fixture\/cover，已从交接单移除/).waitFor();
+    await blocked(page, copyButton);
+    await configure(page, { hitIds: [archived, cover, legacy, pending] });
+    await submit(page);
+    await ready(page);
+    assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
+    await blocked(page, copyButton);
+  });
+
+  await run('53-flow-late-rerank', async (page) => {
+    await find(page);
+    await configure(page, { delayNext: 'solve_rerank_v2', rerankOutput: ai(legacy) });
+    await button(page, 'AI 精选：关').click();
+    await pendingRead(page);
+    await manual(page);
+    await releaseRead(page);
+    await checkPack(page, [archived, cover]);
+    await configure(page, { delayNext: 'solve_rerank_v2', rerankOutput: ai(pending) });
+    await submit(page);
+    await pendingRead(page);
+    await checkPack(page, [archived, cover]);
+    await releaseRead(page);
+    await checkPack(page, [archived, cover]);
+  });
+
+  await run('54-flow-search-order', async (page) => {
+    await find(page);
+    await manual(page);
+    await configure(page, { delayNext: 'solve_v2', hitIds: [legacy, pending] });
+    await submit(page);
+    await pendingRead(page);
+    await blocked(page, copyButton);
+    await configure(page, { hitIds: [cover, archived, legacy, pending] });
+    await submit(page);
+    await ready(page);
+    await add(page, 'pending');
+    await releaseRead(page);
+    await checkPack(page, [archived, cover, pending]);
+  });
+
+  await run('55-flow-palette-in-place', async (page) => {
+    await find(page);
+    await manual(page);
+    await checkPack(page, [archived, cover]);
+    await page.keyboard.press('Meta+k');
+    await page.getByRole('combobox').fill('?制作封面');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.filter((c) => c.command === 'solve_v2').length === 2);
+    await checkPack(page, [cover, legacy]);
+  });
+
+  await run('56-flow-retry-selection', async (page) => {
+    await find(page);
+    await manual(page);
+    await configure(page, { failNext: 'solve_v2' });
+    await submit(page);
+    await button(page, '重试').waitFor();
+    await blocked(page, copyButton);
+    await button(page, '重试').click();
+    await checkPack(page, [archived, cover]);
+    await configure(page, { delayNext: 'solve_v2' });
+    await submit(page);
+    await pendingRead(page);
+    await nav(page, '今日');
+    await releaseRead(page);
+    await nav(page, '找方案');
+    await blocked(page, copyButton);
+    await submit(page);
+    await checkPack(page, [archived, cover]);
+  });
+
+  await run('57-flow-default-until-edited', async (page) => {
+    await find(page);
+    await format(page, /程序用/);
+    await checkPack(page, [cover, legacy]);
+    await configure(page, { delayNext: 'solve_rerank_v2', rerankOutput: ai(archived) });
+    await button(page, 'AI 精选：关').click();
+    await pendingRead(page);
+    await configure(page, { rerankOutput: ai(pending) });
+    await submit(page);
+    await checkPack(page, [pending]);
+    await remove(page, 'pending');
+    await releaseRead(page);
+    assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
+    await blocked(page, copyButton);
   });
 }

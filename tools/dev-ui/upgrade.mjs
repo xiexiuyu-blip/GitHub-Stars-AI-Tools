@@ -1,9 +1,8 @@
 /** 升级验收。每项独立打开已构建的页面，所有写入只落在当前浏览器上下文的夹具里。 */
 import assert from 'node:assert/strict';
-import { runEditedQuestion } from './flow.mjs';
+import { runEditedQuestion, runSameQuestion } from './flow.mjs';
 
 const row = (page, name) => page.getByTitle(`fixture/${name}`, { exact: true });
-const submit = (page) => page.getByRole('button', { name: '找', exact: true }).click();
 
 async function expectVisible(locator, message) {
   try {
@@ -37,13 +36,6 @@ export async function runSyncCurrentView({ run, nav }) {
 }
 
 export async function runUpgrade({ run, nav, find, copyButton }) {
-  async function copyPack(page) {
-    await page.evaluate(() => { window.__FSL_ACCEPTANCE__.clipboard = ''; });
-    await copyButton(page).click();
-    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.clipboard.length > 0);
-    return page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard);
-  }
-
   await runSyncCurrentView({ run, nav });
 
   await runEditedQuestion({ run, find, copyButton });
@@ -80,17 +72,5 @@ export async function runUpgrade({ run, nav, find, copyButton }) {
     assert.deepEqual(titles, Array.from({ length: 80 }, (_, i) => `fixture/paged-${i + 2}`), '移出一条后剩余项目应无遗漏、无重复、顺序不变');
   });
 
-  await run('UI-05', async (page) => {
-    // 当前页同题重查，区别于基线第 17 项通过命令面板显式开启新任务。
-    await find(page);
-    await page.getByRole('button', { name: '从交接单移除 fixture/legacy', exact: true }).click();
-    await page.getByRole('button', { name: '加入交接单 fixture/archived', exact: true }).click();
-    await page.locator('label').filter({ has: page.getByRole('radio', { name: /程序用/ }) }).click();
-    const copiedIds = async () => JSON.parse(await copyPack(page)).items.map((item) => item.repoId);
-    const manual = ['fixture:1', 'fixture:3'];
-    assert.deepEqual(await copiedIds(), manual, '重查前必须已采用人工勾选');
-    await submit(page);
-    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.filter((call) => call.command === 'solve_v2').length === 2);
-    assert.deepEqual(await copiedIds(), manual, '同题重查丢失了人工勾选或重新加入已取消的工具');
-  });
+  await runSameQuestion({ run, find, copyButton });
 }
