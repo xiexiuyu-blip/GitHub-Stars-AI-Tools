@@ -58,6 +58,12 @@ impl LlmClient for RetryBudgetClient<'_> {
         &self,
         request: &card_pipeline::LlmRequest,
     ) -> Result<card_pipeline::LlmReply, card_pipeline::LlmError> {
+        crate::durable_followups::authorization::before_request(self.db_path, self.job).map_err(
+            |message| card_pipeline::LlmError {
+                kind: card_pipeline::LlmErrorKind::Budget,
+                message,
+            },
+        )?;
         self.inner.complete_json(request)
     }
     fn before_retry(

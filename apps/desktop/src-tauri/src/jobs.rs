@@ -505,6 +505,13 @@ pub fn claim_next(
     let mut bound: Vec<String> = Vec::new();
     bound.push(now.to_owned());
     append_job_type_clause(&mut sql, &mut bound, &direct, &needs_auth, now);
+    crate::durable_followups::authorization::append_claim_filter(
+        &mut sql,
+        &mut bound,
+        budget_gate,
+        spending_open,
+        now,
+    );
     sql.push_str(" ORDER BY MIN(ai_jobs.priority, 5) ASC, ");
     sql.push_str(ORDER_WITHIN_PRIORITY);
     sql.push_str(" LIMIT 1");
@@ -1280,7 +1287,7 @@ fn daily_tokens_excluding(
     // charged_at 和 tokens_used_since 的记账时间一致：已结束看 finished_at，在途预留看 updated_at。
     let mut sql = String::from(
         "WITH usage AS (
-           SELECT job_type, input_tokens + output_tokens AS tokens,
+           SELECT id, created_at, job_type, input_tokens + output_tokens AS tokens,
                   CASE WHEN status IN ('succeeded', 'skipped', 'failed', 'cancelled') THEN finished_at
                        WHEN status IN ('queued', 'running') AND input_tokens + output_tokens > 0 THEN updated_at
                   END AS charged_at
@@ -1293,9 +1300,10 @@ fn daily_tokens_excluding(
             if index > 0 {
                 sql.push_str(" OR ");
             }
-            sql.push_str("charged_at BETWEEN ? AND ?");
+            sql.push_str("(charged_at BETWEEN ? AND ? AND (id NOT GLOB '*stars-card:v1:*' OR created_at < ?))");
             bound.push(period.started_at.clone());
             bound.push(period.finished_at.clone());
+            bound.push(period.started_at.clone());
         }
         sql.push_str("))");
     }
@@ -1606,7 +1614,8 @@ pub(crate) fn reserve_card_retry(
     let additional = target.saturating_sub(initial).saturating_sub(extra).max(0);
     let used = daily_tokens_used(&tx, &control, &now)?;
     if !authorized
-        && !full_scan_open(&tx, &control, &now)
+        && !(full_scan_open(&tx, &control, &now)
+            && crate::durable_followups::authorization::eligible_in_scan(&tx, id, &control)?)
         && (control.daily_budget_tokens == 0
             || (used as u64).saturating_add(additional as u64) > control.daily_budget_tokens)
     {

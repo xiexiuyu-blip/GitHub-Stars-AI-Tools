@@ -1,4 +1,5 @@
 //! 同步和启动恢复共用逐仓处理器。一次只处理开始时仍未完成的工作，网络等待不占 SQLite 写事务。
+pub(crate) mod authorization;
 pub(crate) mod startup;
 mod steps;
 pub(crate) mod store;
