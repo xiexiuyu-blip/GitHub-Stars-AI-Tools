@@ -139,4 +139,36 @@ export async function runTargetChecks({ run, nav }) {
     assert.equal(await search(page).inputValue(), 'legacy');
     assert.equal((await filters(page)).keyword, 'legacy');
   });
+
+  await run('128-lib-pages-narrow-return', async (page) => {
+    await page.evaluate(() => window.__FSL_ACCEPTANCE__.items.splice(161));
+    await nav(page, '资料库');
+    await row(page, 1).waitFor();
+    await more(page);
+    const selected = row(page, 120);
+    await selected.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const position = () => selected.evaluate((element) => {
+      const list = element.closest('[data-repo-id]').parentElement;
+      return element.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    });
+    await settle(page);
+    const before = await position();
+    assert(before > 0 && before < 560);
+    await selected.click();
+    await heading(page, 'paged-120');
+    await page.keyboard.press('Meta+k');
+    await page.getByRole('combobox').fill('paged-160');
+    await page.getByRole('option', { name: /fixture\/paged-160/ }).click();
+    await heading(page, 'paged-160');
+    await button(page, '返回原列表').click();
+    await heading(page, 'paged-120');
+    await button(page, '返回').click();
+    await selected.waitFor();
+    await settle(page);
+    const after = await position();
+    assert(Math.abs(before - after) <= 1, `窄屏返回后第 120 行从 ${before} 漂到 ${after}`);
+    assert.equal(await row(page, 160).count(), 1);
+    assert.equal(await row(page, 161).count(), 0);
+    return { before, after };
+  }, { viewport: { width: 720, height: 560 } });
 }

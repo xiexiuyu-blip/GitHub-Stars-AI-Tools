@@ -29,12 +29,13 @@ import {
 import type { LibraryReading } from '@/hooks/use-library-reading';
 import { exactMatch, LIBRARY_PAGE_SIZE, readLibraryPage, readRange } from '@/lib/library-range';
 import { automationHint } from '@/lib/automation-view';
-import { saveLibrarySession, type LibraryEntry } from '@/lib/library-session';
+import type { LibraryEntry } from '@/lib/library-session';
 import type { SolveDraftStore } from '@/lib/solve-draft';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
 import type { StarsRevision } from '@/hooks/use-stars-workspace';
 import { useItemCopy } from '@/hooks/use-item-copy';
-import { firstVisible, restoreAnchor, useViewSelection } from '@/hooks/use-view-selection';
+import { useLibraryPosition } from '@/hooks/use-library-position';
+import { useViewSelection } from '@/hooks/use-view-selection';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
 import { Button, Card, EmptyState, Kbd, PageHeader, Segmented, useToast } from '@/components/kit';
@@ -101,7 +102,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const resultCountRef = useRef(resultCount);
   const touchedRef = useRef(cardStateTouched);
   const noMoreRef = useRef(noMore);
-  const pendingScroll = useRef(view.scrollTop);
+  const position = useLibraryPosition(listScrollRef, view);
   const expanded = useRef(view.range);
   const loadingMoreRef = useRef(false);
   const listGeneration = useRef(0);
@@ -127,25 +128,12 @@ export function LibraryPage(props: LibraryPageProps) {
   // 先恢复整段列表，再写回浏览位置。首读中途离页时保留上次可用快照。
   useLayoutEffect(() => {
     if (opening.current || previousQueryKey.current !== queryKey) return;
-    const list = listScrollRef.current;
-    if (!list) return;
-    if (pendingScroll.current && !detailOpen) {
-      list.scrollTop = pendingScroll.current;
-      if (view.anchor) restoreAnchor(list, view.anchor);
-      pendingScroll.current = 0;
-    }
     if (selectedId && selectedId !== exact.current) exact.current = undefined;
-    const snapshot = {
+    return position.track({
       ...view, ui, keywordDraft, selectedId, cardStateTouched, detailOpen, origin, targetId: exact.current,
       range: expanded.current,
-    };
-    const position = () => {
-      if (!list.clientHeight) return { scrollTop: pendingScroll.current, anchor: view.anchor };
-      return { scrollTop: list.scrollTop, anchor: firstVisible(list) };
-    };
-    saveLibrarySession(snapshot, position);
-    return () => saveLibrarySession({ ...snapshot, ...position() });
-  }, [ui, keywordDraft, selectedId, cardStateTouched, detailOpen, listPhase, serverLoaded, view, origin, queryKey]);
+    });
+  }, [ui, keywordDraft, selectedId, cardStateTouched, detailOpen, listPhase, serverLoaded, view, origin, queryKey, narrow]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -186,9 +174,8 @@ export function LibraryPage(props: LibraryPageProps) {
       exact.current = undefined;
       opening.current = false;
       expanded.current = 0;
-      pendingScroll.current = 0;
+      position.reset();
       setMissingTarget(false);
-      if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
       setRetainedId(null);
       setServerItems([]);
       serverLoadedRef.current = 0;
@@ -483,7 +470,10 @@ export function LibraryPage(props: LibraryPageProps) {
 
   function pickRow(id: string) {
     selectManually(id);
-    if (narrow) setDetailOpen(true);
+    if (narrow) {
+      position.beforeHide();
+      setDetailOpen(true);
+    }
   }
 
   function addCurrentToSolve(target: LibraryDetail) {
