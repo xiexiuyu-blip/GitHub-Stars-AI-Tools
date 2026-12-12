@@ -1,0 +1,52 @@
+use super::{store, Runner};
+use crate::{auth, github, readme_follow::FetchLimits, v2_ops::open_db, AppStorage};
+
+/// 仅在恢复、迁移成功后运行，不扫描缺卡历史，也不调用旧仓全库刷新。
+pub(crate) fn start(storage: AppStorage) {
+    std::thread::spawn(move || {
+        let Ok(_guard) = crate::acquire_background_task("恢复收藏后续步骤") else {
+            return;
+        };
+        if let Err(error) = recover(
+            &storage,
+            |account| {
+                let token = auth::require_github_token().map_err(|_| "等待重新连接 GitHub")?;
+                let user = auth::verify_github_token(&token).map_err(|_| "等待账号验证成功")?;
+                if user.id.to_string() != account {
+                    return Err("GitHub 账号已切换".into());
+                }
+                Ok(token)
+            },
+            github::fetch_readme,
+            &|_, _| {},
+        ) {
+            eprintln!("收藏后续步骤留待下次同步：{error}");
+        }
+    });
+}
+
+pub(crate) fn recover(
+    storage: &AppStorage,
+    verify: impl FnOnce(&str) -> Result<String, String>,
+    fetch: impl Fn(&str, &str, &str) -> Result<Option<github::ReadmeDocument>, String> + Sync,
+    committed: &(dyn Fn(&str, super::Phase) + Sync),
+) -> Result<(), String> {
+    let Some(user) = storage.get_recent_github_account()? else {
+        return Ok(());
+    };
+    let account = user.id.to_string();
+    let conn = open_db(storage.database_path())?;
+    if !store::current(&conn, &account)? || store::targets(&conn, &account)?.is_empty() {
+        return Ok(());
+    }
+    let token = verify(&account)?;
+    let runner = Runner {
+        storage,
+        account: &account,
+        fetch: &|id, name| fetch(&token, id, name),
+        now: &std::time::Instant::now,
+        limits: FetchLimits::for_new_stars(),
+        committed,
+    };
+    runner.resume().map(|_| ())
+}

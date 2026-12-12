@@ -66,6 +66,24 @@ fn child() {
     };
     let storage = AppStorage::for_test(path.into());
     let stop = std::env::var(POINT_KEY).unwrap();
+    if stop != "commit" && stop != "sync" {
+        crate::durable_followups::startup::recover(
+            &storage,
+            |account| {
+                assert_eq!(account, "1001");
+                Ok("synthetic".into())
+            },
+            |_, id, _| Ok(Some(doc(id))),
+            &|id, phase| {
+                assert_eq!(id, NEW);
+                if stop == format!("{phase:?}") {
+                    std::process::exit(73)
+                }
+            },
+        )
+        .unwrap();
+        return;
+    }
     let s = run(&storage, &incoming(), &stop, &|id, _| Ok(Some(doc(id))));
     assert_eq!(s.created_count, 0);
 }
@@ -78,6 +96,7 @@ fn process(db: &Lab, point: &str, code: i32) {
         ])
         .env(PATH_KEY, db.0.database_path())
         .env(POINT_KEY, point)
+        .stdout(std::process::Stdio::null())
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(code), "退出位置 {point}");
@@ -148,4 +167,118 @@ fn snapshot_records_batch_steps_or_nothing() {
     let skipped = work(&db, NEW);
     assert!(matches!(skipped.queue, Step::Skipped(_)));
     assert!(!skipped.readme.pending() && !skipped.classify.pending());
+}
+
+#[test]
+fn four_process_exit_points_two_reopens_and_sync() {
+    for (point, expected) in [
+        ("commit", (1, 0, 0, 0)),
+        ("Readme", (1, 1, 0, 0)),
+        ("Queue", (1, 1, 1, 0)),
+        ("Classify", (1, 1, 1, 1)),
+    ] {
+        let db = new_lab();
+        process(&db, "commit", 73);
+        if point != "commit" {
+            process(&db, point, 73);
+        }
+        assert_eq!(counts(&db), expected, "{point}");
+        if expected.1 > 0 {
+            db.sql(
+                "CREATE TRIGGER refuse_rewrite BEFORE INSERT ON repo_readmes
+            WHEN NEW.repo_id='1001:9' BEGIN SELECT RAISE(ABORT,'must not rewrite'); END;",
+            );
+        }
+        if expected.2 > 0 {
+            db.sql("UPDATE ai_jobs SET status='succeeded' WHERE target_id='1001:9'");
+        }
+        process(&db, "resume", 0);
+        assert_eq!(counts(&db), (1, 1, 1, 1), "{point}");
+        let w = work(&db, NEW);
+        assert_eq!(
+            (&w.readme, &w.queue, &w.classify),
+            (&Step::Done, &Step::Done, &Step::Done)
+        );
+        db.sql("UPDATE ai_jobs SET status='succeeded' WHERE target_id='1001:9';
+            CREATE TRIGGER forbid_redo BEFORE UPDATE ON jobs WHEN OLD.idempotency_key GLOB 'stars-follow:v1:*'
+            BEGIN SELECT RAISE(ABORT,'finished work'); END;");
+        process(&db, "resume", 0);
+        process(&db, "sync", 0);
+        assert_eq!(counts(&db), (1, 1, 1, 1));
+        assert_eq!(work(&db, NEW), w);
+    }
+}
+
+fn resume(db: &Lab, fetch: crate::ReadmeFetcher<'_>) {
+    crate::durable_followups::startup::recover(
+        &db.0,
+        |_| Ok("stub".into()),
+        |_, id, name| fetch(id, name),
+        &|_, _| {},
+    )
+    .unwrap()
+}
+
+#[test]
+fn paused_or_zero_budget_never_calls_model_even_during_older_full_scan() {
+    use crate::jobs::{self, BudgetGate, ClaimCandidate, FullScanPeriod};
+    let db = new_lab();
+    db.step(&incoming());
+    resume(&db, &|id, _| Ok(Some(doc(id))));
+    let now = jobs::now_db_time();
+    let period = FullScanPeriod {
+        started_at: "2001-01-01T00:00:00.000Z".into(),
+        finished_at: now.clone(),
+    };
+    let mut calls = 0;
+    let mut attempt = |paused, unlimited, daily_budget_tokens| {
+        let gate = BudgetGate {
+            paused,
+            unlimited,
+            daily_budget_tokens,
+            full_scan_periods: if unlimited {
+                vec![period.clone()]
+            } else {
+                vec![]
+            },
+        };
+        let types = [ClaimCandidate {
+            job_type: "repo_card".into(),
+            spends_tokens: true,
+        }];
+        if let Some(job) = jobs::claim_next(&mut db.conn(), &now, &types, &gate).unwrap() {
+            assert_eq!(job.target_id, NEW);
+            calls += 1;
+        }
+    };
+    attempt(true, false, 100000);
+    attempt(false, false, 0);
+    attempt(false, true, 0);
+    assert_eq!(calls, 0);
+}
+
+#[test]
+fn switched_account_cannot_claim_prior_cards() {
+    let db = new_lab();
+    db.step(&incoming());
+    resume(&db, &|id, _| Ok(Some(doc(id))));
+    db.sql("UPDATE github_accounts SET updated_at='2031-01-01' WHERE id='2002'");
+    let types = [crate::jobs::ClaimCandidate {
+        job_type: "repo_card".into(),
+        spends_tokens: true,
+    }];
+    let gate = crate::jobs::BudgetGate {
+        paused: false,
+        daily_budget_tokens: 100000,
+        unlimited: false,
+        full_scan_periods: vec![],
+    };
+    let claim = || {
+        crate::jobs::claim_next(&mut db.conn(), &crate::jobs::now_db_time(), &types, &gate).unwrap()
+    };
+    assert!(claim().is_none());
+    db.sql("UPDATE github_accounts SET updated_at='2032-01-01' WHERE id='1001'");
+    let job = claim().unwrap();
+    assert_eq!(job.target_id, NEW);
+    assert_eq!(job.reserved, crate::jobs::CLAIM_RESERVE_TOKENS);
 }

@@ -340,11 +340,21 @@ pub fn enqueue_new_stars(db_path: &Path, repo_ids: &[String]) -> Result<usize, S
     let tx = conn
         .transaction()
         .map_err(|error| format!("新收藏入队失败：{error}"))?;
+    let inserted = enqueue_new_stars_in(&tx, repo_ids)?;
+    tx.commit()
+        .map_err(|error| format!("新收藏入队失败：{error}"))?;
+    Ok(inserted)
+}
+
+pub(crate) fn enqueue_new_stars_in(
+    tx: &Transaction<'_>,
+    repo_ids: &[String],
+) -> Result<usize, String> {
     let mut inserted = 0;
     for chunk in repo_ids.chunks(400) {
         let mut sql = format!(
             "INSERT OR IGNORE INTO ai_jobs(id, account_id, job_type, target_type, target_id, priority, status)
-             SELECT lower(hex(randomblob(8))), repositories.account_id, 'repo_card', 'repository', repositories.id, {NEW_STAR_PRIORITY}, 'queued'
+             SELECT 'stars-card:v1:'||lower(hex(randomblob(16))), repositories.account_id, 'repo_card', 'repository', repositories.id, {NEW_STAR_PRIORITY}, 'queued'
              FROM repositories
              LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
              WHERE repositories.sync_status = 'active'
@@ -365,8 +375,6 @@ pub fn enqueue_new_stars(db_path: &Path, repo_ids: &[String]) -> Result<usize, S
             .execute(&sql, params_from_iter(chunk.iter()))
             .map_err(|error| format!("新收藏入队失败：{error}"))?;
     }
-    tx.commit()
-        .map_err(|error| format!("新收藏入队失败：{error}"))?;
     Ok(inserted)
 }
 

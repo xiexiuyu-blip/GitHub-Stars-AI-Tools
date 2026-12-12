@@ -1570,7 +1570,7 @@ fn start_auto_backup(app_handle: tauri::AppHandle) {
 
 fn apply_pending_restore_at_startup(
     app: &tauri::AppHandle,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<bool, Box<dyn std::error::Error>> {
     let data_dir = app.path().app_data_dir().map_err(|error| {
         format!("应用数据目录解析失败，已停止启动，避免在恢复前误开数据库：{error}")
     })?;
@@ -1588,9 +1588,11 @@ fn apply_pending_restore_at_startup(
     })? {
         if let Some(error) = &report.error {
             eprintln!("启动恢复没有完成：{error}");
+            return Ok(false);
         }
+        return Ok(report.ok);
     }
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]
@@ -4383,13 +4385,11 @@ fn record_manual_readme_follow(storage: &AppStorage, refreshed: usize) {
     }
 }
 
-/// 同步完成之后的几步（「同步完成」事件已经先发出去了，界面不用等）。**顺序就是目的**：
-/// ① 「同步完成」→ ② 先抓这次新收藏、还没有 README 的 README（数量小；它们的理解卡能带着 README 生成，
-/// 不会先出一张「只有简介」的卡、README 抓到后又被当成「以前没有、现在有了」再排一次白花钱；时限只有 30 秒，抓不完的先排队）
-/// → ③ 新收藏排队、规则归类（失败只记日志）→ ④ 再刷新其余老 README（总时限 120 秒、连续失败熔断，抓不完留给下一次）→ ⑤ 收尾（对比哈希、给明显改动的排队、记 `lastReadmeCheck`）。
-/// 抓 README 要联网：慢、会断网、用户还可能中途关掉应用。新收藏的 id（`created_ids`）只在内存里，
-/// 排队必须在这些之前做完，不然关一下应用它们就永远排不上队（下次同步时它们已经不算「新」了）。
+/// 完整快照已提交。生产入口按持久记录处理每仓的三步；注入的步骤仍可单独验证顺序和故障。
 trait PostSyncSteps {
+    fn resume_pending(&mut self) -> Option<ReadmeRefresh> {
+        None
+    }
     /// ② 抓新收藏里还没有 README 的。
     fn fetch_new_star_readmes(&mut self, created_ids: &[String]) -> ReadmeRefresh;
     /// ③ 给新收藏排队。
@@ -4403,6 +4403,16 @@ trait PostSyncSteps {
 }
 
 fn run_post_sync_steps(steps: &mut dyn PostSyncSteps, created_ids: &[String]) {
+    if let Some(refresh) = steps.resume_pending() {
+        if !refresh.listed {
+            steps.finish(refresh);
+            return;
+        }
+        let skip = refresh.attempted.iter().cloned().collect();
+        let others = steps.refresh_other_readmes(&skip);
+        steps.finish(refresh.then(others));
+        return;
+    }
     // ② 抓新收藏的 README。哪怕这一步出了意外（panic）也要接着排队：排队不能依赖它
     let new_stars = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         steps.fetch_new_star_readmes(created_ids)
@@ -4422,6 +4432,9 @@ fn run_post_sync_steps(steps: &mut dyn PostSyncSteps, created_ids: &[String]) {
 }
 
 impl PostSyncSteps for PostSyncFlow<'_> {
+    fn resume_pending(&mut self) -> Option<ReadmeRefresh> {
+        Some(durable_followups::after_commit(self))
+    }
     fn fetch_new_star_readmes(&mut self, created_ids: &[String]) -> ReadmeRefresh {
         self.refresh_stale_readmes(ReadmeScope::NewStars(created_ids))
     }
@@ -7726,7 +7739,7 @@ pub fn run() {
         .setup(|app| {
             enforce_dev_data_isolation(app.handle())?;
             // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
-            apply_pending_restore_at_startup(app.handle())?;
+            let restore_ready = apply_pending_restore_at_startup(app.handle())?;
             if dev_guard::is_dev_identifier(&app.config().identifier) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_title("Fox Stars Lab Dev");
@@ -7750,6 +7763,9 @@ pub fn run() {
                 }));
                 let worker = jobs::start_worker(&database_path, vec![Arc::new(handler)]);
                 app.manage(worker);
+                if restore_ready {
+                    durable_followups::start(storage);
+                }
                 // 场景：补种子，库里还没有规则归类时给全部有效仓库做一次（不联网、不读钥匙串、不花钱）。
                 // 放在后台线程里，失败只记日志，不挡启动。
                 let scenarios_db = database_path.clone();

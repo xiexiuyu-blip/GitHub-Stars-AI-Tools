@@ -334,7 +334,7 @@ enum Verdict {
 
 /// `github::fetch_readme` 里「GitHub 回了、但内容不能用」的几种错误都以这个开头（响应解析失败、不支持的编码、解码失败、不是 UTF-8）。
 /// 网络和 HTTP 错误是别的开头（「GitHub API …」「Token …」），认不出来的一律当作「网有问题」，宁可早停。
-fn is_repo_problem(error: &str) -> bool {
+pub(crate) fn is_repo_problem(error: &str) -> bool {
     error.starts_with("GitHub README ")
 }
 
