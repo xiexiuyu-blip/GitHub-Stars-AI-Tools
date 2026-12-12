@@ -24,7 +24,7 @@ tools/cards/run.sh verify all
 
 ## 2　按任务找验收
 
-一行对应路线图一张卡。**“已有”指现成检查能保护部分行为**。后列是完成该卡还需证明的结果，不能靠运行 all 自动获得。9 组 38 个专项场景的夹具、动作、结果与定位见[专项用例库](quality/cases.md)。新增卡同步加一行，编号和关联由 `script-test` 检查。
+一行对应路线图一张卡。**“已有”指现成检查能保护部分行为**。后列是完成该卡还需证明的结果，不能靠运行 all 自动获得。9 组 41 个专项场景的夹具、动作、结果与定位见[专项用例库](quality/cases.md)。新增卡同步加一行，编号和关联由 `script-test` 检查。
 
 | ID | 已有自动化入口 | 本卡通过条件及需补证据 |
 |---|---|---|
@@ -33,7 +33,7 @@ tools/cards/run.sh verify all
 | CAP-01 | 原 24，PR 分支的单仓测试 | 专项 CAP-01。在 PR 最新头部先复现，核对 ID、路径、出处和 HTTP 写入次数 |
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
-| SYNC-02 | Rust `authoritative_star_scan`、`jobs`、`readme_follow` | 专项 SYNC-02。补文件库中断重开、同仓重复、无权限、失败复原与单项状态 |
+| SYNC-02 | Rust `authoritative_star_scan`、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)以 `repository_snapshot` 验 SYNC-02.1、.5–.7 的身份、顺序、统计、回滚及重试。后续保留 .2–.4，另验无权限、中断重开、并发和单项状态 |
 | DATA-01 | Rust `migrations`、`backup`、`scenarios` | 专项 DATA-01。在临时库比较升级、恢复前后关联和人工值，含第二账号与错误版本 |
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
 | ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[136 的同样本对照](SYNC_COMMANDS.md#reads) | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
