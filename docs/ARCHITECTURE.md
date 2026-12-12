@@ -53,7 +53,7 @@ flowchart LR
 |---|---|
 | 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
 | 存储与备份 | `db/migrations.rs`、`storage.rs`、`backup.rs`。部分查询经 `execute_sqlite` 解析 `.mode json/list` 再转换结果，其他模块直接用 `rusqlite` 绑定参数。两者都在进程内执行 |
-| 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
+| 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
 | 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
 | 整理与计费 | `jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
 | 检索与交接 | `v2_ops.rs` 服务命令面板和本机检索，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |
@@ -131,7 +131,9 @@ flowchart LR
 
 ### SYNC-02　把后续工作与收藏一起记住
 
-沿用现有 SQLite、后台线程、事件和队列。下面是模块内部的伪代码，IPC 保留现有命令名和响应字段。
+**首段候选**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。只有提交成功才发收藏通知并交出新增 ID。账号验真写入、抓 README、排队和归类各保留原边界。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
+
+**后续设计**　当前新增名单仍在内存，尚无同步批次、逐仓待办和恢复界面。下面是后续模块内部的伪代码，IPC 保留现有命令名和响应字段。
 
 ```text
 fetch_all(account)                      -> CompleteSnapshot

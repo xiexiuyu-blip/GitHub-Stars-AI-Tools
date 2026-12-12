@@ -1,12 +1,12 @@
 # 同步命令索引 · ARCH-01
 
-范围为 `3abc7ec` 的桌面同步域。入口、字段或权限变更时，用下面的函数名查源码，按[任务卡](plans/first-cycle.md#arch-01)复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
+[ARCH-01](plans/first-cycle.md#arch-01) 在 `3abc7ec` 盘点桌面同步域。[SYNC-02 首段](plans/first-cycle.md#sync-02) 在 `af6a696` 更新写入与备份路径。入口、字段或权限变更时，按下列函数定位并复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
 
 | 要改什么 | 先查这里 | 主要回归 |
 |---|---|---|
 | 谁发起同步 | [界面入口](#entries) → `handleSyncStars` | UI-01、26、30、133、134 |
 | 请求、进度和页面刷新 | [命令与事件](#wire) → `matchingRequest`、`publishCommit` | 27–32、38–43、131、132 |
-| 收藏、README、队列和归类 | [提交顺序](#writes) → `sync_github_stars_worker`、`run_post_sync_steps` | Rust `authoritative_`、`sync_scenario`、`SyncHarness` |
+| 收藏、README、队列和归类 | [提交顺序](#writes) → `sync_github_stars_worker`、`repository_snapshot::finish`、`run_post_sync_steps` | Rust `repository_snapshot`、`authoritative_`、`sync_scenario`、`SyncHarness` |
 | 旧页面、单仓操作和备份 | [相邻命令](#related) → `refreshRepositoryWorkspace`、`getFailedTaskRetry` | 78–83、133–136 |
 | 命令在浏览器通过却在桌面失败 | [注册和授权](#access) → `run`、`main-window` | `script-test`、`sync-native`、API-01.3 |
 | 想减掉旧列表预取 | [请求量对照](#reads) | `ui-test --sync-reads` |
@@ -35,7 +35,7 @@
 
 - **请求**　前端在连接内保存 `requestId` 和字符串账号 ID，只传顶层 `{ requestId }`。已有在途请求时返回。Rust 注入 `AppHandle`，读取 `request_id: Option<u32>`，返回 `Result<StarSyncSummary, String>`。账号以实际验真结果为准。旧调用可传 `{}`，负数在进入处理器前拒绝。序号仅供本窗口关联，不能据此授权。
 - **返回**　`accountId`、`accountLogin` 为字符串，`scenariosChanged` 为布尔值。`activeCount` 是库中该账号的活跃数。`scannedCount` 是去重后的本次 ID 数，`createdCount` 是旧快照完全没有的 ID 数，`updatedCount` 包含已存在和移除后重现的 ID，`removedCount` 是旧活跃 ID 在这次快照中缺失的数量。各计数在 Rust 是 `usize`，前端是 `number`。输入差集不能替代实际落库核对。
-- **进度**　`task-progress` 结构含 `taskId/taskType/status/stage/current/total/message/repositoryName`，仓库名可空。`sync-stars/sync` 依次报告 `running` 的 `queue → auth → fetch`。分页中 `current` 累计读取的原始行数，满页时 `total` 先多估一页，末页才确定。写入和计数完成才发 `succeeded/done`。带序号时附 `syncCommit = {requestId, accountId, createdCount}`。失败走 `failed/error` 和命令错误。普通进度和失败没有逐请求标识。
+- **进度**　`task-progress` 结构含 `taskId/taskType/status/stage/current/total/message/repositoryName`，仓库名可空。`sync-stars/sync` 依次报告 `running` 的 `queue → auth → fetch`。分页中 `current` 累计读取的原始行数，满页时 `total` 先多估一页，末页才确定。完整快照核对并成功提交才发 `succeeded/done`。带序号时附 `syncCommit = {requestId, accountId, createdCount}`。失败走 `failed/error` 和命令错误。普通进度和失败没有逐请求标识。
 - **归类**　只有新增或移除场景关系且事务已提交时，才通过 `sync-scenarios-changed` 直接发送同一个 `syncCommit` 对象。无序号时省略进度中的 `syncCommit`，也不发归类通知。旧调用仍有最终摘要。
 - **迟到或丢失**　`matchingRequest` 同时核对账号与序号。`publishCommit` 让入库和归类各刷新至多一次，晚到的入库事件不能倒退。命令返回仍须是当前请求，优先比 `accountId`，旧摘要缺此字段才比登录名。`scenariosChanged` 可缺省。两阶段都漏收时直接读最终状态。断开或换号会作废旧请求。普通进度、单仓结果与真实多账号数据库隔离不能由此推定。
 - **页面读取**　顶栏和[今日](../apps/desktop/src/pages/v2/today.tsx)共享 `get_today_view`。[资料库](../apps/desktop/src/pages/v2/library.tsx)重读 `list_library_view`、`get_library_detail`、`list_scenarios`。命令成功后还会刷新旧工作区。`handleSyncStars` 将这次读取和同步放在同一处捕获错误。如果先看到入库成功、随后又提示失败，先核对旧列表读取和实际库状态。[README 缓存](../apps/desktop/src/hooks/use-repo-readme.ts)在 Stars 成功、README 任务成功、部分完成或失败时失效。断线、错号、晚到通知、重复通知和补漏见 [31、38–43](../tools/dev-ui/sync.mjs) 与 [131–132](../tools/dev-ui/sync-contract.mjs)。
@@ -48,16 +48,20 @@
 
 | 顺序 | 处理器和读写 | 失败与恢复 |
 |---|---|---|
-| 1. 校验账号 | [`auth.rs`](../apps/desktop/src-tauri/src/auth.rs) 读取凭据，经 GitHub `GET /user` 验真。`upsert_github_account` 先写 `github_accounts`。`list_repository_sync_states` 按账号取含已移除项的 ID 和状态 | 缺凭据时把连接中的账号标为断开。验真失败按可恢复性决定是否清凭据并断开。前端识别未连接、令牌失效或 401，其他错误可重试同步 |
+| 1. 校验账号 | [`auth.rs`](../apps/desktop/src-tauri/src/auth.rs) 读取凭据，经 GitHub `GET /user` 验真。`upsert_github_account` 先写 `github_accounts`，此时还没有读取旧仓库集合 | 缺凭据时把连接中的账号标为断开。验真失败按可恢复性决定是否清凭据并断开。前端识别未连接、令牌失效或 401，其他错误可重试同步 |
 | 2. 获取完整快照 | [`github.rs`](../apps/desktop/src-tauri/src/github.rs) 的 `GET /user/starred` 每页 100 条。`collect_authoritative_star_pages` 读到短页，恰好整页还要补读空页。ID 由账号和 GitHub 仓库数字 ID 组成 | 分页失败丢弃不完整结果，不按半份快照移除收藏。前一步账号写入可能已提交 |
-| 3. 写入与移除 | [`storage.rs`](../apps/desktop/src-tauri/src/storage.rs) 的 `upsert_repositories` 在一笔事务写 `repositories` 并补缺失的 `annotations`。`compute_removed_repository_ids` 算差集，`mark_repositories_removed` 另一次 UPDATE 只隐藏此前活跃且本次缺少的 ID。再读实际活跃数，发入库事件 | 后一步失败不能撤销前一步提交。重试前核对 ID、账号、`sync_status`，同名异 ID 有下述例外 |
+| 3. 提交收藏 | [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验账号、ID 和名称。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 开 `IMMEDIATE` 事务，取含已移除项的旧集合，保留历史来源、腾出冲突名、按 ID 写 `repositories`、补 `annotations`、标记移除。重读 ID、名称、状态与注释，核对新增、更新、移除及活跃数，提交后才发入库事件 | 完全重复只计一次。同一账号内一个名称对应多个 ID，或同一 ID 返回相互矛盾的行时整批拒绝。写入、校验或提交失败回滚，命令报错，可重新同步。无成功通知、README、排队或归类 |
 | 4. 处理新增 | `run_post_sync_steps` 先抓新仓 README，再由 [`enqueue_new_stars`](../apps/desktop/src-tauri/src/card_handler.rs) 写 `ai_jobs`。随后[规则归类](../apps/desktop/src-tauri/src/scenarios.rs)核对账号、分事务补 `scenarios` 与 `entity_scenarios`。关联变化时发第二阶段通知 | 普通抓取错误及新仓抓取阶段捕获的异常不阻止排队。入队或归类失败记日志。`created_ids` 仅在内存中，入库后进程退出可能漏排，重启续做归 SYNC-02 |
 | 5. 处理其余 README | 两段都用 `GET /repos/{full_name}/readme`，各至多 150 个，并发上限 6，时间预算分别 30、120 秒。后段跳过前段试过的 ID。哈希相同更新检查时间，变化才保存 `repo_readmes` | `readme-follow` 独立报告。独立批量下载可手动补缺或按失败 ID 重试。抓取完成不保证生成中文卡片 |
 | 6. 评估与返回 | [`readme_follow::enqueue_changed`](../apps/desktop/src-tauri/src/readme_follow.rs) 对已有未确认卡片按仓评估，更新 `repo_ai_documents` 的依据或给 `ai_jobs` 排队。`lastReadmeCheck` 写队列控制文件。返回摘要，成功路径通知本地向量维护 | 评估或记录失败不整体回滚。`candidate_sql` 遍历全库活跃候选，未限定同步账号。真实多账号范围归 DATA-01 |
 
 **费用**　收藏同步不直接调用付费模型。新仓和变更跟进排队时没有给每行新增付费授权。[`jobs::claim_next`](../apps/desktop/src-tauri/src/jobs.rs) 另做暂停、预留、日额度与授权核对。现有全量窗口允许 `repo_card` 通过 `unlimited` 判断，新增仓库可能被领走，具体范围归 COST-01。设置自检在启用模型时可能走一次 `spend_guard::probe`，按现有实现记录用量。日常和本卡原生专项均不发真实请求。
 
-**已复现的既有 P1**　同一账号 `1001` 原有 `1001:2`，新快照只包含同名 `owner/two` 的 `1001:9`。生产存储的 `ON CONFLICT(account_id, full_name)` 复用旧主键，差集按新 ID 计算，接着将旧 ID 标为 `removed`。临时库最后活跃 0，预期 1。此例与同 ID 改名不同。复现时在 `storage.rs` 的测试模块复用 `prepare_license_storage` 和 `starred_for_license`，依次写旧行、读状态、写新行、算差集、标移除、查活跃数。原有 `upsert_repositories_updates_license_on_both_conflicts` 只查许可证与行数。后续需一起验证 ID 归属和人工注释的保留，本卡不改冲突策略，也不将 0 固定为正确结果。
+**改前 P1 与复跑**　账号 `1001` 原有 `1001:2`，新快照仅含同名 `owner/two` 的 `1001:9`。旧 `upsert_repositories` 按名字覆盖旧 ID，再按新 ID 计算差集，首次活跃 0，重试会混用新简介和旧阅读资料。先写入、再单独移除也会留下半份快照。`f86f161` 只加临时库反例。用 `tools/cards/run.sh rust-test repository_snapshot` 对照[首段结果](plans/first-cycle.md#sync-02)。该账号应只有 9 活跃，重试新增和移除均为 0。
+
+**旧名和资料**　040 仍有 `UNIQUE(account_id, full_name)`。只在旧名被别的 ID 占用时，先将原行 `full_name` 记为 `owner／two（原仓库 1001:2）`，保留主键、`owner` 和 `name`。旧行 `html_url` 改指 GitHub 数字 ID 接口，无法确认 ID 时留空。同批仍在的 ID 随即写回各自新名称和链接，因此改名和交换与输入顺序无关。下次原 ID 重现按更新计，沿用自己的笔记、评分、标签、确认卡与 README。
+
+**出处**　[`sources::preserve`](../apps/desktop/src-tauri/src/repository_snapshot/sources.rs) 在改名或旧名转手前，把可唯一对应的原帖和原链接记入已有 `kg_edges` 的 `mentions` 关系，标为规则建议，保留原文和原网址。若同账号下大小写不同的旧名指向多仓且关联到来源，整批返回错误。[资料库详情](../apps/desktop/src-tauri/src/library_view.rs) 按账号、原帖与链接读取历史关系。另一篇新帖提到同一网址时独立匹配。收集确认时的绑定及 Skill 路径仍归 CAP-01。
 
 <a id="related"></a>
 
@@ -69,10 +73,14 @@
 | [旧工作区](../apps/desktop/src/hooks/use-stars-workspace.ts) | 账号变化、同步返回等触发 `refreshRepositoryWorkspace`。`list_repositories` 以 `request.accountId`、筛选、`offset/limit` 循环取页，返回 `items/totalCount/offset/limit`。并行取 `list_repository_languages`、`get_repository_filter_counts`、`list_tags` 和最多 12 条 `list_github_recommendation_candidates`。自动选中再取标签、`get_repository_annotation` 和 `get_repository_detail` | 尚有设置统计、单仓重试和导入后详情等消费者。拆之前按 135–136 核对账号、选中项和调用量 |
 | [README 读取](../apps/desktop/src/lib/api.ts) | 详情、封面从本地 `get_repository_detail` 取数据。`fetch_repository_readmes` 是联网批量命令，`request.onlyMissing` 默认真，可给 `repositoryIds`，限验真账号的活跃仓库。返回总数、抓取、跳过、缺失、失败数和失败明细，完成后另做差异跟进 | 「重试没读到的项目说明」去重失败 ID，无 ID 则补全部缺失。快捷操作和设置普通补缺不主动生成摘要。欢迎页及失败重试按设置决定是否另调 `batch_generate_repository_ai_documents`。78–83、134、Rust `repository_retry_filter` |
 | [单仓重试](../apps/desktop/src/App.tsx) | `fetch-repository-readme` 失败时按旧选中项调用 `fetch_repository_readme`，传 `{ request: { accountId, repositoryId } }`。查指定本地来源、联网保存 README 并返回详情。`readme-follow` 无此按钮。`generate_repository_ai_document` 是旧版中文说明操作，新版单张重做走 `regenerate_library_card`。两者有各自的计费边界 | 135 用合成失败事件验证旧项目 ID。目标来自重试当下的旧列表选择，不取事件名或新版详情。无旧选择则不提供单仓重试 |
-| [本机备份与导出](../apps/desktop/src/pages/settings/backup-section.tsx) | `get_backup_status`、`list_backups` 查询，`create_backup_now` 生成文件并返回信息，`request_restore_backup` 按 `fileName` 登记重启恢复。[备份实现](../apps/desktop/src-tauri/src/backup.rs)与导出不同。动态分派 `export_library_markdown`、`export_library_csv` 按 `destination` 写文件并返回条数 | 133 只点本机备份替身。恢复、文件导出未实点。`create_dev_backup` 注册且返回本地备份路径，当前页面调用者待核实 |
-| GitHub 备份 | `export_annotation_gist`、`export_repository_library_gist` 向外写 Gist 并返回摘要。`import_annotation_gist`、`import_repository_library_gist` 接收 `request.gistId`，联网读后写本地，刷新旧工作区和已有选择。对应重试在 `getFailedTaskRetry` | 导入不会发送 Stars 提交通知。仅旧授权回执等走隔离用例，真实 Gist、备份和恢复均未执行 |
+| [本机备份与导出](../apps/desktop/src/pages/settings/backup-section.tsx) | `get_backup_status`、`list_backups` 查询，`create_backup_now` 生成文件并返回信息，`request_restore_backup` 按 `fileName` 登记重启恢复。[备份实现](../apps/desktop/src-tauri/src/backup.rs)与导出不同。动态分派 `export_library_markdown`、`export_library_csv` 按 `destination` 写文件并返回条数 | 133 只点本机备份替身。Rust 在临时 040 库实跑备份、申请恢复、应用恢复并重查，替换凭据重置回调。未实点界面恢复和文件导出。`create_dev_backup` 注册且返回本地备份路径，当前页面调用者待核实 |
+| GitHub 备份 | `export_annotation_gist`、`export_repository_library_gist` 向外写 Gist。`import_annotation_gist`、`import_repository_library_gist` 接收 `request.gistId`，联网读后写本地，刷新旧工作区和已有选择。见[恢复匹配](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)和 `getFailedTaskRetry` | 导入不发送 Stars 提交通知。[合成快照](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs) 实测本地导入和导出，未连接 Gist |
 | 旧推荐和[排行榜](../apps/desktop/src/features/rankings/rankings-workspace.tsx) | `star_github_recommendation_candidate` 和 `star_github_ranking_repository` 都校验 `request.accountId/fullName`，会对 GitHub 执行 PUT。前者还更新候选为 `starred`，同连接成功后前端调用同步。后者只改榜单行。`fetch_github_recommendation_readme`、`fetch_github_ranking_readme` 另读项目说明 | 静态核对。当前工作台未见旧推荐和榜单组件挂载。旧候选重试还依赖此前记录的项目名。`list_github_rankings`、`list_personal_rankings` 由组件参数选择，旧面板是否仍有外部挂载待核实 |
 | 其他入口 | 当前发现和收集页前往 GitHub 的链接只打开外部页面。[旧侧栏](../apps/desktop/src/features/sidebar/sync-panel.tsx) 的回调、动态调用和旧版外部调用者待核实。[本地 API](../apps/desktop/src-tauri/src/local_api.rs)、[MCP](../tools/mcp/fox-stars-lab-mcp-server.mjs) 和剪藏工具未见直接调用 `sync_github_stars` | 现有浏览器夹具中 `get_repository_last_synced_at` 仅是替身，不在生产注册表。禁止仅凭搜不到字面量删接口 |
+
+**备份身份**　注解中的带账号 ID 和旧数字 ID 只匹配目标账号下相应活跃仓库，找不到则跳过。仓库 Gist v1 新导出在已知时带可选的十进制字符串 `githubRepositoryId`，按接收账号构造本地 ID。已知数字 ID 冲突时拒绝导入。旧备份缺 ID 且有让名旧行或原帖证明名称归属有疑问时，拒绝仓库导入或跳过对应注解。
+
+**历史限制**　040 没有完整改名记录。缺 ID 且本机没有冲突线索时，用户主动导入的旧仓库备份仍沿用按名称匹配，无法保证还原所有旧名归属。同步时对只有 `imported:` 本地 ID 的历史行保留原资料，远端数字 ID 单列，原行不再活跃。已经混写的资料不自动拆分或转移。
 
 <a id="access"></a>
 
@@ -98,4 +106,4 @@
 
 五次三阶段的命令分布、分页偏移和行数均与统筹 `a757225` 对照一致。每轮旧工作区共取 10,003 行。启动时的 1 行来自 `list_library_view`，未计入旧列表。时间从页面导航起点或按钮点击算到目标行在绘制帧中能命中指针。首次进入含资源加载，后两段在同页内测量。这里是本机 Chrome 和内存替身，不能推算原生冷启动、SQLite 或 GitHub 耗时，也未做 PERF-01 热路径压测。
 
-**下一处可独立拆分的职责**　建议先隔离 `collect_authoritative_star_pages` 和纯 ID 差集计算，保留命令签名、事件时点、权限与唯一写入路径。用整页补空页、中途失败、旧项重新出现、同名异 ID 分别核对返回与落库。若提取引入新差异，撤回提取提交并复跑本页各项。ARCH-02 再逐一替换旧列表消费者，先保住设置计数、备份导入、README 缓存和单仓重试。本卡没有移除预取或实现 SYNC-02。
+**后续工作**　[SYNC-02 首段](plans/first-cycle.md#sync-02)已把身份检查、差集及写入放到快照模块，完整分页仍在 `lib.rs`。接下来先用临时文件库证明提交后退出会漏排，再做同事务待办和断点续做。ARCH-02 另行替换旧列表消费者，保住设置计数、备份导入、README 缓存和单仓重试。
