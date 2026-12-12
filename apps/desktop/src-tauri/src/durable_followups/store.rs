@@ -22,12 +22,20 @@ pub(crate) struct Work {
     pub batch: String,
     pub repo: String,
     pub readme: Step,
+    // GitHub 确认没有 README 时的仓库版本。没有 pushed_at 用空串，未检查用 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absent_at: Option<String>,
     pub queue: Step,
     pub classify: Step,
 }
 
 impl Work {
-    pub(super) fn save(&self, tx: &Transaction<'_>, account: &str) -> Result<(), String> {
+    pub(super) fn save(
+        &self,
+        tx: &Transaction<'_>,
+        account: &str,
+        failed: bool,
+    ) -> Result<(), String> {
         let steps = [&self.readme, &self.queue, &self.classify];
         let error = steps.iter().find_map(|s| match s {
             Step::Retry(e) => Some(e),
@@ -43,10 +51,11 @@ impl Work {
         let payload = serde_json::to_string(self).map_err(|e| e.to_string())?;
         exactly(tx.execute(
             "UPDATE jobs SET payload_json=?3,status=?4,last_error=?5,
-             retry_count=retry_count+(?5 IS NOT NULL),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             retry_count=retry_count+?7,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE account_id=?1 AND idempotency_key='stars-follow:v1:'||?2 AND type='sync_stars'
                AND status IN ('pending','failed') AND json_extract(payload_json,'$.batch')=?6",
-            params![account,self.repo,payload,status,error,self.batch]))
+            params![account, self.repo, payload, status, error, self.batch, failed],
+        ))
     }
 }
 
@@ -87,6 +96,7 @@ pub(crate) fn record(
             batch: batch.clone(),
             repo: repo.clone(),
             readme: Step::Pending,
+            absent_at: None,
             queue: Step::Pending,
             classify: Step::Pending,
         };
@@ -104,7 +114,7 @@ pub(crate) fn record(
                 }
             }
             if pending(tx, account, repo)? {
-                work.save(tx, account)?;
+                work.save(tx, account, false)?;
             }
         }
         // 只取消由本模块排入且还没开始的普通任务，不改人工授权、已开始的请求或用量。
@@ -175,6 +185,22 @@ pub(super) fn targets(conn: &Connection, account: &str) -> Result<Vec<(String, S
         .map_err(|e| e.to_string())?;
     let rows = s
         .query_map([account], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<rusqlite::Result<_>>()
+        .map_err(|e| e.to_string())
+}
+
+// 让旧仓刷新跳过已明确不存在且没有新推送的 README。不得把改名记录当成待办。
+pub(super) fn unchanged_absences(conn: &Connection, account: &str) -> Result<Vec<String>, String> {
+    let mut query=conn.prepare(
+        "SELECT r.id FROM jobs j JOIN repositories r
+           ON r.id=substr(j.idempotency_key,length('stars-follow:v1:')+1) AND r.account_id=j.account_id
+         WHERE j.account_id=?1 AND j.type='sync_stars' AND j.idempotency_key GLOB 'stars-follow:v1:*'
+           AND r.sync_status='active' AND json_extract(j.payload_json,'$.absentAt')=coalesce(r.pushed_at,'')
+           AND NOT EXISTS(SELECT 1 FROM repo_readmes WHERE repo_id=r.id)"
+    ).map_err(|e|e.to_string())?;
+    let rows = query
+        .query_map([account], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     rows.collect::<rusqlite::Result<_>>()
         .map_err(|e| e.to_string())

@@ -36,17 +36,39 @@ pub(crate) fn recover(
     };
     let account = user.id.to_string();
     let conn = open_db(storage.database_path())?;
-    if !store::current(&conn, &account)? || store::targets(&conn, &account)?.is_empty() {
+    if !store::current(&conn, &account)? {
         return Ok(());
     }
-    let token = verify(&account)?;
+    let targets = store::targets(&conn, &account)?;
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let mut remote = false;
+    for (id, _) in targets {
+        if !super::steps::has_readme(&conn, &id)?
+            && store::progress(&conn, &account, &id)?.is_some_and(|w| w.readme.pending())
+        {
+            remote = true;
+            break;
+        }
+    }
+    let verified = remote.then(|| verify(&account)).transpose();
+    let request = |id: &str, name: &str| match &verified {
+        Ok(Some(token)) => fetch(token, id, name),
+        _ => Err("等待账号验证成功".into()),
+    };
     let runner = Runner {
         storage,
         account: &account,
-        fetch: &|id, name| fetch(&token, id, name),
+        fetch: if matches!(verified, Ok(Some(_))) {
+            Some(&request)
+        } else {
+            None
+        },
         now: &std::time::Instant::now,
         limits: FetchLimits::for_new_stars(),
         committed,
     };
-    runner.resume().map(|_| ())
+    runner.resume()?;
+    verified.map(|_| ())
 }

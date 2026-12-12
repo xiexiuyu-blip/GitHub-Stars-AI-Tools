@@ -236,3 +236,44 @@ fn rename_then_name_transfer_then_unstar_never_retargets_slow_response() {
     );
     complete(&db, OTHER);
 }
+
+#[test]
+fn local_work_after_readme_needs_neither_network_nor_credentials() {
+    let db = new_lab();
+    db.step(&incoming());
+    db.sql("CREATE TRIGGER fail_queue BEFORE INSERT ON ai_jobs BEGIN SELECT RAISE(IGNORE); END;");
+    resume(&db, &|id, _| Ok(Some(doc(id))));
+    assert!(matches!(work(&db, NEW).queue, Step::Retry(_)));
+    db.sql("DROP TRIGGER fail_queue");
+    recover(
+        &db.0,
+        |_| panic!("本地补排不应取凭据"),
+        |_, _, _| panic!(),
+        &|_, _| {},
+    )
+    .unwrap();
+    complete(&db, NEW);
+}
+
+#[test]
+fn absent_readme_is_final_until_repository_changes() {
+    let db = new_lab();
+    db.step(&incoming());
+    let count = AtomicUsize::new(0);
+    let fetch = |id: &str, _: &str| {
+        if id == NEW {
+            count.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(None)
+    };
+    run(&db.0, &incoming(), "sync", &fetch);
+    assert!(matches!(work(&db, NEW).readme, Step::Skipped(_)));
+    assert_eq!(work(&db, NEW).classify, Step::Done);
+    run(&db.0, &incoming(), "sync", &fetch);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    let mut changed = incoming();
+    changed[1].pushed_at = Some("2099-12-01T00:00:00Z".into());
+    run(&db.0, &changed, "sync", &fetch);
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    assert_eq!(counts(&db).2, 1);
+}

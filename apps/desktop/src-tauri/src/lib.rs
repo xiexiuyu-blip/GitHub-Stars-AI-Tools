@@ -4047,7 +4047,7 @@ async fn sync_github_stars(
 struct ReadmeRefresh {
     refreshed: usize,
     listed: bool,
-    /// 这一步实际发出过抓取的仓库（不论成败）。同步第二步抓过的，第四步不再抓。
+    /// 本轮旧仓刷新应跳过的仓库。包括新收藏待办和已确认没有 README 且尚无新推送的仓库。
     attempted: Vec<String>,
 }
 

@@ -158,7 +158,17 @@ class SyncWiring(unittest.TestCase):
         self.assert_ordered(store.split("fn commit(", 1)[1].split("\n}", 1)[0],
                             "transaction_with_behavior(TransactionBehavior::Immediate)",
                             "read_states(&tx,account)", "release_names(&tx,", "write_rows(&tx,",
-                            "mark_removed(&tx,", "read_states(&tx,account)", "tx.commit()", "Ok(receipt)")
+                            "mark_removed(&tx,", "read_states(&tx,account)",
+                            "durable_followups::store::record(&tx,account,&created_ids,&removed,active_count)?;",
+                            "tx.commit()", "Ok(receipt)")
+        self.assert_ordered(rust.split("pub fn run() {", 1)[1].split("\n}", 1)[0],
+                            "letrestore_ready=apply_pending_restore_at_startup(app.handle())?;",
+                            "ifletOk(storage)=AppStorage::from_app_handle(app.handle())",
+                            "ifrestore_ready{durable_followups::start(storage);}")
+        self.assert_ordered(rust.split("fn run_post_sync_steps(", 1)[1].split("\n}", 1)[0],
+                            "steps.resume_pending()", "steps.refresh_other_readmes(")
+        self.assert_ordered(rust.split("impl PostSyncSteps for PostSyncFlow", 1)[1].split("\n}", 1)[0],
+                            "fnresume_pending(", "Some(durable_followups::after_commit(self))")
 
     def test_project_wiring(self):
         check(**source())

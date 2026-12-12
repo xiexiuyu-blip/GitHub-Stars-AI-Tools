@@ -20,7 +20,7 @@ use store::Step;
 pub(crate) struct Runner<'a> {
     pub storage: &'a AppStorage,
     pub account: &'a str,
-    pub fetch: ReadmeFetcher<'a>,
+    pub fetch: Option<ReadmeFetcher<'a>>,
     pub now: Clock<'a>,
     pub limits: FetchLimits,
     pub committed: &'a (dyn Fn(&str, Phase) + Sync),
@@ -35,7 +35,13 @@ struct ResultRow {
 }
 
 impl Runner<'_> {
-    fn one(&self, id: &str, name: &str, can_fetch: bool) -> Result<ResultRow, String> {
+    fn one(
+        &self,
+        id: &str,
+        name: &str,
+        can_fetch: bool,
+        seeded: bool,
+    ) -> Result<ResultRow, String> {
         let mut result = ResultRow::default();
         let path = self.storage.database_path();
         let conn = open_db(path)?;
@@ -57,8 +63,12 @@ impl Runner<'_> {
                     Ok((Step::Retry("本轮抓取已达上限，等待下次同步".into()), false))
                 })
             } else {
+                // 启动时尚未通过账号验证，仍可续做其他已保存 README 的仓库。
+                let Some(fetch) = self.fetch else {
+                    return Ok(result);
+                };
                 result.requested = true;
-                let response = catch_unwind(AssertUnwindSafe(|| (self.fetch)(id, name)));
+                let response = catch_unwind(AssertUnwindSafe(|| fetch(id, name)));
                 match response {
                     Ok(Ok(Some(doc))) => target.readme(&doc),
                     Ok(Ok(None)) => target.apply(Phase::Readme, |_| {
@@ -87,7 +97,7 @@ impl Runner<'_> {
             (self.committed)(id, Phase::Queue);
         }
         if work.classify.pending() {
-            if let Ok(Some(changed)) = target.classify() {
+            if let Ok(Some(changed)) = target.classify(seeded) {
                 result.changed = changed;
                 (self.committed)(id, Phase::Classify);
             }
@@ -100,13 +110,17 @@ impl Runner<'_> {
         let conn = open_db(path)?;
         let mut report = ReadmeRefresh::nothing();
         if !store::current(&conn, self.account)? {
+            report.listed = false;
             return Ok((report, false));
         }
+        report.attempted = store::unchanged_absences(&conn, self.account)?;
         let targets = store::targets(&conn, self.account)?;
         if targets.is_empty() {
             return Ok((report, false));
         }
-        report.attempted = targets.iter().map(|(id, _)| id.clone()).collect();
+        report
+            .attempted
+            .extend(targets.iter().map(|(id, _)| id.clone()));
         // 进程被终止时系统立即释放锁。文件本身无状态，不能在还有使用者时删除。
         let lock = OpenOptions::new()
             .create(true)
@@ -120,7 +134,7 @@ impl Runner<'_> {
             Err(e) => return Err(format!("无法取得收藏恢复锁：{e}")),
         }
         // 种子失败不阻断抓取与排队。逐仓归类事务会重新核对账号及种子。
-        let _ = crate::scenarios::seed_for_account(path, Some(self.account));
+        let seeded = crate::scenarios::seed_for_account(path, Some(self.account)).is_ok();
         let started = (self.now)();
         let mut failures = 0;
         let mut requested = 0;
@@ -138,7 +152,7 @@ impl Runner<'_> {
                     .iter()
                     .enumerate()
                     .map(|(index, (id, name))| {
-                        scope.spawn(move || self.one(id, name, open && index < remaining))
+                        scope.spawn(move || self.one(id, name, open && index < remaining, seeded))
                     })
                     .collect();
                 threads.into_iter().map(|h| h.join()).collect::<Vec<_>>()
@@ -160,6 +174,8 @@ impl Runner<'_> {
                 changed |= row.changed;
             }
         }
+        report.listed = store::current(&conn, self.account)?;
+        changed &= report.listed;
         Ok((report, changed))
     }
 }
@@ -169,7 +185,7 @@ pub(crate) fn after_commit(flow: &mut crate::PostSyncFlow<'_>) -> ReadmeRefresh 
     let runner = Runner {
         storage: flow.storage,
         account: flow.account_id,
-        fetch: flow.fetch,
+        fetch: Some(flow.fetch),
         now: flow.now,
         limits: flow.new_star_limits,
         committed: &|_, step| {

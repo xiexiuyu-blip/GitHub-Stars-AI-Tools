@@ -75,8 +75,19 @@ impl Target<'_> {
             return Ok(None);
         }
         let (state, changed) = action(&tx)?;
+        let failed = matches!(state, Step::Retry(_));
+        if phase == Phase::Readme && matches!(state, Step::Skipped(_)) {
+            work.absent_at = Some(
+                tx.query_row(
+                    "SELECT coalesce(pushed_at,'') FROM repositories WHERE id=?1",
+                    [self.repo],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?,
+            );
+        }
         *phase.state(&mut work) = state;
-        work.save(&tx, self.account)?;
+        work.save(&tx, self.account, failed)?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(Some(changed))
     }
@@ -93,29 +104,43 @@ impl Target<'_> {
     }
 
     pub(super) fn readme(&self, doc: &ReadmeDocument) -> Result<Option<bool>, String> {
-        self.apply(Phase::Readme,|tx|{
-            if doc.repo_id!=self.repo {return Err("项目说明的仓库 ID 不匹配".into());}
-            let written=tx.execute("INSERT INTO repo_readmes(repo_id,raw_markdown,content_hash,source_path,fetched_at)
+        self.apply(Phase::Readme, |tx| {
+            if doc.repo_id != self.repo {
+                return Err("项目说明的仓库 ID 不匹配".into());
+            }
+            let written = tx.execute(
+               "INSERT INTO repo_readmes(repo_id,raw_markdown,content_hash,source_path,fetched_at)
                VALUES(?1,?2,?3,?4,?5) ON CONFLICT(repo_id) DO NOTHING",
                params![doc.repo_id,doc.raw_markdown,doc.content_hash,doc.source_path,doc.fetched_at]).map_err(|e|e.to_string())?;
-            if written==0 && !has_readme(tx,self.repo)? {return Err("项目说明未保存".into());}
-            Ok((Step::Done,written==1))
+            if written == 0 && !has_readme(tx, self.repo)? {
+                return Err("项目说明未保存".into());
+            }
+            Ok((Step::Done,written == 1))
         })
     }
     pub(super) fn queue(&self) -> Result<Option<bool>, String> {
-        self.apply(Phase::Queue,|tx|{
-            let inserted=card_handler::enqueue_new_stars_in(tx,&[self.repo.to_owned()])?;
-            if inserted==1 {return Ok((Step::Done,false));}
-            let covered:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_jobs
+        self.apply(Phase::Queue, |tx| {
+            let inserted = card_handler::enqueue_new_stars_in(tx, &[self.repo.to_owned()])?;
+            if inserted == 1 {
+                return Ok((Step::Done, false));
+            }
+            let covered: bool = tx.query_row(
+               "SELECT EXISTS(SELECT 1 FROM ai_jobs
                WHERE account_id=?1 AND target_id=?2 AND target_type='repository' AND job_type='repo_card'
                AND status IN ('queued','running')) OR EXISTS(SELECT 1 FROM repo_ai_documents WHERE repo_id=?2
-               AND trim(coalesce(card_json,''))<>'')",params![self.account,self.repo],|r|r.get(0)).map_err(|e|e.to_string())?;
-            if !covered {return Err("未写入新收藏整理任务".into());}
-            Ok((Step::Skipped("已有整理任务或卡片".into()),false))
+               AND trim(coalesce(card_json,''))<>'')",params![self.account,self.repo], |r| r.get(0)
+            ).map_err(|e| e.to_string())?;
+            if !covered {
+                return Err("未写入新收藏整理任务".into());
+            }
+            Ok((Step::Skipped("已有整理任务或卡片".into()), false))
         })
     }
-    pub(super) fn classify(&self) -> Result<Option<bool>, String> {
+    pub(super) fn classify(&self, seeded: bool) -> Result<Option<bool>, String> {
         self.apply(Phase::Classify, |tx| {
+            if !seeded {
+                return Err("场景尚未准备好".into());
+            }
             let stats =
                 scenarios::classify_in(tx, Some(&[self.repo.to_owned()]), Some(self.account))?;
             if stats.repositories != 1 {
