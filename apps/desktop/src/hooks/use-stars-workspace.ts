@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { getAiConfigMessage, toBackendAiRequestConfig } from '@/lib/ai-config';
 import { formatSyncComplete } from '@/lib/automation-view';
 import { getTodayView, plainTechnicalError } from '@/lib/api';
+import { useSolveSession } from '@/hooks/use-solve-session';
 import { invalidateRepoReadmesForProgress } from '@/hooks/use-repo-readme';
 import { emptyRepositoryFilters, getRepositoryStats } from '@/lib/repository';
 import { optionalRequestText } from '@/lib/format';
@@ -93,6 +94,7 @@ export function useStarsWorkspace() {
   const [status, setStatus] = useState<BackendStatus | null>(null);
   const [authState, updateAuthState] = useState<GitHubAuthState>(initialAuthState);
   const currentUser = useRef<GitHubUser | null>(null);
+  const solveSession = useSolveSession();
   const syncSequence = useRef(0);
   const activeSync = useRef<SyncRequest | null>(null);
   const [starsRevision, setStarsRevision] = useState<StarsRevision | null>(null);
@@ -158,6 +160,7 @@ export function useStarsWorkspace() {
   function setAuthState(next: GitHubAuthState) {
     // 欢迎页可能在连接成功的同一轮回调里发起同步。
     if (currentUser.current?.id !== next.user?.id) {
+      solveSession.reset();
       activeSync.current = null;
       setIsSyncingStars(false);
       setSyncSummary(null);
@@ -612,6 +615,8 @@ export function useStarsWorkspace() {
   }
 
   async function handleClearLocalData() {
+    // 已确认清库，离线或令牌清理失败也不能让旧草稿留到下一次打开。
+    solveSession.reset();
     setIsClearingLocalData(true);
     setError(null);
     setAuthMessage(null);
@@ -1683,6 +1688,7 @@ export function useStarsWorkspace() {
     status,
     syncSummary,
     starsRevision,
+    solveSession,
     lastSyncedAt,
     tags,
     taskProgress,

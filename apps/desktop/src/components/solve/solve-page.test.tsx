@@ -2,14 +2,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ToastProvider } from '@/components/kit';
 import type { SolveHit, SolveResult } from '@/lib/contracts';
-import { saveSolveDraft } from '@/lib/solve-draft';
+import { createSolveDraftStore } from '@/lib/solve-draft';
 import { SolvePage } from '@/pages/v2/solve';
+
+const drafts = createSolveDraftStore();
+const { saveSolveDraft } = drafts;
 
 /** 整页渲染一次：确认新的格式列表、「交接单」叫法和复制按钮真的接在页面上。 */
 function renderPage(initialQuestion?: string): string {
   return renderToStaticMarkup(
     <ToastProvider>
-      <SolvePage initialQuestion={initialQuestion} />
+      <SolvePage drafts={drafts} initialQuestion={initialQuestion} />
     </ToastProvider>,
   );
 }
@@ -52,7 +55,7 @@ function found(preselected: string[]): SolveResult {
   };
 }
 
-/** 切走再切回来：页面从草稿里恢复上次的结果和勾选（页面里的草稿是模块级的，每个用例后清掉）。 */
+/** 切走再切回来：页面从草稿里恢复上次的结果和勾选（各用例共用测试草稿，每个用例后清掉）。 */
 function restoreDraft(result: SolveResult, picked: string[], direct = false): void {
   saveSolveDraft({ query: result.query, activeQuery: result.query, result, picked, format: 'markdown', direct });
 }

@@ -31,7 +31,7 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<AppPage>('today');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('github');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [solveQuestion, setSolveQuestion] = useState('');
+  const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
   const [libraryKeyword, setLibraryKeyword] = useState('');
   const [libraryPreset, setLibraryPreset] = useState<LibraryPreset | null>(null);
@@ -237,7 +237,8 @@ function AppContent() {
   function renderTodayPage() {
     return (
       <TodayPage
-        key={workspace.authState.user?.id ?? 'offline'}
+        key={revision}
+        drafts={drafts}
         starsRevision={workspace.starsRevision}
         onOpenLibrary={(preset) => {
           setLibraryPreset(preset ?? null);
@@ -260,7 +261,8 @@ function AppContent() {
       case 'library':
         return (
           <V2LibraryPage
-            key={workspace.authState.user?.id ?? 'offline'}
+            key={revision}
+            drafts={drafts}
             accountId={workspace.authState.user?.id}
             starsRevision={workspace.starsRevision}
             initialKeyword={libraryKeyword}
@@ -278,7 +280,17 @@ function AppContent() {
           />
         );
       case 'solve':
-        return <SolvePage initialQuestion={solveQuestion} onInitialQuestionConsumed={() => setSolveQuestion('')} onOpenDiscover={(scenarioId) => { setDiscoverScenario(scenarioId ?? null); setCurrentPage('discover'); }} onOpenToolbox={handleOpenOrganize} onOpenAiSettings={handleOpenAiSettings} />;
+        return (
+          <SolvePage
+            key={revision}
+            drafts={drafts}
+            initialQuestion={solveQuestion}
+            onInitialQuestionConsumed={() => setSolveQuestion('')}
+            onOpenDiscover={(scenarioId) => { setDiscoverScenario(scenarioId ?? null); setCurrentPage('discover'); }}
+            onOpenToolbox={handleOpenOrganize}
+            onOpenAiSettings={handleOpenAiSettings}
+          />
+        );
       case 'discover':
         return <DiscoverPage key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
       case 'settings':
@@ -349,6 +361,7 @@ function AppContent() {
         </Suspense>
       )}
       <CommandPalette
+        key={revision}
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
         onOpenSolve={(query) => {

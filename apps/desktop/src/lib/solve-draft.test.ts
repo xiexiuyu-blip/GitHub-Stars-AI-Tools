@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LibraryDetail } from '@/lib/contracts';
-import { addDetailToSolveDraft, loadSolveDraft, saveSolveDraft, type SolveDraft } from '@/lib/solve-draft';
+import { createSolveDraftStore, type SolveDraft } from '@/lib/solve-draft';
 
 function detail(id: string, fullName: string): LibraryDetail {
   return {
@@ -50,9 +50,29 @@ function draft(): SolveDraft {
   };
 }
 
+const { addDetailToSolveDraft, loadSolveDraft, saveSolveDraft } = createSolveDraftStore();
 afterEach(() => saveSolveDraft(null));
 
 describe('找方案会话草稿：新任务与普通返回', () => {
+  it('换接后读取、追加和迟到保存互相隔离，即使重新连接同一个账号也从空白开始', () => {
+    const old = createSolveDraftStore();
+    const next = createSolveDraftStore();
+    old.saveSolveDraft({ ...draft(), query: '私有输入', result: null });
+    expect(next.loadSolveDraft()).toBeNull();
+    expect(next.addDetailToSolveDraft(detail('b', 'acme/b'))).toEqual({ mode: 'created' });
+    old.saveSolveDraft(draft());
+    old.addDetailToSolveDraft(detail('c', 'acme/c'));
+    expect(next.loadSolveDraft()).toMatchObject({ query: '一句话：acme/b', picked: ['b'] });
+    expect(createSolveDraftStore().loadSolveDraft()).toBeNull();
+  });
+
+  it('详情明确加入已推荐的工具也记为人工选择，避免重查改掉它', () => {
+    addDetailToSolveDraft(detail('b', 'acme/b'));
+    saveSolveDraft({ ...loadSolveDraft()!, manual: null });
+    expect(addDetailToSolveDraft(detail('b', 'acme/b'))).toEqual({ mode: 'already' });
+    expect(loadSolveDraft()?.manual).toEqual({ items: [{ id: 'b', fullName: 'acme/b' }], direct: false });
+  });
+
   it('没有待消费问题时恢复勾选顺序、格式和任务结果', () => {
     saveSolveDraft(draft());
     expect(loadSolveDraft()).toEqual(draft());

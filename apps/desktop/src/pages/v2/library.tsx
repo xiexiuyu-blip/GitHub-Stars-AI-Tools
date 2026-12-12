@@ -33,7 +33,7 @@ import {
 } from '@/lib/library-filters';
 import { automationHint } from '@/lib/automation-view';
 import { loadLibrarySession, saveLibrarySession } from '@/lib/library-session';
-import { addDetailToSolveDraft } from '@/lib/solve-draft';
+import type { SolveDraftStore } from '@/lib/solve-draft';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
 import type { StarsRevision } from '@/hooks/use-stars-workspace';
 import { useViewSelection } from '@/hooks/use-view-selection';
@@ -49,6 +49,7 @@ const LIBRARY_PAGE_SIZE = 80;
 const KEYWORD_DEBOUNCE_MS = 200;
 
 type LibraryPageProps = {
+  drafts: SolveDraftStore;
   accountId?: number;
   starsRevision: StarsRevision | null;
   initialKeyword?: string;
@@ -609,7 +610,7 @@ export function LibraryPage(props: LibraryPageProps) {
   }
 
   function addCurrentToSolve(target: LibraryDetail) {
-    const { mode } = addDetailToSolveDraft(target);
+    const { mode } = props.drafts.addDetailToSolveDraft(target);
     toast.show({
       title: mode === 'already' ? '已在当前方案里' : mode === 'appended' ? '已加入当前方案' : '已新建方案并加入',
       sub: target.fullName,

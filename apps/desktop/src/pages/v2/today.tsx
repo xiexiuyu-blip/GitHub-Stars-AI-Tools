@@ -32,12 +32,13 @@ import type { StarsRevision } from '@/hooks/use-stars-workspace';
 import { useViewSelection } from '@/hooks/use-view-selection';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { useListKeys } from '@/hooks/use-list-keys';
-import { addDetailToSolveDraft } from '@/lib/solve-draft';
+import type { SolveDraftStore } from '@/lib/solve-draft';
 import { Button, Card, EmptyState, Kbd, PageHeader, StatCard, useToast } from '@/components/kit';
 import { AutomationBanner, ItemDetail, ItemRow, PickCard, scenarioChipsOf } from '@/components/library';
 import { cn } from '@/lib/utils';
 
 type TodayPageProps = {
+  drafts: SolveDraftStore;
   starsRevision?: StarsRevision | null;
   onOpenLibrary: (preset?: LibraryPreset) => void;
   onOpenCapture: () => void;
@@ -354,7 +355,7 @@ export function TodayPage(props: TodayPageProps) {
   }
 
   function addCurrentToSolve(target: LibraryDetail) {
-    const { mode } = addDetailToSolveDraft(target);
+    const { mode } = props.drafts.addDetailToSolveDraft(target);
     toast.show({
       title: mode === 'already' ? '已在当前方案里' : mode === 'appended' ? '已加入当前方案' : '已新建方案并加入',
       sub: target.fullName,

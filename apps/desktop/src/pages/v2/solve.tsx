@@ -34,7 +34,7 @@ import {
 } from '@/lib/solve-view';
 import { readSolveResult } from '@/lib/solve-result';
 import { reconcileSelection, rememberSelection, type ManualSelection } from '@/lib/solve-selection';
-import { draftSelection, loadSolveDraft, saveSolveDraft, type SolveRerankPhase } from '@/lib/solve-draft';
+import { draftSelection, type SolveDraft, type SolveDraftStore, type SolveRerankPhase } from '@/lib/solve-draft';
 import { currentSolvePack, generateSolvePack, solvePackInput, type SolvePackState } from '@/lib/solve-pack-state';
 import { useCopy } from '@/hooks/use-copy';
 import { Button, Card, CardHeader, EmptyState, PageHeader, Spinner } from '@/components/kit';
@@ -84,7 +84,7 @@ function readRerank(value: RerankResult | null | undefined): RerankResult {
   return value;
 }
 
-function restoredRerank(draft: ReturnType<typeof loadSolveDraft>): { rerank: RerankResult | null; phase: SolveRerankPhase } {
+function restoredRerank(draft: SolveDraft | null): { rerank: RerankResult | null; phase: SolveRerankPhase } {
   if (!draft || draft.rerankPhase === 'loading' || draft.rerankPhase !== 'done') {
     return { rerank: null, phase: 'idle' };
   }
@@ -98,6 +98,7 @@ function isFit(value: string): value is RerankFit {
 const PREVIEW_CLASS = 'm-0 min-h-[180px] flex-1 overflow-auto bg-background px-4 py-3.5 font-mono text-xs leading-[1.7] break-words whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] max-[899px]:max-h-[70vh] min-[900px]:max-h-none';
 
 export function SolvePage(props: {
+  drafts: SolveDraftStore;
   initialQuestion?: string;
   /** 接收一次后由父页面清空带入问题；之后切回来才是恢复草稿。 */
   onInitialQuestionConsumed?: () => void;
@@ -106,6 +107,7 @@ export function SolvePage(props: {
   onOpenToolbox?: () => void;
   onOpenAiSettings?: () => void;
 }) {
+  const { loadSolveDraft, saveSolveDraft } = props.drafts;
   const copy = useCopy();
   const searchSeq = useRef(0);
   const rerankSeq = useRef(0);
@@ -213,7 +215,7 @@ export function SolvePage(props: {
       setError(describeInvokeError(reason));
       setPhase('error');
     });
-  }, [requestRerank]);
+  }, [requestRerank, saveSolveDraft]);
 
   useEffect(() => {
     return () => {
@@ -259,7 +261,7 @@ export function SolvePage(props: {
       query, activeQuery, result, picked, format, direct, rerank, rerankPhase,
       manual: manualRef.current, selectionNotice,
     });
-  }, [openingQuery, query, activeQuery, result, picked, format, direct, rerank, rerankPhase, selectionNotice]);
+  }, [saveSolveDraft, openingQuery, query, activeQuery, result, picked, format, direct, rerank, rerankPhase, selectionNotice]);
 
   const selectedHits = result ? orderedPicks(result.hits, picked) : [];
   const packInput = useMemo(() => {
