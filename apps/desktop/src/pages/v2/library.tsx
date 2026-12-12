@@ -94,7 +94,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const [listReloadKey, setListReloadKey] = useState(0);
   const [noMore, setNoMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const appliedRevision = useRef(props.starsRevision?.requestId);
+  const appliedRevision = useRef(props.starsRevision);
   const [syncFailed, setSyncFailed] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, ReadingGroup>>({});
   const [cardStateTouched, setCardStateTouched] = useState(() => restoredSession?.cardStateTouched ?? false);
@@ -249,7 +249,7 @@ export function LibraryPage(props: LibraryPageProps) {
       setResultCount(null);
     }
     const revision = props.starsRevision;
-    const refreshing = revision != null && revision.requestId !== appliedRevision.current;
+    const refreshing = revision != null && revision !== appliedRevision.current;
     syncPending.current = refreshing;
     const state = uiRef.current;
     setSyncFailed(false);
@@ -283,8 +283,10 @@ export function LibraryPage(props: LibraryPageProps) {
         if (read.counts) setCounts(read.counts);
         setListPhase('idle');
         syncPending.current = false;
-        appliedRevision.current = revision?.requestId;
-        if (refreshing && revision.createdCount && hasActiveFilters(state) && read.totalCount < (read.counts?.total ?? 0)) {
+        // 首轮查询可能被归类后的查询取代，按实际展示过的请求去重提示。
+        const firstDisplay = refreshing && revision.requestId !== appliedRevision.current?.requestId;
+        appliedRevision.current = revision;
+        if (firstDisplay && revision.createdCount && hasActiveFilters(state) && read.totalCount < (read.counts?.total ?? 0)) {
           toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清除筛选可查看全部收藏。' });
         }
       };

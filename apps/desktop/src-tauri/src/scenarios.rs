@@ -25,6 +25,9 @@ pub struct ScenarioSummary {
 pub struct ClassifyStats {
     pub repositories: usize,
     pub assigned: usize,
+    /// assigned 含置信度更新。只有新增或删除关联才会改变列表中的场景。
+    #[serde(skip)]
+    pub(crate) inserted: usize,
     pub removed: usize,
     pub per_scenario: Vec<(String, usize)>,
 }
@@ -134,6 +137,18 @@ fn account_id(connection: &Connection) -> Result<String, String> {
         .ok_or_else(|| "还没有 GitHub 账号，无法写入场景。".to_owned())
 }
 
+// 新收藏的归类可能在抓取 README 期间遇到账号切换。两次事务都核对写入收藏的账号。
+fn classification_account(
+    connection: &Connection,
+    expected: Option<&str>,
+) -> Result<String, String> {
+    let account = account_id(connection)?;
+    if expected.is_some_and(|id| id != account) {
+        return Err("同步账号已切换，跳过本次场景归类。".to_owned());
+    }
+    Ok(account)
+}
+
 fn load_seed() -> Result<SeedFile, String> {
     serde_json::from_str(SCENARIOS_SEED).map_err(|error| format!("场景种子解析失败：{error}"))
 }
@@ -157,12 +172,16 @@ pub fn seed_scenarios(path: &Path) -> Result<usize, String> {
 
 /// 同 `seed_scenarios`，另外告诉调用方有没有更新过已有的行（更新了关键词就该重新做一遍规则归类）。
 pub fn seed_scenarios_report(path: &Path) -> Result<SeedReport, String> {
+    seed_for_account(path, None)
+}
+
+fn seed_for_account(path: &Path, expected: Option<&str>) -> Result<SeedReport, String> {
     let seed = load_seed()?;
     let mut connection = open_db(path)?;
-    let account = account_id(&connection)?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("场景种子事务开启失败：{error}"))?;
+    let account = classification_account(&tx, expected)?;
     let mut inserted = 0;
     let mut updated = 0;
     for scenario in &seed.scenarios {
@@ -562,13 +581,19 @@ fn is_protected(origin: &str, status: &str) -> bool {
     status == "confirmed" || status == "rejected" || origin == "ai" || origin == "user"
 }
 
+enum RuleWrite {
+    Unchanged,
+    Confidence,
+    Inserted,
+}
+
 fn write_rule(
     connection: &Connection,
     account: &str,
     repo_id: &str,
     scenario_id: &str,
     confidence: f64,
-) -> Result<usize, String> {
+) -> Result<RuleWrite, String> {
     let existing: Option<(String, String, f64)> = connection
         .query_row(
             "SELECT origin, status, confidence FROM entity_scenarios WHERE entity_type = 'repository' AND entity_id = ?1 AND scenario_id = ?2",
@@ -579,7 +604,7 @@ fn write_rule(
         .map_err(|error| format!("归类读取失败：{error}"))?;
     if let Some((origin, status, current)) = existing {
         if is_protected(&origin, &status) || (current - confidence).abs() < 1e-9 {
-            return Ok(0);
+            return Ok(RuleWrite::Unchanged);
         }
         let changed = connection
             .execute(
@@ -590,7 +615,7 @@ fn write_rule(
         if changed == 0 {
             return Err("归类写入失败：规则建议没有更新".to_owned());
         }
-        return Ok(1);
+        return Ok(RuleWrite::Confidence);
     }
     connection
         .execute(
@@ -598,7 +623,7 @@ fn write_rule(
             params![account, repo_id, scenario_id, confidence],
         )
         .map_err(|error| format!("归类写入失败：{error}"))?;
-    Ok(1)
+    Ok(RuleWrite::Inserted)
 }
 
 fn delete_stale(
@@ -632,16 +657,24 @@ pub fn classify_repositories(
     path: &Path,
     repo_ids: Option<&[String]>,
 ) -> Result<ClassifyStats, String> {
+    classify_for_account(path, repo_ids, None)
+}
+
+fn classify_for_account(
+    path: &Path,
+    repo_ids: Option<&[String]>,
+    expected: Option<&str>,
+) -> Result<ClassifyStats, String> {
     if matches!(repo_ids, Some(ids) if ids.is_empty()) {
         let connection = open_db(path)?;
         let _account = account_id(&connection)?;
         return Ok(ClassifyStats::default());
     }
     let mut connection = open_db(path)?;
-    let account = account_id(&connection)?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("归类事务开启失败：{error}"))?;
+    let account = classification_account(&tx, expected)?;
     let scenarios = load_scenarios(&tx, &account)?;
     if scenarios.is_empty() {
         return Err("还没有可归类的场景。".to_owned());
@@ -649,6 +682,7 @@ pub fn classify_repositories(
     let repos = load_repos(&tx, &account, repo_ids)?;
     let mut counts = vec![0usize; scenarios.len()];
     let mut assigned = 0;
+    let mut inserted = 0;
     let mut removed = 0;
     for repo in &repos {
         let meta = meta_haystack(repo);
@@ -660,13 +694,20 @@ pub fn classify_repositories(
             };
             counts[index] += 1;
             matched.push(scenario.id.clone());
-            assigned += write_rule(
+            match write_rule(
                 &tx,
                 &account,
                 &repo.id,
                 &scenario.id,
                 confidence_for(hits.len()),
-            )?;
+            )? {
+                RuleWrite::Unchanged => {}
+                RuleWrite::Confidence => assigned += 1,
+                RuleWrite::Inserted => {
+                    assigned += 1;
+                    inserted += 1;
+                }
+            }
         }
         removed += delete_stale(&tx, &account, &repo.id, &matched)?;
     }
@@ -682,6 +723,7 @@ pub fn classify_repositories(
     Ok(ClassifyStats {
         repositories,
         assigned,
+        inserted,
         removed,
         per_scenario,
     })
@@ -716,13 +758,14 @@ pub fn ensure_initial_classification(path: &Path) -> Result<Option<ClassifyStats
 /// 同步之后给新出现的仓库补种子并做规则归类。没有新仓库时什么都不做。
 pub fn classify_new_repositories(
     path: &Path,
+    account: &str,
     repo_ids: &[String],
 ) -> Result<ClassifyStats, String> {
     if repo_ids.is_empty() {
         return Ok(ClassifyStats::default());
     }
-    seed_scenarios(path)?;
-    classify_repositories(path, Some(repo_ids))
+    seed_for_account(path, Some(account))?;
+    classify_for_account(path, Some(repo_ids), Some(account))
 }
 
 /// 判断「场景有没有证据」用的材料（都转小写）：(名称 + 描述 + topics, README 前 `README_EVIDENCE_CHARS` 字)。
@@ -2385,12 +2428,17 @@ mod tests {
         insert_repo(&db.0, "old", "fox/old", "小红书 封面", "[]", "active");
         insert_repo(&db.0, "new", "fox/new", "小红书 封面", "[]", "active");
         assert_eq!(
-            classify_new_repositories(&db.0, &[])
+            classify_new_repositories(&db.0, "acct", &[])
                 .expect("空名单")
                 .repositories,
             0
         );
-        let stats = classify_new_repositories(&db.0, &["new".to_owned()]).expect("新仓库归类");
+        let ids = ["new".to_owned()];
+        assert!(classify_new_repositories(&db.0, "other", &ids).is_err());
+        assert_eq!(count_sql(&db.0, "SELECT COUNT(*) FROM scenarios"), 0);
+        let stats = classify_new_repositories(&db.0, "acct", &ids).expect("新仓库归类");
+        assert!(stats.inserted > 0);
+        assert!(classify_for_account(&db.0, Some(&ids), Some("other")).is_err());
         assert_eq!(stats.repositories, 1);
         assert!(link_of(&db.0, "new", "scn-xhs").is_some());
         assert!(link_of(&db.0, "old", "scn-xhs").is_none());

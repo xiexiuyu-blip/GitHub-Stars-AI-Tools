@@ -29,6 +29,7 @@ import type {
   RepositoryFilters,
   RepositoryListItem,
   RepositoryListPage,
+  StarSyncCommit,
   StarSyncSummary,
   TagItem,
   TaskProgressEvent,
@@ -72,7 +73,12 @@ type RepositoryAiStreamState = {
   updatedAt: string;
 };
 
-type SyncRequest = { requestId: number; accountId: string; committed: boolean };
+type SyncRequest = {
+  requestId: number;
+  accountId: string;
+  progressReceived: boolean;
+  phase: 'pending' | 'stars' | 'scenarios';
+};
 export type StarsRevision = {
   requestId: number;
   createdCount: number;
@@ -163,12 +169,22 @@ export function useStarsWorkspace() {
     updateAuthState(next);
   }
 
-  function publishCommit(request: SyncRequest, createdCount: number) {
-    if (activeSync.current !== request || request.committed) return;
-    request.committed = true;
+  function matchingRequest(commit: StarSyncCommit) {
+    const request = activeSync.current;
+    return request && request.requestId === commit.requestId && request.accountId === commit.accountId
+      ? request : null;
+  }
+
+  // 同一请求先展示已入库的收藏。后续实际改变场景时再读一次，迟到的早期事件不能倒退。
+  function publishCommit(request: SyncRequest, createdCount: number, scenariosChanged = false) {
+    if (activeSync.current !== request || request.phase === 'scenarios') return;
+    if (request.phase === 'stars' && !scenariosChanged) return;
+    const phase = scenariosChanged ? 'scenarios' : 'stars';
+    request.phase = phase;
     const today = getTodayView();
     void today.then((view) => {
-      if (currentUser.current?.id.toString() === request.accountId && syncSequence.current === request.requestId) {
+      if (currentUser.current?.id.toString() === request.accountId
+        && syncSequence.current === request.requestId && request.phase === phase) {
         setLastSyncedAt(view.syncedAt);
       }
     }).catch(() => undefined);
@@ -178,14 +194,17 @@ export function useStarsWorkspace() {
   useEffect(() => {
     let unlistenProgress: (() => void) | null = null;
     let unlistenAiStream: (() => void) | null = null;
+    const scenariosListener = listen<StarSyncCommit>('sync-scenarios-changed', ({ payload }) => {
+      const request = matchingRequest(payload);
+      if (request) publishCommit(request, payload.createdCount, true);
+    }).catch(() => null); // 监听不可用时由同步结果补发变化。
     void listen<TaskProgressEvent>('task-progress', (event) => {
       const { taskId, status, syncCommit } = event.payload;
       if (taskId === 'sync-stars' && !activeSync.current) return;
       if (taskId === 'sync-stars' && status === 'succeeded') {
-        if (!syncCommit) return;
-        const request = activeSync.current;
-        if (!request || request.committed || request.requestId !== syncCommit.requestId
-          || request.accountId !== syncCommit.accountId) return;
+        const request = syncCommit && matchingRequest(syncCommit);
+        if (!request || request.progressReceived) return;
+        request.progressReceived = true;
         publishCommit(request, syncCommit.createdCount);
       }
       invalidateRepoReadmesForProgress(event.payload);
@@ -235,6 +254,7 @@ export function useStarsWorkspace() {
     loadRepositoryLanguages();
 
     return () => {
+      void scenariosListener.then((unlisten) => unlisten?.());
       unlistenProgress?.();
       unlistenAiStream?.();
     };
@@ -667,7 +687,9 @@ export function useStarsWorkspace() {
       if (options?.throwOnError) throw new Error('请先连接 GitHub 账号。');
       return;
     }
-    const request = { requestId: ++syncSequence.current, accountId: String(user.id), committed: false };
+    const request: SyncRequest = {
+      requestId: ++syncSequence.current, accountId: String(user.id), progressReceived: false, phase: 'pending',
+    };
     activeSync.current = request;
     setIsSyncingStars(true);
     setError(null);
@@ -684,9 +706,10 @@ export function useStarsWorkspace() {
         setError('同步使用的账号已变更，请重新连接 GitHub。');
         return;
       }
-      // 旧后端或窗口漏收事件时由命令返回补一次。已通知过的提交不会重复刷新。
-      if (!request.committed) {
-        publishCommit(request, summary.createdCount);
+      // 命令返回只补漏收的阶段。两次通知都没收到时，直接读归类后的最终状态。
+      publishCommit(request, summary.createdCount, summary.scenariosChanged);
+      if (!request.progressReceived) {
+        request.progressReceived = true;
         const completed = buildSucceededTaskProgress('sync-stars', 'sync', formatSyncComplete(summary));
         invalidateRepoReadmesForProgress(completed);
         setTaskProgress((current) => current?.taskId === 'sync-stars' ? completed : current);

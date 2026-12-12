@@ -89,8 +89,8 @@ export function TodayPage(props: TodayPageProps) {
   const [listPhase, setListPhase] = useState<'idle' | 'loading' | 'error'>('idle');
   const [listError, setListError] = useState<string | null>(null);
   const [syncFailed, setSyncFailed] = useState(false);
-  const appliedRevision = useRef(props.starsRevision?.requestId);
-  const lastRequest = useRef(props.starsRevision?.requestId);
+  const appliedRevision = useRef(props.starsRevision);
+  const lastRevision = useRef(props.starsRevision);
   const [overrides, setOverrides] = useState<Record<string, ReadingGroup>>({});
   const [narrow, setNarrow] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -131,9 +131,9 @@ export function TodayPage(props: TodayPageProps) {
 
   useEffect(() => {
     const revision = props.starsRevision;
-    const refreshing = revision != null && revision.requestId !== appliedRevision.current;
-    const newCommit = revision != null && revision.requestId !== lastRequest.current;
-    lastRequest.current = revision?.requestId;
+    const refreshing = revision != null && revision !== appliedRevision.current;
+    const newCommit = revision != null && revision !== lastRevision.current;
+    lastRevision.current = revision;
     const filterChanged = filterRef.current !== filter;
     filterRef.current = filter;
     if (filterChanged) {
@@ -174,8 +174,10 @@ export function TodayPage(props: TodayPageProps) {
         }
         setFilteredItems(rows);
         setListPhase('idle');
-        appliedRevision.current = revision?.requestId;
-        if (refreshing && revision.createdCount && filter !== 'week') {
+        // 首轮查询可能被归类后的查询取代，按实际展示过的请求去重提示。
+        const firstDisplay = refreshing && revision.requestId !== appliedRevision.current?.requestId;
+        appliedRevision.current = revision;
+        if (firstDisplay && revision.createdCount && filter !== 'week') {
           toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选只显示「${FILTER_LABEL[filter]}」。` });
         }
       };
