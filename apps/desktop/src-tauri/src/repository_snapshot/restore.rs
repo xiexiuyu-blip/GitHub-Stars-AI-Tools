@@ -42,6 +42,7 @@ pub(crate) fn reused_names(path: &Path, account: &str) -> Result<HashSet<String>
             }
         }
     }
+    super::changes::load(&conn, account, &mut names)?;
     Ok(names)
 }
 

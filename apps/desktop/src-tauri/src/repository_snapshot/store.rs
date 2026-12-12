@@ -22,7 +22,8 @@ pub(super) fn commit(
         .map(|id| (*id).to_owned())
         .collect::<Vec<_>>();
 
-    super::sources::preserve(&tx, account, &previous.names, snapshot)?;
+    let released = super::changes::released_names(&previous.names, snapshot);
+    super::sources::preserve(&tx, account, &previous.names, &released)?;
     release_names(&tx, account, &previous.names, snapshot)
         .map_err(|e| format!("保留旧仓库身份失败：{e}"))?;
     write_rows(&tx, snapshot).map_err(|e| format!("写入收藏失败：{e}"))?;
@@ -54,6 +55,7 @@ pub(super) fn commit(
     {
         return Err("写入的仓库与本次收藏不一致，已取消本次更新。".into());
     }
+    super::changes::record(&tx, account, released)?;
     let receipt = Receipt {
         updated_count: active_count - created_ids.len(),
         created_ids,

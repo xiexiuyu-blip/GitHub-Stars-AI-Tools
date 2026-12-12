@@ -1,8 +1,7 @@
 //! 040 的来源链接只记录原地址。改名或名称转手时，保留改动前详情页已显示的唯一关联。
 //! 使用 023 的「帖子提到仓库」规则关系，证据是原始链接。既不改原帖也不标为人工确认。
-use super::Snapshot;
 use rusqlite::{params, Transaction};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub(super) fn github_name(url: &str) -> Option<String> {
     let path = url
@@ -16,20 +15,12 @@ pub(super) fn preserve(
     tx: &Transaction<'_>,
     account: &str,
     names: &HashMap<String, String>,
-    snapshot: &Snapshot<'_>,
+    released: &BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let mut changed = HashMap::new();
-    for (id, name) in names {
-        let key = name.to_ascii_lowercase();
-        let renamed = snapshot
-            .rows
-            .get(id.as_str())
-            .is_some_and(|r| !r.full_name.eq_ignore_ascii_case(name));
-        let reused = snapshot.names.get(&key).is_some_and(|next| *next != id);
-        if renamed || reused {
-            changed.insert(key, Some(id.as_str()));
-        }
-    }
+    let mut changed: HashMap<_, _> = released
+        .iter()
+        .map(|(id, name)| (name.to_ascii_lowercase(), Some(id.as_str())))
+        .collect();
     if changed.is_empty() {
         return Ok(());
     }

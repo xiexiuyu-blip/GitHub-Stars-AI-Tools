@@ -209,3 +209,31 @@ fn failed_snapshot_leaves_no_false_rename_history() {
         .unwrap();
     assert_eq!(s.updated_repository_count, 1);
 }
+
+#[test]
+fn rename_receipt_is_atomic_and_replay_creates_no_tasks() {
+    let db = no_posts();
+    let rows = [repo(2, "owner/new"), repo(9, NAME)];
+    let before = state(&db);
+    db.sql(
+        "CREATE TRIGGER skip_history BEFORE INSERT ON jobs
+        WHEN NEW.type='sync_stars' BEGIN SELECT RAISE(IGNORE); END;",
+    );
+    assert!(apply(&db.0, &rows).is_err());
+    assert_eq!(state(&db), before);
+    db.sql("DROP TRIGGER skip_history");
+    db.step(&rows);
+    db.step(&rows);
+    let conn = db.conn();
+    let ok: bool = conn
+        .query_row(
+            "SELECT count(*)=1 AND type='sync_stars' AND status='succeeded'
+        AND account_id='1001' AND json_extract(payload_json,'$.released.\"1001:2\"')='owner/two'
+        AND (SELECT count(*) FROM repositories)=3 AND (SELECT count(*) FROM inbox_items)=0
+        AND (SELECT count(*) FROM kg_edges)=0 AND (SELECT count(*) FROM ai_jobs)=0 FROM jobs",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(ok);
+}
