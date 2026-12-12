@@ -216,6 +216,8 @@ export function LibraryPage(props: LibraryPageProps) {
   }, [keywordDraft]);
 
   useEffect(() => {
+    // 首次进入和手动重试单读场景。同步时取消旧读取，改由下方和列表一起更新。
+    if (props.starsRevision !== appliedRevision.current) return;
     let cancelled = false;
     setScenarioStatus('loading');
     setScenarioError(null);
@@ -232,7 +234,7 @@ export function LibraryPage(props: LibraryPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [scenarioReloadKey]);
+  }, [scenarioReloadKey, props.starsRevision]);
 
   useEffect(() => {
     const generation = ++listGeneration.current;
@@ -261,7 +263,11 @@ export function LibraryPage(props: LibraryPageProps) {
     void (async () => {
       const loaded = refreshing && !filterChanged ? serverLoadedRef.current : 0;
       const start = snapshotSelection();
-      const read = await readRange(state, loaded, loaded ? start.id : null, isCurrent, !offPage);
+      const [read, summaries] = await Promise.all([
+        readRange(state, loaded, loaded ? start.id : null, isCurrent, !offPage),
+        // “偏少”由后端按全场景判断，不能拿当前筛选的局部计数推算。
+        refreshing ? listScenarios() : null,
+      ]);
       if (!read || !isCurrent()) return;
       if (!fallbackChecked.current && read.counts) {
         fallbackChecked.current = true;
@@ -281,6 +287,11 @@ export function LibraryPage(props: LibraryPageProps) {
         resultCountRef.current = read.totalCount;
         setResultCount(read.totalCount);
         if (read.counts) setCounts(read.counts);
+        if (summaries) {
+          setScenarios(summaries);
+          setScenarioStatus('ready');
+          setScenarioError(null);
+        }
         setListPhase('idle');
         syncPending.current = false;
         // 首轮查询可能被归类后的查询取代，按实际展示过的请求去重提示。
@@ -777,7 +788,7 @@ export function LibraryPage(props: LibraryPageProps) {
         scenarios={scenarioRows}
         scenarioStatus={scenarioStatus}
         scenarioError={scenarioError}
-        onRetryScenarios={() => setScenarioReloadKey((key) => key + 1)}
+        onRetryScenarios={() => syncFailed ? setListReloadKey((key) => key + 1) : setScenarioReloadKey((key) => key + 1)}
         readingCounts={readingCounts}
         forms={formRows}
         maintenance={maintenanceRows}
