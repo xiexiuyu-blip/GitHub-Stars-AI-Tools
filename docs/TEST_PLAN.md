@@ -16,7 +16,7 @@ tools/cards/run.sh verify all
 
 | 命令末尾 | 实际执行范围 | 怎么使用 |
 |---|---|---|
-| `verify baseline` | 共享包与前端构建、Vitest、Rust 格式/编译/库测试、Python 脚本、更新清单和 MCP 的 Node 测试、62 条日常浏览器旅程（01–59 和 UI-01、02、05） | 核对既有行为。Rust 排除一条系统钥匙串测试，默认忽略项另列 |
+| `verify baseline` | 共享包与前端构建、Vitest、Rust 格式/编译/库测试、Python 脚本、更新清单和 MCP 的 Node 测试、86 条日常浏览器旅程（01–83 和 UI-01、02、05） | 核对既有行为。Rust 排除一条系统钥匙串测试，默认忽略项另列 |
 | `verify upgrade` | 构建 + UI-01 至 UI-05 五条升级验收 | 修界面时看目标编号。初始版本预期有失败，不能用返回码 0 掩盖 |
 | `verify all` | 上述两组，构建只做一次 | 建立基线、跨域改动、合入前和候选版使用。不会发布、启动正式应用或调用真实模型 |
 
@@ -31,7 +31,7 @@ tools/cards/run.sh verify all
 | SYNC-01 | UI-01、原 10、23、[26–43](../tools/dev-ui/sync.mjs)、`use-view-selection.test.ts`、Rust `sync_commit`、`sync_scenario`、`sync_selection`、`list_summary_sorts_counts_thin` | 今日和资料库按本账号成功提交更新。保留筛选、滚动和有效详情。测零新增、同秒连续、漏事件、切账号、跨页改选与重试、归类迟到、全场景标签与局部计数。原生 IPC 与焦点单验 |
 | COST-01 | Rust `full_scan`、`spend_guard`，原 02、20 | 专项 COST-01。补同批授权、并发预留、过期与计费后本地失败。比较确认数、请求数、账本，不真实扣费 |
 | CAP-01 | 原 24，PR 分支的单仓测试 | 专项 CAP-01。在 PR 最新头部先复现，核对 ID、路径、出处和 HTTP 写入次数 |
-| FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。系统剪贴板和原生窗口另验 |
+| FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts` | 注册、权限、生成清单与调用者逐项核对。抽一个迁移命令在原生窗口回放允许与拒绝路径，见 API-01.3 |
 | SYNC-02 | Rust `authoritative_star_scan`、`jobs`、`readme_follow` | 专项 SYNC-02。补文件库中断重开、同仓重复、无权限、失败复原与单项状态 |
 | DATA-01 | Rust `migrations`、`backup`、`scenarios` | 专项 DATA-01。在临时库比较升级、恢复前后关联和人工值，含第二账号与错误版本 |
@@ -52,7 +52,7 @@ tools/cards/run.sh verify all
 
 ## 3　固定样本和执行方法
 
-**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–43](../tools/dev-ui/sync.mjs)、[44–59](../tools/dev-ui/flow.mjs) 以及 UI-01、02、05。三个 UI 编号都与[升级 5 条](../tools/dev-ui/upgrade.mjs)共用实现。两组使用同一生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
+**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–43](../tools/dev-ui/sync.mjs)、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs) 以及 UI-01、02、05。三个 UI 编号都与[升级 5 条](../tools/dev-ui/upgrade.mjs)共用实现。两组使用同一生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
 
 | 用例 | 复现 | 唯一可接受的核心结果 |
 |---|---|---|
@@ -63,6 +63,8 @@ tools/cards/run.sh verify all
 | UI-05 | 将 1、2 改为 1、3，在当前页按“找”重查 | JSON 仍交付 1、3。另由原 17 保护显式新建同题任务 |
 
 **交接内容。** 用「剪辑视频。不要上传原片，保留时间轴。」分别验证「用工具」和「直接交给 AI 助手」两种模式。第 48 项核对前端发出的完整问题、模式、顺序和实际复制文本。`tools/cards/run.sh rust-test packs::tests::flow` 在临时 SQLite 运行真实渲染器。Markdown 正文和 JSON 的 `task.problem` 必须含第二句，`task.mode` 区分 `use_tools` 和 `direct`。AGENTS.md 按原有常驻规则和首句摘要验。Markdown 和 AGENTS.md 按工具全名与序号核对，JSON 逐项对照 `repoId`、`rank` 和 `role`。直接模式不列工具。
+
+**账号与复制。** 在合成账号 A 中分别只输入和提交后手选。断开、同 ID 重连、换 B、清空离线库、断开失败但清库成功后，既要验证直接进入找方案，也要验证先从详情追加。B 只能复制本次的题目和工具。挂起旧请求，完成当前操作后再放行，逐字比较剪贴板并核对写入次数。旧 README 和 Gist 的 401 以及旧断开回执应保留新连接和题目。当前连接的 401 应断开并清稿，普通网络失败保留。见[各编号](../tools/dev-ui/README.md)。
 
 **检索实验。** 从[现有样本](quality/embedding-golden.json)复制输入到临时库，另加精确名、同义表达、私有词、硬约束、无答案、已弃用六组对照。固定候选、模型版本及查询，先标正确项目和必须排除项，后跑排序。每次留存前 10 名 ID。每组报分子和分母，按查询计算前 5 命中比例、首个正确项倒数排名的均值、误自动勾选数。精确名首位全中，禁止项自动勾选与隐私命中均为零。语义方案在同一集合上对照关键词版，报告逐条退步原因。无改善先保留关键词路径。候选样本独立评估，禁止为提分改预期。缺模型时标未测，基础检索照验。
 

@@ -1,6 +1,6 @@
 # Fox Stars Lab 文档总目录
 
-> **准备接手**　先看[版本与开发环境](HANDOFF.md)，再打开[升级计划](ROADMAP.md)。[SYNC-01 同步后当前页更新](plans/first-cycle.md#sync-01) 已通过本地验收，待合入。[FLOW-01 交接单](plans/first-cycle.md#flow-01) 已提交本地自测，待独立验收。
+> **准备接手**　先看[版本与开发环境](HANDOFF.md)，再打开[升级计划](ROADMAP.md)。[SYNC-01 同步后当前页更新](plans/first-cycle.md#sync-01) 已通过本地验收，待合入。[FLOW-01 交接单](plans/first-cycle.md#flow-01) 已完成账号和复制返工，待独立复验。
 
 | 现在想做什么 | 从哪里开始 | 应留下什么 |
 |---|---|---|

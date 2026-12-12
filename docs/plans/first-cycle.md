@@ -45,7 +45,7 @@
 
 ## FLOW-01　交接单只交当前任务
 
-**返工中 · 2026-12-12**　开发分支 `fix/flow-01-handoff` 从 `7b3f24f` 切出。统筹复现记录在本机 `target/verification/flow01-review-before/README.md`。本卡由同一开发对话写入，按改题复制和同题重查两步交付。
+**待验收 · 2026-12-12**　开发分支 `fix/flow-01-handoff` 从 `7b3f24f` 切出。统筹复现记录在本机 `target/verification/flow01-review-before/README.md`。本卡由同一开发对话写入，按改题复制和同题重查两步交付。
 
 - **复现**　UI-02 先复制再改题，UI-05 先手改工具再查同题。原 15 在改题后重新找，原 17 通过命令面板开新任务，两者都要保留。
 - **边界**　从 `src/pages/v2/solve.tsx`、`src/lib/solve-draft.ts` 和交接单生成调用入手。当前任务 ID、已提交题目、正在编辑文本、选择和格式共同决定可复制版本。编辑使旧包立即失效，过期响应不能重新启用按钮。显式新任务才清空选择，同题重查优先保留人工勾选及取消，失效项目标明原因。
@@ -70,6 +70,20 @@
 ### 独立复核与返工 · 2026-12-12
 
 `914aaa2` 独立复验 3/6 通过。两条跨账号草稿路径和资料库旧复制覆盖仍失败。改前证据见 `target/verification/flow01-review-914aaa2/README.md`、`cases.inc` 和 `browser/results.json`。本次只处理找方案内存草稿、追加及单工具复制的归属。
+
+**复核补充**　统筹用隔离 Tauri、实际 Rust 渲染器和临时 SQLite 复现了原版的账号混入、旧单工具晚到覆盖，见 `flow01-review-914aaa2/native-before.log`。在 `8c071f1` 后又复现旧 README 报 401，换 B 和重新连接 A 都会断开新连接、清掉新输入，见 `flow01-review-8c071f1/browser/results.json`。以下目录仍相对本机 `target/verification/`。
+
+| 问题 | 失败证据 | 本地改动与专项结果 |
+|---|---|---|
+| P1 跨账号草稿、P2 主动加入默认项 | `9d2bdd6` 加 60–77。`flow01-session-before/` 里 66 原本通过，另外 17 项复现问题或缺提示。其中 64、68、71 首轮分别遇到确认框、提示遮挡和标签页位置问题，修正操作后同一旧构建的失败见 `controls/` | `8c071f1` 让草稿和待带入问题随连接存活。清库开始即作废旧会话。用户明确加入默认项会记作手选。`flow01-session/` 15/15 |
+| P1 旧页单工具复制 | 资料库和今日的旧请求都能覆盖新题。改选工具、同一文字再次复制、窄屏收起详情也复现 | `ed182f5` 三处共用 [use-item-copy](../../apps/desktop/src/hooks/use-item-copy.ts)，与整份交接单共用复制顺序。抽屉标明单工具只带题目摘要。`flow01-copy/` 11/11 |
+| P1 旧连接错误和断开回执 | `77520c2`、`5496868` 加 78–83。`flow01-credential-before/` 及其 `disconnect/` 复现 README 两种重连、Gist 401 和迟到断开回执。当前连接 401、网络失败两项原本通过 | `e912658` 在 11 个共用错误处理的入口记录发起时的连接代次。断连、清库和账号变化后拒绝旧错误和旧断开回执。当前失效仍清除草稿。`flow01-credential/` 10/10 |
+
+**原脚本复跑**　开发方用 `e912658` 的构建和当前隔离夹具，分别读取统筹两份原 `cases.inc`，另设输出目录。`flow01-replay-e912658-914aaa2/browser/results.json` 6/6、`flow01-replay-e912658-8c071f1/browser/results.json` 2/2。B 直接打开是空白，先加入工具再复制只有 B 的题目和 `second:1`。两种重连后新题和连接都保留。统筹的独立终验及原生复测另记。
+
+**完整自测**　收到新的 401 路径后停止 `ed182f5` 的过程校验，`all-73u0_a8u/` 为 `INCOMPLETE`。最终在干净的 `e912658` 上重新运行 `tools/cards/run.sh verify all`，环境同[基线](../quality/baseline.md)。前 9 步通过。构建、Rust 格式和编译通过。Vitest 965 通过，Rust 1,525 通过、5 忽略、1 过滤，Python 18 通过，更新清单 3 和 MCP 2 通过。日常 86/86，保留原 62 项并新增 60–83。升级 3/5，UI-01、02、05 通过，UI-03、04 的失败记录与 `all-d6s_oir5/` 一致，归 LIB-01。升级和总命令退出码均为 1，综合状态 `FAIL`。报告在 `all-amfsp3ej/summary.json`、`ui-test/results.json`、`ui-upgrade/results.json` 和逐步日志中。
+
+**交接**　复核 `914aaa2..e912658`。本次只改前端会话、复制和测试。浏览器使用合成账号、Tauri 调用替身和内存剪贴板。README 与 Gist 分别实测迟到错误，其余共用入口核对代码及现有回归。未用真实服务、正式库或系统剪贴板。数据库多账号隔离归 DATA-01。若有回归，保留新旧连接隔离与旧稿禁复制保护，按对应提交单独修正，回归 60–83 并复跑两份原脚本。
 
 ## COST-01　把确认内容变成后台实际约束
 
