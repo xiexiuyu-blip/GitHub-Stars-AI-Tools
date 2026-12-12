@@ -340,4 +340,34 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
     assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
     await blocked(page, copyButton);
   });
+
+  await run('58-flow-append-during-refresh', async (page) => {
+    await find(page);
+    await manual(page);
+    await configure(page, { delayNext: 'solve_v2' });
+    await submit(page);
+    await pendingRead(page);
+    await nav(page, '资料库');
+    await page.getByTitle('fixture/pending', { exact: true }).click();
+    await page.getByRole('heading', { name: 'pending', exact: true }).waitFor();
+    await button(page, '加入当前方案').click();
+    await releaseRead(page);
+    await nav(page, '找方案');
+    await page.getByText('点「找」后，按当前问题生成交接单。', { exact: true }).waitFor();
+    await blocked(page, copyButton);
+    await submit(page);
+    await checkPack(page, [archived, cover, pending]);
+  });
+
+  await run('59-flow-add-back-from-direct', async (page) => {
+    await find(page);
+    await manual(page);
+    await button(page, '不用这些工具，直接交给 AI 助手').press('Enter');
+    await checkPack(page, [], 'direct');
+    await nav(page, '资料库');
+    await page.getByRole('heading', { name: 'cover', exact: true }).waitFor();
+    await button(page, '加入当前方案').click();
+    await nav(page, '找方案');
+    await checkPack(page, [archived, cover]);
+  });
 }

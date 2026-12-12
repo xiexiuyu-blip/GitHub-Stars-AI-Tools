@@ -82,6 +82,20 @@ describe('找方案会话草稿：新任务与普通返回', () => {
     expect(loadSolveDraft('剪辑视频')).toBeNull();
   });
 
+  it('同题重查未完成时追加只改选择，改了题则不带旧工具', () => {
+    const manual = { items: [{ id: 'a', fullName: 'acme/a' }], direct: false };
+    const pending = { ...draft(), result: null, picked: [], manual };
+    const added = detail('b', 'acme/b');
+    saveSolveDraft(pending);
+    expect(addDetailToSolveDraft(added)).toEqual({ mode: 'appended' });
+    expect(addDetailToSolveDraft(added)).toEqual({ mode: 'already' });
+    expect(loadSolveDraft()).toMatchObject({ result: null, picked: [], manual: { items: [{ id: 'a' }, { id: 'b' }] } });
+
+    saveSolveDraft({ ...pending, query: '加字幕' });
+    expect(addDetailToSolveDraft(added)).toEqual({ mode: 'created' });
+    expect(loadSolveDraft()).toMatchObject({ activeQuery: '加字幕', picked: ['b'], manual: { items: [{ id: 'b' }] } });
+  });
+
   it('addDetailToSolveDraft：无草稿新建、已有追加、已选中提示重复', () => {
     const d1 = detail('r1', 'acme/first');
     const d2 = detail('r2', 'acme/second');
