@@ -20,6 +20,16 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.ready = (await invoke('get_backend_status')).backend;
     result.denied = await rejection('arch_sync_forbidden_probe', {});
     result.invalid = await rejection('sync_github_stars', { requestId: -1 });
+    const item = {accountId: '42', repoId: '42:9'};
+    const before = await invoke('get_item_progress', item);
+    const retry = {...item, step: 'queue', version: before.version};
+    result.pending = before.queue.retryable;
+    await invoke('retry_item_step', retry);
+    const after = await invoke('get_item_progress', item);
+    result.item = [after.queue.state, after.card.state, after.hasCard];
+    result.stale = await rejection('retry_item_step', retry);
+    result.other = await rejection('get_item_progress', {...item, accountId: '12'});
+    result.badStep = await rejection('retry_item_step', {...retry, step: 'all'});
     result.current = await rejection('sync_github_stars', { requestId: 7 });
     result.legacy = await rejection('sync_github_stars', {});
     // 同步命令回执与最后一条事件可乱序抵达。

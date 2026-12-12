@@ -115,6 +115,16 @@
         return { items: list.slice(offset, offset + limit).map(function (i) { return toItem(i); }), totalCount: list.length, counts: counts };
       });
     },
+    get_item_progress: function (args) {
+      return protoData().then(function (D) {
+        var i = D.items.find(function (x) { return x.id === args.repoId; });
+        if (!i) throw new Error('找不到这个项目');
+        var none = { state: 'none', retryable: false };
+        return { accountId: args.accountId, repoId: i.id, version: 'demo', hasCard: !!i.has,
+          readme: none, classify: none, queue: none, card: i.has ? {state:'done'} : none };
+      });
+    },
+    retry_item_step: function () { throw new Error('示例项目没有待办'); },
     get_library_detail: function (args) {
       return protoData().then(function (D) {
         var i = D.items.filter(function (x) { return x.id === (args && args.id); })[0];

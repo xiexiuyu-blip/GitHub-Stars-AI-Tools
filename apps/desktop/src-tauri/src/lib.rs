@@ -17,6 +17,7 @@ mod embedding_state;
 mod github;
 mod inbox_fetch;
 mod inbox_view;
+mod item_commands;
 mod jobs;
 mod library;
 mod library_view;
@@ -7761,6 +7762,7 @@ pub fn run() {
                 let handler = card_handler::RepoCardHandler::new(Arc::new(move || {
                     load_card_ai_config(&settings_handle)
                 }));
+                item_commands::observe(app.handle().clone());
                 let worker = jobs::start_worker(&database_path, vec![Arc::new(handler)]);
                 app.manage(worker);
                 if restore_ready {
@@ -7858,6 +7860,8 @@ pub fn run() {
             get_library_item,
             list_library_view,
             get_library_detail,
+            item_commands::get_item_progress,
+            item_commands::retry_item_step,
             set_library_reading,
             get_today_view,
             extract_links_from_text,

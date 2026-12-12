@@ -427,7 +427,17 @@ pub fn retry_failed_jobs(path: &Path) -> Result<usize, String> {
     let cutoff = crate::jobs::day_ago_db_time();
     let mut changed = 0;
     for id in ids {
-        changed += connection
+        changed += retry_failed_row(&connection, &id, &cutoff)?;
+    }
+    Ok(changed)
+}
+
+pub(crate) fn retry_failed_row(
+    connection: &Connection,
+    id: &str,
+    cutoff: &str,
+) -> Result<usize, String> {
+    connection
             .execute(
                 // 过了 24 小时的旧失败用量一起清零：重新排队会把 updated_at 改成现在，
                 // 不清的话几天前的账会被「重新记到今天」（20 条各 3 万的旧失败，重试一下就占掉 60 万）。
@@ -437,9 +447,7 @@ pub fn retry_failed_jobs(path: &Path) -> Result<usize, String> {
                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND status = 'failed'",
                 params![id, cutoff],
             )
-            .map_err(|error| format!("失败任务重试失败：{error}"))?;
-    }
-    Ok(changed)
+            .map_err(|error| format!("失败任务重试失败：{error}"))
 }
 
 #[derive(Debug, Deserialize)]

@@ -24,6 +24,13 @@ fn passed(result: &Value, status: &str, hits: usize) -> bool {
         && invalid.contains("requestId")
         && invalid.contains("invalid")
         && result["stages"] == json!(["queue", "auth", "error", "queue", "auth", "error"])
+        && result["pending"] == true
+        && result["item"] == json!(["done", "budget", false])
+        && result["stale"] == durable_followups::item::STALE
+        && result["other"] == durable_followups::item::SWITCHED
+        && result["badStep"]
+            .as_str()
+            .is_some_and(|s| s.contains("invalid") && s.contains("step"))
         && status == "disconnected"
         && hits == 0
 }
@@ -40,6 +47,8 @@ fn observe(app: &tauri::App, path: std::path::PathBuf) {
                 |r| r.get(0),
             )
             .expect("应有测试账号");
+        let queued:i64=db.query_row("SELECT count(*) FROM ai_jobs WHERE target_id='42:9' AND status='queued' AND spend_authorized_until IS NULL",[],|r|r.get(0)).expect("应能检查队列");
+        assert_eq!(queued,1);
         let hits = HITS.load(Ordering::SeqCst);
         println!("ACL|result={result}|status={status}|probe_hits={hits}");
         report.exit(if passed(&result, &status, hits) { 0 } else { 2 });
@@ -58,6 +67,8 @@ pub(super) fn start() {
         .invoke_handler(tauri::generate_handler![
             get_backend_status,
             sync_github_stars,
+            item_commands::get_item_progress,
+            item_commands::retry_item_step,
             arch_sync_forbidden_probe
         ])
         .setup(move |app| {
@@ -70,6 +81,11 @@ pub(super) fn start() {
                  VALUES('42','fixture','none','connected')",
                 [],
             )?;
+            db.execute("INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at)
+                VALUES('42:9','42','fixture','demo','fixture/demo','https://example.invalid/demo','2026-01-01')",[])?;
+            let tx=db.unchecked_transaction()?;
+            durable_followups::store::record(&tx,"42",&["42:9".to_owned()],&[],1)?;
+            tx.commit()?;
             observe(app, storage.database_path().to_owned());
             tauri::WebviewWindowBuilder::new(
                 app,

@@ -175,3 +175,31 @@ pub(crate) fn completed(conn: &Connection, start: &str, status: &str) -> Result<
     conn.query_row(&sql, params![start, status], |r| r.get(0))
         .map_err(|e| format!("全量整理计数失败：{e}"))
 }
+
+/// 只读预览，复用认领时的任务范围和预留口径。真正发请求前仍须再次核对。
+pub(super) fn can_claim(
+    conn: &Connection,
+    id: &str,
+    ctl: &QueueControl,
+    now: &str,
+) -> Result<bool, String> {
+    let used = jobs::daily_tokens_used(conn, ctl, now)?;
+    if (used as u64).saturating_add(jobs::CLAIM_RESERVE_TOKENS as u64) <= ctl.daily_budget_tokens {
+        return Ok(true);
+    }
+    let start = ctl
+        .full_scan
+        .as_ref()
+        .map(|s| s.started_at.as_str())
+        .unwrap_or_default();
+    let sql = format!(
+        "SELECT coalesce(spend_authorized_until>=?2,0) OR (?3 AND {}) FROM ai_jobs WHERE id=?1",
+        member("?4")
+    );
+    conn.query_row(
+        &sql,
+        params![id, now, jobs::full_scan_open(conn, ctl, now), start],
+        |r| r.get(0),
+    )
+    .map_err(|_| "无法核对可用额度".into())
+}

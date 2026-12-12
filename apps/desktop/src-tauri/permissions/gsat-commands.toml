@@ -124,6 +124,8 @@ commands.allow = [
   "enqueue_missing_cards",
   "list_library_view",
   "get_library_detail",
+  "get_item_progress",
+  "retry_item_step",
   "set_library_reading",
   "get_today_view",
   "list_scenarios",

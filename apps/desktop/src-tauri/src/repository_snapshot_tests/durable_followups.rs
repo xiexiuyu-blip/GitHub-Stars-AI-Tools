@@ -286,5 +286,6 @@ fn switched_account_cannot_claim_prior_cards() {
 }
 mod derived;
 mod fairness;
+mod item_progress;
 mod recovery;
 mod spending;
