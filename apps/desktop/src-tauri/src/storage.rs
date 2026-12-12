@@ -1,5 +1,5 @@
 use crate::auth::GitHubUser;
-use crate::github::{GitHubRepositoryRecommendation, ReadmeDocument, StarredRepository};
+use crate::github::{GitHubRepositoryRecommendation, ReadmeDocument};
 use crate::ranking_query::personal_ranking_order_clause;
 use rusqlite::{params, params_from_iter, types::ValueRef, Connection};
 use serde::{Deserialize, Serialize};
@@ -814,101 +814,6 @@ LIMIT 1;
             avatar_url: row.avatar_url,
             html_url: format!("https://github.com/{}", row.login),
         }))
-    }
-
-    pub fn upsert_repositories(&self, repositories: &[StarredRepository]) -> Result<(), String> {
-        if repositories.is_empty() {
-            return Ok(());
-        }
-
-        let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
-
-        for repository in repositories {
-            sql.push_str(&format!(
-                r#"
-INSERT INTO repositories (
-  id,
-  account_id,
-  owner,
-  name,
-  full_name,
-  description,
-  language,
-  topics_json,
-  html_url,
-  stars_count,
-  forks_count,
-  starred_at,
-  pushed_at,
-  license_spdx,
-  license_name,
-  archived,
-  sync_status,
-  updated_at
-)
-VALUES ({id}, {account_id}, {owner}, {name}, {full_name}, {description}, {language}, {topics_json}, {html_url}, {stars_count}, {forks_count}, {starred_at}, {pushed_at}, {license_spdx}, {license_name}, {archived}, 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(id) DO UPDATE SET
-  account_id = excluded.account_id,
-  owner = excluded.owner,
-  name = excluded.name,
-  full_name = excluded.full_name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  license_spdx = excluded.license_spdx,
-  license_name = excluded.license_name,
-  archived = COALESCE(excluded.archived, repositories.archived),
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-ON CONFLICT(account_id, full_name) DO UPDATE SET
-  owner = excluded.owner,
-  name = excluded.name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  license_spdx = excluded.license_spdx,
-  license_name = excluded.license_name,
-  archived = COALESCE(excluded.archived, repositories.archived),
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-INSERT OR IGNORE INTO annotations (repo_id, account_id)
-SELECT id, account_id
-FROM repositories
-WHERE account_id = {account_id}
-  AND full_name = {full_name};
-"#,
-                id = sql_text(&repository.id),
-                account_id = sql_text(&repository.account_id),
-                owner = sql_text(&repository.owner),
-                name = sql_text(&repository.name),
-                full_name = sql_text(&repository.full_name),
-                description = sql_optional_text(repository.description.as_deref()),
-                language = sql_optional_text(repository.language.as_deref()),
-                topics_json = sql_text(&repository.topics_json),
-                html_url = sql_text(&repository.html_url),
-                stars_count = repository.stars_count,
-                forks_count = repository.forks_count,
-                starred_at = sql_text(&repository.starred_at),
-                pushed_at = sql_optional_text(repository.pushed_at.as_deref()),
-                license_spdx = sql_optional_text(repository.license_spdx.as_deref()),
-                license_name = sql_optional_text(repository.license_name.as_deref()),
-                archived = sql_optional_bool(repository.archived),
-            ));
-        }
-
-        sql.push_str("COMMIT;\n");
-        self.execute_sql(&sql)
     }
 
     pub fn list_active_repositories(
@@ -5220,18 +5125,17 @@ fn sql_optional_text(value: Option<&str>) -> String {
     value.map(sql_text).unwrap_or_else(|| "NULL".to_owned())
 }
 
-/// `Some(true)` → 1，`Some(false)` → 0，`None` → NULL。不拼 true / false 字面量。
-fn sql_optional_bool(value: Option<bool>) -> String {
-    match value {
-        Some(true) => "1".to_owned(),
-        Some(false) => "0".to_owned(),
-        None => "NULL".to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::github::StarredRepository;
+
+    // 同一套提交逻辑覆盖许可证、归档、改名和 Gist 恢复，不再保留按名称覆盖的旧写入器。
+    impl AppStorage {
+        fn sync_fixture(&self, rows: &[StarredRepository]) -> Result<(), String> {
+            crate::repository_snapshot::commit_snapshot(self, "1001", rows).map(|_| ())
+        }
+    }
 
     fn temp_storage(name: &str) -> (AppStorage, PathBuf) {
         let database_path = std::env::temp_dir().join(format!(
@@ -5491,9 +5395,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             license_name: None,
             archived: None,
         };
-        storage
-            .upsert_repositories(&[repository])
-            .expect("首次写入仓库");
+        storage.sync_fixture(&[repository]).expect("首次写入仓库");
 
         let renamed_repository = StarredRepository {
             id: "1001:42".to_owned(),
@@ -5514,7 +5416,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             archived: None,
         };
         storage
-            .upsert_repositories(&[renamed_repository])
+            .sync_fixture(&[renamed_repository])
             .expect("仓库改名后应可更新");
 
         let repositories = storage
@@ -5586,9 +5488,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
         let mut repository = starred_for_license("1001:1", "owner/one");
         repository.license_spdx = Some("MIT".to_owned());
         repository.license_name = Some("MIT License".to_owned());
-        storage
-            .upsert_repositories(&[repository])
-            .expect("应能写入许可证");
+        storage.sync_fixture(&[repository]).expect("应能写入许可证");
         assert_eq!(license_cell(&storage, "1001:1"), "MIT,MIT License");
         let _ = remove_sqlite_database_files(&database_path);
     }
@@ -5599,13 +5499,13 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
         let mut first = starred_for_license("1001:1", "owner/one");
         first.license_spdx = Some("MIT".to_owned());
         first.license_name = Some("MIT License".to_owned());
-        storage.upsert_repositories(&[first]).expect("应能首次写入");
+        storage.sync_fixture(&[first]).expect("应能首次写入");
 
         let mut same_id = starred_for_license("1001:1", "owner/one");
         same_id.license_spdx = Some("Apache-2.0".to_owned());
         same_id.license_name = Some("Apache License 2.0".to_owned());
         storage
-            .upsert_repositories(&[same_id])
+            .sync_fixture(&[same_id])
             .expect("同 id 冲突应更新许可证");
         assert_eq!(
             license_cell(&storage, "1001:1"),
@@ -5615,17 +5515,16 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
         let mut other_name = starred_for_license("1001:2", "owner/two");
         other_name.license_spdx = Some("MIT".to_owned());
         other_name.license_name = Some("MIT License".to_owned());
-        storage
-            .upsert_repositories(&[other_name])
-            .expect("应能写入第二条");
+        storage.sync_fixture(&[other_name]).expect("应能写入第二条");
         let mut renamed_id = starred_for_license("1001:9", "owner/two");
         renamed_id.license_spdx = Some("GPL-3.0".to_owned());
         renamed_id.license_name = Some("GNU General Public License v3.0".to_owned());
         storage
-            .upsert_repositories(&[renamed_id])
+            .sync_fixture(&[renamed_id])
             .expect("同 full_name 冲突应更新许可证");
+        assert_eq!(license_cell(&storage, "1001:2"), "MIT,MIT License");
         assert_eq!(
-            license_cell(&storage, "1001:2"),
+            license_cell(&storage, "1001:9"),
             "GPL-3.0,GNU General Public License v3.0"
         );
         let count = storage
@@ -5646,24 +5545,26 @@ SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'own
         let mut first = starred_for_license("1001:1", "owner/one");
         first.license_spdx = Some("MIT".to_owned());
         first.license_name = Some("MIT License".to_owned());
-        storage.upsert_repositories(&[first]).expect("应能写入");
+        storage.sync_fixture(&[first]).expect("应能写入");
         let cleared = starred_for_license("1001:1", "owner/one");
         storage
-            .upsert_repositories(&[cleared])
+            .sync_fixture(&[cleared])
             .expect("同 id 返回空许可证应清空");
         assert_eq!(license_cell(&storage, "1001:1"), "<null>,<null>");
 
         let mut other = starred_for_license("1001:2", "owner/two");
         other.license_spdx = Some("AGPL-3.0".to_owned());
         other.license_name = Some("GNU Affero General Public License v3.0".to_owned());
-        storage
-            .upsert_repositories(&[other])
-            .expect("应能写入第二条");
+        storage.sync_fixture(&[other]).expect("应能写入第二条");
         let cleared_other = starred_for_license("1001:8", "owner/two");
         storage
-            .upsert_repositories(&[cleared_other])
+            .sync_fixture(&[cleared_other])
             .expect("同 full_name 返回空许可证应清空");
-        assert_eq!(license_cell(&storage, "1001:2"), "<null>,<null>");
+        assert_eq!(
+            license_cell(&storage, "1001:2"),
+            "AGPL-3.0,GNU Affero General Public License v3.0"
+        );
+        assert_eq!(license_cell(&storage, "1001:8"), "<null>,<null>");
         let _ = remove_sqlite_database_files(&database_path);
     }
 
@@ -5691,7 +5592,7 @@ WHERE id = '{id}';
         no.archived = Some(false);
         let unknown = starred_for_license("1001:3", "owner/unknown");
         storage
-            .upsert_repositories(&[yes, no, unknown])
+            .sync_fixture(&[yes, no, unknown])
             .expect("应能写入归档标记");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
         assert_eq!(archived_cell(&storage, "1001:2"), "0");
@@ -5704,20 +5605,20 @@ WHERE id = '{id}';
         let (storage, database_path) = prepare_license_storage("archived-same-id");
         let mut first = starred_for_license("1001:1", "owner/one");
         first.archived = Some(false);
-        storage.upsert_repositories(&[first]).expect("应能首次写入");
+        storage.sync_fixture(&[first]).expect("应能首次写入");
         assert_eq!(archived_cell(&storage, "1001:1"), "0");
 
         let mut archived = starred_for_license("1001:1", "owner/one");
         archived.archived = Some(true);
         storage
-            .upsert_repositories(&[archived])
+            .sync_fixture(&[archived])
             .expect("同 id 新归档应覆盖");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
 
         let mut cleared = starred_for_license("1001:1", "owner/one");
         cleared.archived = Some(false);
         storage
-            .upsert_repositories(&[cleared])
+            .sync_fixture(&[cleared])
             .expect("同 id 取消归档应覆盖");
         assert_eq!(archived_cell(&storage, "1001:1"), "0");
         let _ = remove_sqlite_database_files(&database_path);
@@ -5730,12 +5631,12 @@ WHERE id = '{id}';
         yes.archived = Some(true);
         let mut no = starred_for_license("1001:2", "owner/no");
         no.archived = Some(false);
-        storage.upsert_repositories(&[yes, no]).expect("应能写入");
+        storage.sync_fixture(&[yes, no]).expect("应能写入");
 
         let again_yes = starred_for_license("1001:1", "owner/yes");
         let again_no = starred_for_license("1001:2", "owner/no");
         storage
-            .upsert_repositories(&[again_yes, again_no])
+            .sync_fixture(&[again_yes, again_no])
             .expect("不知道时应保留旧值");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
         assert_eq!(archived_cell(&storage, "1001:2"), "0");
@@ -5749,16 +5650,15 @@ WHERE id = '{id}';
         yes.archived = Some(true);
         let mut no = starred_for_license("1001:3", "owner/three");
         no.archived = Some(false);
-        storage
-            .upsert_repositories(&[yes, no])
-            .expect("应能首次写入");
+        storage.sync_fixture(&[yes, no]).expect("应能首次写入");
 
         let mut renamed_yes = starred_for_license("1001:9", "owner/two");
         renamed_yes.archived = Some(false);
         storage
-            .upsert_repositories(&[renamed_yes])
+            .sync_fixture(&[renamed_yes])
             .expect("同 full_name 冲突应更新归档标记");
-        assert_eq!(archived_cell(&storage, "1001:2"), "0");
+        assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:9"), "0");
         let count = storage
             .query_sql(
                 "
@@ -5772,22 +5672,28 @@ SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'own
         let omitted_yes = starred_for_license("1001:10", "owner/two");
         let omitted_no = starred_for_license("1001:11", "owner/three");
         storage
-            .upsert_repositories(&[omitted_yes, omitted_no])
-            .expect("同 full_name 传空时应保留旧值");
-        assert_eq!(archived_cell(&storage, "1001:2"), "0");
+            .sync_fixture(&[omitted_yes, omitted_no])
+            .expect("同名异 ID 传空时，旧仓保留原值，新仓保持未知");
+        assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:9"), "0");
         assert_eq!(archived_cell(&storage, "1001:3"), "0");
 
+        assert_eq!(archived_cell(&storage, "1001:10"), "<null>");
+        assert_eq!(archived_cell(&storage, "1001:11"), "<null>");
         let mut back = starred_for_license("1001:12", "owner/two");
         back.archived = Some(true);
         storage
-            .upsert_repositories(&[back])
+            .sync_fixture(&[back])
             .expect("同 full_name 应能重新标成已归档");
         assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:12"), "1");
         let omitted_again = starred_for_license("1001:13", "owner/two");
         storage
-            .upsert_repositories(&[omitted_again])
-            .expect("已归档后再传空应保留 1");
+            .sync_fixture(&[omitted_again])
+            .expect("已归档后换新 ID 不能继承 1");
         assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:12"), "1");
+        assert_eq!(archived_cell(&storage, "1001:13"), "<null>");
         let _ = remove_sqlite_database_files(&database_path);
     }
 
@@ -5809,9 +5715,7 @@ INSERT INTO repositories (
 
         let mut synced = starred_for_license("1001:1", "owner/one");
         synced.archived = Some(true);
-        storage
-            .upsert_repositories(&[synced])
-            .expect("同步应补上归档标记");
+        storage.sync_fixture(&[synced]).expect("同步应补上归档标记");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
         let _ = remove_sqlite_database_files(&database_path);
     }
@@ -6719,7 +6623,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             account_id: "legacy".to_owned(),
             tags: Vec::new(),
             repositories: vec![RepositoryLibrarySnapshotRepository {
-                github_repository_id: None,
+                github_repository_id: Some("42".into()),
                 full_name: "owner/repo".to_owned(),
                 owner: "owner".to_owned(),
                 name: "repo".to_owned(),
@@ -6740,7 +6644,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             .import_repository_library_snapshot("1001", &snapshot)
             .expect("导入仓库快照");
         storage
-            .upsert_repositories(&[StarredRepository {
+            .sync_fixture(&[StarredRepository {
                 id: "1001:42".to_owned(),
                 account_id: "1001".to_owned(),
                 owner: "owner".to_owned(),
@@ -6758,7 +6662,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
                 license_name: None,
                 archived: None,
             }])
-            .expect("真实 GitHub 同步应按 fullName 合并导入仓库");
+            .expect("GitHub 同步应按相同稳定 ID 合并导入仓库");
 
         let rows = storage
             .query_sql(
@@ -6768,12 +6672,12 @@ SELECT
   (SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'owner/repo') || ',' ||
   (SELECT id FROM repositories WHERE account_id = '1001' AND full_name = 'owner/repo') || ',' ||
   (SELECT stars_count FROM repositories WHERE account_id = '1001' AND full_name = 'owner/repo') || ',' ||
-  (SELECT note_md FROM annotations WHERE repo_id = 'imported:1001:owner/repo');
+  (SELECT note_md FROM annotations WHERE repo_id = '1001:42');
 "#,
             )
             .expect("读取同步合并结果");
 
-        assert_eq!(rows.trim(), "1,imported:1001:owner/repo,100,imported note");
+        assert_eq!(rows.trim(), "1,1001:42,100,imported note");
 
         let _ = std::fs::remove_file(database_path);
     }
