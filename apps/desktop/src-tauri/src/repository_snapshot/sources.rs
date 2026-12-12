@@ -55,14 +55,14 @@ fn store_links(
     let mut stmt = tx.prepare(
         "SELECT l.source_id,l.target_url FROM capture_source_links l
          JOIN inbox_items src ON src.id=l.source_id
-         LEFT JOIN inbox_items target ON target.account_id=src.account_id AND target.normalized_url=l.target_url
-         WHERE src.account_id=?1 AND target.repository_id IS NULL
+         WHERE src.account_id=?1
            AND NOT EXISTS (
              SELECT 1 FROM kg_edges e, json_each(e.evidence_json) proof
              WHERE e.account_id=?1 AND e.src_type='inbox_item' AND e.src_id=l.source_id
                AND e.relation='mentions' AND e.dst_type='repository' AND e.id LIKE 'sync-source:%'
                AND proof.value=l.target_url
-           )")?;
+           )",
+    )?;
     let mut rows = stmt.query([account])?;
     let mut by_pair = HashMap::<(String, &str), Vec<String>>::new();
     while let Some(row) = rows.next()? {

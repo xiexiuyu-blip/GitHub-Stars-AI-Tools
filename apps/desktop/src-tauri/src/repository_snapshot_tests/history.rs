@@ -101,3 +101,23 @@ fn failure_after_reserving_a_url_leaves_no_partial_association() {
         );
     }
 }
+
+#[test]
+fn old_target_cannot_claim_a_later_post_about_the_new_owner() {
+    let db = Lab::new();
+    db.step(&[repo(9, NAME)]);
+    db.sql("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type)
+            VALUES ('next','1001','https://example.invalid/new','https://example.invalid/new','新帖','webpage');
+            INSERT INTO capture_source_links VALUES ('next','https://github.com/owner/two')");
+    for (id, source) in [(OLD, "post"), (NEW, "next")] {
+        let detail = library_view::get_library_detail(db.0.database_path(), id).unwrap();
+        assert_eq!(
+            detail
+                .capture_sources
+                .iter()
+                .map(|s| s.id.as_str())
+                .collect::<Vec<_>>(),
+            [source]
+        );
+    }
+}

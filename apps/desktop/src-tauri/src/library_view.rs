@@ -601,11 +601,11 @@ fn library_capture_sources(
         "{}%",
         escape(&format!("https://raw.githubusercontent.com/{lower_name}/"))
     );
+    // 同一链接可由不同时期的帖子提到。只使用这条帖子的旧关联，不能复用另一帖的目标行。
     let mut statement = connection.prepare(
         "SELECT DISTINCT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at
          FROM capture_source_links l JOIN inbox_items i ON i.id = l.source_id
          LEFT JOIN capture_sources s ON s.source_id = i.id
-         LEFT JOIN inbox_items target ON target.account_id=i.account_id AND target.normalized_url=l.target_url
          LEFT JOIN (
              SELECT e.src_id, e.dst_id, proof.value AS url
              FROM kg_edges e, json_each(e.evidence_json) proof
@@ -613,8 +613,8 @@ fn library_capture_sources(
                AND e.dst_type='repository' AND e.id LIKE 'sync-source:%'
          ) history ON history.src_id=l.source_id AND history.url=l.target_url
          WHERE i.account_id = ?1 AND (
-             COALESCE(history.dst_id,target.repository_id) = ?5 OR
-             (history.dst_id IS NULL AND target.repository_id IS NULL AND
+             history.dst_id = ?5 OR
+             (history.dst_id IS NULL AND
               (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!'))
          )
          ORDER BY i.created_at DESC, i.id ASC LIMIT 20"
