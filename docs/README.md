@@ -1,6 +1,6 @@
 # Fox Stars Lab 文档总目录
 
-> **准备接手**　先看[版本与开发环境](HANDOFF.md)，再打开[升级计划](ROADMAP.md)。[SYNC-01 同步后当前页更新](plans/first-cycle.md#sync-01) 已通过本地验收，待合入。[FLOW-01 交接单](plans/first-cycle.md#flow-01) 已通过本地验收，待合入。[LIB-01 资料库定位和分页](plans/first-cycle.md#lib-01) 已通过本地独立验收，待合入。[ARCH-01 同步域](plans/first-cycle.md#arch-01) 已通过本地独立验收，待合入。[SYNC-02 仓库身份和完整快照](plans/first-cycle.md#sync-02) 首段待独立验收。
+> **准备接手**　先看[版本与开发环境](HANDOFF.md)，再打开[升级计划](ROADMAP.md)。[SYNC-01 同步后当前页更新](plans/first-cycle.md#sync-01) 已通过本地验收，待合入。[FLOW-01 交接单](plans/first-cycle.md#flow-01) 已通过本地验收，待合入。[LIB-01 资料库定位和分页](plans/first-cycle.md#lib-01) 已通过本地独立验收，待合入。[ARCH-01 同步域](plans/first-cycle.md#arch-01) 已通过本地独立验收，待合入。[SYNC-02 仓库身份和完整快照](plans/first-cycle.md#sync-02) 首段返工中。
 
 | 现在想做什么 | 从哪里开始 | 应留下什么 |
 |---|---|---|

@@ -179,7 +179,9 @@
 
 ### SYNC-02　第一段 · 仓库身份与完整快照
 
-**首段待独立验收 · 2026-12-12**　从 ARCH-01 文档交接 `8350fc7` 切出 `fix/sync-02-repository-identity`。`cbc3d30` 登记首段范围，`f86f161` 只加失败回归，候选代码到 `af6a696`。仅处理完整分页后的仓库身份与快照提交。统筹复核前保留 P1 状态，整卡继续开放。以下路径相对 `target/verification/`。
+**首段返工中 · 2026-12-12**　统筹在 `b6d54e8` 独立复验原八组通过。补测 `target/verification/sync02-independent-b6d54e8/restore/identity.json` 有 4/7 失败。无原帖且原仓仍活跃时，旧备份同批或隔次覆盖同名新仓。明确 ID 的混合大小写和改名回导报主键冲突。沿用 SYNC-02.5–.7 补失败回归，先保证旧名归属记录与同步同进同退，再按稳定 ID 导入并保护当前仓库信息。前端、授权和后续待办不在返工范围。
+
+**首轮本地结果 · 2026-12-12**　从 ARCH-01 文档交接 `8350fc7` 切出 `fix/sync-02-repository-identity`。`cbc3d30` 登记首段范围，`f86f161` 只加失败回归，候选代码到 `af6a696`。仅处理完整分页后的仓库身份与快照提交。统筹复核前保留 P1 状态，整卡继续开放。以下路径相对 `target/verification/`。
 
 **改前**　统筹 `arch01-independent-e0dac2a/identity.json` 有 5/8 失败。仓内[文件库回归](../../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)在原写入器上有 2 项通过、7 项失败，退出 101，见 `sync02-identity/before.log`。同名换仓首次活跃 0，重跑又算新增，改名顺序影响结果，交换名称触发唯一约束，移除失败时新仓已写入。扩展检查又复现来源转移、旧备份覆盖新仓及漏写注释仍报成功，见同目录 `history-before.log`、`target-before.log`、`gist-before.log`、`guard-before.log` 和 `rename-gist-before.log`。
 
