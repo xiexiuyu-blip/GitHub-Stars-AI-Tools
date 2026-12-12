@@ -7969,6 +7969,8 @@ pub fn run() {
 }
 
 #[cfg(test)]
+mod repository_snapshot_tests;
+#[cfg(test)]
 mod sync_contract_tests;
 
 #[cfg(test)]
