@@ -1,6 +1,6 @@
 # 同步命令索引 · ARCH-01
 
-[ARCH-01](plans/first-cycle.md#arch-01) 在 `3abc7ec` 盘点桌面同步域。[SYNC-02 首段](plans/first-cycle.md#sync-02) 在 `af6a696` 更新写入路径，`2aba70c` 补上改名记录与备份恢复。[第二段后端](plans/first-cycle.md#sync-02-followups)在 `12ceff8` 接入持久待办。入口、字段或权限变更时，按下列函数定位并复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
+[ARCH-01](plans/first-cycle.md#arch-01) 在 `3abc7ec` 盘点桌面同步域。[SYNC-02 首段](plans/first-cycle.md#sync-02) 在 `af6a696` 更新写入路径，`2aba70c` 补上改名记录与备份恢复。[第二段后端](plans/first-cycle.md#sync-02-followups)在 `12ceff8` 接入持久待办，`9823801` 修正派生授权和重试顺序。入口、字段或权限变更时，按下列函数定位并复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
 
 | 要改什么 | 先查这里 | 主要回归 |
 |---|---|---|
@@ -53,9 +53,9 @@
 | 3. 提交收藏 | [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验账号、ID 和名称。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 开 `IMMEDIATE` 事务，取含已移除项的旧集合，保留历史来源、腾出冲突名、按 ID 写 `repositories`、补 `annotations`、标记移除。重读 ID、名称、状态与注释，核对新增、更新、移除及活跃数，同事务记录让出的旧名、最近批次及首次新增仓的三步待办，取消已移除仓库的未完成项，提交后才发入库事件 | 完全重复只计一次。同一账号内一个名称对应多个 ID，或同一 ID 返回相互矛盾的行时整批拒绝。写入、校验或提交失败回滚，命令报错，可重新同步。无成功通知、README、排队或归类 |
 | 4. 续做新仓 | `run_post_sync_steps` 的 `PostSyncFlow` 与[启动恢复](../apps/desktop/src-tauri/src/durable_followups/startup.rs)共用[逐仓处理器](../apps/desktop/src-tauri/src/durable_followups/mod.rs)。按 `jobs` 的 `stars-follow:v1:` 未完成记录抓 README、调用 `enqueue_new_stars_in` 与 `classify_in`，有归类变化时由同步发第二阶段通知 | 每步与进度同事务，失败保留原因。README 超时仍入队，待重试后归类。即使 `created_ids` 为空也续做。启动时不执行旧仓批量刷新 |
 | 5. 处理其余 README | 两段都用 `GET /repos/{full_name}/readme`，各至多 150 个，并发上限 6，时间预算分别 30、120 秒。后段跳过前段待办，以及上次明确无 README 且没有新推送的仓。哈希相同更新检查时间，变化才保存 `repo_readmes` | `readme-follow` 独立报告。独立批量下载可手动补缺或按失败 ID 重试。抓取完成不保证生成中文卡片 |
-| 6. 评估与返回 | [`readme_follow::enqueue_changed`](../apps/desktop/src-tauri/src/readme_follow.rs) 对已有未确认卡片按仓评估，更新 `repo_ai_documents` 的依据或给 `ai_jobs` 排队。`lastReadmeCheck` 写队列控制文件。返回摘要，成功路径通知本地向量维护 | 评估或记录失败不整体回滚。`candidate_sql` 遍历全库活跃候选，未限定同步账号。真实多账号范围归 DATA-01 |
+| 6. 评估与返回 | [`readme_follow::enqueue_changed`](../apps/desktop/src-tauri/src/readme_follow.rs) 对已有未确认卡片按仓评估，更新 `repo_ai_documents` 的依据或给 `ai_jobs` 排队。`lastReadmeCheck` 写队列控制文件。返回摘要，成功路径通知本地向量维护 | 评估或记录失败不整体回滚。`candidate_sql` 只取当前连接账号的活跃候选，写前复核账号、卡片和 README。跨域隔离归 DATA-01 |
 
-**费用**　收藏同步不直接调用付费模型。新仓和变更跟进排队时没有给每行新增付费授权。[`jobs::claim_next`](../apps/desktop/src-tauri/src/jobs.rs) 另做暂停、预留、日额度与授权核对。[新仓授权检查](../apps/desktop/src-tauri/src/durable_followups/authorization.rs)同时约束任务认领和发起请求，早于或同时开始的全量窗口不能给新任务额外授权。其他类型的授权范围仍归 COST-01。设置自检在启用模型时可能走一次 `spend_guard::probe`，按现有实现记录用量。日常和本卡原生专项均不发真实请求。
+**费用**　收藏同步不直接调用付费模型。新仓和变更跟进排队时没有给每行新增付费授权。[`jobs::claim_next`](../apps/desktop/src-tauri/src/jobs.rs) 另做暂停、预留、日额度与授权核对。[新仓与派生任务授权检查](../apps/desktop/src-tauri/src/durable_followups/authorization.rs)覆盖认领、模型请求、追加预留及全量收尾。早于或同时开始的旧窗口不能给自动新增任务额外授权。旧随机 ID 按仓库身份复核，明确确认的全量补排绑定本次开始时间。其他类型的授权范围仍归 COST-01。设置自检在启用模型时可能走一次 `spend_guard::probe`，按现有实现记录用量。日常和本卡原生专项均不发真实请求。
 
 **改前 P1 与复跑**　账号 `1001` 原有 `1001:2`，新快照仅含同名 `owner/two` 的 `1001:9`。旧 `upsert_repositories` 按名字覆盖旧 ID，再按新 ID 计算差集，首次活跃 0，重试会混用新简介和旧阅读资料。先写入、再单独移除也会留下半份快照。`f86f161` 只加临时库反例。用 `tools/cards/run.sh rust-test repository_snapshot` 对照[首段结果](plans/first-cycle.md#sync-02)。该账号应只有 9 活跃，重试新增和移除均为 0。
 
