@@ -3,16 +3,22 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ToastProvider } from '@/components/kit';
 import type { SolveHit, SolveResult } from '@/lib/contracts';
 import { createSolveDraftStore } from '@/lib/solve-draft';
+import { useLibraryReading } from '@/hooks/use-library-reading';
 import { SolvePage } from '@/pages/v2/solve';
 
 const drafts = createSolveDraftStore();
 const { saveSolveDraft } = drafts;
 
+function Solve({ initialQuestion }: { initialQuestion?: string }) {
+  const reading = useLibraryReading(0);
+  return <SolvePage reading={reading} drafts={drafts} initialQuestion={initialQuestion} />;
+}
+
 /** 整页渲染一次：确认新的格式列表、「交接单」叫法和复制按钮真的接在页面上。 */
 function renderPage(initialQuestion?: string): string {
   return renderToStaticMarkup(
     <ToastProvider>
-      <SolvePage drafts={drafts} initialQuestion={initialQuestion} />
+      <Solve initialQuestion={initialQuestion} />
     </ToastProvider>,
   );
 }

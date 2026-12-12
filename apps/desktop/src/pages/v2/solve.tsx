@@ -41,6 +41,7 @@ import { Button, Card, CardHeader, EmptyState, PageHeader, Spinner } from '@/com
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { FormatPicker } from '@/components/solve/format-picker';
+import type { LibraryReading } from '@/hooks/use-library-reading';
 import { HitDrawer } from '@/components/solve/hit-drawer';
 import { SolveHitRow } from '@/components/solve/solve-hit-row';
 
@@ -98,6 +99,7 @@ function isFit(value: string): value is RerankFit {
 const PREVIEW_CLASS = 'm-0 min-h-[180px] flex-1 overflow-auto bg-background px-4 py-3.5 font-mono text-xs leading-[1.7] break-words whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] max-[899px]:max-h-[70vh] min-[900px]:max-h-none';
 
 export function SolvePage(props: {
+  reading: LibraryReading;
   drafts: SolveDraftStore;
   initialQuestion?: string;
   /** 接收一次后由父页面清空带入问题；之后切回来才是恢复草稿。 */
@@ -562,6 +564,8 @@ export function SolvePage(props: {
         if (!hit) return null;
         return (
           <HitDrawer
+            key={hit.id}
+            reading={props.reading}
             hit={hit}
             problem={activeQuery}
             scenarios={scenarios}

@@ -93,6 +93,7 @@ export function TodayPage(props: TodayPageProps) {
   const [narrow, setNarrow] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [listReloadKey, setListReloadKey] = useState(0);
+  const appliedReload = useRef(0);
   const overridesRef = useRef(overrides);
   overridesRef.current = overrides;
   const filterRef = useRef(filter);
@@ -142,7 +143,8 @@ export function TodayPage(props: TodayPageProps) {
     setSyncFailed(false);
     setListError(null);
     setListPhase(filter === 'week' ? 'idle' : 'loading');
-    const reloadToday = !today || !filterChanged || refreshing;
+    // 切筛选可能打断写入后的重读。统计实际显示后才算这一轮结束。
+    const reloadToday = !today || !filterChanged || refreshing || appliedReload.current !== listReloadKey;
     if (reloadToday) {
       setPhase('loading');
       setLoadError(null);
@@ -163,6 +165,7 @@ export function TodayPage(props: TodayPageProps) {
       const rows = page?.items ?? [];
       const publish = () => {
         if (countsPage) {
+          appliedReload.current = listReloadKey;
           setToday(view);
           setReadingCounts({
             want: countsPage.counts?.reading?.want ?? 0,

@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import type { ScenarioSummary, SolveHit } from '@/lib/contracts';
-import { confirmLibraryCard, describeInvokeError, setLibraryReading } from '@/lib/api';
-import { readingGroupLabel } from '@/lib/item-format';
+import { confirmLibraryCard, describeInvokeError } from '@/lib/api';
+import type { LibraryReading } from '@/hooks/use-library-reading';
 import { COPY_FOR_CODEX_TOAST, copyPromptToast } from '@/lib/solve-view';
 import { useItemCopy } from '@/hooks/use-item-copy';
 import { useLibraryDetail } from '@/hooks/use-library-detail';
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
  */
 export function HitDrawer(props: {
   hit: SolveHit;
+  reading: LibraryReading;
   /** 这次想做的事（搜索的那句话），复制给 Codex 时带上 */
   problem?: string;
   scenarios: ScenarioSummary[];
@@ -48,15 +49,9 @@ export function HitDrawer(props: {
     return () => window.removeEventListener('keydown', onKey);
   }, [props]);
 
-  async function changeReading(group: Parameters<typeof setLibraryReading>[1]) {
-    try {
-      await setLibraryReading([props.hit.id], group);
-      paintReading(group);
-      toast.show({ title: `已标为「${readingGroupLabel(group)}」`, sub: props.hit.fullName });
-    } catch (reason) {
-      toast.show({ title: describeInvokeError(reason) });
-    }
-  }
+  useLayoutEffect(() => props.reading.subscribe((id, group) => {
+    if (id === props.hit.id && group) paintReading(group);
+  }), [props.reading, props.hit.id, paintReading]);
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/25" onClick={props.onClose} role="presentation">
@@ -91,7 +86,9 @@ export function HitDrawer(props: {
             error={error}
             scenarios={props.scenarios}
             onRetry={retry}
-            onReadingChange={(group) => { void changeReading(group); }}
+            onReadingChange={(group) => {
+              if (detail?.id === props.hit.id) props.reading.write(detail.id, detail.fullName, detail.readingGroup, group);
+            }}
             onConfirm={() => {
               void confirmLibraryCard(props.hit.id)
                 .then(() => toast.show({ title: '已确认' }))

@@ -6,6 +6,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installFixture } from './acceptance-fixture.js';
 import { runTargetChecks } from './library-target.mjs';
+import { runReceiptChecks } from './library-receipts.mjs';
 import { runReadingChecks } from './library-reading.mjs';
 import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
@@ -363,5 +364,6 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });
+  await runReceiptChecks({ run, nav, find });
   await runFlowChecks({ run, nav, find, copyButton });
 }

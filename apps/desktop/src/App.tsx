@@ -275,6 +275,7 @@ function AppContent() {
           <SolvePage
             key={revision}
             drafts={drafts}
+            reading={library.reading}
             initialQuestion={solveQuestion}
             onInitialQuestionConsumed={() => setSolveQuestion('')}
             onOpenDiscover={(scenarioId) => { setDiscoverScenario(scenarioId ?? null); setCurrentPage('discover'); }}
