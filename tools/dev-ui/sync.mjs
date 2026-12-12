@@ -355,9 +355,11 @@ export async function runSyncChecks({ run, nav }) {
     await finish(page);
     assert.equal(await calls(page, 'list_library_view'), before + 3, '迟到的归类事件和无变化的归类都不应重读');
     await design(page, 5).waitFor();
-    return page.evaluate((before) => window.__FSL_ACCEPTANCE__.calls
+    const filters = await page.evaluate((before) => window.__FSL_ACCEPTANCE__.calls
       .filter((call) => call.command === 'list_library_view')
       .slice(before).map((call) => call.args.filters.scenario), before);
+    assert.deepEqual(filters, ['design', 'design', 'design']);
+    return { filters };
   });
 
   await run('39-sync-classification-fallback', async (page) => {
@@ -385,8 +387,15 @@ export async function runSyncChecks({ run, nav }) {
     await sync(page);
     await page.getByText('new-star', { exact: true }).click();
     await detail(page, 2, 'fixture:sync');
+    const card = page.locator('[data-repo-id="fixture:sync"]');
+    const panel = page.getByRole('heading', { name: 'new-star', exact: true }).locator('../../..');
+    const chip = (area) => area.getByText('图文设计', { exact: true });
+    assert.equal(await chip(card).count(), 0);
+    assert.equal(await chip(panel).count(), 0);
     await classify(page);
     await detail(page, 3, 'fixture:sync');
+    await chip(card).waitFor();
+    await chip(panel).waitFor();
     await button(page, '同步中').waitFor();
     await finish(page);
     assert.equal(await calls(page, 'get_today_view'), before + 2, '今日和顶栏共用每次查询');
@@ -420,5 +429,23 @@ export async function runSyncChecks({ run, nav }) {
     await heading(page, 'paged-80');
     assert.equal(await row(page, 'paged-80').count(), 1);
     return { reads };
+  });
+
+  await run('42-sync-classification-filter-hint', async (page) => {
+    await nav(page, '资料库');
+    await page.getByRole('textbox', { name: '搜索资料库' }).fill('legacy');
+    await heading(page, 'legacy');
+    await configure(page, { pauseClassification: true, pauseReturn: true, delayNext: 'list_library_view' });
+    await sync(page);
+    await pending(page);
+    await classify(page);
+    await detail(page, 3, 'fixture:2');
+    const hint = page.getByText(/新增 1 个收藏，当前筛选/);
+    assert.equal(await hint.count(), 1, '初次读取被归类结果抢先时仍应提示筛选外新增');
+    await release(page);
+    await finish(page);
+    await heading(page, 'legacy');
+    assert.equal(await row(page, 'new-star').count(), 0);
+    assert.equal(await hint.count(), 1);
   });
 }
