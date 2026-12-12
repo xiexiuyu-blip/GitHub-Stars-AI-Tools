@@ -155,7 +155,21 @@
 
 ## ARCH-01 → SYNC-02　保护现有入口，再解决重启漏项
 
-**同步域进行中 · 2026-12-12**　分支 `refactor/arch-01-sync-contract` 从 LIB-01 文档交接 `e7a72ac` 接续。第一份变更只盘点同步相关命令和防退化测试。从 `src-tauri/src/lib.rs` 的注册、权限清单、前端直接调用与封装、事件订阅、外部兼容入口逐个核对。记录命令、可见入口、输入输出、账号边界、副作用、权限、测试和去留依据。用 `sync_github_stars` 走通一次。未找到字符串引用的函数列“待核实”。保留原生权限与旧流程，不按行数删代码。
+**同步域待独立验收 · 2026-12-12**　分支 `refactor/arch-01-sync-contract` 从 LIB-01 文档交接 `e7a72ac` 接续。第一份变更只盘点同步相关命令和防退化测试。从 `src-tauri/src/lib.rs` 的注册、权限清单、前端直接调用与封装、事件订阅、外部兼容入口逐个核对。记录命令、可见入口、输入输出、账号边界、副作用、权限、测试和去留依据。用 `sync_github_stars` 走通一次。未找到字符串引用的函数列“待核实”。保留原生权限与旧流程，不按行数删代码。
+
+**交付**　[同步命令索引](../SYNC_COMMANDS.md) 按界面、调用、参数、事件、实际提交、收费和失败恢复定位。`681a96a` 登记范围，`870da5e` 核对注册与授权，`46d442f` 隔离原生主窗口，`e64345d` 共用协议样本，`9501859` 补入口及读量对照，`3abc7ec` 支持没有内置 TOML 解析器的 Python。以下本机证据相对 `target/verification/`。
+
+**改前和反例**　`e7a72ac` 的原有授权抽查不能同时识别漏注册、能力错窗或三处一起删掉旧接口。先在内存删除同步注册、TOML、生成 ACL、能力源或生成能力中的授权，各自均被拒绝，见 `arch01-contract/negative.log`。日常另验显式拒绝与错误窗口。项目三处各 141 条，41 个相关命令另行保留。Python 3.15 和不带 `tomllib` 的 3.9 各跑通四组接线检查，未单跑 3.10。
+
+**API-01.3**　macOS arm64 实跑 `tools/cards/run.sh sync-native`，见 `arch01-contract/native-3abc7ec.log`。隔离 HOME、独立 dev 身份、WKWebView、临时 SQLite、项目实际 ACL 和生产同步命令。建窗前已阻断安全存储和网络。正常状态命令成功，未授权的已注册探针被拒且执行 0 次，负数参数被拒。带序号和无序号分别进到真实认证失败，窗口均收到排队、认证、失败，库中测试账号变为断开。首次试跑未加载本机向量运行库，已在测试子进程指定项目运行库目录。真实成功联网流程未跑，成功序列化、窗口更新及后处理分别用 Rust 样本、浏览器替身和现有临时库测试覆盖。
+
+**读量对照**　`tools/cards/run.sh ui-test --sync-reads` 在 `9501859` 上运行 5 次。`arch01-reads-9501859/results.json` 与 `lib01-review-reads-a757225/browser/results.json` 的三个阶段逐项比较，命令次数和分页行数均一致。首行可点击耗时和测量条件见[对照表](../SYNC_COMMANDS.md#reads)。旧列表全量读取仍在，削减归 ARCH-02。
+
+**既有 P1 单列**　[同名异 ID 复现](../SYNC_COMMANDS.md#writes)见 `arch01-contract/same-name.inc` 和 `same-name.log`。将 `same-name.inc` 放入 `storage.rs` 的测试模块后运行 `tools/cards/run.sh rust-test arch01_same_name_new_id_reconcile`，调用现有存储及差集函数后实际活跃数 0，预期 1，单项退出 101。已移除临时插入的诊断，`storage.rs` 与起点相同。此反例未修复，也未计入通过项。后续处理仓库身份前应先保留这条失败用例。
+
+**完整校验**　`9501859` 的过程检查 `all-00yr4c3j/` 在补 Python 兼容时停止，状态 `INCOMPLETE`。最终在干净 `3abc7ec` 实跑 `tools/cards/run.sh verify all`，退出 0。`all-6n9k2kbj/summary.json` 与同轮日志记录构建、Rust 格式和编译通过，Vitest 52 文件 974 通过，Rust 1,526 通过、5 忽略、1 条钥匙串测试过滤，Python 24、更新清单 3、MCP 2 通过。`ui-test/results.json` 141/141，逐名保留 135 项，新增 131–136。`ui-upgrade/results.json` 5/5 均来自同轮日常。未验远端 CI、安装包、真实登录、联网同步、付费服务及外部写入。
+
+**撤回**　测试与工具差异 `e7a72ac..3abc7ec`。按依赖逆序撤回 `3abc7ec`、`9501859`、`e64345d`、`46d442f`、`870da5e`，保留 LIB-01 交接。同步修正文档状态和用例数，再跑 `tools/cards/run.sh verify all`。若整卡撤回，连同本次文档和 `681a96a` 一并撤回即可回到 `e7a72ac`。业务逻辑、迁移与生产授权没有变动，无需回滚数据库。下一步拆分候选见[索引末尾](../SYNC_COMMANDS.md#reads)。
 
 **第二份起**按[架构中的事务边界](../ARCHITECTURE.md)分步实现 SYNC-02。先在临时文件库证明提交后退出会漏项，再用同事务待办、可重入的后续任务、逐项进度依次解决。专项 SYNC-02 全过，零额度请求数为 0，旧数据不能自动触发补费。撤回时先暂停新消费者、保留未完成记录，验证恢复路径后再切换。迁移按实际合并顺序追加。
 
