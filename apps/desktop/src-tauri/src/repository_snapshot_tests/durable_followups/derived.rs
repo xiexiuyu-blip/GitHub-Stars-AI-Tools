@@ -179,6 +179,8 @@ impl LlmClient for Model {
     }
 }
 
+mod scan;
+
 #[test]
 fn old_window_does_not_authorize_a_late_readme() {
     let env = Late::ready();
