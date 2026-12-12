@@ -1,10 +1,12 @@
 //! Gist v1 的旧条目可能只给项目名。已知名称转手时，宁可拒绝这份导入也不覆盖新仓。
 use super::github_id;
+use crate::storage::{
+    normalize_repository_full_name_lookup_key, RepositoryLibrarySnapshotRepository,
+};
+use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
-pub(crate) fn reused_names(path: &Path, account: &str) -> Result<HashSet<String>, String> {
-    let conn = crate::v2_ops::open_db(path)?;
+fn reused_names(conn: &Connection, account: &str) -> Result<HashSet<String>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT lower(owner || '/' || name) FROM repositories
@@ -42,47 +44,93 @@ pub(crate) fn reused_names(path: &Path, account: &str) -> Result<HashSet<String>
             }
         }
     }
-    super::changes::load(&conn, account, &mut names)?;
+    super::changes::load(conn, account, &mut names)?;
     Ok(names)
 }
 
-pub(crate) fn library_id(
-    account: &str,
-    key: &str,
-    remote_id: Option<&str>,
-    local_id: Option<&String>,
-    reused: &HashSet<String>,
-) -> Result<String, String> {
-    if let Some(number) = remote_id {
-        let id = format!("{account}:{number}");
-        if github_id(account, &id).is_none() {
-            return Err("仓库备份里的 GitHub ID 无效，未导入。".into());
-        }
-        if local_id.is_some_and(|current| *current != id) {
-            return Err("备份里的仓库名已由另一项目使用，未导入。请核对仓库 ID。".into());
-        }
-        return Ok(id);
-    }
-    if reused.contains(key) {
-        return Err(
-            "这份旧备份缺少仓库 ID，且无法确认旧项目名现在对应哪个仓库。为保留原资料，未导入。"
-                .into(),
-        );
-    }
-    Ok(local_id
-        .cloned()
-        .unwrap_or_else(|| format!("imported:{account}:{key}")))
+pub(super) struct Targets {
+    all: HashSet<String>,
+    active: HashSet<String>,
+    by_name: HashMap<String, String>,
+    ambiguous: HashSet<String>,
+    released: HashSet<String>,
 }
 
-/// 当前备份有账号前缀，早期备份只有数字。只有没有数字身份的旧记录才按无歧义的名字找回。
-pub(crate) struct AnnotationTargets {
-    pub active: HashSet<String>,
-    pub by_name: HashMap<String, String>,
-    pub reused: HashSet<String>,
-}
+impl Targets {
+    // 必须和应用备份在同一个写事务，避免读完旧名称后被并发同步换主。
+    pub(super) fn load(conn: &Connection, account: &str) -> Result<Self, String> {
+        let mut targets = Self {
+            all: HashSet::new(),
+            active: HashSet::new(),
+            by_name: HashMap::new(),
+            ambiguous: HashSet::new(),
+            released: reused_names(conn, account)?,
+        };
+        let mut stmt = conn
+            .prepare(
+                "SELECT id,lower(full_name),sync_status='active'
+             FROM repositories WHERE account_id=?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([account], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, bool>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, name, active) = row.map_err(|e| e.to_string())?;
+            if active {
+                targets.active.insert(id.clone());
+            }
+            targets.all.insert(id.clone());
+            if targets.by_name.insert(name.clone(), id).is_some() {
+                targets.ambiguous.insert(name);
+            }
+        }
+        Ok(targets)
+    }
 
-impl AnnotationTargets {
-    pub fn find(
+    pub(super) fn library(
+        &self,
+        account: &str,
+        key: &str,
+        number: Option<&str>,
+    ) -> Result<(String, bool), String> {
+        if self.ambiguous.contains(key) {
+            return Err("本机有多个同名仓库，无法确定备份归属。".into());
+        }
+        let occupant = self.by_name.get(key);
+        let id = if let Some(number) = number {
+            let id = format!("{account}:{number}");
+            if github_id(account, &id).is_none() {
+                return Err("仓库备份里的 GitHub ID 无效，未导入。".into());
+            }
+            if occupant.is_some_and(|other| *other != id) {
+                return Err("备份里的仓库名已由另一项目使用，未导入。请核对仓库 ID。".into());
+            }
+            id
+        } else {
+            if self.released.contains(key) {
+                return Err(
+                    "旧备份没有仓库 ID，项目名曾经变更。请改用带仓库 ID 的备份，原资料已保留。"
+                        .into(),
+                );
+            }
+            match occupant {
+                Some(id) if self.active.contains(id) => id.clone(),
+                Some(_) => return Err("旧备份缺少仓库 ID，不能覆盖已移除的同名仓库。".into()),
+                None => format!("imported:{account}:{key}"),
+            }
+        };
+        let exists = self.all.contains(&id);
+        Ok((id, exists))
+    }
+
+    pub(super) fn annotation(
         &self,
         account: &str,
         source_account: &str,
@@ -93,7 +141,7 @@ impl AnnotationTargets {
             return Some(id);
         }
         let number = github_id(source_account, source_id).or_else(|| {
-            (!source_id.is_empty() && source_id.bytes().all(|ch| ch.is_ascii_digit()))
+            (!source_id.is_empty() && source_id.bytes().all(|c| c.is_ascii_digit()))
                 .then_some(source_id)
         });
         if let Some(number) = number {
@@ -102,9 +150,30 @@ impl AnnotationTargets {
                 .get(&format!("{account}:{number}"))
                 .map(String::as_str);
         }
-        if source_id.starts_with("imported:") || self.reused.contains(name) {
+        if source_id.contains(':') || self.released.contains(name) || self.ambiguous.contains(name)
+        {
             return None;
         }
-        self.by_name.get(name).map(String::as_str)
+        self.by_name
+            .get(name)
+            .filter(|id| self.active.contains(*id))
+            .map(String::as_str)
     }
+}
+
+// 仅用小写键做匹配。新库导入正常的 owner/repo 时保留导出方大小写，兼容老 URL 写法。
+pub(super) fn full_name(row: &RepositoryLibrarySnapshotRepository) -> Result<String, String> {
+    let raw = row.full_name.trim();
+    let full = if raw.is_empty() {
+        format!("{}/{}", row.owner.trim(), row.name.trim())
+    } else if raw.matches('/').count() == 1 {
+        raw.to_owned()
+    } else {
+        normalize_repository_full_name_lookup_key(raw)
+    };
+    let (owner, name) = full.split_once('/').ok_or("仓库快照缺少 owner/repo 名称")?;
+    if owner.trim().is_empty() || name.trim().is_empty() || name.contains('/') {
+        return Err("仓库快照的名称无效。".into());
+    }
+    Ok(format!("{}/{}", owner.trim(), name.trim()))
 }

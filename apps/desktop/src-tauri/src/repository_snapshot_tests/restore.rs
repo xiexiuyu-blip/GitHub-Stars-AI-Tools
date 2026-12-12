@@ -237,3 +237,70 @@ fn rename_receipt_is_atomic_and_replay_creates_no_tasks() {
         .unwrap();
     assert!(ok);
 }
+
+#[test]
+fn known_id_and_identical_duplicates_restore_only_the_receiving_account() {
+    let db = no_posts();
+    let mut saved = backup(&db, false);
+    let row = saved["repositories"][0].clone();
+    saved["repositories"].as_array_mut().unwrap().push(row);
+    db.sql(
+        "UPDATE annotations SET note_md='do not change' WHERE repo_id='1001:2';
+        UPDATE repositories SET full_name='Bob/Tool',owner='Bob',name='Tool',
+        html_url='https://github.com/Bob/Tool' WHERE id='2002:2'",
+    );
+    let s = reopen(&db)
+        .import_repository_library_snapshot("2002", &read(saved))
+        .unwrap();
+    assert_eq!(
+        (
+            s.created_repository_count,
+            s.updated_repository_count,
+            s.repository_count
+        ),
+        (0, 1, 1)
+    );
+    let ok: bool = db
+        .conn()
+        .query_row(
+            "SELECT EXISTS(
+        SELECT 1 FROM repositories r JOIN annotations a ON a.repo_id=r.id
+        JOIN repo_tags rt ON rt.repo_id=r.id JOIN tags t ON t.id=rt.tag_id
+        WHERE r.id='2002:2' AND r.account_id='2002' AND r.full_name='Bob/Tool'
+        AND r.html_url='https://github.com/Bob/Tool' AND r.description='bob'
+        AND a.account_id='2002' AND a.note_md='only-2' AND t.account_id='2002' AND t.name='legacy')
+        AND (SELECT note_md FROM annotations WHERE repo_id='1001:2')='do not change'
+        AND NOT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(ok);
+}
+
+#[test]
+fn restore_database_keeps_no_post_rename_protection() {
+    use crate::backup::{self, BackupKind};
+    let db = no_posts();
+    let path = db.0.database_path();
+    let root = path.parent().unwrap();
+    let backups = root.join("backups");
+    let old = read(backup(&db, true));
+    db.step(&[repo(2, "owner/renamed")]);
+    let saved = backup::create_backup(path, &backups, BackupKind::Manual).unwrap();
+    db.step(&[repo(2, NAME)]);
+    backup::request_restore(root, &backups, &saved.file_name, 40).unwrap();
+    assert!(
+        backup::apply_pending_restore(root, &backups, || Ok(()))
+            .unwrap()
+            .unwrap()
+            .ok
+    );
+    db.step(&[repo(2, "owner/renamed"), repo(9, NAME)]);
+    tagged(&db);
+    let before = state(&db);
+    assert!(reopen(&db)
+        .import_repository_library_snapshot("1001", &old)
+        .is_err());
+    assert_eq!(state(&db), before);
+}

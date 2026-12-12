@@ -278,7 +278,7 @@ pub struct AnnotationSnapshotTag {
     pub color: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationSnapshotRepository {
     pub repository_id: String,
@@ -288,7 +288,7 @@ pub struct AnnotationSnapshotRepository {
     pub tag_names: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryLibrarySnapshotRepository {
     /// 可选十进制字符串，旧版 v1 不含该字段。导入时使用本机账号重新构造主键。
@@ -2341,99 +2341,7 @@ ORDER BY r.full_name COLLATE NOCASE ASC;
         account_id: &str,
         snapshot: &AnnotationSnapshot,
     ) -> Result<AnnotationImportSummary, String> {
-        if snapshot.schema_version != 1 {
-            return Err("不支持的注解快照版本".to_owned());
-        }
-
-        let targets = crate::repository_snapshot::restore::AnnotationTargets {
-            active: self.list_repository_ids(account_id)?,
-            by_name: self.list_repository_ids_by_full_name(account_id)?,
-            reused: crate::repository_snapshot::restore::reused_names(
-                self.database_path(),
-                account_id,
-            )?,
-        };
-        let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
-        let mut imported_repository_count = 0_usize;
-        let mut skipped_repository_count = 0_usize;
-
-        for tag in &snapshot.tags {
-            let normalized_name = normalize_required_text(&tag.name, "标签名称不能为空")?;
-            let tag_id = next_local_id("tag")?;
-            sql.push_str(&format!(
-                r#"
-INSERT INTO tags (id, account_id, name, color, updated_at)
-VALUES ({tag_id}, {account_id}, {name}, {color}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(account_id, name) DO UPDATE SET
-  color = excluded.color,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-"#,
-                tag_id = sql_text(&tag_id),
-                account_id = sql_text(account_id),
-                name = sql_text(&normalized_name),
-                color = sql_optional_text(tag.color.as_deref()),
-            ));
-        }
-
-        for repository in &snapshot.repositories {
-            let local_repository_id = match targets.find(
-                account_id,
-                &snapshot.account_id,
-                &repository.repository_id,
-                &normalize_repository_full_name_lookup_key(&repository.full_name),
-            ) {
-                Some(repository_id) => repository_id,
-                None => {
-                    skipped_repository_count += 1;
-                    continue;
-                }
-            };
-
-            let read_status = normalize_reading_status(&repository.read_status)?;
-            imported_repository_count += 1;
-            sql.push_str(&format!(
-                r#"
-INSERT INTO annotations (repo_id, account_id, note_md, read_status, updated_at)
-VALUES ({repository_id}, {account_id}, {note_markdown}, {read_status}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(repo_id) DO UPDATE SET
-  note_md = excluded.note_md,
-  read_status = excluded.read_status,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-DELETE FROM repo_tags
-WHERE repo_id = {repository_id};
-"#,
-                repository_id = sql_text(local_repository_id),
-                account_id = sql_text(account_id),
-                note_markdown = sql_text(&repository.note_markdown),
-                read_status = sql_text(read_status),
-            ));
-
-            for tag_name in &repository.tag_names {
-                let normalized_tag_name = normalize_required_text(tag_name, "标签名称不能为空")?;
-                sql.push_str(&format!(
-                    r#"
-INSERT OR IGNORE INTO repo_tags (repo_id, tag_id)
-SELECT {repository_id}, t.id
-FROM tags t
-WHERE t.account_id = {account_id}
-  AND t.name = {tag_name};
-"#,
-                    repository_id = sql_text(local_repository_id),
-                    account_id = sql_text(account_id),
-                    tag_name = sql_text(&normalized_tag_name),
-                ));
-            }
-        }
-
-        sql.push_str("COMMIT;\n");
-        self.execute_sql(&sql)?;
-
-        Ok(AnnotationImportSummary {
-            tag_count: snapshot.tags.len(),
-            repository_count: imported_repository_count,
-            skipped_repository_count,
-        })
+        crate::repository_snapshot::import::annotations(self.database_path(), account_id, snapshot)
     }
 
     pub fn export_repository_library_snapshot(
@@ -2542,162 +2450,7 @@ ORDER BY r.starred_at DESC, r.full_name COLLATE NOCASE ASC;
         account_id: &str,
         snapshot: &RepositoryLibrarySnapshot,
     ) -> Result<RepositoryLibraryImportSummary, String> {
-        if snapshot.schema_version != 1 {
-            return Err("不支持的仓库快照版本".to_owned());
-        }
-
-        let repository_ids_by_full_name = self.list_repository_ids_by_full_name(account_id)?;
-        let reused =
-            crate::repository_snapshot::restore::reused_names(self.database_path(), account_id)?;
-        let mut seen_repository_keys = HashSet::new();
-        let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
-        let mut created_repository_count = 0_usize;
-        let mut updated_repository_count = 0_usize;
-
-        for tag in &snapshot.tags {
-            let normalized_name = normalize_required_text(&tag.name, "标签名称不能为空")?;
-            let tag_id = next_local_id("tag")?;
-            sql.push_str(&format!(
-                r#"
-INSERT INTO tags (id, account_id, name, color, updated_at)
-VALUES ({tag_id}, {account_id}, {name}, {color}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(account_id, name) DO UPDATE SET
-  color = excluded.color,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-"#,
-                tag_id = sql_text(&tag_id),
-                account_id = sql_text(account_id),
-                name = sql_text(&normalized_name),
-                color = sql_optional_text(tag.color.as_deref()),
-            ));
-        }
-
-        for repository in &snapshot.repositories {
-            let (owner, name, full_name) = normalize_repository_library_identity(repository)?;
-            let repository_key = normalize_repository_full_name_lookup_key(&full_name);
-            if !seen_repository_keys.insert(repository_key.clone()) {
-                continue;
-            }
-
-            let existing_repository_id = repository_ids_by_full_name.get(&repository_key);
-            let repository_id = crate::repository_snapshot::restore::library_id(
-                account_id,
-                &repository_key,
-                repository.github_repository_id.as_deref(),
-                existing_repository_id,
-                &reused,
-            )?;
-            let topics_json = serde_json::to_string(&repository.topics)
-                .map_err(|error| format!("仓库 Topics 序列化失败：{error}"))?;
-            let read_status = normalize_reading_status(&repository.read_status)?;
-            let starred_at = match normalize_optional_text(Some(&repository.starred_at)) {
-                Some(value) => value.to_owned(),
-                None => self.current_database_timestamp()?,
-            };
-
-            if existing_repository_id.is_some() {
-                updated_repository_count += 1;
-            } else {
-                created_repository_count += 1;
-            }
-
-            sql.push_str(&format!(
-                r#"
-INSERT INTO repositories (
-  id,
-  account_id,
-  owner,
-  name,
-  full_name,
-  description,
-  language,
-  topics_json,
-  html_url,
-  stars_count,
-  forks_count,
-  starred_at,
-  pushed_at,
-  sync_status,
-  updated_at
-)
-VALUES ({repository_id}, {account_id}, {owner}, {name}, {full_name}, {description}, {language}, {topics_json}, {html_url}, {stars_count}, {forks_count}, {starred_at}, {pushed_at}, 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(account_id, full_name) DO UPDATE SET
-  owner = excluded.owner,
-  name = excluded.name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-WHERE repositories.id=excluded.id;
-
-INSERT INTO annotations (repo_id, account_id, note_md, read_status, updated_at)
-VALUES ({repository_id}, {account_id}, {note_markdown}, {read_status}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(repo_id) DO UPDATE SET
-  note_md = excluded.note_md,
-  read_status = excluded.read_status,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-DELETE FROM repo_tags
-WHERE repo_id = {repository_id};
-"#,
-                repository_id = sql_text(&repository_id),
-                account_id = sql_text(account_id),
-                owner = sql_text(&owner),
-                name = sql_text(&name),
-                full_name = sql_text(&full_name),
-                description = sql_optional_text(repository.description.as_deref()),
-                language = sql_optional_text(repository.language.as_deref()),
-                topics_json = sql_text(&topics_json),
-                html_url = sql_text(&repository.html_url),
-                stars_count = repository.stars_count,
-                forks_count = repository.forks_count,
-                starred_at = sql_text(&starred_at),
-                pushed_at = sql_optional_text(repository.pushed_at.as_deref()),
-                note_markdown = sql_text(&repository.note_markdown),
-                read_status = sql_text(read_status),
-            ));
-
-            for tag_name in &repository.tag_names {
-                let normalized_tag_name = normalize_required_text(tag_name, "标签名称不能为空")?;
-                sql.push_str(&format!(
-                    r#"
-INSERT OR IGNORE INTO repo_tags (repo_id, tag_id)
-SELECT {repository_id}, t.id
-FROM tags t
-WHERE t.account_id = {account_id}
-  AND t.name = {tag_name};
-"#,
-                    repository_id = sql_text(&repository_id),
-                    account_id = sql_text(account_id),
-                    tag_name = sql_text(&normalized_tag_name),
-                ));
-            }
-        }
-
-        sql.push_str("COMMIT;\n");
-        self.execute_sql(&sql)?;
-
-        Ok(RepositoryLibraryImportSummary {
-            tag_count: snapshot.tags.len(),
-            repository_count: created_repository_count + updated_repository_count,
-            created_repository_count,
-            updated_repository_count,
-        })
-    }
-
-    fn list_repository_ids(&self, account_id: &str) -> Result<HashSet<String>, String> {
-        let states = self.list_repository_sync_states(account_id)?;
-
-        Ok(states
-            .into_iter()
-            .filter_map(|(id, status)| (status == "active").then_some(id))
-            .collect())
+        crate::repository_snapshot::import::library(self.database_path(), account_id, snapshot)
     }
 
     fn list_repository_ids_by_full_name(
@@ -4002,7 +3755,7 @@ fn sqlite_database_files(database_path: &Path) -> Vec<PathBuf> {
     paths
 }
 
-fn normalize_repository_full_name_lookup_key(value: &str) -> String {
+pub(crate) fn normalize_repository_full_name_lookup_key(value: &str) -> String {
     let trimmed = value.trim().trim_matches(|character: char| {
         character.is_whitespace() || character == '`' || character == '"' || character == '\''
     });
@@ -4023,28 +3776,6 @@ fn normalize_repository_full_name_lookup_key(value: &str) -> String {
     } else {
         without_suffix.to_ascii_lowercase()
     }
-}
-
-fn normalize_repository_library_identity(
-    repository: &RepositoryLibrarySnapshotRepository,
-) -> Result<(String, String, String), String> {
-    let snapshot_full_name = normalize_optional_text(Some(&repository.full_name))
-        .map(str::to_owned)
-        .or_else(|| {
-            let owner = normalize_optional_text(Some(&repository.owner))?;
-            let name = normalize_optional_text(Some(&repository.name))?;
-            Some(format!("{owner}/{name}"))
-        })
-        .ok_or_else(|| "仓库快照缺少 owner/repo 名称".to_owned())?;
-    let full_name_key = normalize_repository_full_name_lookup_key(&snapshot_full_name);
-    let Some((owner, name)) = full_name_key.split_once('/') else {
-        return Err("仓库快照中的 fullName 必须是 owner/repo 格式".to_owned());
-    };
-    if owner.is_empty() || name.is_empty() {
-        return Err("仓库快照中的 fullName 必须是 owner/repo 格式".to_owned());
-    }
-
-    Ok((owner.to_owned(), name.to_owned(), full_name_key))
 }
 
 // === 聚合统计返回类型 ===
@@ -4997,7 +4728,7 @@ fn normalize_optional_text(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-fn normalize_required_text(value: &str, error_message: &str) -> Result<String, String> {
+pub(crate) fn normalize_required_text(value: &str, error_message: &str) -> Result<String, String> {
     let normalized = value.trim();
 
     if normalized.is_empty() {
@@ -5007,7 +4738,7 @@ fn normalize_required_text(value: &str, error_message: &str) -> Result<String, S
     }
 }
 
-fn normalize_reading_status(value: &str) -> Result<&'static str, String> {
+pub(crate) fn normalize_reading_status(value: &str) -> Result<&'static str, String> {
     match value {
         "unread" => Ok("unread"),
         "read" => Ok("read"),
