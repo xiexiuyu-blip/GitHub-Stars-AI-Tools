@@ -5,7 +5,13 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installFixture } from './acceptance-fixture.js';
+import { runUpgrade } from './upgrade.mjs';
 
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 1 || args[0] !== '--upgrade')) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade]');
+}
+const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.FSL_PLAYWRIGHT_PATH || 'playwright');
 const root = path.resolve(process.env.FSL_BUILD_DIR || 'apps/desktop/dist');
@@ -29,7 +35,7 @@ try {
   browser = await chromium.launch({ headless: true, ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...options });
-    await context.addInitScript(installFixture);
+    await context.addInitScript(installFixture, name);
     await context.route('**/*', (route) => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
     const page = await context.newPage();
     const errors = [];
@@ -56,6 +62,17 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
+  const suite = upgrade ? runUpgrade : runBaseline;
+  await suite({ run, nav, find, copyButton });
+} finally {
+  if (browser) await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  await writeFile(path.join(output, 'results.json'), JSON.stringify({ build: root, fixtureOnly: true, results }, null, 2));
+}
+console.log(JSON.stringify(results.map(({ name, passed, error }) => ({ name, passed, error })), null, 2));
+process.exitCode = results.length > 0 && results.every((result) => result.passed) ? 0 : 1;
+
+async function runBaseline({ run, nav, find, copyButton }) {
   await run('01-today-and-library', async (page) => {
     await nav(page, '资料库');
     await page.getByText('cover', { exact: true }).first().waitFor();
@@ -336,10 +353,4 @@ try {
     await page.getByRole('button', { name: '查看原文', exact: true }).click();
     assert.equal(await dialog.getByText('这个工作流可以留到下次试。 第二段保留原文。', { exact: true }).textContent(), text);
   });
-} finally {
-  if (browser) await browser.close();
-  await new Promise((resolve) => server.close(resolve));
-  await writeFile(path.join(output, 'results.json'), JSON.stringify({ build: root, fixtureOnly: true, results }, null, 2));
 }
-console.log(JSON.stringify(results.map(({ name, passed, error }) => ({ name, passed, error })), null, 2));
-process.exitCode = results.every((result) => result.passed) ? 0 : 1;

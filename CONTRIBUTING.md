@@ -4,6 +4,8 @@
 
 ---
 
+新需求与修复按[需求和开发流程](docs/WORKFLOW.md)记录，范围对照[任务清单](docs/ROADMAP.md)，验收按[测试计划](docs/TEST_PLAN.md)。
+
 ## 一、协作分支与提交流程
 
 1. **禁止直接向 `main` 提交或强推（force push）**：所有改动必须从最新 `main` 切出独立分支，通过 Pull Request 经审阅及自动检查后再合并。
@@ -24,8 +26,8 @@
 涉及以下目录或逻辑时，须由对应模块维护者（见 [.github/CODEOWNERS](.github/CODEOWNERS)）审阅通过：
 
 ### 1. SQLite 数据库迁移（`packages/storage/migrations/fox/`）
-- **严禁修改 `001–039` 已有迁移文件**，也禁止改名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
-- 新增表或列须同步最新 `main` 后按顺序追加编号（如 `040_<name>.sql`），并在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 中登记与补充迁移测试。
+- **严禁修改 `001–040` 已有迁移文件**，也禁止改名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
+- 新增表或列须同步最新 `main` 后按顺序追加编号（以最新主线实际编号为准），并在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 中登记与补充迁移测试。
 - **并发编号冲突处理**：若两名协作者在同一时间基于 `main` 追加了相同编号的迁移文件，后合并的 PR 须先 `rebase main` 并顺延迁移编号后再重跑测试。
 
 ### 2. AI 额度闸门与费用安全（`spend_guard.rs` / `jobs.rs`）

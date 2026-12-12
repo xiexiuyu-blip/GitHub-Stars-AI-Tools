@@ -61,6 +61,7 @@ jobs:
             .github/PULL_REQUEST_TEMPLATE.md .github/CODEOWNERS \
             docs/README.md docs/PRODUCT.md docs/ARCHITECTURE.md \
             docs/ROADMAP.md docs/HANDOFF.md docs/CI_GUIDE.md docs/archive/README.md \
+            docs/WORKFLOW.md docs/TEST_PLAN.md docs/plans/first-cycle.md docs/quality/cases.md docs/quality/baseline.md \
             docs/rebuild/README.md docs/releases/v2.1.0-fox.1.md \
             docs/reviews/gemini/ tools/cards/ tools/mcp/ tools/web-clipper/; then
             echo "发现本机路径或内部地址泄露，请清理后再提交。" >&2

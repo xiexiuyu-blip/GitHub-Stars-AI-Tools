@@ -1,8 +1,11 @@
 ## 改动摘要
-<!-- 用 1–3 句话说明本次 PR 解决的问题或新增的能力 -->
+<!-- 用一句话描述用户动作、改前和改后结果。标明本次明确排除的内容。 -->
 
 ## 关联 Issue / 路线图
-<!-- 例如：Closes #12，或对应 docs/ROADMAP.md 中的哪一项 -->
+<!-- 关联 Issue 或 docs/ROADMAP.md 编号，列出 docs/TEST_PLAN.md 的验收项与专项编号。 -->
+
+## 设计与撤回
+<!-- 修改了哪些模块和契约？为何这样选？如有数据迁移、费用或远端写入，如何恢复？ -->
 
 ## 改动类型
 - [ ] 功能新增（Feature）
@@ -12,8 +15,8 @@
 - [ ] 测试 / 构建脚本（Test / Chore）
 
 ## 高危边界与规范自查（若不涉及可保持不勾选并简注）
-- [ ] 未改动既有 SQLite 迁移 `001–039`；如新增迁移，已基于最新 `main` 顺序递增并登记于 `migrations.rs`
-- [ ] 未新增绕过 `spend_guard` / `jobs` 每日额度闸门的 AI 调用；付费能力具备降级方案
+- [ ] 未改动既有 SQLite 迁移 `001–040`。如新增迁移，已基于最新 `main` 顺序递增并登记于 `migrations.rs`
+- [ ] 未新增绕过 `spend_guard` / `jobs` 每日额度闸门的 AI 调用。付费能力具备降级方案
 - [ ] 未包含个人本机路径、主机名、内网地址、Token 或 AI API Key
 - [ ] 前端界面文案符合 `apps/desktop/DESIGN.md` 与 `docs/rebuild/文案审读.md`，且通过 `old-terms.test.ts`
 - [ ] 未移动 `docs/rebuild/spec/`、`docs/quality/embedding-golden.json` 等编译期内嵌路径
@@ -26,5 +29,11 @@
 - [ ] `tools/cards/run.sh script-test`
 - [ ] `tools/cards/run.sh ui-test`（涉及核心 UI 旅程时勾选）
 
-## 验证结果 / 截图说明
-<!-- 可贴上关键测试结果摘要、边界用例说明或界面截图 -->
+## 验证结果和接手信息
+<!-- 可用 tools/cards/run.sh verify all 一次执行。根据逐项实际结果勾选，原始报告含路径时请先脱敏。 -->
+
+| 任务或用例 | 提交和环境 | 改前与预期 | 改后实测及证据 | 通过、失败、阻塞或未测 |
+|---|---|---|---|---|
+| | | | | |
+
+<!-- 原有失败与本次新增失败分开列。说明还缺什么、谁接手、下一步。高风险复核标明 BLOCKER(P0/P1) 与 BACKLOG(P2)。 -->

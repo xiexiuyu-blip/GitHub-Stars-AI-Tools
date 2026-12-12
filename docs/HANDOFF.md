@@ -1,73 +1,69 @@
-# Fox Stars Lab 开发者上手与交付指南（2.1.0-fox.1）
+# 接手、维护和发布
 
-> 本文档为新加入同事与协作者的 **Day-1 实操入口**。产品功能全貌见 [PRODUCT.md](PRODUCT.md)，技术架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，后续规划见 [ROADMAP.md](ROADMAP.md)。
+**先确定正在看哪份代码。** [路线图](ROADMAP.md) 区分已发标签、开发主线和 PR。查现状看[架构](ARCHITECTURE.md)，接需求看[开发流程](WORKFLOW.md)，动手看[首批任务](plans/first-cycle.md)，验收看[测试计划](TEST_PLAN.md)。工程边界见 [AGENTS.md](../AGENTS.md)。
 
----
+## 1　接手前十分钟
 
-## 1. 环境准备
-
-- **必备工具链**：
-  - Node.js `>= 24.0.0`
-  - pnpm `>= 11.0.0`（仓库根目录内置 `.corepack` 支持零网络稳定调用）
-  - Rust 稳定版工具链（`cargo`、`rustc`、`rustfmt`）
-  - SQLite 3
-  - macOS 构建还需 Xcode Command Line Tools
-- **仓库分支约定**：
-  - `main`：默认主分支，当前与 `2.1.0-fox.1` 现役正式版完全对齐；
-  - `fox-rebuild` / `fox-integration`：2.x 演进与集成辅助分支，当前与 `main` 保持同步；
-  - 历史版本基线标签：`upstream-base`（分叉前上游基线）、`v2.1.0-fox.1`（当前正式版发版基线）。
-
----
-
-## 2. 日常开发启动（安全隔离）
-
-开发调试必须通过以下命令启动 **dev 身份**（`com.foxwork.fox-stars-lab.dev`），其数据库与钥匙串和正式版完全分开，不会影响正式数据：
+在主仓根目录先执行只读检查，核对已有分支、未提交工作、标签和迁移。版本号相同也可能有不同的数据结构。
 
 ```bash
-# 完整桌面开发模式（前端热更新 + Rust 后端 dev 身份）
-COREPACK_HOME="$PWD/.corepack" pnpm dev:desktop
+git status --short --branch
+git log -1 --oneline
+git describe --tags --always --dirty
+git log -1 --oneline -- packages/storage/migrations/fox/
+ls packages/storage/migrations/fox/ | tail -3
+node --version
+pnpm --version
+rustc --version
+python3 --version
 ```
 
-> **禁止运行 `pnpm tauri dev`**：该命令默认读取正式版 `tauri.conf.json`，若解析到正式目录或以 debug 身份运行会被启动守卫（`dev_guard.rs`）拒绝退出。
-
-新同事本地开发直接使用自己的 GitHub Token 与测试数据启动即可，用户的 SQLite 库与凭据不包含在 Git 仓库内。
-
----
-
-## 3. 构建与全量测试矩阵
-
-提交代码或发起合并前，统一使用根目录测试脚本 `tools/cards/run.sh` 执行验证（自动配置离线 `.corepack` 与环境变量）：
+- 找到本次任务 ID、目标分支和其他人的在途改动。已有任务分支先接续，避免误从旧标签另起。新任务按[贡献指南](../CONTRIBUTING.md)从最新主线开短分支。只改分配范围，提交前逐个核对差异和新增文件。
+- 首次准备 Node 24、pnpm 11.8.0、稳定版 Rust 与 rustfmt、Python 3.10+、SQLite 3。macOS 需要 Xcode Command Line Tools。用 `COREPACK_HOME="$PWD/.corepack" pnpm install --frozen-lockfile` 安装工作区依赖。若缺原生运行库，查看[原生运行库准备脚本](../apps/desktop/scripts/prepare-native-runtime.mjs)与[CI 构建配置](../.github/workflows/ci.yml)，按本机目标准备。依赖准备可能联网，测试不用真实业务账号。
+- 浏览器验收需本地 Node 版 Playwright。已有环境优先复用。下列命令仅供缺依赖时装在本仓忽略的构建目录，使用自带 Chromium，不影响系统全局。也可复用已装 Chrome，省略浏览器安装并设置 `FSL_BROWSER_CHANNEL=chrome`。
 
 ```bash
-tools/cards/run.sh web-build      # 构建 packages/* 并检查/打包桌面端前端
-tools/cards/run.sh web-test       # 运行全部 Vitest 前端单元测试（含文案守卫 old-terms.test.ts）
-tools/cards/run.sh rust-fmt       # Rust 代码格式校验（自动修复可用 rust-fmt-fix）
-tools/cards/run.sh rust-check     # Rust 后端增量编译检查
-tools/cards/run.sh rust-test      # Rust 后端全量单测（排除 1 条依赖系统钥匙串的用例）
-tools/cards/run.sh script-test    # 工具链预算与发布门禁脚本测试（release_test.py）
+npm install --prefix target/ui-deps --no-save playwright
+target/ui-deps/node_modules/.bin/playwright install chromium
+export FSL_PLAYWRIGHT_PATH="$PWD/target/ui-deps/node_modules/playwright"
 ```
 
-如需运行基于 Playwright 与 `mock-host` 替身的隔离端到端浏览器验收，需本机安装 Chrome 及 Playwright，并参考 [tools/dev-ui/README.md](../tools/dev-ui/README.md) 执行 `tools/cards/run.sh ui-test`。日常草稿 PR、GitHub Actions 4 项 Checks 排查与双远端合并流程见 [CI_GUIDE.md](CI_GUIDE.md)。
+**日常测试**　从 `tools/cards/run.sh verify all` 取得本次结果，参照[基线](quality/baseline.md)区分旧问题与新回归。运行单个检查可用 `tools/cards/run.sh web-test`、`rust-test` 等子命令。首次缺依赖先补环境，不删用例。只看浏览器时无需启动桌面程序。
 
----
+**需要原生开发窗口时**才使用 `COREPACK_HOME="$PWD/.corepack" pnpm dev:desktop`。确认标题为 Fox Stars Lab Dev，身份为 `com.foxwork.fox-stars-lab.dev`。勿运行直接加载正式配置的 `pnpm tauri dev`。仅用隔离数据和替身，禁止读取正式库、真实钥匙串、个人配置或令牌文件。
 
-## 4. 代码修改与提交必查红线
+## 2　定位常见故障
 
-1. **不动正式数据**：开发与测试代码严禁读写正式数据目录（macOS 下为 `~/Library/Application Support/com.foxwork.fox-stars-lab/`）。
-2. **不绕过预算闸门**：任何新增 AI 对话调用必须走后台队列（`jobs.rs`）或经过 `spend_guard.rs`，不得新增绕过 `dailyBudgetTokens` 闸门的自动花钱路径。
-3. **迁移只追加**：SQLite 迁移编号严禁改动历史 `001–039`，新变更在 `packages/storage/migrations/fox/` 追加 `040_*.sql` 并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
-4. **保持内嵌路径与公共列**：禁止移动 `docs/rebuild/spec/`、`docs/quality/embedding-golden.json` 路径；禁止重命名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
-5. **遵守界面文案约定**：新增或修改设置项与界面提示前，先核对 [apps/desktop/DESIGN.md](../apps/desktop/DESIGN.md)「文案与设置页写法」与 [docs/rebuild/文案审读.md](rebuild/文案审读.md)「统一用词表」，保证通过 `old-terms.test.ts`。
+先收集提交、环境、最小复现、时间顺序、预期和实际差异。先在合成库定位。未查清前保留用户原始状态，禁止清库、重置账户或靠反复全量整理排错。
 
----
+| 现象 | 最短排查路径 | 恢复与防复发 |
+|---|---|---|
+| 同步成功但看不到项目 | 同步事件 → 本账号数据 → 当前筛选与请求代次 → 详情选中。跑 UI-01、03、04 | 区分同步失败、筛选排除与缓存未刷新。补同屏回归 |
+| 某项目一直没有中文说明 | 查该仓库 README、规则、任务和额度状态。已有队列总数不足以说明单仓状态 | 只恢复缺失步骤，保护已确认内容。无待办场景见 SYNC-02 |
+| 花费或账本不一致 | 先停止扩大请求。按授权批次、任务、预留、调用、结算核对 | 不清未结算记录。用固定时钟与模型替身复现，恢复前核对差额 |
+| 出处串仓、二次 Star | 核对账号、GitHub ID、Skill 路径、原 URL 与写入次数 | 暂停该远端动作，按 CAP-01 验证本机恢复不发写请求 |
+| 搜不到、交接内容错误 | 复核可查字段、筛选、任务版本、人工增删与剪贴板文本 | 跑 UI-02、05 和 FIND-01、02。隔离私密字段 |
+| 浏览器通过、桌面点击失败 | 核对命令注册、主窗口权限、生成清单、参数序列化、文件与原生依赖 | 通过允许与拒绝各一例验证，禁止整体开放权限 |
+| 本地测试没启动 | 查对应步骤日志。浏览器查 Node 包与浏览器渠道。Rust 若报 `OrtGetApiBase`，核对 ONNX 运行库、架构和离线环境 | 严格离线时准备匹配的本地库并按依赖要求指定 `ORT_LIB_PATH`。确认实际运行测试，不能用编译检查代替 |
+| 升级或恢复失败 | 在临时库比较迁移登记、外键、完整性、业务记录与关联 | 先保留失败现场。用配套旧包和升级前快照演练恢复，禁止旧包直接开不兼容的新库 |
 
-## 5. 本地打包与正式版 D2 原地升级
+**日常维护**　每次修复补一个防复发用例，更新对应工作流说明。依赖升级单独核对锁文件、原生库平台、许可、必要权限和目标平台启动。修改迁移、检索或费用算法时保留可比较的旧样本。文档标注状态、影响版本与验证日期，历史问题在原编号重开。
 
-- **打包本地 `.app` / `.dmg`**：
-  ```bash
-  COREPACK_HOME="$PWD/.corepack" pnpm package:desktop
-  # 或生成带 Finder 图标布局的 DMG
-  COREPACK_HOME="$PWD/.corepack" pnpm package:desktop:dmg
-  ```
-- **在装有真实正式数据的机器上升级正式版**：必须严格按照 [docs/rebuild/切库清单.md](rebuild/切库清单.md) 中的 **D2 原地升级流程** 执行（退出正式进程 → 全量目录与旧 App 备份及 SHA-256 核对 → 临时库迁移演练 → 构建校验 → 替换 `.app` → 启动后只读检查迁移号、完整性与业务表行数；切勿覆盖既有 `fox-stars-lab.queue.json` 预算设置）。
-- **跨平台与许可证提示**：如向使用 Windows 或 Intel Mac 的同事分发安装包，需在对应目标平台编译验证；商业用途或对外商业分发前，请先核实 [LICENSE](../LICENSE)（PolyForm Noncommercial 1.0.0）授权范围。
+## 3　交班时留下什么
+
+在原任务或 PR 末尾填以下五行。下一个接手人不需要聊天记录即可继续。
+
+```text
+任务、分支、提交、未提交文件与写入人
+当前状态、已完成范围、关键决定与未解决问题
+已跑命令、结果、证据、未测范围与原因
+兼容、迁移、额度和外部副作用，撤回办法
+下一步第一条可执行动作、预期结果与阻塞条件
+```
+
+## 4　发布与回退单独执行
+
+- **开发完成**　执行[测试计划](TEST_PLAN.md)和[CI 指南](CI_GUIDE.md)。候选版记录版本、提交、迁移号、依赖、目标系统、产物摘要、已知问题与恢复点。脚本演练、构建成功、安装成功、升级验收分别记录。
+- **提交前演练**　从空库、039 与 040 的合成快照迁移至候选版本，再次启动，核对业务 ID、关联、人工注解、队列授权、完整性和损坏输入。用旧版和升级前快照实际恢复一次。跨平台只报告已测系统。
+- **正式操作**　发布、真实分发和替换安装按授权范围单独进行。参考[原地升级清单](rebuild/切库清单.md)的 D2 步骤，核实本次目标身份和版本，退出程序，备份并校验旧应用与数据，先演练再替换，保留现有预算设置。原清单中的历史版本号与路径需要重新核对。
+- **停止条件**　出现完整性异常、账号或关联错乱、控制文件被覆盖、异常付费或无法启动时停止放量。隔离写入并保护升级后新增资料，确认回退不会覆盖新增数据，再按已验证恢复点恢复成对的应用与数据并核验。若需合并新写入，先在副本演练。不得修改已发布迁移或直接删表回退。

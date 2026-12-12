@@ -1,0 +1,124 @@
+"""编排已有校验，保留真实退出码和本轮浏览器证据。仅运行固定命令。"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+RUN = "tools/cards/run.sh"
+UI = "ui-test"
+UPGRADE = "ui-upgrade"
+EXPECTED = {UI: {f"{i:02}" for i in range(1, 26)},
+            UPGRADE: {f"UI-{i:02}" for i in range(1, 6)}}
+NODE_SUITES = {
+    "updater": "apps/desktop/scripts/normalize-updater-manifest.test.mjs",
+    "mcp": "tools/mcp/fox-stars-lab-mcp-server.test.mjs",
+}
+
+
+def commands(profile):
+    yield "web-build", [RUN, "web-build"]
+    if profile in ("baseline", "all"):
+        for name in ("web-test", "rust-fmt", "rust-check", "rust-test", "script-test"):
+            yield name, [RUN, name]
+        for name, script in NODE_SUITES.items():
+            yield name, ["node", "--test", script]
+        yield UI, [RUN, UI]
+    if profile in ("upgrade", "all"):
+        yield UPGRADE, [RUN, UI, "--upgrade"]
+
+
+def browser_evidence(name, folder):
+    """拒绝零项、部分执行、重复 ID、混用两套报告或只看进程退出码的假通过。"""
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    if data["fixtureOnly"] is not True or not isinstance(data["results"], list):
+        raise ValueError("不是隔离浏览器报告")
+    cases = {}
+    for row in data["results"]:
+        key = row["name"] if name == UPGRADE else row["name"].split("-", 1)[0]
+        if not isinstance(key, str) or key in cases or type(row["passed"]) is not bool:
+            raise ValueError("用例 ID 重复或结果无效")
+        cases[key] = row["passed"]
+    if cases.keys() != EXPECTED[name]:
+        raise ValueError("用例 ID 与预期集合不一致")
+    return cases
+
+
+def run_step(name, argv, folder, built):
+    result = {"name": name, "command": argv, "status": "BLOCKED"}
+    env = os.environ.copy()
+    if name in EXPECTED:
+        if not built:
+            return dict(result, reason="本轮前端构建失败，禁止使用旧页面")
+        env["FSL_ACCEPTANCE_OUT"] = str(folder / name)
+        env.pop("FSL_BUILD_DIR", None)
+    start = time.monotonic()
+    result["log"] = f"{name}.log"
+    with (folder / result["log"]).open("w", encoding="utf-8") as log:
+        try:
+            code = subprocess.run(argv, cwd=ROOT, env=env, stdout=log,
+                                  stderr=subprocess.STDOUT).returncode
+        except OSError as e:
+            log.write(str(e))
+            return dict(result, reason="无法启动命令")
+    result.update(exitCode=code, seconds=round(time.monotonic() - start, 2))
+    if name in EXPECTED:
+        try:
+            result["cases"] = browser_evidence(name, folder / name)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return dict(result, reason="浏览器未执行完或证据无效，检查日志和 Playwright 配置")
+        if not all(result["cases"].values()):
+            return dict(result, status="FAIL")
+    return dict(result, status="PASS" if code == 0 else "FAIL")
+
+
+def verify(profile, folder):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+    report = {
+        "profile": profile, "commit": git("rev-parse", "HEAD"),
+        "dirty": bool(git("status", "--porcelain")),
+        "startedUtc": datetime.now(timezone.utc).isoformat(),
+        "status": "INCOMPLETE", "steps": [],
+    }
+    path = folder / "summary.json"
+
+    def save():
+        temp = folder / ".partial"
+        temp.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        temp.replace(path)
+
+    print(f"报告 {path}", flush=True)
+    save()
+    built = False
+    for name, argv in commands(profile):
+        print(f"运行 {name}", flush=True)
+        step = run_step(name, argv, folder, built)
+        if name == "web-build":
+            built = step["status"] == "PASS"
+        report["steps"].append(step)
+        save()
+        failures = [k for k, ok in step.get("cases", {}).items() if not ok]
+        print(step["status"], name, step.get("reason", ""), *failures, flush=True)
+    states = {step["status"] for step in report["steps"]}
+    report["status"] = "FAIL" if "FAIL" in states else "BLOCKED" if "BLOCKED" in states else "PASS"
+    save()
+    print(report["status"], profile, path, flush=True)
+    return {"PASS": 0, "FAIL": 1, "BLOCKED": 2}[report["status"]]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("profile", choices=["all", "baseline", "upgrade"], nargs="?", default="all")
+    options = parser.parse_args()
+    parent = ROOT / "target" / "verification"
+    parent.mkdir(parents=True, exist_ok=True)
+    output = Path(tempfile.mkdtemp(dir=parent, prefix=options.profile + "-"))
+    raise SystemExit(verify(options.profile, output))

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        感谢反馈。请尽量填写可复现的信息，这会帮助我们更快定位问题或评估建议。
+        写清想做的事和实际遇到的情况即可。请勿上传私有仓库、笔记、凭据或个人路径。安全问题请按 SECURITY.md 私下报告。
 
   - type: dropdown
     id: category
@@ -26,8 +26,8 @@ body:
     id: summary
     attributes:
       label: 简要描述
-      description: 用一两句话说明你遇到的问题或希望增加的能力。
-      placeholder: 例如：同步 Stars 时 README 缓存失败，提示 SQLite 元命令不支持。
+      description: 说明在什么场景希望完成什么任务，以及当前卡在哪里。
+      placeholder: 上个月存过做幻灯片的项目，忘了名字，搜“演示文稿”找不回来。
     validations:
       required: true
 
@@ -35,7 +35,7 @@ body:
     id: steps
     attributes:
       label: 复现步骤
-      description: 如果是 Bug，请写出稳定复现路径；如果是功能建议，可以写当前工作流。
+      description: 缺陷写复现步骤和频率。功能建议写现在如何完成、哪里最费力。
       placeholder: |
         1. 打开应用
         2. 连接 GitHub
@@ -48,8 +48,8 @@ body:
     id: expected
     attributes:
       label: 期望结果
-      description: 描述你认为正确或理想的表现。
-      placeholder: 例如：失败仓库应被跳过并显示明确原因，已缓存的数据不应回滚。
+      description: 怎样才算解决？可以给一个输入和希望看到的结果。
+      placeholder: 输入“演示文稿”能搜到该项目，能看出命中了哪段介绍。
     validations:
       required: false
 
@@ -58,7 +58,7 @@ body:
     attributes:
       label: 实际结果
       description: 描述实际看到的现象、错误提示或异常状态。
-      placeholder: 请粘贴完整错误信息，或说明界面上具体显示了什么。
+      placeholder: 请描述界面显示或脱敏后的报错，勿粘贴原始日志。
     validations:
       required: false
 
@@ -71,7 +71,7 @@ body:
         - 操作系统：
         - 应用版本：
         - 安装方式：源码运行 / DMG / MSI / AppImage / 其他
-        - GitHub Token 权限范围：
+        - 来源页面或入口：
         - AI 服务提供商：OpenAI / OpenAI 兼容接口 / Anthropic / 未使用
     validations:
       required: false
@@ -80,7 +80,7 @@ body:
     id: logs
     attributes:
       label: 截图或日志
-      description: 可以粘贴截图、控制台日志、终端输出或相关仓库名称。请先移除 Token、API Key 等敏感信息。
+      description: 只附与问题相关的脱敏片段或合成示例。
       render: shell
     validations:
       required: false
@@ -103,6 +103,6 @@ body:
     id: extra
     attributes:
       label: 其他补充
-      description: 任何额外背景、替代方案、相关链接或你已经尝试过的修复方法。
+      description: 可补充相关任务编号、已有替代方法、希望保留的数据、离线或费用限制。
     validations:
       required: false

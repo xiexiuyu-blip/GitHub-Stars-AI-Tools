@@ -34,7 +34,7 @@ Fox Stars Lab 基于 Tauri 2 + React 19 + Rust + SQLite 构建，围绕真实研
 
 ## 二、设计特性与边界
 
-- **本地优先与凭据隔离**：收藏仓库、README 缓存、中文说明、笔记与收集箱全量保存在本机 SQLite（迁移 `001–039`）；GitHub 令牌与 AI 密钥写入系统钥匙串，不落明文配置。
+- **本地优先与凭据隔离**　收藏仓库、README 缓存、中文说明、笔记与收集箱全量保存在本机 SQLite（发布标签 `v2.1.1-fox.1` 到 039，开发主线迁移见[路线图](docs/ROADMAP.md)）。GitHub 令牌与 AI 密钥写入系统钥匙串，不落明文配置。
 - **AI 预算硬闸门**：`dailyBudgetTokens` 默认为 `0`（不自动花钱）。除用户在界面显式确认的「一次性全部整理」与「重新整理这一张」外，所有 AI 调用受滚动 24 小时额度闸门限制；无额度时资料库检索、收集、找方案基础匹配与交接单导出照常可用。
 - **安全与只读兼容**：不可信网页/README 解析采用线性有限状态逻辑与安全切分；开发版（`com.foxwork.fox-stars-lab.dev`）与正式版（`com.foxwork.fox-stars-lab`）数据目录与钥匙串完全隔离。
 
@@ -49,7 +49,9 @@ Fox Stars Lab 基于 Tauri 2 + React 19 + Rust + SQLite 构建，围绕真实研
 | [文档总目录](docs/README.md) | 区分**现行真源 / 运维规范 / 版本日志 / 历史归档**的索引总览 |
 | [产品全景说明](docs/PRODUCT.md) | 产品演进脉络、核心用户旅程、六大模块详述、预算门禁与边界定义 |
 | [代码与技术架构](docs/ARCHITECTURE.md) | Monorepo 目录职责、前后端 IPC 与数据流、SQLite 迁移、`include_str!` 约束与本地 API 契约 |
-| [后续开发路线图](docs/ROADMAP.md) | 下一阶段演进顺序（检索核心与 MCP 只读接入 → 应用内收藏问答 RAG → 体验精修与跨平台发布） |
+| [后续开发路线图](docs/ROADMAP.md) | 版本差异、优先任务、架构改造、依赖和完成条件 |
+| [需求与开发流程](docs/WORKFLOW.md) | 新需求、[首批任务](docs/plans/first-cycle.md)、开发与独立复核 |
+| [测试计划](docs/TEST_PLAN.md) | 一键校验、升级回归、专项用例、原生验收与[初始结果](docs/quality/baseline.md) |
 | [开发者上手与交接](docs/HANDOFF.md) | Day-1 环境搭建、dev 隔离启动、统一测试命令矩阵与正式版 D2 原地升级流程 |
 | [2.1.0-fox.1 发布日志](docs/releases/v2.1.0-fox.1.md) | 2.0 重建至 2.1.0-fox.1 完整变更汇总与验证口径 |
 | [视觉与文案规范](apps/desktop/DESIGN.md) | 色彩/排版/组件设计令牌与设置页文案写法规范 |
@@ -74,11 +76,14 @@ Fox Stars Lab 基于 Tauri 2 + React 19 + Rust + SQLite 构建，围绕真实研
 # 1. 启动隔离开发版（加载 dev 身份，不触碰正式库）
 COREPACK_HOME="$PWD/.corepack" pnpm dev:desktop
 
-# 2. 统一构建与回归验证入口（自动隔离网络与环境）
+# 2. 一次运行现有自动化与升级验收，先按 docs/HANDOFF.md 准备 Playwright
+tools/cards/run.sh verify all
+
+# 或按需单独运行以下步骤
 tools/cards/run.sh web-build     # 共享包 + 前端类型检查与 Vite 构建
 tools/cards/run.sh web-test      # 前端 Vitest 单元测试（含文案守卫）
 tools/cards/run.sh rust-fmt      # Rust 代码格式检查
-tools/cards/run.sh rust-test     # Rust 全量单元测试（沙盒外排除 1 条钥匙串用例）
+tools/cards/run.sh rust-test     # Rust 全量单元测试（排除 1 条钥匙串用例）
 tools/cards/run.sh script-test   # 发布门禁脚本测试
 tools/cards/run.sh ui-test       # Playwright 隔离端到端验收（见 tools/dev-ui/README.md）
 ```

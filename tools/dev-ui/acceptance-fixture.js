@@ -1,5 +1,5 @@
 /* 隔离验收数据：所有 Tauri 调用在浏览器内响应，不访问实际数据库、账号或 AI。 */
-export function installFixture() {
+export function installFixture(testName) {
   const today = new Date().toISOString();
   const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
   const items = ['封面工具', '旧版配图工具', '归档海报工具', '待整理工具'].map((title, index) => ({
@@ -91,7 +91,23 @@ export function installFixture() {
     matchReasons: [],
     matchStars: 0,
   }));
-  const scenarios = [{ id: 'design', slug: 'design', nameZh: '图文设计', count: 4, sortOrder: 1, thin: false }];
+  // UI-04 需要真实跨过一页的边界。保留原第 23 项的插入场景，两个夹具互不影响。
+  if (testName === 'UI-04') items.splice(0, items.length, ...pagedItems.slice(0, 81));
+  const scenarios = [{ id: 'design', slug: 'design', nameZh: '图文设计', count: items.length, sortOrder: 1, thin: false }];
+  function libraryCounts() {
+    if (testName !== 'UI-01' && testName !== 'UI-04') return counts;
+    const total = items.length;
+    const reading = { unseen: 0, want: 0, tried: 0, in_use: 0, dropped: 0 };
+    const maintenance = { active: 0, slow: 0, stale: 0, archived: 0 };
+    for (const item of items) {
+      reading[item.readingGroup]++;
+      const key = tier(item);
+      if (key) maintenance[key]++;
+    }
+    const done = items.filter((item) => item.hasCard).length;
+    return { total, reading, maintenance, scenarios: { design: total }, forms: { app: total }, cardState: { done, pending: total - done } };
+  }
+  let syncedAt = today;
   const auth = { hasToken: true, user: { id: 1, login: 'fixture-user', name: '验收数据', avatarUrl: null, htmlUrl: null } };
   function emit(event, payload) {
     for (const handler of state.listeners[event] || []) state.callbacks[handler]?.({ event, id: 1, payload });
@@ -194,7 +210,21 @@ export function installFixture() {
       }
       return { created, linked, source: sourceView(id) };
     },
-    get_today_view: () => ({ picks: items.slice(0, 3), weekNew: items, counts: { total: 4, unseen: 4, weekNew: 4, cardsPending: 1, cardsSuggested: 3 }, syncedAt: today }),
+    get_today_view: () => {
+      const { total, reading, cardState } = libraryCounts();
+      return { picks: items.slice(0, 3), weekNew: [...items], counts: { total, unseen: reading.unseen, weekNew: total, cardsPending: cardState.pending, cardsSuggested: cardState.done }, syncedAt };
+    },
+    set_library_reading: ({ ids, group }) => {
+      const statuses = { unseen: 'unread', want: 'want_to_try', tried: 'tried', in_use: 'in_use', dropped: 'deprecated' };
+      if (!statuses[group]) throw new Error('无效的阅读状态');
+      let changed = 0;
+      items.forEach((item, index) => {
+        if (!ids.includes(item.id)) return;
+        items[index] = { ...item, readingGroup: group, readingStatus: statuses[group] };
+        changed++;
+      });
+      return changed;
+    },
     list_library_view: ({ filters = {} }) => {
       if (state.pagedLibrary) {
         const limit = Number(filters.limit) || 80;
@@ -227,7 +257,9 @@ export function installFixture() {
       if (filters.keyword) found = found.filter((item) => `${item.fullName} ${item.oneLiner}`.includes(filters.keyword));
       if (filters.cardState === 'pending') found = found.filter((item) => !item.hasCard);
       if (filters.cardState === 'done') found = found.filter((item) => item.hasCard);
-      return { items: found, totalCount: found.length, counts };
+      if (filters.reading) found = found.filter((item) => item.readingGroup === filters.reading);
+      const { offset = 0, limit = 80 } = filters;
+      return { items: found.slice(offset, offset + limit), totalCount: found.length, counts: libraryCounts() };
     },
     list_discover: ({ scenarioId = null }) => ({ scenarios: [], selected: scenarioId, candidates: [] }),
     list_discover_feed: ({ feedId = 'trending_daily', language = null }) => {
@@ -278,8 +310,19 @@ export function installFixture() {
     },
     confirm_library_card: () => null,
     regenerate_library_card: () => Promise.reject('验收：还没配置 AI 服务'),
-    sync_github_stars: () => { state.readmeVersion += 1; emit('task-progress', { taskId: 'sync-stars', taskType: 'sync', status: 'succeeded', stage: 'sync', current: 4, total: 4, message: '隔离同步完成', createdAt: today }); return { fetched: 4, inserted: 0, updated: 4, removed: 0, syncedAt: today }; },
-    get_repository_last_synced_at: () => today,
+    sync_github_stars: () => {
+      state.readmeVersion += 1;
+      const inserted = testName === 'UI-01' && !items.some((item) => item.id === 'fixture:sync') ? 1 : 0;
+      if (inserted) {
+        syncedAt = new Date().toISOString();
+        items.unshift({ ...items[0], id: 'fixture:sync', fullName: 'fixture/new-star', htmlUrl: 'https://example.invalid/new-star', oneLiner: '同步新增的收藏', starredAt: syncedAt });
+        scenarios[0] = { ...scenarios[0], count: items.length };
+      }
+      const total = items.length;
+      emit('task-progress', { taskId: 'sync-stars', taskType: 'sync', status: 'succeeded', stage: 'sync', current: total, total, message: '隔离同步完成', createdAt: syncedAt });
+      return { accountLogin: auth.user.login, activeCount: total, createdCount: inserted, updatedCount: total - inserted, removedCount: 0, scannedCount: total };
+    },
+    get_repository_last_synced_at: () => syncedAt,
     get_repo_community: () => ({ issues: [], discussions: [], fetchedAt: null }),
   };
   window.__TAURI_INTERNALS__ = {
