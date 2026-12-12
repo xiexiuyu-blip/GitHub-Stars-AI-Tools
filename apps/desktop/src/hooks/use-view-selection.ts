@@ -33,11 +33,13 @@ export function useViewSelection(items: LibraryItem[], listRef: RefObject<HTMLEl
   const orderedKey = ids.join('\u0001');
 
   function select(id: string | null) {
-    if (selectedIdRef.current === id && !detailError) return;
+    const sameItem = selectedIdRef.current === id;
+    if (sameItem && !detailError) return;
     const request = ++sequence.current;
     selectedIdRef.current = id;
     setSelectedId(id);
-    setRetainedId(null);
+    // 同一项重试只重读详情，保留列表已核实的页外选择。
+    if (!sameItem) setRetainedId(null);
     setDetail(null);
     setDetailError(null);
     if (!id) return;
