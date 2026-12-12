@@ -22,6 +22,7 @@ pub(super) fn commit(
         .map(|id| (*id).to_owned())
         .collect::<Vec<_>>();
 
+    super::sources::preserve(&tx, account, &previous.names, snapshot)?;
     release_names(&tx, account, &previous.names, snapshot)
         .map_err(|e| format!("保留旧仓库身份失败：{e}"))?;
     write_rows(&tx, snapshot).map_err(|e| format!("写入收藏失败：{e}"))?;
@@ -96,7 +97,7 @@ fn release_names(
 }
 
 fn write_rows(tx: &Transaction<'_>, snapshot: &Snapshot<'_>) -> rusqlite::Result<()> {
-    let mut repo=tx.prepare(
+    let mut repo = tx.prepare(
         "INSERT INTO repositories (
             id,account_id,owner,name,full_name,description,language,topics_json,html_url,
             stars_count,forks_count,starred_at,pushed_at,license_spdx,license_name,archived,

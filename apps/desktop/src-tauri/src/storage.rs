@@ -2466,6 +2466,15 @@ ON CONFLICT(account_id, name) DO UPDATE SET
                 .contains(repository.repository_id.as_str())
                 .then_some(repository.repository_id.as_str())
                 .or_else(|| {
+                    // 已有稳定 ID 却未命中，不能按名字把旧备份的笔记写给接手者。
+                    if crate::repository_snapshot::github_id(
+                        &snapshot.account_id,
+                        &repository.repository_id,
+                    )
+                    .is_some()
+                    {
+                        return None;
+                    }
                     local_repository_ids_by_full_name
                         .get(repository.full_name.as_str())
                         .map(String::as_str)

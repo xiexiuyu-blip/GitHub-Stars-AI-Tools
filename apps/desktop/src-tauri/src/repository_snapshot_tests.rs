@@ -63,7 +63,9 @@ impl Lab {
                 .as_nanos()
         ));
         std::fs::create_dir(&dir).unwrap();
-        let db = Self(AppStorage::for_test(dir.join("fixture.sqlite")));
+        let db = Self(AppStorage::for_test(
+            dir.join(crate::storage::SQLITE_DATABASE_FILE_NAME),
+        ));
         let path = db.0.database_path();
         migrations::migrate_database(path).unwrap();
         for (id, login) in [("1001", "alice"), ("2002", "bob")] {
@@ -298,3 +300,4 @@ fn full_pages_only_and_replay() {
 }
 
 mod effects;
+mod history;

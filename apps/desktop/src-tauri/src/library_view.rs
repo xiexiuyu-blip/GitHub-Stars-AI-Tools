@@ -606,9 +606,16 @@ fn library_capture_sources(
          FROM capture_source_links l JOIN inbox_items i ON i.id = l.source_id
          LEFT JOIN capture_sources s ON s.source_id = i.id
          LEFT JOIN inbox_items target ON target.account_id=i.account_id AND target.normalized_url=l.target_url
+         LEFT JOIN (
+             SELECT e.src_id, e.dst_id, proof.value AS url
+             FROM kg_edges e, json_each(e.evidence_json) proof
+             WHERE e.account_id=?1 AND e.src_type='inbox_item' AND e.relation='mentions'
+               AND e.dst_type='repository' AND e.id LIKE 'sync-source:%'
+         ) history ON history.src_id=l.source_id AND history.url=l.target_url
          WHERE i.account_id = ?1 AND (
-             target.repository_id = ?5 OR
-             (target.repository_id IS NULL AND (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!'))
+             COALESCE(history.dst_id,target.repository_id) = ?5 OR
+             (history.dst_id IS NULL AND target.repository_id IS NULL AND
+              (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!'))
          )
          ORDER BY i.created_at DESC, i.id ASC LIMIT 20"
     ).map_err(|error| format!("收集来源读取失败：{error}"))?;

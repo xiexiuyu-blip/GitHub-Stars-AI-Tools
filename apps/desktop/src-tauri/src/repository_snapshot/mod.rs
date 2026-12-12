@@ -1,4 +1,5 @@
 //! 完整分页交给这里。只有事务成功提交，窗口和后处理才会收到结果。
+mod sources;
 mod store;
 
 use crate::{
