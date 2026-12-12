@@ -391,4 +391,34 @@ export async function runSyncChecks({ run, nav }) {
     await finish(page);
     assert.equal(await calls(page, 'get_today_view'), before + 2, '今日和顶栏共用每次查询');
   });
+
+  await run('41-sync-reselect-retry', async (page) => {
+    await nav(page, '资料库');
+    await detail(page, 1, 'paged:1');
+    await configure(page, { delayNext: 'list_library_view' });
+    await sync(page);
+    await pending(page);
+    await configure(page, { failNext: 'get_library_detail' });
+    await row(page, 'paged-80').click();
+    await button(page, '重试').waitFor();
+    await release(page);
+    await button(page, /^全部\s*251$/).waitFor();
+    const hint = page.getByText(/当前项目已移到后面的页面/);
+    await hint.waitFor();
+    const start = await page.evaluate(() => window.__FSL_ACCEPTANCE__.calls.length);
+    await button(page, '重试').click();
+    await settle(page);
+    const reads = await page.evaluate((start) => window.__FSL_ACCEPTANCE__.calls.slice(start)
+      .filter((c) => c.command === 'get_library_detail').map((c) => c.args.id), start);
+    assert.deepEqual(reads, ['paged:80'], '重试只能读原选中项，不应跳到新增项目');
+    await detail(page, 2, 'paged:80');
+    await heading(page, 'paged-80');
+    await hint.waitFor();
+    await button(page, '加载更多').click();
+    await row(page, 'paged-80').waitFor();
+    await hint.waitFor({ state: 'detached' });
+    await heading(page, 'paged-80');
+    assert.equal(await row(page, 'paged-80').count(), 1);
+    return { reads };
+  });
 }
