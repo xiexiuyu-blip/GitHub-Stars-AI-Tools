@@ -284,5 +284,7 @@ fn switched_account_cannot_claim_prior_cards() {
     assert_eq!(job.target_id, NEW);
     assert_eq!(job.reserved, crate::jobs::CLAIM_RESERVE_TOKENS);
 }
+mod derived;
+mod fairness;
 mod recovery;
 mod spending;
