@@ -1,4 +1,4 @@
-import type { LibraryUiState } from '@/lib/library-filters';
+import { withInitial, type LibraryPreset, type LibraryUiState } from '@/lib/library-filters';
 
 /**
  * 资料库会话内状态快照：切去发现/找方案/设置再回来时，保持当前筛选、搜索词、选中项和滚动位置。
@@ -6,6 +6,12 @@ import type { LibraryUiState } from '@/lib/library-filters';
  */
 export type LibrarySessionSnapshot = {
   accountId?: number;
+  revision?: number;
+  range: number;
+  origin?: LibrarySessionSnapshot;
+  targetId?: string;
+  anchor?: { id: string; offset: number } | null;
+  detailOpen: boolean;
   ui: LibraryUiState;
   keywordDraft: string;
   selectedId: string | null;
@@ -20,6 +26,34 @@ export function saveLibrarySession(snapshot: LibrarySessionSnapshot | null): voi
 }
 
 /** 若带着初始筛选条件从别的页面跳进来，忽略历史会话；常规切回才恢复。 */
-export function loadLibrarySession(hasInitialOverride: boolean, accountId?: number): LibrarySessionSnapshot | null {
-  return hasInitialOverride || currentSession?.accountId !== accountId ? null : currentSession;
+export function loadLibrarySession(hasInitialOverride: boolean, accountId?: number, revision?: number): LibrarySessionSnapshot | null {
+  return hasInitialOverride || currentSession?.accountId !== accountId || currentSession?.revision !== revision ? null : currentSession;
+}
+
+export type LibraryEntry = {
+  view: LibrarySessionSnapshot;
+  targetId?: string;
+  origin?: LibrarySessionSnapshot;
+};
+
+export function initialView(accountId?: number, revision?: number, preset?: LibraryPreset): LibrarySessionSnapshot {
+  return {
+    accountId, revision, ui: withInitial('', null, preset), keywordDraft: '',
+    selectedId: null, scrollTop: 0, range: 0, detailOpen: false, cardStateTouched: false,
+  };
+}
+
+/** 明确选中时临时解除原筛选。普通回车仍是在当前范围搜词。 */
+export function searchEntry(
+  current: LibrarySessionSnapshot, keyword: string, targetId?: string, origin?: LibrarySessionSnapshot,
+): LibraryEntry {
+  const view = initialView(current.accountId, current.revision);
+  view.keywordDraft = keyword;
+  if (targetId) {
+    view.ui.keyword = keyword;
+    return { view, targetId, origin: origin ?? current };
+  }
+  view.ui = { ...current.ui, keyword };
+  view.cardStateTouched = current.cardStateTouched;
+  return { view };
 }

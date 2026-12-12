@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { withInitial } from './library-filters';
-import { loadLibrarySession, saveLibrarySession, type LibrarySessionSnapshot } from './library-session';
+import { loadLibrarySession, saveLibrarySession, searchEntry, type LibrarySessionSnapshot } from './library-session';
 
 function snapshot(overrides: Partial<LibrarySessionSnapshot> = {}): LibrarySessionSnapshot {
   const ui = withInitial('', null, null);
@@ -9,6 +9,8 @@ function snapshot(overrides: Partial<LibrarySessionSnapshot> = {}): LibrarySessi
     keywordDraft: 'agent',
     selectedId: 'repo-42',
     scrollTop: 360,
+    range: 160,
+    detailOpen: true,
     cardStateTouched: true,
     ...overrides,
   };
@@ -38,5 +40,26 @@ describe('library-session', () => {
     saveLibrarySession(snapshot());
     expect(loadLibrarySession(true)).toBeNull();
     expect(loadLibrarySession(false)?.selectedId).toBe('repo-42');
+  });
+});
+
+describe('资料库跳转', () => {
+  it('按 ID 打开时允许同名再次跳转，只保留最初的筛选、排序和浏览位置', () => {
+    const saved = snapshot();
+    saved.ui.sort = 'stars';
+    const first = searchEntry(saved, 'fox/app', 'a');
+    const next = searchEntry(first.view, 'fox/app', 'b', first.origin);
+    expect(first.targetId).toBe('a');
+    expect(next.targetId).toBe('b');
+    expect(next.view.ui.reading).toBeNull();
+    expect(next.origin).toEqual(snapshot({ ui: { ...saved.ui, sort: 'stars' } }));
+    expect(searchEntry(saved, '关键词')).toMatchObject({
+      view: { ui: { reading: 'want', sort: 'stars', keyword: '关键词' }, selectedId: null, scrollTop: 0 },
+    });
+  });
+  it('同一个账号重新连接也不继承旧快照', () => {
+    saveLibrarySession(snapshot({ accountId: 2, revision: 1 }));
+    expect(loadLibrarySession(false, 2, 2)).toBeNull();
+    saveLibrarySession(null);
   });
 });

@@ -5,7 +5,7 @@ import { CommandPalette } from '@/components/command-palette';
 import { SubTabs } from '@/components/sub-tabs';
 import { Icon } from '@/components/ui/icon';
 import { subTabsFor } from '@/lib/nav';
-import type { LibraryPreset } from '@/lib/library-filters';
+import { useLibraryNavigation } from '@/hooks/use-library-navigation';
 import { WelcomeFlow } from '@/components/welcome-flow';
 import { WorkspaceProvider, useWorkspace } from '@/providers/workspace-provider';
 import { SettingsProvider, useAppSettings } from '@/providers/settings-provider';
@@ -33,11 +33,8 @@ function AppContent() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
-  const [libraryKeyword, setLibraryKeyword] = useState('');
-  const [libraryPreset, setLibraryPreset] = useState<LibraryPreset | null>(null);
-  // 离开资料库就忘掉带进来的条件：下次从导航点进去是干净的
+  const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'));
   useEffect(() => {
-    if (currentPage !== 'library') setLibraryPreset(null);
     if (currentPage !== 'settings') setSettingsTab('github');
   }, [currentPage]);
   const [showWelcome, setShowWelcome] = useState(false);
@@ -240,10 +237,7 @@ function AppContent() {
         key={revision}
         drafts={drafts}
         starsRevision={workspace.starsRevision}
-        onOpenLibrary={(preset) => {
-          setLibraryPreset(preset ?? null);
-          setCurrentPage('library');
-        }}
+        onOpenLibrary={library.openPreset}
         onOpenCapture={() => setCurrentPage('capture')}
         onOpenSolve={() => setCurrentPage('solve')}
         onOpenToolbox={handleOpenOrganize}
@@ -261,16 +255,11 @@ function AppContent() {
       case 'library':
         return (
           <V2LibraryPage
-            key={revision}
+            key={library.key}
             drafts={drafts}
-            accountId={workspace.authState.user?.id}
             starsRevision={workspace.starsRevision}
-            initialKeyword={libraryKeyword}
-            initialPreset={libraryPreset}
-            onInitialConsumed={() => {
-              setLibraryKeyword('');
-              setLibraryPreset(null);
-            }}
+            entry={library.entry}
+            onReturn={library.returnToList}
             onOpenSolve={(query) => {
               setSolveQuestion(query);
               setCurrentPage('solve');
@@ -368,10 +357,7 @@ function AppContent() {
           setSolveQuestion(query || solveQuestion);
           setCurrentPage('solve');
         }}
-        onOpenLibrary={(query) => {
-          setLibraryKeyword(query);
-          setCurrentPage('library');
-        }}
+        onOpenLibrary={library.search}
         onSync={() => void workspace.handleSyncStars()}
       />
     </>

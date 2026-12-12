@@ -9,7 +9,7 @@ export function nextSelection(previous: string[], current: string | null, ids: s
   return ids[Math.max(0, Math.min(index, ids.length - 1))] ?? null;
 }
 
-function firstVisible(list: HTMLElement | null) {
+export function firstVisible(list: HTMLElement | null) {
   if (!list || list.scrollTop <= 0) return null;
   const top = list.getBoundingClientRect().top;
   for (const row of list.querySelectorAll<HTMLElement>('[data-repo-id]')) {
@@ -19,11 +19,15 @@ function firstVisible(list: HTMLElement | null) {
   return null;
 }
 
+export function restoreAnchor(list: HTMLElement, saved: NonNullable<ReturnType<typeof firstVisible>>) {
+  const row = list.querySelector<HTMLElement>(`[data-repo-id="${CSS.escape(saved.id)}"]`);
+  if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - saved.offset;
+}
+
 /** 今日和资料库共用。切换项目直接读详情，同步时等列表和新详情都读好再替换。 */
-export function useViewSelection(items: LibraryItem[], listRef: RefObject<HTMLElement | null>, restoredId?: string | null) {
+export function useViewSelection(items: LibraryItem[], listRef: RefObject<HTMLElement | null>, autoSelect = true) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
-  const initialId = useRef(restoredId);
   const [retainedId, setRetainedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -57,18 +61,16 @@ export function useViewSelection(items: LibraryItem[], listRef: RefObject<HTMLEl
       return;
     }
     if (current && current === retainedId) return;
-    const next = initialId.current && ids.includes(initialId.current) ? initialId.current : ids[0] ?? null;
-    if (next) initialId.current = null;
+    const next = autoSelect ? ids[0] ?? null : null;
     if (next !== current) select(next);
-  }, [orderedKey, retainedId]);
+  }, [orderedKey, retainedId, autoSelect]);
 
   useLayoutEffect(() => {
     const saved = anchor.current;
     anchor.current = null;
     const list = listRef.current;
     if (!saved || !list) return;
-    const row = list.querySelector<HTMLElement>(`[data-repo-id="${CSS.escape(saved.id)}"]`);
-    if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - saved.offset;
+    restoreAnchor(list, saved);
   });
 
   // 要在发起列表请求之前记录选择，列表和详情等待期间都可能有人改选。

@@ -101,12 +101,13 @@ export function installFixture(testName) {
   }));
   // UI-04 需要真实跨过一页的边界。保留原第 23 项的插入场景，两个夹具互不影响。
   if (testName === 'UI-04') items.splice(0, items.length, ...pagedItems.slice(0, 81));
-  if (testName === '30-sync-scroll' || testName.includes('-sync-reselect-')) items.splice(0, items.length, ...pagedItems);
+  const libraryPages = testName.includes('-lib-pages-');
+  if (libraryPages || testName === '30-sync-scroll' || testName.includes('-sync-reselect-')) items.splice(0, items.length, ...pagedItems);
   const seo = testName === '43-sync-thin';
   if (seo) items.splice(0, items.length, ...pagedItems.slice(0, 14).map((item) => ({ ...item, scenarioIds: ['scn-seo'] })));
   const scenarios = [{ id: 'design', slug: 'design', nameZh: '图文设计', count: items.length, sortOrder: 1, thin: false }];
   function libraryCounts() {
-    if (!syncTest && testName !== 'UI-04') return counts;
+    if (!syncTest && !libraryPages && testName !== 'UI-04') return counts;
     const total = items.length;
     const reading = { unseen: 0, want: 0, tried: 0, in_use: 0, dropped: 0 };
     const maintenance = { active: 0, slow: 0, stale: 0, archived: 0 };

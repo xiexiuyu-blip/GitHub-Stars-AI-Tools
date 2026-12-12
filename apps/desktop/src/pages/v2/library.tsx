@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryCounts, LibraryDetail, LibraryItem, LibraryPage as LibraryPageResult, ReadingGroup, ScenarioSummary } from '@/lib/contracts';
 import { DROP_HINT_LIBRARY, readingGroupLabel } from '@/lib/item-format';
 import {
@@ -26,17 +26,15 @@ import {
   toggleReading,
   toggleScenario,
   visibleScenarios,
-  withInitial,
-  type LibraryPreset,
   type LibraryUiState,
 } from '@/lib/library-filters';
 import { automationHint } from '@/lib/automation-view';
-import { loadLibrarySession, saveLibrarySession } from '@/lib/library-session';
+import { saveLibrarySession, type LibraryEntry } from '@/lib/library-session';
 import type { SolveDraftStore } from '@/lib/solve-draft';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
 import type { StarsRevision } from '@/hooks/use-stars-workspace';
 import { useItemCopy } from '@/hooks/use-item-copy';
-import { useViewSelection } from '@/hooks/use-view-selection';
+import { firstVisible, restoreAnchor, useViewSelection } from '@/hooks/use-view-selection';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
 import { Button, Card, EmptyState, Kbd, PageHeader, Segmented, useToast } from '@/components/kit';
@@ -50,14 +48,9 @@ const KEYWORD_DEBOUNCE_MS = 200;
 
 type LibraryPageProps = {
   drafts: SolveDraftStore;
-  accountId?: number;
+  entry: LibraryEntry;
+  onReturn?: () => void;
   starsRevision: StarsRevision | null;
-  initialKeyword?: string;
-  /** 预留：从别处带着场景进来。现在没有调用方。 */
-  initialScenario?: string | null;
-  /** 从别处带着整理状态 / 我的状态进来 */
-  initialPreset?: LibraryPreset | null;
-  onInitialConsumed?: () => void;
   onOpenSolve?: (query: string) => void;
   /** 去工具箱（开启 / 调整 AI 自动整理） */
   onOpenToolbox?: () => void;
@@ -72,16 +65,12 @@ export function LibraryPage(props: LibraryPageProps) {
   const { status: automation } = useAiAutomation();
   const regenerateCard = useRegenerate(props.onOpenToolbox);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
-  const hasInitialOverride = Boolean(props.initialKeyword?.trim() || props.initialScenario?.trim() || props.initialPreset);
-  const restoredSession = useMemo(() => loadLibrarySession(hasInitialOverride, props.accountId), []);
-  const initialUi = useMemo(
-    () => restoredSession?.ui ?? withInitial(props.initialKeyword, props.initialScenario, props.initialPreset),
-    // 只在首次挂载求值
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-  const [ui, setUi] = useState(() => initialUi);
-  const [keywordDraft, setKeywordDraft] = useState(() => restoredSession?.keywordDraft ?? initialUi.keyword);
+  const [{ view, targetId, origin }] = useState(props.entry);
+  const [ui, setUi] = useState(view.ui);
+  const [keywordDraft, setKeywordDraft] = useState(view.keywordDraft);
+  const [missingTarget, setMissingTarget] = useState(false);
+  const opening = useRef(true);
+  const exact = useRef(targetId);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [scenarioStatus, setScenarioStatus] = useState<ScenarioStatus>('loading');
   const [scenarioError, setScenarioError] = useState<string | null>(null);
@@ -98,7 +87,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const appliedRevision = useRef(props.starsRevision);
   const [syncFailed, setSyncFailed] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, ReadingGroup>>({});
-  const [cardStateTouched, setCardStateTouched] = useState(() => restoredSession?.cardStateTouched ?? false);
+  const [cardStateTouched, setCardStateTouched] = useState(view.cardStateTouched);
   const [fallbackHint, setFallbackHint] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -106,7 +95,6 @@ export function LibraryPage(props: LibraryPageProps) {
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRootRef = useRef<HTMLDivElement>(null);
   const uiRef = useRef(ui);
-  const keywordDraftRef = useRef(keywordDraft);
   const overridesRef = useRef(overrides);
   const serverItemsRef = useRef(serverItems);
   const serverLoadedRef = useRef(serverLoaded);
@@ -117,17 +105,14 @@ export function LibraryPage(props: LibraryPageProps) {
   const noMoreRef = useRef(noMore);
   const readingSeqRef = useRef<Record<string, number>>({});
   const readingChainRef = useRef<Record<string, Promise<void>>>({});
-  const scrollTopRef = useRef(restoredSession?.scrollTop ?? 0);
-  const pendingScrollRestoreRef = useRef<number | null>(
-    restoredSession && restoredSession.scrollTop > 0 ? restoredSession.scrollTop : null,
-  );
+  const pendingScroll = useRef(view.scrollTop);
+  const expanded = useRef(view.range);
   const loadingMoreRef = useRef(false);
   const listGeneration = useRef(0);
   const syncPending = useRef(false);
   const fallbackChecked = useRef(false);
   const changeReadingRef = useRef<(id: string, group: ReadingGroup) => void>(() => {});
   uiRef.current = ui;
-  keywordDraftRef.current = keywordDraft;
   overridesRef.current = overrides;
   serverItemsRef.current = serverItems;
   serverLoadedRef.current = serverLoaded;
@@ -141,72 +126,39 @@ export function LibraryPage(props: LibraryPageProps) {
   const queryKey = uiKey(ui);
   const items = useMemo(() => projectItems(serverItems, overrides, ui.reading), [serverItems, overrides, ui.reading]);
   const { selectedId, selectedIdRef, select, detail, setDetail, detailError, snapshotSelection, refreshSelection, offPage, setRetainedId } =
-    useViewSelection(items, listScrollRef, restoredSession?.selectedId);
+    useViewSelection(items, listScrollRef, !missingTarget);
   detailRef.current = detail;
   const previousQueryKey = useRef(queryKey);
-  const scrollQueryKeyRef = useRef(queryKey);
-  // 换了筛选或搜索词：列表回到顶部，别停在上一个结果的中间（首挂恢复时不归零）
-  useEffect(() => {
-    if (scrollQueryKeyRef.current === queryKey) return;
-    scrollQueryKeyRef.current = queryKey;
-    scrollTopRef.current = 0;
-    pendingScrollRestoreRef.current = null;
-    if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
-  }, [queryKey]);
-
-  const acknowledgeInitial = useEffectEvent(() => props.onInitialConsumed?.());
-  useEffect(() => {
-    if (hasInitialOverride) acknowledgeInitial();
-    // 仅在首次消费传入的初始筛选参数后通知父级清空
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    saveLibrarySession({
-      accountId: props.accountId,
-      ui,
-      keywordDraft,
-      selectedId,
-      scrollTop: scrollTopRef.current,
-      cardStateTouched,
-    });
-  }, [ui, keywordDraft, selectedId, cardStateTouched]);
-
-  useEffect(() => () => {
-    saveLibrarySession({
-      accountId: props.accountId,
-      ui: uiRef.current,
-      keywordDraft: keywordDraftRef.current,
-      selectedId: selectedIdRef.current,
-      scrollTop: scrollTopRef.current,
-      cardStateTouched: touchedRef.current,
-    });
-  }, []);
-
-  useEffect(() => {
-    if (listPhase !== 'idle' || pendingScrollRestoreRef.current == null) return;
-    const target = pendingScrollRestoreRef.current;
-    pendingScrollRestoreRef.current = null;
-    if (listScrollRef.current && target > 0) {
-      listScrollRef.current.scrollTop = target;
+  // 先恢复整段列表，再写回浏览位置。首读中途离页时保留上次可用快照。
+  useLayoutEffect(() => {
+    if (opening.current || previousQueryKey.current !== queryKey) return;
+    const list = listScrollRef.current;
+    if (!list) return;
+    if (pendingScroll.current && !detailOpen) {
+      list.scrollTop = pendingScroll.current;
+      if (view.anchor) restoreAnchor(list, view.anchor);
+      pendingScroll.current = 0;
     }
-  }, [listPhase, serverItems.length]);
-  const initialStamp = `${props.initialKeyword ?? ''}\u0001${props.initialScenario ?? ''}`;
-  const seenInitial = useRef(initialStamp);
-
-  useEffect(() => {
-    if (seenInitial.current === initialStamp) return;
-    seenInitial.current = initialStamp;
-    const keyword = props.initialKeyword?.trim() ?? '';
-    const scenario = props.initialScenario?.trim() || null;
-    if (keyword) setKeywordDraft(keyword);
-    if (!keyword && !scenario) return;
-    setUi((current) => ({
-      ...current,
-      keyword: keyword || current.keyword,
-      scenario: scenario ?? current.scenario,
-    }));
-  }, [initialStamp, props.initialKeyword, props.initialScenario]);
+    if (selectedId && selectedId !== exact.current) exact.current = undefined;
+    const snapshot = {
+      ...view, ui, keywordDraft, selectedId, cardStateTouched, detailOpen, origin, targetId: exact.current,
+      range: expanded.current, anchor: pendingScroll.current ? view.anchor : null,
+    };
+    function save() {
+      saveLibrarySession({
+        ...snapshot,
+        scrollTop: pendingScroll.current || list?.scrollTop || 0,
+      });
+    }
+    save();
+    list.addEventListener('scroll', save);
+    return () => {
+      list.removeEventListener('scroll', save);
+      if (list.clientHeight && list.scrollTop) {
+        saveLibrarySession({ ...snapshot, scrollTop: list.scrollTop, anchor: firstVisible(list) });
+      }
+    };
+  }, [ui, keywordDraft, selectedId, cardStateTouched, detailOpen, listPhase, serverLoaded, view, origin, queryKey]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -244,6 +196,12 @@ export function LibraryPage(props: LibraryPageProps) {
     const filterChanged = previousQueryKey.current !== queryKey;
     previousQueryKey.current = queryKey;
     if (filterChanged) {
+      exact.current = undefined;
+      opening.current = false;
+      expanded.current = 0;
+      pendingScroll.current = 0;
+      setMissingTarget(false);
+      if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
       setRetainedId(null);
       setServerItems([]);
       serverLoadedRef.current = 0;
@@ -261,10 +219,11 @@ export function LibraryPage(props: LibraryPageProps) {
     const isCurrent = () => !cancelled && generation === listGeneration.current;
 
     void (async () => {
-      const loaded = refreshing && !filterChanged ? serverLoadedRef.current : 0;
+      const initial = opening.current;
+      const loaded = initial || refreshing ? expanded.current : 0;
       const start = snapshotSelection();
       const [read, summaries] = await Promise.all([
-        readRange(state, loaded, loaded ? start.id : null, isCurrent, !offPage),
+        readRange(state, loaded, initial ? targetId ?? view.selectedId : start.id, isCurrent, !initial && !offPage),
         // “偏少”由后端按全场景判断，不能拿当前筛选的局部计数推算。
         refreshing ? listScenarios() : null,
       ]);
@@ -279,6 +238,7 @@ export function LibraryPage(props: LibraryPageProps) {
       }
       const publish = () => {
         const length = read.items.length;
+        expanded.current = Math.max(loaded, length);
         setServerItems(read.items);
         serverLoadedRef.current = length;
         setServerLoaded(length);
@@ -301,7 +261,33 @@ export function LibraryPage(props: LibraryPageProps) {
           toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清除筛选可查看全部收藏。' });
         }
       };
-      if (refreshing) {
+      if (initial) {
+        const id = targetId ?? view.selectedId;
+        const visible = id && read.items.some((item) => item.id === id);
+        if (targetId && state.keyword && !visible && read.retainedId !== id) {
+          // 候选出现后项目可能改名。去掉旧名称再按同一 ID 核对一次，仍属于本次定位。
+          const neutral = { ...state, keyword: '' };
+          previousQueryKey.current = uiKey(neutral);
+          setKeywordDraft('');
+          setUi(neutral);
+          return;
+        }
+        opening.current = false;
+        if (id && (visible || read.retainedId === id)) {
+          select(id);
+          if (!visible) setRetainedId(id);
+          setDetailOpen(narrow && (Boolean(targetId) || view.detailOpen));
+        } else if (targetId) {
+          setMissingTarget(true);
+        }
+        publish();
+      } else if (exact.current && (!selectedIdRef.current || selectedIdRef.current === exact.current)
+        && !read.items.some((item) => item.id === exact.current) && read.retainedId !== exact.current) {
+        select(null);
+        setMissingTarget(true);
+        setDetailOpen(false);
+        publish();
+      } else if (refreshing) {
         const remaining = read.totalCount > read.items.length ? toFilters(state, 0, 1) : undefined;
         await refreshSelection(projectItems(read.items, overridesRef.current, state.reading), isCurrent, publish, start, read.retainedId, remaining);
       } else {
@@ -527,6 +513,7 @@ export function LibraryPage(props: LibraryPageProps) {
       if (generation !== listGeneration.current) return;
       const read = readLibraryPage(page);
       const nextLoaded = serverLoadedRef.current + read.items.length;
+      expanded.current = nextLoaded;
       serverLoadedRef.current = nextLoaded;
       setServerLoaded(nextLoaded);
       const seen = new Set(serverItemsRef.current.map((item) => item.id));
@@ -567,6 +554,15 @@ export function LibraryPage(props: LibraryPageProps) {
     setCardStateTouched(true);
     setFallbackHint(false);
     setUi((current) => (current.cardState === value ? current : { ...current, cardState: value }));
+  }
+
+  function editKeyword(value: string) {
+    // 首次定位还在读取时，手动改词应立即取代它，不能让旧结果清空新的输入。
+    if (opening.current && targetId && value !== ui.keyword) {
+      listGeneration.current++;
+      setUi({ ...ui, keyword: value });
+    }
+    setKeywordDraft(value);
   }
 
   function clearAll() {
@@ -632,9 +628,10 @@ export function LibraryPage(props: LibraryPageProps) {
           <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant" />
           <input
             ref={searchRef}
+            id="library-search"
             type="text"
             value={keywordDraft}
-            onChange={(event) => setKeywordDraft(event.target.value)}
+            onChange={(event) => editKeyword(event.target.value)}
             placeholder="搜工具、说明、关键词"
             aria-label="搜索资料库"
             autoComplete="off"
@@ -647,7 +644,7 @@ export function LibraryPage(props: LibraryPageProps) {
               aria-label="清除搜索词"
               title="清除"
               onClick={() => {
-                setKeywordDraft('');
+                editKeyword('');
                 searchRef.current?.focus();
               }}
             >
@@ -676,10 +673,12 @@ export function LibraryPage(props: LibraryPageProps) {
             ) : null}
           </div>
         ) : null}
+        {props.onReturn && <Button variant="default" onClick={props.onReturn}>返回原列表</Button>}
         <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
         {filtersActive ? <Button variant="text" onClick={clearAll}>清除筛选</Button> : null}
         <span className="ml-auto text-xs font-medium text-on-surface-variant">{isRelevanceSort(ui) ? '按相关度排序 · ' : null}{resultCount == null ? '…' : resultCount} 个</span>
       </div>
+      {missingTarget && !selectedId && <p role="status" className="text-sm text-on-surface-variant">这个项目已不在资料库中，请重新搜索。</p>}
       {syncFailed && (
         <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
           收藏已同步，列表刷新失败。请重试。
@@ -701,7 +700,6 @@ export function LibraryPage(props: LibraryPageProps) {
           ) : null}
           <div
             ref={listScrollRef}
-            onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop; }}
             className="min-h-0 flex-1 overflow-auto"
           >
             {renderListBody()}

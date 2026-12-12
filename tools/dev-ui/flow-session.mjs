@@ -11,13 +11,13 @@ const claim = (page) => button(page, '加入当前方案').click();
 const selected = (page) => page.getByRole('button', { name: /^从交接单移除 / });
 const programs = (page) => format(page, /程序用/);
 
-async function disconnect(page) {
+export async function disconnect(page) {
   await button(page, '打开设置').click();
   await button(page, '断开连接').click();
   await page.locator('input[type=password]').waitFor();
 }
 
-async function connect(page, same = false) {
+export async function connect(page, same = false) {
   await configure(page, { reconnectSame: same });
   await page.locator('input[type=password]').fill('fixture-only');
   await button(page, '连接 GitHub').click();

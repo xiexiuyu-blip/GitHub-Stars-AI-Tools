@@ -5,6 +5,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installFixture } from './acceptance-fixture.js';
+import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
 import { runSyncChecks } from './sync.mjs';
 import { runUpgrade, runSyncCurrentView } from './upgrade.mjs';
@@ -357,5 +358,6 @@ async function runBaseline({ run, nav, find, copyButton }) {
   });
   await runSyncCurrentView({ run, nav });
   await runSyncChecks({ run, nav });
+  await runNavigationChecks({ run, nav });
   await runFlowChecks({ run, nav, find, copyButton });
 }
