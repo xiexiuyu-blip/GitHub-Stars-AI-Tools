@@ -328,6 +328,16 @@ export function installFixture(testName) {
       }
       return output;
     },
+    get_item_progress: ({accountId, repoId}) => {
+      if (accountId !== String(auth.user?.id) || state.switched) throw new Error('账号已经切换');
+      const hasCard = !!items.find(item => item.id === repoId)?.hasCard;
+      return { accountId, repoId, version: 'v1', hasCard, readme: {state:'done'}, classify: {state:'done'},
+        queue: {state:hasCard?'done':'none'}, card: {state:hasCard?'done':'none'}, ...state.progress?.[repoId] };
+    },
+    retry_item_step: (args) => {
+      if (!state.retryItem) throw new Error('此项无需再试');
+      return state.retryItem(args);
+    },
     get_library_detail: ({ id }) => ({ ...(items.find((item) => item.id === id) ?? state.removed?.find((item) => item.id === id)), whatItIs: syncTest ? `详情版本 ${state.readmeVersion} · ${id}` : '隔离验收：用于制作封面和海报。', capabilities: ['批量制作封面'], problemsSolved: ['制作封面'], useWhen: ['准备图文素材'], notFor: ['不支持视频剪辑'], howToTry: '打开演示，导入一张图片。', integratesWith: [], alternativesHint: [], inspirationForFox: null, risks: ['请先用测试素材试用'], license: 'MIT', maturity: null, zhFriendly: true, keywords: ['封面'], topics: ['design'], forksCount: 1, readmeExcerpt: null }),
     get_repository_detail: () => ({ readme: state.readmeMissing ? null : { rawMarkdown: `# 隔离项目说明\n\nREADME验收版本${state.readmeVersion}\n\n用于制作封面。`, sourcePath: 'README.md' } }),
     get_ai_automation: () => ({ enabled: false, dailyBudgetTokens: 0, paused: false, pauseReason: null, tokens24h: 0, budgetRemaining: 0, queued: 1, running: 0, failed: 0, providerConfigured: false, model: null, unlimited: false, fullScan: null, lastFullScan: null, activeRepos: 4, needsOrganizing: 1 }),
