@@ -7,14 +7,21 @@ use crate::{
 use rusqlite::{params, Connection};
 use std::path::Path;
 
-pub(crate) const SCOPED: &str = "(ai_jobs.job_type='repo_card' AND ai_jobs.target_type='repository'
+const SCOPED: &str = "(ai_jobs.job_type='repo_card' AND ai_jobs.target_type='repository'
     AND (ai_jobs.id GLOB 'stars-card:v1:*' OR
          (instr(ai_jobs.target_id, ':') > 0 AND ai_jobs.target_id NOT GLOB 'legacy-*')))";
 
-pub(crate) const ACTIVE: &str = "EXISTS(SELECT 1 FROM repositories r
-    WHERE r.id=ai_jobs.target_id AND r.account_id=ai_jobs.account_id AND r.sync_status='active'
-    AND r.account_id=(SELECT CASE WHEN connection_status='connected' THEN id END
-      FROM github_accounts ORDER BY updated_at DESC LIMIT 1))";
+pub(crate) const CURRENT_REPOSITORY: &str = "repositories.account_id=(
+    SELECT CASE WHEN connection_status='connected' THEN id END
+    FROM github_accounts ORDER BY updated_at DESC LIMIT 1)";
+
+fn active() -> String {
+    format!(
+        "EXISTS(SELECT 1 FROM repositories
+        WHERE repositories.id=ai_jobs.target_id AND repositories.account_id=ai_jobs.account_id
+          AND repositories.sync_status='active' AND {CURRENT_REPOSITORY})"
+    )
+}
 
 // 已排队的任务只接受之后的全量确认。点击全量整理时同批新建的补缺行单独绑定本次确认。
 // 参数只能是本模块固定的 SQL 占位符，时间一律绑定。
@@ -32,7 +39,7 @@ pub(crate) fn append_claim_filter(
     spending_open: bool,
     now: &str,
 ) {
-    sql.push_str(&format!(" AND (NOT {SCOPED} OR ({ACTIVE}"));
+    sql.push_str(&format!(" AND (NOT {SCOPED} OR ({}", active()));
     if !spending_open {
         let start = gate
             .full_scan_periods
@@ -70,8 +77,9 @@ pub(crate) fn running_grant(
         "SELECT coalesce(spend_authorized_until >= ?2,0),{}
         FROM ai_jobs WHERE id=?1 AND status='running' AND job_type='repo_card'
           AND (?4 IS NULL OR (account_id=?4 AND target_id=?5 AND attempts=?6))
-          AND (NOT {SCOPED} OR {ACTIVE})",
-        member("?3")
+          AND (NOT {SCOPED} OR {active})",
+        member("?3"),
+        active = active()
     );
     let (single, eligible): (bool, bool) = conn
         .query_row(
@@ -150,8 +158,9 @@ pub(crate) fn remaining(conn: &Connection, start: &str) -> Result<i64, String> {
     let sql = format!(
         "SELECT count(*) FROM ai_jobs WHERE job_type='repo_card'
         AND status IN ('queued','running') AND id NOT GLOB 'card-retry-reserve:*'
-        AND (NOT {SCOPED} OR {ACTIVE}) AND {}",
-        member("?1")
+        AND (NOT {SCOPED} OR {active}) AND {}",
+        member("?1"),
+        active = active()
     );
     conn.query_row(&sql, [start], |r| r.get(0))
         .map_err(|e| format!("全量整理计数失败：{e}"))

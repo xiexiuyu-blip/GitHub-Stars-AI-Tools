@@ -106,3 +106,16 @@ fn an_inactive_account_cannot_enqueue_readme_changes() {
         1
     );
 }
+
+#[test]
+fn legacy_missing_scope_never_assigns_a_foreign_repo_to_the_current_account() {
+    let db = new_lab();
+    db.step(&incoming());
+    let path = db.0.database_path();
+    assert_eq!(crate::v2_ops::enqueue_missing_cards(path).unwrap(), 1);
+    assert_eq!(counts(&db).2, 1);
+    db.sql("UPDATE github_accounts SET updated_at='2031' WHERE id='2002'");
+    assert_eq!(crate::v2_ops::enqueue_missing_cards(path).unwrap(), 1);
+    let cross:i64=db.conn().query_row("SELECT count(*) FROM ai_jobs j JOIN repositories r ON r.id=j.target_id WHERE j.account_id<>r.account_id",[],|r|r.get(0)).unwrap();
+    assert_eq!(cross, 0);
+}

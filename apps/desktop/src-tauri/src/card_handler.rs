@@ -1,6 +1,8 @@
 //! 理解卡任务：把队列、流水线和场景归类接成一条线。
 //! 预算默认是 0。没有授权时只入队，处理器不会被领走，也就不会读密钥。
 
+use crate::durable_followups::authorization::{self, CURRENT_REPOSITORY};
+
 use crate::ai::AiRequestConfig;
 use crate::card_pipeline::{
     self, CardRunError, CardRunErrorKind, CardRunOutcome, LlmClient, RealLlmClient,
@@ -608,21 +610,23 @@ fn organizing_counts(conn: &Connection) -> Result<(i64, i64, i64, i64), String> 
                 COALESCE(SUM(CASE WHEN ({outdated}) AND {NOT_CONFIRMED_SQL} THEN 1 ELSE 0 END), 0)
          FROM repositories
          LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-         WHERE repositories.sync_status = 'active'"
+         WHERE repositories.sync_status = 'active' AND {CURRENT_REPOSITORY}"
     );
     let (active, missing_count, outdated_count) = conn
         .query_row(&sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .map_err(|error| format!("待整理数读取失败：{error}"))?;
-    // 与 start_full_scan 补排 Missing / Outdated 后的 count_open_cards 集合一致；UNION 按仓库去重。
+    // 与 start_full_scan 补排 Missing / Outdated 后的候选集合一致；UNION 按仓库去重。
     let awaiting_sql = format!(
         "SELECT COUNT(*) FROM (
            SELECT repositories.id FROM repositories
            LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-           WHERE repositories.sync_status = 'active'
+           WHERE repositories.sync_status = 'active' AND {CURRENT_REPOSITORY}
              AND ({missing} OR ({outdated})) AND {NOT_CONFIRMED_SQL}
            UNION
-           SELECT target_id FROM ai_jobs
+           SELECT target_id FROM ai_jobs JOIN repositories ON repositories.id=ai_jobs.target_id
            WHERE job_type = 'repo_card' AND status IN ('queued', 'running')
+             AND ai_jobs.account_id=repositories.account_id AND repositories.sync_status='active'
+             AND {CURRENT_REPOSITORY}
          )"
     );
     let awaiting = conn
@@ -646,12 +650,9 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
         (Some(scan), true) => Some(FullScanView {
             started_at: scan.started_at.clone(),
             until: scan.until.clone(),
-            tokens_used: crate::durable_followups::authorization::scan_tokens(
-                &conn,
-                &scan.started_at,
-            )?,
+            tokens_used: authorization::scan_tokens(&conn, &scan.started_at)?,
             total: scan.total,
-            remaining: crate::durable_followups::authorization::remaining(&conn, &scan.started_at)?,
+            remaining: authorization::remaining(&conn, &scan.started_at)?,
             failed: jobs::count_failed_cards_since(&conn, &scan.started_at)?,
         }),
         _ => None,
@@ -717,7 +718,7 @@ pub fn start_full_scan(
         insert_scoped(&tx, scope, BACKFILL_PRIORITY, Some(&now))?;
     }
     tx.commit().map_err(|e| format!("全量整理入队失败：{e}"))?;
-    let total = jobs::count_open_cards(&conn)?;
+    let total = authorization::remaining(&conn, &now)?;
     if total == 0 {
         return Err("没有需要整理的仓库了。".to_owned());
     }
@@ -923,7 +924,7 @@ fn insert_scoped(
          SELECT coalesce('scan-card:v1:'||?2||':','')||lower(hex(randomblob(8))), repositories.account_id, 'repo_card', 'repository', repositories.id, ?1, 'queued'
          FROM repositories
          LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-         WHERE repositories.sync_status = 'active'
+         WHERE repositories.sync_status = 'active' AND {CURRENT_REPOSITORY}
            AND {extra}
            AND {NOT_CONFIRMED_SQL}"
     );

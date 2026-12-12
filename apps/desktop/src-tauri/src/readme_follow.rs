@@ -8,6 +8,8 @@
 //!
 //! 同步里批量抓 README 的循环（`fetch_in_batches`）也在这里：总时限、连续失败就停；抓取和落库用 `ReadmeIo` 注入，测试不联网。
 
+use crate::durable_followups::authorization::CURRENT_REPOSITORY;
+
 use crate::card_pipeline::build_readme_excerpt;
 use crate::github::ReadmeDocument;
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
@@ -426,6 +428,7 @@ fn candidate_sql() -> String {
          JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
          JOIN repo_readmes ON repo_readmes.repo_id = repositories.id
          WHERE repositories.sync_status = 'active'
+           AND {CURRENT_REPOSITORY}
            AND IFNULL(trim(repo_ai_documents.card_json), '') <> ''
            AND {}
          ORDER BY repositories.id",
@@ -442,6 +445,7 @@ fn detail_sql(columns: &str) -> String {
          JOIN repo_readmes ON repo_readmes.repo_id = repositories.id
          WHERE repositories.id = ?1
            AND repositories.sync_status = 'active'
+           AND {CURRENT_REPOSITORY}
            AND IFNULL(trim(repo_ai_documents.card_json), '') <> ''
            AND {}",
         crate::card_handler::NOT_CONFIRMED_SQL
@@ -2481,18 +2485,22 @@ mod tests {
             None,
         );
         insert_material_repo(&conn, "moved");
+        // 第二个账号只用于模拟写前换主。明确保留原账号为当前账号，避免毫秒时间差改变测试前提。
         conn.execute(
-            "INSERT INTO github_accounts(id, login, token_ref) VALUES ('acct2', 'bar', 'test')",
+            "INSERT INTO github_accounts(id, login, token_ref, updated_at)
+             VALUES ('acct2', 'bar', 'test', '2000-01-01T00:00:00.000Z')",
             [],
         )
         .expect("第二个账号应能写入");
         drop(conn);
         let path = db.path.clone();
+        let mut observed = Vec::new();
         let report = enqueue_changed_at(&db.path, NOW, &mut |stage, repo| {
             if stage != FollowStage::BeforeWrite {
                 return;
             }
             let conn = Connection::open(&path).expect("应能再开一个连接");
+            observed.push(repo.to_owned());
             match repo {
                 "basis" => conn.execute(
                     "UPDATE repo_ai_documents SET readme_basis = '别人刚补上的基准' WHERE repo_id = 'basis'",
@@ -2506,6 +2514,7 @@ mod tests {
             .expect("应能改");
         })
         .expect("评估应成功");
+        assert_eq!(observed, ["basis", "moved"]);
         assert_eq!((report.checked, report.queued), (0, 0));
         let conn = db.open();
         assert_eq!(

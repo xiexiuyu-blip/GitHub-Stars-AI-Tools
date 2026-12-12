@@ -1453,7 +1453,8 @@ INSERT OR IGNORE INTO ai_jobs(id, account_id, job_type, target_type, target_id, 
 SELECT 'card-' || repositories.id, ?1, 'repo_card', 'repository', repositories.id, 'queued'
 FROM repositories
 LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-WHERE repositories.sync_status = 'active'
+WHERE repositories.sync_status = 'active' AND repositories.account_id=?1
+  AND EXISTS (SELECT 1 FROM github_accounts WHERE id=?1 AND connection_status='connected')
   AND (repo_ai_documents.repo_id IS NULL OR IFNULL(repo_ai_documents.card_json, '') = '')
   AND IFNULL(repo_ai_documents.card_json, '') NOT LIKE '%"review_status":"confirmed"%'
 "#,

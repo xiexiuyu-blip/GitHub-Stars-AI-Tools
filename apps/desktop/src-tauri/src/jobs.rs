@@ -1279,7 +1279,11 @@ fn daily_tokens_excluding(
     periods: &[FullScanPeriod],
     now: &str,
 ) -> Result<i64, String> {
-    let mut bound = vec![shift_db_time(now, -DAY_SECS)?];
+    let cutoff = shift_db_time(now, -DAY_SECS)?;
+    if periods.is_empty() {
+        return tokens_used_since(conn, &cutoff).map(|n| n.max(0));
+    }
+    let mut bound = vec![cutoff];
     let sql = authorization::usage_sql(periods.len(), false);
     for period in periods {
         bound.extend([period.started_at.clone(), period.finished_at.clone()]);
@@ -1322,6 +1326,7 @@ pub(crate) fn count_succeeded_cards_since(conn: &Connection, since: &str) -> Res
 }
 
 /// 还没整理完的理解卡任务数（排队 + 进行中）。
+#[cfg(test)]
 pub(crate) fn count_open_cards(conn: &Connection) -> Result<i64, String> {
     conn.query_row(
         "SELECT COUNT(*) FROM ai_jobs WHERE job_type = 'repo_card' AND status IN ('queued', 'running')",
