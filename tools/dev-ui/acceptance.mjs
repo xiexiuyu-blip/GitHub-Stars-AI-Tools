@@ -5,6 +5,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installFixture } from './acceptance-fixture.js';
+import { runFlowChecks } from './flow.mjs';
 import { runSyncChecks } from './sync.mjs';
 import { runUpgrade, runSyncCurrentView } from './upgrade.mjs';
 
@@ -114,7 +115,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.evaluate(() => window.__FSL_ACCEPTANCE__.resolvePacks());
     await copyButton(page).click();
     const copied = await page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard);
-    assert.equal(JSON.parse(copied).task, '制作封面');
+    assert.deepEqual(JSON.parse(copied).task, { problem: '制作封面', mode: 'use_tools' });
   });
   await run('07-pack-failure-blocks-copy', async (page) => {
     await find(page); await copyButton(page).click();
@@ -356,4 +357,5 @@ async function runBaseline({ run, nav, find, copyButton }) {
   });
   await runSyncCurrentView({ run, nav });
   await runSyncChecks({ run, nav });
+  await runFlowChecks({ run, nav, find, copyButton });
 }

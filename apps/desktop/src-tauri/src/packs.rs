@@ -1814,6 +1814,7 @@ fn join_nonempty(items: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    mod flow;
     use super::*;
     use rusqlite::{params, Connection};
     use serde_json::{json, Value};

@@ -59,7 +59,7 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual("FAIL", status(rows))
 
     def test_daily_sync_protection_keeps_the_full_upgrade_id(self):
-        daily = [{"name": f"{i:02}-journey", "passed": True} for i in range(1, 44)]
+        daily = [{"name": f"{i:02}-journey", "passed": True} for i in range(1, 50)]
 
         def check(rows):
             (self.folder / "results.json").write_text(json.dumps({"fixtureOnly": True, "results": rows}))
@@ -70,10 +70,13 @@ class VerificationTests(unittest.TestCase):
         daily.append({"name": "UI-01", "passed": False})
         with self.assertRaises(ValueError):
             check(daily[:33] + daily[-1:])
+        with self.assertRaises(ValueError):
+            check(daily)
+        daily.append({"name": "UI-02", "passed": True})
         self.assertFalse(check(daily)["UI-01"])
         self.assertIn("UI-01", verify.EXPECTED[verify.UPGRADE])
         with self.assertRaises(ValueError):
-            check(daily + [{"name": "UI-02", "passed": True}])
+            check(daily + [{"name": "UI-03", "passed": True}])
 
     def test_missing_browser_is_not_a_successful_upgrade(self):
         with patch("verify.subprocess.check_output", return_value="mock"), \

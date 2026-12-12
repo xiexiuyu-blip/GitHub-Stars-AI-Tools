@@ -324,8 +324,20 @@ export function installFixture(testName) {
     solve_v2: ({ query }) => ({ query, intents: ['封面'], extras: [], hits: items.map((item) => ({ ...item, matched: ['封面'], missing: [], why: '可处理封面素材', score: 100, fullMatch: true })), moreHits: [], preselected: [items[0].id, items[1].id], fullMatchCount: 4, gapIntents: [], suggestedScenarioId: 'design', suggestedScenarioCount: 4, pendingMatches: 0 }),
     solve_rerank_v2: () => ({ status: 'refused', items: [], noneFit: false, note: null, reason: 'AI 额度：验收未开启', usage: null }),
     scan_local_capabilities: () => [],
+    copy_item_for_codex: ({ repoId, problem }) => `工具 ${repoId} 任务：${problem}`,
     build_reference_pack_v2: ({ request, format }) => {
-      const output = { format, content: format === 'json' ? JSON.stringify({ task: request.problem, items: request.items }) : `# 当前交接单\n\n任务：${request.problem}\n\n格式：${format}\n\n工具：${request.items.map((item) => item.repoId).join(',')}`, itemCount: request.items.length, missing: [], warnings: [] };
+      const mode = request.mode === 'direct' ? 'direct' : 'use_tools';
+      const tools = request.items.map((item, n) => ({
+        ...item, rank: n + 1, fullName: items.find((i) => i.id === item.repoId)?.fullName,
+      }));
+      const body = mode === 'direct' ? '## 先这样做' : tools.map((item) => `${item.rank}. ${item.fullName}`).join('\n');
+      const summary = request.problem.match(/^[^。！？\n]*[。！？]?/u)[0];
+      const content = format === 'json'
+        ? JSON.stringify({ schema: 'fox-stars-lab.handoff/2', task: { problem: request.problem, mode }, items: tools })
+        : format === 'agents'
+          ? `# 交接单（长期放在工作文件夹里）：${summary}\n\n${body}\n\n## 工作规则`
+          : `# 当前交接单\n\n任务：${request.problem}\n\n${body}`;
+      const output = { format, content, itemCount: tools.length, missing: [], warnings: [] };
       if (state.failPacks) return Promise.reject('验收：交接单生成失败');
       if (state.delayPacks) return new Promise((resolve, reject) => state.pendingPacks.push({ resolve, reject, output }));
       return output;

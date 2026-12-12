@@ -1,5 +1,6 @@
 /** 升级验收。每项独立打开已构建的页面，所有写入只落在当前浏览器上下文的夹具里。 */
 import assert from 'node:assert/strict';
+import { runEditedQuestion } from './flow.mjs';
 
 const row = (page, name) => page.getByTitle(`fixture/${name}`, { exact: true });
 const submit = (page) => page.getByRole('button', { name: '找', exact: true }).click();
@@ -45,16 +46,7 @@ export async function runUpgrade({ run, nav, find, copyButton }) {
 
   await runSyncCurrentView({ run, nav });
 
-  await run('UI-02', async (page) => {
-    await find(page, '制作封面');
-    assert.match(await copyPack(page), /任务：制作封面/);
-    await page.getByRole('textbox', { name: '你想解决什么' }).fill('剪辑视频');
-    // 允许重新生成或暂时禁用复制。若仍能点，必须验证实际复制出的文本。
-    if (!(await copyButton(page).isVisible()) || !(await copyButton(page).isEnabled())) await submit(page);
-    const copied = await copyPack(page);
-    assert.doesNotMatch(copied, /制作封面/, '换题后仍复制了上一个任务的交接单');
-    assert.match(copied, /任务：剪辑视频/, '交接单缺少当前任务');
-  });
+  await runEditedQuestion({ run, find, copyButton });
 
   await run('UI-03', async (page) => {
     await nav(page, '资料库');
