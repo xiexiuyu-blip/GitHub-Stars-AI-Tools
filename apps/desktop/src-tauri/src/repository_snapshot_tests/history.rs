@@ -121,3 +121,88 @@ fn old_target_cannot_claim_a_later_post_about_the_new_owner() {
         );
     }
 }
+
+#[test]
+fn old_library_export_cannot_rewrite_a_new_owner() {
+    let db = Lab::new();
+    let backup = db.0.export_repository_library_snapshot("1001").unwrap();
+    db.step(&[repo(9, NAME)]);
+    let result = db.0.import_repository_library_snapshot("1001", &backup);
+    assert!(result.is_err());
+    db.check(&[(NEW, NAME)]);
+}
+
+#[test]
+fn legacy_import_without_identity_is_preserved_separately() {
+    let db = Lab::new();
+    let mut backup =
+        serde_json::to_value(db.0.export_repository_library_snapshot("1001").unwrap()).unwrap();
+    let row = &mut backup["repositories"][0];
+    row.as_object_mut().unwrap().remove("githubRepositoryId");
+    row["fullName"] = "owner/import".into();
+    row["name"] = "import".into();
+    row["htmlUrl"] = "https://github.com/owner/import".into();
+    let saved = serde_json::from_value(backup).unwrap();
+    db.0.import_repository_library_snapshot("1001", &saved)
+        .unwrap();
+    let rows = [repo(2, NAME), repo(9, "owner/import")];
+    assert_eq!(db.step(&rows), (vec![NEW.into()], 1, 1, 2));
+    assert_eq!(db.step(&rows), (vec![], 2, 0, 2));
+    db.check(&[(OLD, NAME), (NEW, "owner/import")]);
+    let old = library_view::get_library_detail(db.0.database_path(), "imported:1001:owner/import")
+        .unwrap();
+    assert_eq!(old.item.reading_status, "in_use");
+    let note: String = db
+        .conn()
+        .query_row(
+            "SELECT note_md FROM annotations WHERE repo_id='imported:1001:owner/import'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(note, "only-2");
+}
+
+#[test]
+fn version_one_roundtrip_keeps_numeric_identity_and_rejects_ambiguous_legacy_name() {
+    let db = Lab::new();
+    let saved = db.0.export_repository_library_snapshot("1001").unwrap();
+    let mut encoded = serde_json::to_value(&saved).unwrap();
+    assert_eq!(encoded["repositories"][0]["githubRepositoryId"], "2");
+    let copy = Lab::new();
+    migrations::insert_named_test_account(copy.0.database_path(), "3003", "eve");
+    let decoded = serde_json::from_value(encoded.clone()).unwrap();
+    let restored = copy
+        .0
+        .import_repository_library_snapshot("3003", &decoded)
+        .unwrap();
+    assert_eq!(restored.created_repository_count, 1);
+    let note: String = copy
+        .conn()
+        .query_row(
+            "SELECT note_md FROM annotations WHERE repo_id='3003:2'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(note, "only-2");
+    encoded["repositories"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("githubRepositoryId");
+    let legacy = serde_json::from_value(encoded).unwrap();
+    db.step(&[repo(9, NAME)]);
+    assert!(db
+        .0
+        .import_repository_library_snapshot("1001", &legacy)
+        .is_err());
+    db.check(&[(NEW, NAME)]);
+    let current = db.0.export_repository_library_snapshot("1001").unwrap();
+    assert_eq!(
+        db.0.import_repository_library_snapshot("1001", &current)
+            .unwrap()
+            .updated_repository_count,
+        1
+    );
+    db.check(&[(NEW, NAME)]);
+}

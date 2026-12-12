@@ -291,6 +291,9 @@ pub struct AnnotationSnapshotRepository {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryLibrarySnapshotRepository {
+    /// 可选十进制字符串，旧版 v1 不含该字段。导入时使用本机账号重新构造主键。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_repository_id: Option<String>,
     pub full_name: String,
     pub owner: String,
     pub name: String,
@@ -552,6 +555,7 @@ struct AnnotationSnapshotRepositoryRow {
 
 #[derive(Deserialize)]
 struct RepositoryLibrarySnapshotRepositoryRow {
+    id: String,
     full_name: String,
     owner: String,
     name: String,
@@ -2549,6 +2553,7 @@ WHERE t.account_id = {account_id}
             r#"
 .mode json
 SELECT
+  r.id,
   r.full_name,
   r.owner,
   r.name,
@@ -2596,6 +2601,10 @@ ORDER BY r.starred_at DESC, r.full_name COLLATE NOCASE ASC;
             .into_iter()
             .map(|row| {
                 Ok(RepositoryLibrarySnapshotRepository {
+                    github_repository_id: crate::repository_snapshot::github_id(
+                        account_id, &row.id,
+                    )
+                    .map(str::to_string),
                     full_name: row.full_name,
                     owner: row.owner,
                     name: row.name,
@@ -2639,6 +2648,8 @@ ORDER BY r.starred_at DESC, r.full_name COLLATE NOCASE ASC;
         }
 
         let repository_ids_by_full_name = self.list_repository_ids_by_full_name(account_id)?;
+        let reused =
+            crate::repository_snapshot::restore::reused_names(self.database_path(), account_id)?;
         let mut seen_repository_keys = HashSet::new();
         let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
         let mut created_repository_count = 0_usize;
@@ -2670,9 +2681,13 @@ ON CONFLICT(account_id, name) DO UPDATE SET
             }
 
             let existing_repository_id = repository_ids_by_full_name.get(&repository_key);
-            let repository_id = existing_repository_id
-                .cloned()
-                .unwrap_or_else(|| format!("imported:{account_id}:{repository_key}"));
+            let repository_id = crate::repository_snapshot::restore::library_id(
+                account_id,
+                &repository_key,
+                repository.github_repository_id.as_deref(),
+                existing_repository_id,
+                &reused,
+            )?;
             let topics_json = serde_json::to_string(&repository.topics)
                 .map_err(|error| format!("仓库 Topics 序列化失败：{error}"))?;
             let read_status = normalize_reading_status(&repository.read_status)?;
@@ -2719,7 +2734,8 @@ ON CONFLICT(account_id, full_name) DO UPDATE SET
   starred_at = excluded.starred_at,
   pushed_at = excluded.pushed_at,
   sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE repositories.id=excluded.id;
 
 INSERT INTO annotations (repo_id, account_id, note_md, read_status, updated_at)
 VALUES ({repository_id}, {account_id}, {note_markdown}, {read_status}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -6580,6 +6596,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
                 color: Some("#3b82f6".to_owned()),
             }],
             repositories: vec![RepositoryLibrarySnapshotRepository {
+                github_repository_id: None,
                 full_name: "owner/repo".to_owned(),
                 owner: "owner".to_owned(),
                 name: "repo".to_owned(),
@@ -6643,6 +6660,7 @@ VALUES ('1001:42', '1001', 'old note', 'unread');
             account_id: "legacy".to_owned(),
             tags: Vec::new(),
             repositories: vec![RepositoryLibrarySnapshotRepository {
+                github_repository_id: None,
                 full_name: "OWNER/REPO".to_owned(),
                 owner: "OWNER".to_owned(),
                 name: "REPO".to_owned(),
@@ -6701,6 +6719,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             account_id: "legacy".to_owned(),
             tags: Vec::new(),
             repositories: vec![RepositoryLibrarySnapshotRepository {
+                github_repository_id: None,
                 full_name: "owner/repo".to_owned(),
                 owner: "owner".to_owned(),
                 name: "repo".to_owned(),
