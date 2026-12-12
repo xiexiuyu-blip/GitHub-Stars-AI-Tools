@@ -271,11 +271,27 @@
 
 ### SYNC-02　第三段 · 在资料库查看这个项目，只重试没完成的一步
 
-**开发中 · 2026-12-12**　从 `2a85e96` 切出 `feat/sync-02-item-progress`。资料库主详情走 `useViewSelection`，其他抽屉还用 `useLibraryDetail`。`ItemDetail` 缺卡提示按全局队列推断，不能说明当前项目卡在哪里。现有 `retry_failed_ai_jobs` 面向整批，不能直接绑定到单仓按钮。
+**开发自测通过，待统筹独立验收 · 2026-12-12**　从 `2a85e96` 切出 `feat/sync-02-item-progress`。资料库主详情走 `useViewSelection`，其他抽屉还用 `useLibraryDetail`。改前 `ItemDetail` 缺卡提示按全局队列推断，不能说明当前项目卡在哪里。现有 `retry_failed_ai_jobs` 面向整批，不能直接绑定到单仓按钮。
 
 **验收**　仅在当前资料库详情读取账号与稳定 ID 对应的入库、项目说明、场景归类、排队和中文说明生成状态。正常收起，异常给出原因和可执行动作。缓存、持久步骤与真实任务交叉核对。只重试指定步骤，复核当前账号、活跃身份、步骤版本及已有卡片。旧项目没有待办时不自动补排。验证慢请求、重开、事件丢失及乱序、前后台、改选、双击、确认与取消、额度和暂停。保留筛选、焦点、滚动、旧命令和单仓入口，键盘实测宽窄窗。按 `sync-native`、专项和干净 `verify all` 交接。
 
 **约束和撤回**　新增只读与单步重试命令，复用 040、后续步骤事务、队列与额度保护。临时库和隔离替身，先留失败回归与截图。撤回先停重试，前端和命令注册、权限、生成清单配套撤回，保留第二段及待办和账本。.4 与 CAP-01 的联合并发、COST-01 另验，整卡开放。
+
+**改前与返工**　证据路径相对 `target/verification/`。`51fbe9c` 登记范围，`b612912` 的 137 在原界面能选中待整理项目，找不到「重试项目说明」。见 `sync02-item/before/results.json` 和 `sync02-item/before/pending.png`。首轮实际操作还发现连续回车会收起面板，生成后列表仍提示缺一张。`sync02-item/manual-before.log` 另复现手动补读 C 时 D 排队被整库锁拒绝。修正后，键盘焦点留在当前步骤，计数随所选项更新，慢请求不再阻止同进程其他项目恢复。
+
+| 检查项 | 第三段交付与证据 |
+|---|---|
+| 功能 | 资料库 → 当前项目 → 进度。成功读取即确认已入库，分列项目说明、场景归类、排队、中文说明。只恢复点击的那一步。后端按当前账号、稳定 ID、步骤和版本检查。确认没有 README 可继续归类，单步补读成功不连带手动执行其他步骤。已取消、已确认及没有相应任务的旧项目无生成重试。零额度重排仍不能认领，不新开费用授权。 |
+| 体验 | [137–142](../../tools/dev-ui/item-progress.mjs)覆盖筛选、键盘连按、双击、延迟、重开、切号、改选、乱序、漏事件、回前台、取消和额度。第 140 项用 250 个项目，先后选择 1、60、61，收到 250 条通知后只补读 61 一次，搜索焦点及滚动位置不变。`sync02-item/after/results.json` 留有命令参数。同轮全量 `all-7x7t1mu1/ui-test/` 中 `pending.png`、`generated.png` 为 1400 × 900，`narrow.png` 为 720 × 560。 |
+| 架构 | `ad7199c` [只读快照](../../apps/desktop/src-tauri/src/durable_followups/item/mod.rs)、[队列](../../apps/desktop/src-tauri/src/durable_followups/item/queue.rs)、[单步执行](../../apps/desktop/src-tauri/src/durable_followups/item/retry.rs)与主窗口授权。`bc2a261` 保留跨进程库锁，同进程按项目互斥。`dfe4391`、`9b48fc0` 将[订阅](../../apps/desktop/src/hooks/use-item-progress.ts)、[状态文案](../../apps/desktop/src/lib/item-progress.ts)和[面板](../../apps/desktop/src/components/library/item-progress.tsx)分开。只为可见详情查询，改选丢弃旧回执，保留原单仓与整批入口。 |
+| 测试 | `41d78c8` 扩展浏览器验收，`9b48fc0` 增补计数和键盘断言。[临时库](../../apps/desktop/src-tauri/src/repository_snapshot_tests/durable_followups/item_progress.rs)覆盖同仓互斥、异仓排队、关闭重开、切号、改名、移除、确认卡、用量和后开启的整理时段。`sync02-item/native-9b48fc0.log` 核对 143 项注册与授权，隔离窗口实际执行读取和排队，过期版本、未知步骤、错误账号被拒绝，原有新旧同步和未授权探针仍通过。 |
+| 维护 | 入口与字段见[命令索引](../SYNC_COMMANDS.md#item)，执行[测试计划](../TEST_PLAN.md)。所有专项用 `tools/cards/run.sh`。`rust-test item_progress` 7、`durable_followups` 35、`repository_snapshot` 70、`jobs::tests` 99、`card_handler::tests` 64、`readme_follow::tests` 78 通过，组间有重叠。`web-build` 后 `ui-test --item-progress` 6/6。原生另跑 `sync-native`。 |
+
+**干净全量**　`9b48fc0` 的 `verify all` 见 `all-7x7t1mu1/summary.json`，十步通过。Rust 1,597 通过、5 忽略、1 条系统钥匙串过滤，编译警告 19 条，与上轮相同。Vitest 978、Python 24、更新清单 3、MCP 2 通过。浏览器 147 项含同轮提取的 UI-01 至 UI-05。逐名对照 `all-ciqhs3hj` 保留旧 Rust 1,590 项和浏览器 141 项，新增 7 与 6 项。交接提交只更新文档。
+
+**限制**　使用临时库、合成账号和替身。浏览器验证生产构建的交互，原生隔离窗口只测指定命令和权限，未联调真实 GitHub、钥匙串、付费模型、安装包、远端 CI 或 PR #7。事件持续丢失且没有前台切换时，进入详情的两次补读结束后可用「刷新进度」。同屏保留当前选择，筛选结果集合下次正常查询时重算。其他抽屉仍沿用原提示。.4 与 CAP-01 单仓 Star 联合并发、COST-01 整体授权仍开放。第三段待统筹独立验收，整卡不关闭。
+
+**撤回第三段**　先停止发起重试，等待在途响应与账本结算。逆序撤回本交接、`9b48fc0`、`bc2a261`、`41d78c8`、`dfe4391`、`ad7199c`、`b612912`、`51fbe9c`，前端与命令、ACL 和清单成套切回 `2a85e96`。无新增迁移，保留已提交步骤、任务及用量，不倒库或重新排队。复查原权限、同步、启动续做和额度保护。
 
 ## 第一批交付演示
 

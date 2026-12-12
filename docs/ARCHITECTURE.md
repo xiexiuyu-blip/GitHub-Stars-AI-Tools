@@ -67,7 +67,7 @@ flowchart LR
 | 顶栏已更新，今日或资料库仍显示旧数 | 比对 `refreshRepositoryWorkspace` 与页面的 `reloadKey`、`queryKey`、`listReloadKey` | 旧列表刷新不会直接触发当前页面重读。切页后恢复只能说明两次读取结果有别 |
 | 新收藏抓取过程中直接退出，重开后缺卡 | 查 `durable_followups::store::progress` 和对应 `ai_jobs` | 有待办时，启动或同步按未完成步骤续做。没有待办的旧仓不会因为缺卡自动补排。暂停、账号和额度也可能阻止认领 |
 | 点击失败重试没有效果 | 对照 `jobs::recover_running_jobs`、`v2_ops::retry_failed_jobs` 与 `card_handler::organizing_counts` | 前两者只处理已有的运行中或失败任务。缺卡计数包含从未入队的仓库。确认全量整理能补缺，但另有计费授权，不能当作自动恢复 |
-| 详情说“已经在整理队列里”，一直没有进度 | `components/library/item-detail.tsx::PendingNote` → `lib/automation-view.ts::itemPendingNote` | 读取的是全局队列数量，其他仓库在排队也会触发这句。现有 `lastReadmeCheck` 同样只有汇总信息 |
+| 详情中的整理状态 | 资料库 `useItemProgress` → `get_item_progress`。其他抽屉的 `PendingNote` 仍用 `itemPendingNote` | 资料库以当前项目持久记录和队列为准。全局队列和 `lastReadmeCheck` 只有汇总信息 |
 
 因此先保护现有调用与状态，再修当前页面更新、持久化续做和费用边界。分域时每次迁移一条可验证的业务路径，文件行数仅帮助定位阅读成本。
 
@@ -89,7 +89,7 @@ flowchart LR
 
 先查[同步命令索引](SYNC_COMMANDS.md)。从入口查 `handleSyncStars`、从事件查 `syncCommit`、从存储查实际提交与同名异 ID 风险。索引给出旧版调用、设置自检、README、单仓操作、备份、真实授权与替身测试的边界。
 
-基线的 `tauri::generate_handler!`、`permissions/gsat-commands.toml`、`gen/schemas/acl-manifests.json` 各有 141 个不同业务命令，名称集合一致。主窗口在 `capabilities/default.json` 引用 `allow-gsat-commands`。这一核对只覆盖注册和授权。
+基线的 `tauri::generate_handler!`、`permissions/gsat-commands.toml`、`gen/schemas/acl-manifests.json` 原有 141 个不同业务命令。第三段同步增加两个，现为 143 个，名称集合一致。主窗口在 `capabilities/default.json` 引用 `allow-gsat-commands`。这一核对只覆盖注册和授权。
 
 为每个准备迁移的命令记录调用页或外部调用方、输入输出及错误、读写表、网络与费用、事件、测试。区分当前页面可达、兼容入口、仅测试调用、待核实。先对照静态引用和隔离运行时实际调用，保留动态调用及旧版兼容所需入口。新命令同步更新权限、生成清单和断言，并在隔离原生窗口验证。浏览器替身只能验证前端行为。
 
@@ -133,13 +133,14 @@ flowchart LR
 
 **首段已通过本地验收**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。实际让出原名的批次将[改名记录](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs)写入同一事务，供[备份恢复](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)核对。只有提交成功才发收藏通知并交出新增 ID。账号验真写入仍在快照事务之外。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
 
-**第二段后端待验收**　[任务卡](plans/first-cycle.md#sync-02-followups)记录改前反例与复跑。IPC 仍使用原命令、请求序号和摘要。提交成功就通知收藏结果，命令在后处理结束后返回。
+**第二段后端统筹本地验收通过，待合入**　[任务卡](plans/first-cycle.md#sync-02-followups)记录改前反例与复跑。IPC 仍使用原命令、请求序号和摘要。提交成功就通知收藏结果，命令在后处理结束后返回。
 
 1. **提交**　[存储](../apps/desktop/src-tauri/src/durable_followups/store.rs)复用 `jobs.type=sync_stars`。`stars-batch:v1:` 每账号记录最近提交和计数。`stars-follow:v1:` 按账号和仓库数字 ID 记录首次新增时的批次与三步进度。`stars-rename:v1:` 只用于备份辨认旧名。三种记录独立，禁止按类型统一执行或清理。
-2. **续做**　[启动](../apps/desktop/src-tauri/src/durable_followups/startup.rs)在待恢复备份处理与迁移成功后运行，只有需抓取 README 时才取凭据并验证账号。正常同步由 `PostSyncFlow` 调用同一[逐仓流程](../apps/desktop/src-tauri/src/durable_followups/mod.rs)，即使本次新增为零也能重试。按库互斥，文件锁随进程释放，完成状态只以数据库为准。外部等待不占写事务。
+2. **续做**　[启动](../apps/desktop/src-tauri/src/durable_followups/startup.rs)在待恢复备份处理与迁移成功后运行，只有需抓取 README 时才取凭据并验证账号。正常同步由 `PostSyncFlow` 调用同一[逐仓流程](../apps/desktop/src-tauri/src/durable_followups/mod.rs)，即使本次新增为零也能重试。[跨进程按库互斥](../apps/desktop/src-tauri/src/durable_followups/locks.rs)，同一进程只开一轮自动恢复，手动和自动对同一项目互斥，不同项目可并行。文件锁随进程释放，完成状态只以数据库为准。外部等待不占写事务。
 3. **进度**　[每一步](../apps/desktop/src-tauri/src/durable_followups/steps.rs)单独复核身份和当前批次，业务写入与进度同事务。`store::progress` 可按账号和 ID 读取 `pending`、`done`、`retry`、`skipped`，后两者附原因。超时可先排队，规则归类等待说明成功或明确缺失。未发出请求的条目不增加失败次数，下轮按实际失败次数优先处理，取消收藏停止未完成项。已有卡片或活跃任务不重复加入。
 4. **费用**　新排任务不附单行授权。新仓和 README 补读后的自动排队共用 `stars-card:v1:`。旧同步和导入记录依据仓库身份复核。[授权模块](../apps/desktop/src-tauri/src/durable_followups/authorization.rs)在认领、请求及重试预留前核对账号、活跃状态、暂停和额度。旧全量窗口不覆盖后来入队的自动任务。其预留及实际花费计入日用量，不拖延该轮收尾。全量确认时补排的行用 `scan-card:v1:` 绑定本次开始时间，保留已有单张重做授权。更广的范围冻结和预算规则见 COST-01。
-5. **待验**　逐仓进度尚未接入界面。全量同步与单仓 Star 的双向并发仍须实测。旧仓缺卡且没有待办时不自动补排。
+5. **资料库详情**　[第三段](plans/first-cycle.md#sync-02-item)由 `useViewSelection` 保留选择，[进度订阅](../apps/desktop/src/hooks/use-item-progress.ts)只读取可见的一个项目。收到变更时按 ID 合并提示，重开、回前台、同步收尾或手动刷新重新读取。只有进入详情后仍在处理时才在 1.5 秒和 7 秒补读。乱序回执按请求序号丢弃，切换后旧回执失效。说明正文按项目失效，卡片和场景变化只更新选中项。旧抽屉继续使用 `useLibraryDetail`。
+6. **单步恢复**　[只读事务](../apps/desktop/src-tauri/src/durable_followups/item/mod.rs)核对当前账号、活跃项目、持久待办、说明、场景、卡片和真实队列。按[命令约定](SYNC_COMMANDS.md#item)复核步骤及版本，同一项不能并发重试。旧项目没有待办时不自动补排。.4 全量同步和单仓 Star 双向并发仍须同 CAP-01 联验。
 
 ### COST-01　先明确哪些请求获得了授权
 
