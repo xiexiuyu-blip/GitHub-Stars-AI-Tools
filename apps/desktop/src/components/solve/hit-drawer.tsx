@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ScenarioSummary, SolveHit } from '@/lib/contracts';
 import { confirmLibraryCard, copyItemForCodex, describeInvokeError, setLibraryReading } from '@/lib/api';
 import { readingGroupLabel, codexFallbackText } from '@/lib/item-format';
@@ -31,6 +31,14 @@ export function HitDrawer(props: {
   const toast = useToast();
   const copy = useCopy();
   const regenerate = useRegenerate(props.onOpenToolbox);
+  const copySequence = useRef(0);
+  // 这里的文案要等后端返回。抽屉关闭、换题或换工具后就不再有权写剪贴板。
+  useLayoutEffect(() => () => { copySequence.current++; }, [props.hit.id, props.problem]);
+
+  function copyText(text: string, title: string) {
+    copySequence.current++;
+    void copy(text, title);
+  }
   const { detail, loading, error, retry, paintReading } = useLibraryDetail(props.hit.id);
 
   useEffect(() => {
@@ -52,10 +60,12 @@ export function HitDrawer(props: {
   }
 
   async function copyForCodex() {
+    const request = ++copySequence.current;
     let text = '';
     try {
       text = await copyItemForCodex(props.hit.id, props.problem);
     } catch (reason) {
+      if (copySequence.current !== request) return;
       const message = describeInvokeError(reason);
       if (message.includes('这个功能还没接上') && detail) {
         text = codexFallbackText(detail);
@@ -64,7 +74,7 @@ export function HitDrawer(props: {
         return;
       }
     }
-    await copy(text, COPY_FOR_CODEX_TOAST, props.hit.fullName);
+    if (copySequence.current === request) await copy(text, COPY_FOR_CODEX_TOAST, props.hit.fullName);
   }
 
   return (
@@ -105,8 +115,8 @@ export function HitDrawer(props: {
             onOpenToolbox={props.onOpenToolbox}
             onOpenAiSettings={props.onOpenAiSettings}
             onCopyCodex={() => { void copyForCodex(); }}
-            onCopyHow={(text) => { void copy(text, '已复制'); }}
-            onCopyPrompt={(text) => { void copy(text, copyPromptToast(text)); }}
+            onCopyHow={(text) => copyText(text, '已复制')}
+            onCopyPrompt={(text) => copyText(text, copyPromptToast(text))}
           />
         </div>
       </aside>

@@ -76,6 +76,12 @@ describe('找方案会话草稿：新任务与普通返回', () => {
     expect(loadSolveDraft('')).toBeNull();
   });
 
+  it('未提交的输入可恢复，但不能带回旧题的搜索结果', () => {
+    saveSolveDraft({ ...draft(), query: '剪辑视频', result: null, picked: [] });
+    expect(loadSolveDraft()).toMatchObject({ query: '剪辑视频', result: null, picked: [] });
+    expect(loadSolveDraft('剪辑视频')).toBeNull();
+  });
+
   it('addDetailToSolveDraft：无草稿新建、已有追加、已选中提示重复', () => {
     const d1 = detail('r1', 'acme/first');
     const d2 = detail('r2', 'acme/second');
@@ -83,12 +89,12 @@ describe('找方案会话草稿：新任务与普通返回', () => {
     expect(addDetailToSolveDraft(d1)).toEqual({ mode: 'created' });
     const created = loadSolveDraft('');
     expect(created?.picked).toEqual(['r1']);
-    expect(created?.result.hits.map((h) => h.id)).toEqual(['r1']);
+    expect(created?.result?.hits.map((h) => h.id)).toEqual(['r1']);
 
     expect(addDetailToSolveDraft(d1)).toEqual({ mode: 'already' });
     expect(addDetailToSolveDraft(d2)).toEqual({ mode: 'appended' });
     const updated = loadSolveDraft('');
     expect(updated?.picked).toEqual(['r1', 'r2']);
-    expect(updated?.result.hits.map((h) => h.id)).toEqual(['r1', 'r2']);
+    expect(updated?.result?.hits.map((h) => h.id)).toEqual(['r1', 'r2']);
   });
 });

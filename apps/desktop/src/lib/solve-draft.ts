@@ -10,7 +10,8 @@ export type SolveRerankPhase = 'idle' | 'loading' | 'done';
 export type SolveDraft = {
   query: string;
   activeQuery: string;
-  result: SolveResult;
+  /** 还没提交、搜索中或失败时，只保留编辑状态，不能恢复为可复制的结果。 */
+  result: SolveResult | null;
   picked: string[];
   format: PackFormat;
   /** 没勾工具、直接交给 Codex。旧草稿没传这个字段时当作 false。 */
@@ -53,8 +54,8 @@ export function addDetailToSolveDraft(detail: LibraryDetail): { mode: 'appended'
     hasCard: detail.hasCard,
   };
 
-  if (!current) {
-    const label = detail.oneLiner?.trim() || detail.fullName;
+  if (!current?.result) {
+    const label = current?.query.trim() || detail.oneLiner?.trim() || detail.fullName;
     saveSolveDraft({
       query: label,
       activeQuery: label,
@@ -71,7 +72,7 @@ export function addDetailToSolveDraft(detail: LibraryDetail): { mode: 'appended'
         pendingMatches: 0,
       },
       picked: [detail.id],
-      format: 'markdown',
+      format: current?.format ?? 'markdown',
       direct: false,
       rerank: null,
       rerankPhase: 'idle',

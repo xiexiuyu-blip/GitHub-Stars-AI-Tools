@@ -33,6 +33,7 @@ import {
   todayLocalDate,
   togglePick,
 } from '@/lib/solve-view';
+import { readSolveResult } from '@/lib/solve-result';
 import { loadSolveDraft, saveSolveDraft, type SolveRerankPhase } from '@/lib/solve-draft';
 import { currentSolvePack, generateSolvePack, solvePackInput, type SolvePackState } from '@/lib/solve-pack-state';
 import { useCopy } from '@/hooks/use-copy';
@@ -120,9 +121,11 @@ export function SolvePage(props: {
   const rerankUsefulRef = useRef(restored.phase === 'done' && (restored.rerank?.status === 'ok' || restored.rerank?.status === 'cached'));
   const [query, setQuery] = useState(props.initialQuestion || draft?.query || '');
   const [activeQuery, setActiveQuery] = useState(draft?.activeQuery ?? '');
-  const [phase, setPhase] = useState<'idle' | 'loading' | 'error' | 'ready'>(openingQuery ? 'loading' : draft ? 'ready' : 'idle');
+  const [phase, setPhase] = useState<'idle' | 'loading' | 'error' | 'ready'>(openingQuery ? 'loading' : draft?.result ? 'ready' : 'idle');
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<SolveResult | null>(draft?.result ?? null);
+  const [searchResult, setResult] = useState<SolveResult | null>(draft?.result ?? null);
+  // 新任务可能从命令面板带入。在消费它的 effect 之前就收起上一个任务。
+  const result = !openingQuery && phase === 'ready' && query.trim() === activeQuery ? searchResult : null;
   const [picked, setPicked] = useState<string[]>(draft?.picked ?? []);
   const [direct, setDirect] = useState(draft?.direct ?? false);
   const [aiEnabled, setAiEnabled] = useState(aiEnabledRef.current);
@@ -176,6 +179,9 @@ export function SolvePage(props: {
     if (!text) return;
     const seq = ++searchSeq.current;
     setSearchVersion(seq);
+    setOpenedId(null);
+    setPackState(null);
+    setCopiedKey(null);
     // 新任务取代旧任务；尚未找完就离开，也不能恢复上一个问题的勾选。
     saveSolveDraft(null);
     rerankSeq.current += 1;
@@ -192,7 +198,7 @@ export function SolvePage(props: {
     setRerankPhase('idle');
     void solveV2(text).then((next) => {
       if (seq !== searchSeq.current) return;
-      const ready = readSolveResult(next);
+      const ready = readSolveResult(next, text);
       setResult(ready);
       setPicked(initialPicks(ready));
       setPhase('ready');
@@ -243,8 +249,9 @@ export function SolvePage(props: {
   }, []);
 
   useEffect(() => {
-    if (result) saveSolveDraft({ query, activeQuery, result, picked, format, direct, rerank, rerankPhase });
-  }, [query, activeQuery, result, picked, format, direct, rerank, rerankPhase]);
+    if (openingQuery) return;
+    saveSolveDraft({ query, activeQuery, result, picked, format, direct, rerank, rerankPhase });
+  }, [openingQuery, query, activeQuery, result, picked, format, direct, rerank, rerankPhase]);
 
   const selectedHits = result ? orderedPicks(result.hits, picked) : [];
   const packInput = useMemo(() => {
@@ -252,7 +259,7 @@ export function SolvePage(props: {
     const hits = direct ? [] : orderedPicks(result.hits, picked);
     if (!direct && hits.length === 0) return null;
     const request = buildPackRequest(
-      result.query.trim() || activeQuery,
+      activeQuery,
       hits,
       pickLocalCapabilities(localCapabilities, hits, result.intents),
       direct,
@@ -286,6 +293,24 @@ export function SolvePage(props: {
     const timer = window.setTimeout(() => setCopiedKey(null), 1600);
     return () => window.clearTimeout(timer);
   }, [copiedKey]);
+
+  function editQuestion(value: string) {
+    setQuery(value);
+    if (value.trim() === activeQuery) return;
+    // 改回原文也必须重新提交。迟到的搜索、精选和交接单都不能重新开放复制。
+    searchSeq.current++;
+    rerankSeq.current++;
+    setResult(null);
+    setPhase('idle');
+    setError(null);
+    setRerank(null);
+    setRerankPhase('idle');
+    setOpenedId(null);
+    setDirect(false);
+    setPicked([]);
+    setPackState(null);
+    setCopiedKey(null);
+  }
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -370,7 +395,7 @@ export function SolvePage(props: {
               aria-label="你想解决什么"
               autoComplete="off"
               autoFocus={!openingQuery}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => editQuestion(event.target.value)}
             />
           </div>
           {findButton}
@@ -461,6 +486,9 @@ export function SolvePage(props: {
             ) : null}
           </div>
           <FormatPicker options={formatOptions} value={format} onChange={setFormat} />
+          {format === 'agents' && result ? (
+            <p className="m-0 px-4 pt-2 text-xs text-on-surface-variant">长期规则只概括题目。需要保留完整要求时，请选「文档」或「程序用」。</p>
+          ) : null}
           {pack && pack.warnings.length > 0 ? (
             <div className="shrink-0 space-y-1 px-4 pt-2.5">
               {pack.warnings.map((warning, index) => (
@@ -481,7 +509,7 @@ export function SolvePage(props: {
                 </div>
               </div>
             ) : (
-              <pre className={PREVIEW_CLASS}>{packPlaceholder(format)}</pre>
+              <pre className={PREVIEW_CLASS}>{phase === 'idle' && query.trim() ? '点「找」后，按当前问题生成交接单。' : packPlaceholder(format)}</pre>
             )
           ) : packView?.error ? (
             <div className="flex flex-1 flex-col items-start justify-center gap-2 px-4 py-6">
@@ -510,7 +538,7 @@ export function SolvePage(props: {
         return (
           <HitDrawer
             hit={hit}
-            problem={result.query}
+            problem={activeQuery}
             scenarios={scenarios}
             picked={picked.includes(hit.id)}
             isMain={picked[0] === hit.id}
@@ -667,35 +695,3 @@ function ResultBody(props: {
     </>
   );
 }
-
-function readSolveResult(value: SolveResult): SolveResult {
-  if (!value || !Array.isArray(value.hits) || !Array.isArray(value.intents) || !Array.isArray(value.preselected)) {
-    throw new Error('找方案的结果不完整');
-  }
-  return {
-    ...value,
-    extras: Array.isArray(value.extras) ? value.extras : [],
-    fullMatchCount: Number.isFinite(value.fullMatchCount) ? value.fullMatchCount : 0,
-    gapIntents: Array.isArray(value.gapIntents) ? value.gapIntents : [],
-    suggestedScenarioId: value.suggestedScenarioId ?? null,
-    suggestedScenarioCount: typeof value.suggestedScenarioCount === 'number' ? value.suggestedScenarioCount : null,
-    pendingMatches: Number.isFinite(value.pendingMatches) ? value.pendingMatches : 0,
-    hits: readHits(value.hits),
-    // 旧后端没有这一项：当作没有后备候选
-    moreHits: readHits(Array.isArray(value.moreHits) ? value.moreHits : []),
-  };
-}
-
-function readHits(hits: SolveResult['hits']): SolveResult['hits'] {
-  return hits.filter((hit) => hit && typeof hit.id === 'string' && hit.id).map((hit) => ({
-    ...hit,
-    matched: Array.isArray(hit.matched) ? hit.matched : [],
-    missing: Array.isArray(hit.missing) ? hit.missing : [],
-    why: hit.why ?? '',
-    fullName: hit.fullName ?? hit.id,
-    htmlUrl: hit.htmlUrl ?? '',
-    starsCount: Number.isFinite(hit.starsCount) ? hit.starsCount : 0,
-    fullMatch: Boolean(hit.fullMatch),
-  }));
-}
-
