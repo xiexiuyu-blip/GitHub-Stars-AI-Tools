@@ -37,7 +37,7 @@
 - **复现**　`04a3ec2`、`33b1fcc`、`e0d6bc9`、`18b1a7c` 记录回归用例。改前证据在 `target/verification/` 下的 `sync01-rework-before-8f27f8b/`（移除后仍能读详情的反例见 `removed/`）、`sync01-rework-before-a0f05cc-retry/`、`sync01-rework-before-filter-hint/` 和 `sync01-rework-before-52be7a8-thin/`。Rust 隔离 SQLite 验证真实归类事务、事件字段和命令返回，重复命中、只改分值或事务回滚均不额外刷新。
 - **最终验收**　干净提交 `11dc3c3` 实跑 `tools/cards/run.sh verify all`。前 9 步通过，构建、Rust 格式和编译正常，Vitest 955 通过，Rust 1,524 通过、5 忽略、1 过滤，Python 18 通过，更新清单 3 和 MCP 2 通过。日常浏览器 44/44 通过，含原 34 项与新增 34–43。UI-01 在两组均通过，列表和详情各读 1 次，另读场景摘要。升级 1/5，UI-02、05（FLOW-01）和 UI-03、04（LIB-01）的失败记录与改前逐项一致。升级及总命令返回 1，综合 `FAIL`。证据在本机 `target/verification/all-0087wf91/` 的 `summary.json`、`ui-test/results.json` 和 `ui-upgrade/results.json`。补第 43 项前的 `all-mniebkl6/` 仅作过程记录。
 - **原生与边界**　统筹用独立 macOS Tauri 验收程序载入实际构建页面、权限清单和 Rust 事件结构，登录、查询与后台用合成数据。入库、归类、返回时总数与场景数依次为 5/4、5/5、5/5，选择、窗口及页面元素焦点保留。浏览器独立复验 6/6，见本机 `target/verification/sync01-review-rework/README.md` 和 `native/native.log`。正式安装应用、真实登录和外部服务未测。归类时账号已变则跳过，续做归 SYNC-02。真实多账号数据隔离归 DATA-01。本轮未改数据库结构、权限、后台队列和费用逻辑。
-- **BACKLOG(P2) 交 LIB-01**　统筹另验首次打开场景仍在读取时同步，第二次读取失败会同时显示「正在读取」和「重试刷新」。点一次重试恢复，未再次同步。跟进条件已记入[测试计划](../TEST_PLAN.md)，证据在独立复验目录的 `cold-start/results.json`。
+- **P2 已关闭 · LIB-01**　统筹另验首次打开场景仍在读取时同步，第二次读取失败会同时显示「正在读取」和「重试刷新」。点一次重试恢复，未再次同步。跟进条件已记入[测试计划](../TEST_PLAN.md)，证据在独立复验目录的 `cold-start/results.json`。[LIB-01](#lib-01) 第 104 项已在 `28d47e8` 全量通过，首读迟到时只显示重试，重试后实际同步仍为 1 次。
 - **撤回**　仅撤本轮产品改动，按顺序 `git revert 11dc3c3 52be7a8 bca2a4b a0f05cc`。若要继续撤首轮实现，再执行 `git revert 2232bc0`。保留浏览器回归用例，撤回后相关失败会重新出现。
 - **交接**　统筹已确认功能提交 `11dc3c3` 通过本地验收，当前待合入。保留原开发分支和本地提交，最后一个提交只更新文档。合入前核对目标主线与本分支差异，重点看共用的同步入口和资料库页面。FLOW-01、LIB-01 由各自任务继续。
 
@@ -111,7 +111,7 @@
 
 **验收边界和撤回**　浏览器使用生产前端构建、合成账号、内存剪贴板、Tauri 与网络替身。排序恢复用例覆盖默认收藏时间和有关键词的相关度，非默认星数排序由单测核对。未跑本卡的原生 Tauri 窗口、系统剪贴板、安装版、远端 CI、真实外部读写和付费服务。系统钥匙串测试按仓库规则过滤。独立复核看 `a7259a0..922bcb9` 及原脚本结果。回退功能时先 `git revert 922bcb9`，需要同时撤回定位再 `git revert e9f9993`，保留 SYNC-01 和 FLOW-01 原分支与验收记录。没有迁移和数据回滚。回退后按当时版本重跑 `verify all` 并记录重新出现的 UI 编号。
 
-### LIB-01 返工 · 2026-12-12 · 待统筹独立终验
+### LIB-01 返工 · 2026-12-12
 
 **复核起点**　`0c2fd8f` 首轮独立验收通过原五组，追加检查发现同步误选、撤销覆盖新状态等问题。见 `lib01-review-0c2fd8f/README.md`。以下各组先在旧构建复现问题，再纳入[日常验收](../../tools/dev-ui/README.md)。目录仍相对本机 `target/verification/`。
 
@@ -129,6 +129,14 @@
 **完整自测**　干净代码提交 `28d47e8` 实跑 `tools/cards/run.sh verify all`，退出 0。`all-7e93fhca/summary.json` 记录 9 个进程成功及 1 步提取。构建、Rust 格式和编译通过，仍有 19 条既有警告。Vitest 51 文件 973 通过，Rust 1,525 通过、5 忽略、1 条钥匙串测试过滤，Python 20、更新清单 3、MCP 2 通过。同目录 `ui-test/results.json` 日常 135/135，逐名保留原 118 项并新增 114–130。`ui-upgrade/results.json` 5/5 与同轮日常逐条相同。CI 校验逻辑在本地核对通过。
 
 **范围和撤回**　终版开发验证限隔离替身和临时数据。原生记录限上述统筹受测版本，未跑远端 CI。撤销恢复的是阅读分组，旧库 `later` 归入「没看」，撤销可能写回 `unread`。原值保留与真实多账号数据范围归 DATA-01。返工差异 `0c2fd8f..28d47e8`。如需整段撤回，依次执行 `git revert 28d47e8`、`git revert 8553fe1`、`git revert fd868fb`、`git revert a757225`，同步回填卡片和验收编号，再跑 `verify all`。无需数据库回滚。
+
+### 统筹终验 · 2026-12-12 · 待合入
+
+统筹核对 `28d47e8` 的 `all-7e93fhca/` 全量通过。日常 135/135 含升级 5/5，原 118 项逐名保留。统筹独立浏览器 15/15，原五组和追加十组见 `lib01-review-rework/browser/results.json`、`lib01-review-combined/browser/results.json`。含第二笔成功与失败时点击旧撤销两种路径，和开发复跑 14/14 分开记录。
+
+`lib01-review-rework/README.md` 与 `lib01-review-rework/native/native.log` 记录同版 WKWebView、隔离 Tauri 命令包装和项目 Rust 读写临时 SQLite。161 项相近名称查找、返回、补位、改名、移除与末页恢复均通过。跨页改成在用后才放行想试回执，界面和库都保持在用，只有撤销最新操作才回到想试。账号、GitHub 同步和找方案命中用替身。旧细分值及真实多账号范围仍归 DATA-01。
+
+保留分支 `fix/lib-01-navigation-pagination`。`ad1c774` 和本次交接只改文档。按上文逆序撤回返工，需要撤回整卡再依次撤回 `922bcb9` 和 `e9f9993`，保留 FLOW-01 与 SYNC-01，复跑完整校验并复核第 104 项对应的首开提示。
 
 ## COST-01　把确认内容变成后台实际约束
 
