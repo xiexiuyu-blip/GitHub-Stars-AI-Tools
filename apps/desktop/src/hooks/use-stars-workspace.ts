@@ -95,6 +95,8 @@ export function useStarsWorkspace() {
   const [authState, updateAuthState] = useState<GitHubAuthState>(initialAuthState);
   const currentUser = useRef<GitHubUser | null>(null);
   const solveSession = useSolveSession();
+  // 请求发起时取值。同一个 GitHub ID 断开再连，旧连接的 401 也不能影响新任务。
+  const connectionEpoch = useRef(0);
   const syncSequence = useRef(0);
   const activeSync = useRef<SyncRequest | null>(null);
   const [starsRevision, setStarsRevision] = useState<StarsRevision | null>(null);
@@ -157,17 +159,20 @@ export function useStarsWorkspace() {
   );
   const repositoryStats = useMemo(() => getRepositoryStats(repositoryPage), [repositoryPage]);
 
+  function discardConnection() {
+    connectionEpoch.current++;
+    solveSession.reset();
+    activeSync.current = null;
+    setIsSyncingStars(false);
+    setSyncSummary(null);
+    setStarsRevision(null);
+    setLastSyncedAt(null);
+    setTaskProgress((progress) => progress?.taskId === 'sync-stars' ? null : progress);
+  }
+
   function setAuthState(next: GitHubAuthState) {
     // 欢迎页可能在连接成功的同一轮回调里发起同步。
-    if (currentUser.current?.id !== next.user?.id) {
-      solveSession.reset();
-      activeSync.current = null;
-      setIsSyncingStars(false);
-      setSyncSummary(null);
-      setStarsRevision(null);
-      setLastSyncedAt(null);
-      setTaskProgress((progress) => progress?.taskId === 'sync-stars' ? null : progress);
-    }
+    if (currentUser.current?.id !== next.user?.id) discardConnection();
     currentUser.current = next.user;
     updateAuthState(next);
   }
@@ -248,9 +253,10 @@ export function useStarsWorkspace() {
       .then(setStatus)
       .catch((reason: unknown) => setError(toErrorMessage(reason)));
 
+    const initialConnection = connectionEpoch.current;
     invoke<GitHubAuthState>('get_github_auth_state')
-      .then(setAuthState)
-      .catch((reason: unknown) => setError(toErrorMessage(reason)))
+      .then((next) => { if (connectionEpoch.current === initialConnection) setAuthState(next); })
+      .catch((reason: unknown) => { if (connectionEpoch.current === initialConnection) setError(toErrorMessage(reason)); })
       .finally(() => setIsLoadingAuth(false));
 
     loadRepositories(emptyRepositoryFilters);
@@ -599,16 +605,18 @@ export function useStarsWorkspace() {
   }
 
   async function handleClearToken() {
+    const connection = connectionEpoch.current;
     setIsClearingToken(true);
     setError(null);
     setAuthMessage(null);
 
     try {
       await invoke('clear_github_token');
+      if (connection !== connectionEpoch.current) return;
       resetWorkspaceAfterGitHubDisconnect();
       setAuthMessage('GitHub 连接已移除，这台电脑上的收藏不会被删除。');
     } catch (reason) {
-      setError(toErrorMessage(reason));
+      if (connection === connectionEpoch.current) setError(toErrorMessage(reason));
     } finally {
       setIsClearingToken(false);
     }
@@ -616,7 +624,8 @@ export function useStarsWorkspace() {
 
   async function handleClearLocalData() {
     // 已确认清库，离线或令牌清理失败也不能让旧草稿留到下一次打开。
-    solveSession.reset();
+    discardConnection();
+    const connection = connectionEpoch.current;
     setIsClearingLocalData(true);
     setError(null);
     setAuthMessage(null);
@@ -640,6 +649,7 @@ export function useStarsWorkspace() {
         failures.push(`本机资料没能清掉：${toErrorMessage(reason)}`);
       }
 
+      if (connection !== connectionEpoch.current) return;
       if (didClearToken) {
         setAuthState(initialAuthState);
       }
@@ -769,14 +779,15 @@ export function useStarsWorkspace() {
     setRepositoryAiError(null);
   }
 
-  function handleGitHubCredentialFailure(message: string) {
-    if (!isGitHubConnectionUnavailableError(message)) {
-      return false;
+  /** 过期连接的失败不改当前页面的错误、进度或连接状态。 */
+  function handleGitHubCredentialFailure(connection: number, reason: unknown): string | null {
+    if (connection !== connectionEpoch.current) return null;
+    const message = toErrorMessage(reason);
+    if (isGitHubConnectionUnavailableError(message)) {
+      resetWorkspaceAfterGitHubDisconnect();
+      setAuthMessage('令牌已失效，已断开连接。请重新输入令牌后再继续。');
     }
-
-    resetWorkspaceAfterGitHubDisconnect();
-    setAuthMessage('令牌已失效，已断开连接。请重新输入令牌后再继续。');
-    return true;
+    return message;
   }
 
   async function handleFetchReadmes(options?: {
@@ -787,6 +798,7 @@ export function useStarsWorkspace() {
     repositoryIds?: string[];
     throwOnFailure?: boolean;
   }) {
+    const connection = connectionEpoch.current;
     setIsFetchingReadmes(true);
     setError(null);
     setAuthMessage(null);
@@ -799,8 +811,11 @@ export function useStarsWorkspace() {
           repositoryIds: options?.repositoryIds,
         },
       });
+      if (connection !== connectionEpoch.current) return null;
       setReadmeSummary(summary);
       await refreshRepositoryWorkspace();
+      // 跨连接的旧下载不能继续触发新连接的批量整理。
+      if (connection !== connectionEpoch.current) return null;
       const readmeMessage = `项目说明已处理 ${summary.totalCount} 个：更新 ${summary.fetchedCount}，跳过 ${summary.skippedCount}，缺失 ${summary.missingCount}，失败 ${summary.failedCount}。`;
       setAuthMessage(readmeMessage);
       const readmeFailureMessage = buildReadmeFailureMessage(summary);
@@ -850,6 +865,7 @@ export function useStarsWorkspace() {
             repositoryIds: options.repositoryIds,
           });
         } catch (reason) {
+          if (connection !== connectionEpoch.current) return null;
           const message = toErrorMessage(reason);
           const warningMessage = `项目说明已下载，但这次没整理成功。你的资料都还在。点「重试」；还不行就重启应用，再不行把这条截图发给开发者。`;
           setError(warningMessage);
@@ -862,12 +878,12 @@ export function useStarsWorkspace() {
 
       return summary;
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) return null;
       setError(message);
       if (!(reason instanceof ReadmePostProcessWarning)) {
         setTaskProgress(buildFailedTaskProgress('fetch-readmes', 'readme', message));
       }
-      handleGitHubCredentialFailure(message);
       if (options?.throwOnFailure) {
         throw new Error(message);
       }
@@ -878,6 +894,7 @@ export function useStarsWorkspace() {
   }
 
   async function handleExportAnnotations() {
+    const connection = connectionEpoch.current;
     setIsExportingAnnotations(true);
     setError(null);
     setAuthMessage(null);
@@ -895,16 +912,17 @@ export function useStarsWorkspace() {
       setAuthMessage(`标记已上传到 GitHub（私密 Gist ${summary.gistId}）：${summary.tagCount} 个标签，${summary.repositoryCount} 条工具的标记。`);
       setTaskProgress(buildSucceededTaskProgress('export-annotation-gist', 'backup', '标记已上传到 GitHub。'));
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) return;
       setError(message);
       setTaskProgress(buildFailedTaskProgress('export-annotation-gist', 'backup', message, 'GitHub Gist'));
-      handleGitHubCredentialFailure(message);
     } finally {
       setIsExportingAnnotations(false);
     }
   }
 
   async function handleExportRepositoryLibrary() {
+    const connection = connectionEpoch.current;
     setIsExportingRepositoryLibrary(true);
     setError(null);
     setAuthMessage(null);
@@ -922,10 +940,10 @@ export function useStarsWorkspace() {
       setAuthMessage(`清单已上传到 GitHub（私密 Gist ${summary.gistId}）：${summary.repositoryCount} 个工具，${summary.tagCount} 个标签。`);
       setTaskProgress(buildSucceededTaskProgress('export-repository-library-gist', 'backup', '整个清单已上传到 GitHub。'));
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) return;
       setError(message);
       setTaskProgress(buildFailedTaskProgress('export-repository-library-gist', 'backup', message, 'GitHub Gist'));
-      handleGitHubCredentialFailure(message);
     } finally {
       setIsExportingRepositoryLibrary(false);
     }
@@ -937,6 +955,7 @@ export function useStarsWorkspace() {
   }
 
   async function runImportAnnotations() {
+    const connection = connectionEpoch.current;
     const gistId = gistIdDraft.trim();
 
     if (!gistId) {
@@ -971,16 +990,17 @@ export function useStarsWorkspace() {
       );
       setTaskProgress(buildSucceededTaskProgress('import-annotation-gist', 'backup', '标记已从 GitHub 导入。'));
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) return;
       setError(message);
       setTaskProgress(buildFailedTaskProgress('import-annotation-gist', 'backup', message, `Gist ${gistId}`));
-      handleGitHubCredentialFailure(message);
     } finally {
       setIsImportingAnnotations(false);
     }
   }
 
   async function handleImportRepositoryLibrary(event?: { preventDefault: () => void }) {
+    const connection = connectionEpoch.current;
     event?.preventDefault();
     const gistId = gistIdDraft.trim();
 
@@ -1016,10 +1036,10 @@ export function useStarsWorkspace() {
       );
       setTaskProgress(buildSucceededTaskProgress('import-repository-library-gist', 'backup', '整个清单已从 GitHub 导入。'));
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) return;
       setError(message);
       setTaskProgress(buildFailedTaskProgress('import-repository-library-gist', 'backup', message, `Gist ${gistId}`));
-      handleGitHubCredentialFailure(message);
     } finally {
       setIsImportingRepositoryLibrary(false);
     }
@@ -1264,6 +1284,7 @@ export function useStarsWorkspace() {
   }
 
   async function handleFetchRepositoryReadme() {
+    const connection = connectionEpoch.current;
     if (!selectedRepository) {
       return;
     }
@@ -1291,11 +1312,11 @@ export function useStarsWorkspace() {
       setRepositoryReadmeError(null);
       setAnnotationMessage('项目说明已下载。');
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) throw reason;
       setError(message);
       setRepositoryReadmeError({ repositoryId: selectedRepository.id, message });
       setTaskProgress(buildFailedTaskProgress('fetch-repository-readme', 'readme', message, selectedRepository.fullName));
-      handleGitHubCredentialFailure(message);
       throw reason;
     } finally {
       setIsFetchingRepositoryReadme(false);
@@ -1303,6 +1324,7 @@ export function useStarsWorkspace() {
   }
 
   async function handleGenerateAiDocument(aiConfig: AISettings) {
+    const connection = connectionEpoch.current;
     if (!selectedRepository) {
       return;
     }
@@ -1355,14 +1377,14 @@ export function useStarsWorkspace() {
         : current);
       setAnnotationMessage('中文说明已写好。');
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) throw reason;
       setError(message);
       setRepositoryAiError({ repositoryId: selectedRepository.id, message });
       setRepositoryAiStream((current) => current?.requestId === requestId
         ? { ...current, status: 'failed', stage: 'error', message, updatedAt: new Date().toISOString() }
         : current);
       setTaskProgress(buildFailedTaskProgress('generate-ai-document', 'ai', message, selectedRepository.fullName));
-      handleGitHubCredentialFailure(message);
       throw reason;
     } finally {
       setIsGeneratingAiDocument(false);
@@ -1370,6 +1392,7 @@ export function useStarsWorkspace() {
   }
 
   async function handleBatchGenerateAiDocuments(aiConfig: AISettings, options?: { limit?: number; onlyMissing?: boolean; repositoryIds?: string[] }) {
+    const connection = connectionEpoch.current;
     const aiConfigMessage = getAiConfigMessage(aiConfig);
     if (aiConfigMessage) {
       setError(aiConfigMessage);
@@ -1411,10 +1434,10 @@ export function useStarsWorkspace() {
       }
       return summary;
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) throw reason;
       setError(message);
       setTaskProgress(buildFailedTaskProgress('batch-generate-ai-documents', 'ai', message));
-      handleGitHubCredentialFailure(message);
       throw reason;
     } finally {
       setIsBatchGeneratingAiDocuments(false);
@@ -1422,6 +1445,7 @@ export function useStarsWorkspace() {
   }
 
   async function handleGenerateAiTagNetwork(aiConfig: AISettings) {
+    const connection = connectionEpoch.current;
     const accountId = authState.user ? String(authState.user.id) : null;
     if (!accountId) {
       const message = '请先在设置中连接 GitHub 账号。';
@@ -1456,10 +1480,10 @@ export function useStarsWorkspace() {
       setAuthMessage(`标签已整理：${summary.tagCount} 个标签，关联了 ${summary.linkedCount} 个工具。${partialFailureMessage}`);
       return summary;
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) throw reason;
       setError(message);
       setTaskProgress(buildFailedTaskProgress('generate-ai-tag-network', 'ai', message));
-      handleGitHubCredentialFailure(message);
       throw reason;
     } finally {
       setIsGeneratingTagNetwork(false);
@@ -1467,6 +1491,7 @@ export function useStarsWorkspace() {
   }
 
   async function handleFindSimilarRepositories(aiConfig: AISettings, repositoryIds: string[], options?: { limit?: number }) {
+    const connection = connectionEpoch.current;
     const accountId = authState.user ? String(authState.user.id) : null;
     const selectedRepositoryIds = repositoryIds.slice(0, 8);
     if (!accountId) {
@@ -1511,10 +1536,10 @@ export function useStarsWorkspace() {
       setGithubRecommendationError(null);
       return response;
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) throw reason;
       setGithubRecommendationError(message);
       setTaskProgress(buildFailedTaskProgress('recommend-github-repositories', 'ai', message));
-      handleGitHubCredentialFailure(message);
       throw reason;
     } finally {
       setIsFindingSimilarRepositories(false);
@@ -1549,6 +1574,7 @@ export function useStarsWorkspace() {
   }
 
   async function handleStarRecommendationCandidate(fullName: string) {
+    const connection = connectionEpoch.current;
     const accountId = authState.user ? String(authState.user.id) : null;
     setLastStarRecommendationCandidateFullName(fullName);
     if (!accountId) {
@@ -1578,15 +1604,16 @@ export function useStarsWorkspace() {
         },
       );
     } catch (reason) {
-      const message = toErrorMessage(reason);
+      const message = handleGitHubCredentialFailure(connection, reason);
+      if (message === null) throw reason;
       setGithubRecommendationError(message);
       setTaskProgress(buildFailedTaskProgress('star-github-recommendation-candidate', 'sync', message, fullName));
-      handleGitHubCredentialFailure(message);
       throw reason;
     } finally {
       setIsStarringRecommendationCandidate(false);
     }
 
+    if (connection !== connectionEpoch.current) return;
     setGithubRecommendationResponse((current) => updateRecommendationCandidateState(current, candidate));
     setGithubRecommendationError(null);
     setTaskProgress(buildSucceededTaskProgress(
