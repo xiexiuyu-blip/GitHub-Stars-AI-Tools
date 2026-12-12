@@ -56,3 +56,31 @@ fn three_reopens_give_unattempted_repos_a_turn_after_breaker() {
         recovery::complete(&db, &r.id);
     }
 }
+
+#[test]
+fn expired_round_preserves_unattempted_steps_and_never_duplicates_queue() {
+    use crate::durable_followups::Runner;
+    let db = new_lab();
+    db.step(&incoming());
+    let calls = AtomicUsize::new(0);
+    let mut limits = FetchLimits::for_new_stars();
+    limits.time_budget = std::time::Duration::ZERO;
+    let runner = Runner {
+        storage: &db.0,
+        account: "1001",
+        fetch: Some(&|_, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(None)
+        }),
+        now: &std::time::Instant::now,
+        limits,
+        committed: &|_, _| {},
+    };
+    runner.resume().unwrap();
+    runner.resume().unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(counts(&db), (1, 0, 1, 0));
+    assert_eq!(work(&db, NEW).readme, Step::Pending);
+    resume(&db, &|id, _| Ok(Some(doc(id))));
+    recovery::complete(&db, NEW);
+}

@@ -55,13 +55,12 @@ impl Runner<'_> {
             name,
             batch: &work.batch,
         };
-        if target.needs_readme(&conn)? {
-            let saved = if steps::has_readme(&conn, id)? {
+        let cached = steps::has_readme(&conn, id)?;
+        // 熔断、时间或数量限制没有发送请求，不把未尝试算作失败。保留原状态和
+        // 失败原因，下一轮按实际失败次数排序。排队照常进行。
+        if (cached || can_fetch) && target.needs_readme(&conn)? {
+            let saved = if cached {
                 target.apply(Phase::Readme, |_| Ok((Step::Done, false)))
-            } else if !can_fetch {
-                target.apply(Phase::Readme, |_| {
-                    Ok((Step::Retry("本轮抓取已达上限，等待下次同步".into()), false))
-                })
             } else {
                 // 启动时尚未通过账号验证，仍可续做其他已保存 README 的仓库。
                 let Some(fetch) = self.fetch else {
