@@ -93,7 +93,7 @@
 
 ## LIB-01　选中哪一项就打开哪一项，改完状态列表不漏项
 
-**待独立验收 · 2026-12-12**　分支 `fix/lib-01-navigation-pagination` 从 FLOW-01 实际验收头 `a7259a0` 切出。`baacb78` 只回填 FLOW-01 并登记本卡。开发自测已通过，未合入。以下证据目录均相对本机 `target/verification/`。
+**首次自测 · 2026-12-12**　分支 `fix/lib-01-navigation-pagination` 从 FLOW-01 实际验收头 `a7259a0` 切出。`baacb78` 只回填 FLOW-01 并登记本卡。开发自测已通过，未合入。以下证据目录均相对本机 `target/verification/`。
 
 **改前**　干净的 `baacb78` 执行 `tools/cards/run.sh verify upgrade` 返回 1。`upgrade-6ao5mz82/ui-upgrade/results.json` 与 `all-amfsp3ej/ui-upgrade/results.json` 的五条结果逐项相同。UI-03 被旧筛选挡住，UI-04 漏第 81 条。另核对 `lib01-review-before/README.md`、`cases.inc` 和 `browser/results.json` 的五组失败，以及 `sync01-review-rework/cold-start/results.json` 的同时显示加载和重试问题。
 
@@ -110,6 +110,25 @@
 日常 118/118，逐名保留原 86 项，新增 84–113 及 UI-03、04。五项先在 `lib01-upgrade-current/` 独立跑通，随后整组并入日常和 CI。原 `upgrade.mjs` 与 `a7259a0` 相同。最终 5/5 从同轮日常报告原样提取并核对，`derivedFrom` 标记来源。单独 `verify upgrade` 仍可用。冷启动首轮校验曾把今日的一次读取算进资料库，见 `lib01-pages-check/`。修正计数起点后见 `lib01-cold/`，完整自测沿用同一断言。
 
 **验收边界和撤回**　浏览器使用生产前端构建、合成账号、内存剪贴板、Tauri 与网络替身。排序恢复用例覆盖默认收藏时间和有关键词的相关度，非默认星数排序由单测核对。未跑本卡的原生 Tauri 窗口、系统剪贴板、安装版、远端 CI、真实外部读写和付费服务。系统钥匙串测试按仓库规则过滤。独立复核看 `a7259a0..922bcb9` 及原脚本结果。回退功能时先 `git revert 922bcb9`，需要同时撤回定位再 `git revert e9f9993`，保留 SYNC-01 和 FLOW-01 原分支与验收记录。没有迁移和数据回滚。回退后按当时版本重跑 `verify all` 并记录重新出现的 UI 编号。
+
+### LIB-01 返工 · 2026-12-12 · 待统筹独立终验
+
+**复核起点**　`0c2fd8f` 首轮独立验收通过原五组，追加检查发现同步误选、撤销覆盖新状态等问题。见 `lib01-review-0c2fd8f/README.md`。以下各组先在旧构建复现问题，再纳入[日常验收](../../tools/dev-ui/README.md)。目录仍相对本机 `target/verification/`。
+
+| 提交和用例 | 改前 `results.json` 所在目录 | 修复及验证 |
+|---|---|---|
+| `a757225` · [114–120](../../tools/dev-ui/library-target.mjs) | `lib01-target-before-0c2fd8f/`，114–117 失败，118–120 原已通过 | 保留目标 ID，改名、失效后在非首位或页外重现都能定位。改选和改词优先。跳转前保存可见行，首页插入两项后第 120 行偏差不超过 1 像素。 |
+| `fd868fb` · [121–127](../../tools/dev-ui/library-receipts.mjs) | `lib01-receipts-before-a757225/`，7 项失败 | 三处共用[按项目排队的写入](../../apps/desktop/src/lib/library-reading-queue.ts)。抽屉读到上一次保存的值后即可提交新状态，无需等待旧回执。第二次保存失败或写入零条时仍可撤销第一次。撤销后抽屉显示没看，今日切筛选时想试计数从 1 到 0。 |
+| `8553fe1` · 128 | `lib01-narrow-before-fd868fb/`，第 120 条从 179.5625 漂到 11309.5625 像素 | 720×560 下先保存位置再隐藏列表。跳到 160，返回 120 详情再退回列表，原脚本从 180 回到 180 像素。 |
+| `28d47e8` · 129–130 | `lib01-pending-before-8553fe1/`，129 无可用撤销，130 原已通过 | 「想试」已显示成功，「在用」保存中点击旧撤销。若保存失败，重新提供「想试」的撤销，点后回到「没看」。若保存成功，只能撤销「在用」，点后回到「想试」。两种情况下第三次写入都须再次点击才发生。 |
+
+**统筹阶段复核**　`8553fe1` 的原五组、追加八组和隔离 WKWebView + 临时 SQLite 实测见 `lib01-review-8553fe1/README.md`、`lib01-review-8553fe1/native/native.log`。放行旧回执后界面和库中都为在用，撤销本次操作后都为想试。该版开发自测 `all-cecl9kr3/summary.json` 日常 133/133。统筹另在 `lib01-review-pending-undo/` 复现 129，最终修复在其后。
+
+**原脚本复跑**　开发方用 `28d47e8` 构建直接读取 `lib01-review-<组名>/cases.inc`，结果在 `lib01-replay-28d47e8-<组名>/browser/results.json`。`before` 5、`interactions` 4、`timing` 3、`narrow-a757225` 1、`pending-undo` 1，共 14/14。`undo-late-vs-solve` 只采用 `timing`，排除早版未实际点击的重复项。抽屉先提交在用，再放行想试回执，始终只有 `want → in_use` 两次写入。新增反例中在用失败后仍为 `want` 且可撤销 1 次，日常 129 继续实际点击并核对写入 `unseen`。
+
+**完整自测**　干净代码提交 `28d47e8` 实跑 `tools/cards/run.sh verify all`，退出 0。`all-7e93fhca/summary.json` 记录 9 个进程成功及 1 步提取。构建、Rust 格式和编译通过，仍有 19 条既有警告。Vitest 51 文件 973 通过，Rust 1,525 通过、5 忽略、1 条钥匙串测试过滤，Python 20、更新清单 3、MCP 2 通过。同目录 `ui-test/results.json` 日常 135/135，逐名保留原 118 项并新增 114–130。`ui-upgrade/results.json` 5/5 与同轮日常逐条相同。CI 校验逻辑在本地核对通过。
+
+**范围和撤回**　终版开发验证限隔离替身和临时数据。原生记录限上述统筹受测版本，未跑远端 CI。撤销恢复的是阅读分组，旧库 `later` 归入「没看」，撤销可能写回 `unread`。原值保留与真实多账号数据范围归 DATA-01。返工差异 `0c2fd8f..28d47e8`。如需整段撤回，依次执行 `git revert 28d47e8`、`git revert 8553fe1`、`git revert fd868fb`、`git revert a757225`，同步回填卡片和验收编号，再跑 `verify all`。无需数据库回滚。
 
 ## COST-01　把确认内容变成后台实际约束
 
