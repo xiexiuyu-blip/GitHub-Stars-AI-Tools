@@ -8,7 +8,7 @@ export function ProgressPanel({ view, settings }: { view: ItemProgressView; sett
   const [expanded, expand] = useState<boolean | null>(null);
   const { data, busy, message } = view;
   const open = expanded ?? (!!data && needsAttention(data));
-  const refresh = <Button size="sm" variant="text" className="h-7 px-1 text-xs" onClick={view.refresh}>刷新进度</Button>;
+  const refresh = view.refresh && <Button size="sm" variant="text" className="h-7 px-1 text-xs" onClick={view.refresh}>刷新进度</Button>;
   return (
     <section aria-label="整理进度" className="mt-3 rounded-lg border border-border px-3 text-[13px]">
       {data ? (

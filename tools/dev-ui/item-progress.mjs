@@ -62,6 +62,8 @@ export async function runItemProgress({ run, nav, output }) {
     await select(page,'pending');
     await progress(page,'等待可用额度');
     await button(page,'重试项目说明').focus();
+    await region(page).evaluate(el => el.scrollIntoView({block:'center'}));
+    await settle(page);
     await page.screenshot({path:path.join(output,'narrow.png')});
     assert(await region(page).evaluate(el => el.scrollWidth <= el.clientWidth));
     await button(page,'返回').click();
@@ -73,6 +75,12 @@ export async function runItemProgress({ run, nav, output }) {
     await nav(page,'资料库');
     await select(page,'pending');
     await progress(page,'读取项目说明超时');
+    await button(page,'重试项目说明').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>!!window.__FSL_ACCEPTANCE__.completeStep);
+    await page.evaluate(()=>window.__FSL_ACCEPTANCE__.completeStep());
+    await button(page,'重试场景归类').waitFor();
+    assert.equal((await calls(page,'retry_item_step')).length,1);
     return {restored:true};
   },{prepare:setup,viewport:{width:720,height:560}});
 
@@ -95,12 +103,16 @@ export async function runItemProgress({ run, nav, output }) {
     await progress(page,'正在生成');
     await page.evaluate(() => {
       const f=window.__FSL_ACCEPTANCE__;
-      f.items[3].hasCard=true;
+      // 模拟原生 IPC，新值不能直接修改上一次已交给页面的对象。
+      f.items[3]={...f.items[3],hasCard:true,oneLiner:'用于测试的项目'};
+      f.readmeMissing=true;
       f.progress['fixture:4']={readme:{state:'skipped'},queue:{state:'done'},card:{state:'done'},cardStamp:'new'};
       f.emit('item-progress-changed','fixture:4');
     });
     await progress(page,'已入库 · 中文说明已生成');
     await button(page,'不太准，让 AI 重写（会花一点钱）').waitFor();
+    await button(page,/^AI 已整理\s*4$/).waitFor();
+    assert.equal(await page.getByText('还有 1 个收藏没有中文说明').count(),0);
     const toggle = region(page).getByRole('button',{expanded:false});
     await toggle.focus();
     await page.keyboard.press('Space');
@@ -142,8 +154,9 @@ export async function runItemProgress({ run, nav, output }) {
   await run('141-item-stale-retry', async page => {
     await nav(page,'资料库');
     await select(page,'pending');
-    await button(page,'重试项目说明').click();
+    await button(page,'重试项目说明').dblclick();
     await page.waitForFunction(()=>!!window.__FSL_ACCEPTANCE__.completeStep);
+    assert.equal((await calls(page,'retry_item_step')).length,1);
     await select(page,'cover');
     await progress(page,'已入库 · 中文说明已生成');
     await page.evaluate(()=>window.__FSL_ACCEPTANCE__.completeStep());

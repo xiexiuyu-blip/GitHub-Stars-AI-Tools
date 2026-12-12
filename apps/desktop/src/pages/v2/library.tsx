@@ -382,6 +382,7 @@ export function LibraryPage(props: LibraryPageProps) {
         const next = { ...detailRef.current, cardReview: 'confirmed' as const };
         detailRef.current = next;
         setDetail(next);
+        progress?.refresh?.();
       }
     } catch (reason) {
       toast.show({ title: describeInvokeError(reason) });
@@ -516,6 +517,14 @@ export function LibraryPage(props: LibraryPageProps) {
   const progress = useItemProgress(props.accountId, hideDetail ? null : shownDetail, props.starsRevision, fresh => {
     if (selectedIdRef.current !== fresh.id) return;
     if (detailRef.current?.cardReview === 'confirmed' && fresh.cardReview !== 'confirmed') return;
+    const prior = serverItemsRef.current.find(row => row.id === fresh.id);
+    if (prior && prior.hasCard !== fresh.hasCard) {
+      const delta = fresh.hasCard ? 1 : -1;
+      setCounts(old => old && ({ ...old, cardState: {
+        done: Math.max(0, old.cardState.done + delta),
+        pending: Math.max(0, old.cardState.pending - delta),
+      } }));
+    }
     setDetail(current => current?.id === fresh.id ? { ...fresh, readingGroup: current.readingGroup } : current);
     setServerItems(rows => rows.map(row => row.id === fresh.id ? { ...row, ...fresh, readingGroup: row.readingGroup } : row));
   });

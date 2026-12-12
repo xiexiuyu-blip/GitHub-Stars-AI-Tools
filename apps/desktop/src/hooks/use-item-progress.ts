@@ -4,6 +4,7 @@ import { getItemProgress, getLibraryDetail, retryItemStep } from '@/lib/api';
 import type { LibraryDetail } from '@/lib/contracts';
 import { active, progressError, type ItemProgress, type ItemStep } from '@/lib/item-progress';
 import { invalidateRepoReadmes } from './use-repo-readme';
+import type { TaskProgressEvent } from '@/types';
 import type { StarsRevision } from './use-stars-workspace';
 
 type State = { data: ItemProgress | null; busy: ItemStep | null; message: string };
@@ -13,6 +14,7 @@ const initial: State = { data: null, busy: null, message: '' };
 export function useItemProgress(account: string | null, detail: LibraryDetail | null, revision: StarsRevision | null,
   apply: (value: LibraryDetail) => void) {
   const id = detail?.id;
+  const readmes = useRef(new Map<string, string | null>());
   const latest = useRef({ detail, apply });
   const [state, set] = useState<State>(initial);
   const actions = useRef<{ refresh: () => void; retry: (p: ItemProgress, key: ItemStep) => void } | null>(null);
@@ -39,7 +41,8 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
         const prev = snapshot;
         snapshot = seen = p;
         set({ data: p, busy, message });
-        if (prev && p.readmeHash !== prev.readmeHash) invalidateRepoReadmes(id);
+        if (readmes.current.has(id) && readmes.current.get(id) !== p.readmeHash) invalidateRepoReadmes(id);
+        readmes.current.set(id, p.readmeHash);
         pendingDetail ||= p.hasCard !== latest.current.detail?.hasCard || !!prev && (
           p.classify.state !== prev.classify.state || p.cardStamp !== prev.cardStamp || p.readmeHash !== prev.readmeHash);
         if (pendingDetail) {
@@ -76,6 +79,10 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
     const unlisten = listen<string>('item-progress-changed', event => {
       if (event.payload === id) schedule();
     }).catch(() => undefined);
+    const finish = listen<TaskProgressEvent>('task-progress', ({payload}) => {
+      if (['sync-stars', 'readme-follow', 'fetch-readmes', 'fetch-repository-readme'].includes(payload.taskId)
+        && ['succeeded', 'partial', 'failed'].includes(payload.status)) schedule();
+    }).catch(() => undefined);
     window.addEventListener('focus', schedule);
     document.addEventListener('visibilitychange', schedule);
     void refresh();
@@ -88,6 +95,7 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
       actions.current = null;
       window.clearTimeout(timer);
       checks.forEach(window.clearTimeout);
+      void finish.then(stop => stop?.()).catch(() => {});
       void unlisten.then(stop => stop?.()).catch(() => {});
       window.removeEventListener('focus', schedule);
       document.removeEventListener('visibilitychange', schedule);
@@ -99,7 +107,8 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
     previous.current = revision;
   }, [revision]);
 
-  if (!account || !id) return undefined;
+  if (!id) return undefined;
+  if (!account) return { ...initial, message: '请连接 GitHub 账号后查看进度', refresh: undefined, retry: () => {} };
   return { ...state, refresh: () => actions.current?.refresh(), retry: (key: ItemStep) => {
     if (state.data) actions.current?.retry(state.data, key);
   } };
