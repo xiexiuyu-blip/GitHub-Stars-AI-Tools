@@ -299,6 +299,7 @@ fn full_pages_only_and_replay() {
     db.check(&[(OLD, NAME), ("1001:4", "owner/c"), ("1001:5", "owner/d")]);
 }
 
+mod durable_followups;
 mod effects;
 mod history;
 mod restore;
