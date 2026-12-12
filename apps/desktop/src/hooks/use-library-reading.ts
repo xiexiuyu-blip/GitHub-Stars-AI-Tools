@@ -17,16 +17,16 @@ export function useLibraryReading(revision: number, accountId?: number) {
       save: (id, group) => setLibraryReading([id], group),
       failed: (reason) => show({ title: describeInvokeError(reason) }),
       refresh: (id, group) => notify?.(id, group),
-      offerUndo(change, current) {
+      offerUndo(change, canUndoOrReoffer) {
         const { id, label, group, previous } = change;
         async function undo() {
-          if (!current()) return;
+          if (!canUndoOrReoffer()) return;
           if (!notify || page !== change.page) {
             try {
               const detail = await getLibraryDetail(id);
-              if (!current() || detail.id !== id || detail.readingGroup !== group) return;
+              if (!canUndoOrReoffer() || detail.id !== id || detail.readingGroup !== group) return;
             } catch (reason) {
-              if (current()) show({ title: describeInvokeError(reason) });
+              if (canUndoOrReoffer()) show({ title: describeInvokeError(reason) });
               return;
             }
           }

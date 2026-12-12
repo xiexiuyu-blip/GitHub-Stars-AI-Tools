@@ -24,7 +24,7 @@ export function createReadingQueue(events: {
   save: (id: string, group: ReadingGroup) => Promise<number>;
   failed: (error: unknown) => void;
   refresh: (id: string, group?: ReadingGroup) => void;
-  offerUndo: (change: ReadingChange, current: () => boolean) => void;
+  offerUndo: (change: ReadingChange, canUndoOrReoffer: () => boolean) => void;
 }) {
   const pending = new Map<string, Pending>();
   const latest = new Map<string, Receipt>();
@@ -37,10 +37,15 @@ export function createReadingQueue(events: {
     const change = receipt?.unpublished;
     events.refresh(id, change?.group);
     if (!receipt || !change) return;
-    // 后一次保存失败时，前一次尚未展示的成功仍可撤销。已展示过的不再重复。
     delete receipt.unpublished;
     if (change.undo || change.group === change.previous) return;
-    events.offerUndo(change, () => active && latest.get(id) === receipt && !pending.has(id));
+    events.offerUndo(change, () => {
+      if (!active || latest.get(id) !== receipt) return false;
+      if (!pending.has(id)) return true;
+      // 点击会关闭提示。后写失败时再提供这次撤销，成功则整条替换回执。
+      receipt.unpublished = change;
+      return false;
+    });
   }
 
   function submit(change: ReadingChange) {

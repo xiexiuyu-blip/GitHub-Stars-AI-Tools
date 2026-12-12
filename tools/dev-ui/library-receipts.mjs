@@ -129,4 +129,32 @@ export async function runReceiptChecks({ run, nav, find }) {
     await status(box, '没看');
     assert.deepEqual(await changes(page), ['want', 'in_use', 'unseen']);
   });
+
+  for (const [name, fail] of [['129-lib-undo-during-failure', true], ['130-lib-undo-during-success', false]]) {
+    await run(name, async (page) => {
+      await want(page, nav);
+      await status(page, '想试');
+      await configure(page, fail
+        ? { delayFailure: 'set_library_reading', failureMessage: '隔离验收：保存失败' }
+        : { delayNext: 'set_library_reading' });
+      await page.keyboard.press('u');
+      await pendingRead(page);
+      await button(notice(page, '想试'), '撤销').click();
+      assert.deepEqual(await changes(page), ['want', 'in_use']);
+      await releaseRead(page);
+      if (fail) await page.getByText(/保存失败/).waitFor();
+      const current = fail ? '想试' : '在用';
+      await status(page, current);
+      const beforeUndo = await saved(page);
+      assert.equal(beforeUndo, fail ? 'want' : 'in_use');
+      assert.deepEqual(await changes(page), ['want', 'in_use'], '不能自动撤销挂起的写入');
+      assert.equal(await button(page, '撤销').count(), 1, '保存完成后只保留当前有效的撤销');
+      await button(notice(page, current), '撤销').click();
+      await status(page, fail ? '没看' : '想试');
+      const afterUndo = await saved(page);
+      assert.equal(afterUndo, fail ? 'unseen' : 'want');
+      assert.deepEqual(await changes(page), ['want', 'in_use', afterUndo]);
+      return { beforeUndo, afterUndo, changes: await changes(page) };
+    });
+  }
 }
