@@ -1,6 +1,6 @@
 # 同步命令索引 · ARCH-01
 
-[ARCH-01](plans/first-cycle.md#arch-01) 在 `3abc7ec` 盘点桌面同步域。[SYNC-02 首段](plans/first-cycle.md#sync-02) 在 `af6a696` 更新写入与备份路径。入口、字段或权限变更时，按下列函数定位并复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
+[ARCH-01](plans/first-cycle.md#arch-01) 在 `3abc7ec` 盘点桌面同步域。[SYNC-02 首段](plans/first-cycle.md#sync-02) 在 `af6a696` 更新写入路径，`2aba70c` 补上改名记录与备份恢复。入口、字段或权限变更时，按下列函数定位并复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
 
 | 要改什么 | 先查这里 | 主要回归 |
 |---|---|---|
@@ -50,7 +50,7 @@
 |---|---|---|
 | 1. 校验账号 | [`auth.rs`](../apps/desktop/src-tauri/src/auth.rs) 读取凭据，经 GitHub `GET /user` 验真。`upsert_github_account` 先写 `github_accounts`，此时还没有读取旧仓库集合 | 缺凭据时把连接中的账号标为断开。验真失败按可恢复性决定是否清凭据并断开。前端识别未连接、令牌失效或 401，其他错误可重试同步 |
 | 2. 获取完整快照 | [`github.rs`](../apps/desktop/src-tauri/src/github.rs) 的 `GET /user/starred` 每页 100 条。`collect_authoritative_star_pages` 读到短页，恰好整页还要补读空页。ID 由账号和 GitHub 仓库数字 ID 组成 | 分页失败丢弃不完整结果，不按半份快照移除收藏。前一步账号写入可能已提交 |
-| 3. 提交收藏 | [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验账号、ID 和名称。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 开 `IMMEDIATE` 事务，取含已移除项的旧集合，保留历史来源、腾出冲突名、按 ID 写 `repositories`、补 `annotations`、标记移除。重读 ID、名称、状态与注释，核对新增、更新、移除及活跃数，提交后才发入库事件 | 完全重复只计一次。同一账号内一个名称对应多个 ID，或同一 ID 返回相互矛盾的行时整批拒绝。写入、校验或提交失败回滚，命令报错，可重新同步。无成功通知、README、排队或归类 |
+| 3. 提交收藏 | [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验账号、ID 和名称。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 开 `IMMEDIATE` 事务，取含已移除项的旧集合，保留历史来源、腾出冲突名、按 ID 写 `repositories`、补 `annotations`、标记移除。重读 ID、名称、状态与注释，核对新增、更新、移除及活跃数，记录本批让出的旧名，提交后才发入库事件 | 完全重复只计一次。同一账号内一个名称对应多个 ID，或同一 ID 返回相互矛盾的行时整批拒绝。写入、校验或提交失败回滚，命令报错，可重新同步。无成功通知、README、排队或归类 |
 | 4. 处理新增 | `run_post_sync_steps` 先抓新仓 README，再由 [`enqueue_new_stars`](../apps/desktop/src-tauri/src/card_handler.rs) 写 `ai_jobs`。随后[规则归类](../apps/desktop/src-tauri/src/scenarios.rs)核对账号、分事务补 `scenarios` 与 `entity_scenarios`。关联变化时发第二阶段通知 | 普通抓取错误及新仓抓取阶段捕获的异常不阻止排队。入队或归类失败记日志。`created_ids` 仅在内存中，入库后进程退出可能漏排，重启续做归 SYNC-02 |
 | 5. 处理其余 README | 两段都用 `GET /repos/{full_name}/readme`，各至多 150 个，并发上限 6，时间预算分别 30、120 秒。后段跳过前段试过的 ID。哈希相同更新检查时间，变化才保存 `repo_readmes` | `readme-follow` 独立报告。独立批量下载可手动补缺或按失败 ID 重试。抓取完成不保证生成中文卡片 |
 | 6. 评估与返回 | [`readme_follow::enqueue_changed`](../apps/desktop/src-tauri/src/readme_follow.rs) 对已有未确认卡片按仓评估，更新 `repo_ai_documents` 的依据或给 `ai_jobs` 排队。`lastReadmeCheck` 写队列控制文件。返回摘要，成功路径通知本地向量维护 | 评估或记录失败不整体回滚。`candidate_sql` 遍历全库活跃候选，未限定同步账号。真实多账号范围归 DATA-01 |
@@ -78,9 +78,13 @@
 | 旧推荐和[排行榜](../apps/desktop/src/features/rankings/rankings-workspace.tsx) | `star_github_recommendation_candidate` 和 `star_github_ranking_repository` 都校验 `request.accountId/fullName`，会对 GitHub 执行 PUT。前者还更新候选为 `starred`，同连接成功后前端调用同步。后者只改榜单行。`fetch_github_recommendation_readme`、`fetch_github_ranking_readme` 另读项目说明 | 静态核对。当前工作台未见旧推荐和榜单组件挂载。旧候选重试还依赖此前记录的项目名。`list_github_rankings`、`list_personal_rankings` 由组件参数选择，旧面板是否仍有外部挂载待核实 |
 | 其他入口 | 当前发现和收集页前往 GitHub 的链接只打开外部页面。[旧侧栏](../apps/desktop/src/features/sidebar/sync-panel.tsx) 的回调、动态调用和旧版外部调用者待核实。[本地 API](../apps/desktop/src-tauri/src/local_api.rs)、[MCP](../tools/mcp/fox-stars-lab-mcp-server.mjs) 和剪藏工具未见直接调用 `sync_github_stars` | 现有浏览器夹具中 `get_repository_last_synced_at` 仅是替身，不在生产注册表。禁止仅凭搜不到字面量删接口 |
 
-**备份身份**　注解中的带账号 ID 和旧数字 ID 只匹配目标账号下相应活跃仓库，找不到则跳过。仓库 Gist v1 新导出在已知时带可选的十进制字符串 `githubRepositoryId`，按接收账号构造本地 ID。已知数字 ID 冲突时拒绝导入。旧备份缺 ID 且有让名旧行或原帖证明名称归属有疑问时，拒绝仓库导入或跳过对应注解。
+**改名记录**　[`changes.rs`](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs) 从同一份前后快照算出改名或转手的原名和原 ID，供保留原帖、记录历史使用。每次实际让名的同步在现有 `jobs` 表写一条 `sync_stars` 成功记录，`idempotency_key` 以 `stars-rename:v1:` 开头。随快照一起提交或回滚，重复同步不追加。无需原帖，不创建占位仓或待执行任务。清理历史任务或合并新迁移时需保留这些账号内记录，整库备份会保留，Gist 不含改名历史。
 
-**历史限制**　040 没有完整改名记录。缺 ID 且本机没有冲突线索时，用户主动导入的旧仓库备份仍沿用按名称匹配，无法保证还原所有旧名归属。同步时对只有 `imported:` 本地 ID 的历史行保留原资料，远端数字 ID 单列，原行不再活跃。已经混写的资料不自动拆分或转移。
+**备份身份**　[`restore.rs`](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs) 按接收账号构造本地 ID。仓库 Gist v1 的 `githubRepositoryId` 是可选十进制字符串。同 ID 已存在时只恢复笔记、阅读状态和标签，保留当前大小写、名称、链接、简介、评分及收藏状态。备份名被其他 ID 占用时拒绝整批。旧注解中的带账号 ID 或纯数字 ID 只匹配相应活跃仓库。无数字 ID 时若同步记录、让名旧行或原帖表明名称可能已转手，拒绝仓库备份或跳过对应注解。原仓取回名字仍须用带 ID 的备份核对。
+
+**导入事务**　[`import.rs`](../apps/desktop/src-tauri/src/repository_snapshot/import.rs) 的仓库和注解入口都在 `IMMEDIATE` 事务中读目标、检查整批冲突、写标签和标注。仓库备份仅在目标不存在时新建仓库。完全重复只记一次，同 ID 的互斥行和同名异 ID 仓库备份整批拒绝。写入失败回滚，修正备份后可重试。
+
+**历史限制**　旧版本没有完整改名记录。缺 ID 且本机没有冲突线索时，用户主动导入的旧仓库备份仍沿用按名称匹配，无法保证还原所有旧名归属。同步时对只有 `imported:` 本地 ID 的历史行保留原资料，远端数字 ID 单列，原行不再活跃。已经混写的资料不自动拆分或转移。
 
 <a id="access"></a>
 

@@ -179,7 +179,21 @@
 
 ### SYNC-02　第一段 · 仓库身份与完整快照
 
-**首段返工中 · 2026-12-12**　统筹在 `b6d54e8` 独立复验原八组通过。补测 `target/verification/sync02-independent-b6d54e8/restore/identity.json` 有 4/7 失败。无原帖且原仓仍活跃时，旧备份同批或隔次覆盖同名新仓。明确 ID 的混合大小写和改名回导报主键冲突。沿用 SYNC-02.5–.7 补失败回归，先保证旧名归属记录与同步同进同退，再按稳定 ID 导入并保护当前仓库信息。前端、授权和后续待办不在返工范围。
+**首段待独立复验 · 2026-12-12**　`b6d54e8` 的原八组实验通过，统筹补测 `target/verification/sync02-independent-b6d54e8/restore/identity.json` 有 4/7 失败。无原帖且原仓仍活跃时，旧备份同批或隔次覆盖同名新仓。明确 ID 的混合大小写和改名回导报主键冲突。`79fe103` 在原专项登记返工，`a736bdc` 只加测试。以下证据相对 `target/verification/`，本段复验前保留 P1 和整卡开放状态。
+
+**返工决定**　原实现把旧行或原帖当作换主依据，原仓仍活跃且没有帖子时漏判。040 的 `jobs` 已允许记录已完成的 `sync_stars`。`683aa36` 在发生改名或名称转手的同步事务中保存该批旧名和原 ID，标为成功，无待运行任务。这样重开和整库恢复后仍能追溯，不伪造项目或帖子，也不占用 PR #7 的 041。将来清理任务记录或迁移仓库身份时，先迁移这些记录并重跑无原帖回归。已混写且无依据的旧资料仍无法自动还原。
+
+| 返工验收 | 结果与复核入口 |
+|---|---|
+| 功能 | 旧仓 2 改名，9 同批或下次接手原名。无原帖时，无 ID 旧仓库备份被拒，旧注解跳过，9 保留 `project-9`、`new-only`、`tried` 和新标签。原仓取回名字仍受保护。空库可导入旧版。数字 ID 回导 `Owner/ToolKit` 或改名仓更新 1、新建 0，保留当前名称、链接和简介。 |
+| 体验 | 旧名有冲突时提示改用带 ID 的备份，当前资料保留。重复行只处理一次，互斥行正反序都拒绝。写第二仓失败时首仓、笔记和标签一起回滚。旧注解继续返回跳过数。 |
+| 架构 | `683aa36` 共用[让名计算和记录](../../apps/desktop/src-tauri/src/repository_snapshot/changes.rs)。`2aba70c` 将[匹配](../../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)和[事务写入](../../apps/desktop/src-tauri/src/repository_snapshot/import.rs)分开。`storage.rs` 保留原导入签名。两类导入在写锁内核对账号和身份，既有仓库只恢复笔记、阅读状态和标签。前端、权限、费用和迁移不变。 |
+| 测试 | [返工回归](../../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)改前 3 通过、7 失败，退出 101，见 `sync02-rework/before.log`。含统筹四组、旧注解回退、权威字段被覆盖和互斥记录。补测让名记录原子性、跨账号重复、整库恢复后共 13 项。干净 `2aba70c` 的 `tools/cards/run.sh rust-test repository_snapshot` 35/35，见 `sync02-rework/snapshot-2aba70c.log`。`tools/cards/run.sh sync-native` 通过，见同目录 `native-2aba70c.log`。主窗口 141 条，未授权探针执行 0 次，新旧请求均到认证失败。 |
+| 维护 | 从[备份身份](../SYNC_COMMANDS.md#related)定位。`tools/cards/run.sh rust-test repository_snapshot_tests::restore` 只跑返工专项。原独立诊断按旧函数名拼装源码，导入职责已移出 `storage.rs`。复验可沿用原始数据和预期，调用 `AppStorage::import_repository_library_snapshot` 和 `import_annotation_snapshot`。仓内测试不依赖一次性诊断。 |
+
+**返工全量**　统筹 `all-d_h7blmx` 的 UI 结束后，干净 `2aba70c` 执行 `tools/cards/run.sh verify all` 退出 0，`all-0905he7f/summary.json` 10 步通过。前端 974、Rust 1,561（5 忽略、1 过滤）、Python 24、更新清单 3、MCP 2 通过。与统筹报告逐名核对，原有 1,548 项 Rust 和 141 项浏览器用例全部保留，UI-01–05 来自同轮报告。`rust-check` 相比上一轮多两条未使用警告。`list_repository_sync_states` 和 `RepositorySyncStateRow` 现仅用于回滚测试，生产导入已改为在写事务内读取目标。仅用临时 SQLite 和合成快照，未连接真实 Gist 或付费服务，原生联网成功、安装版、远端 CI、与 PR #7 联合运行仍未验。
+
+**返工撤回**　先暂停同步和两类导入，保留含改名记录的整库备份。按逆序撤回本次交接、`2aba70c`、`683aa36`、`a736bdc`、`79fe103` 可回到 `b6d54e8`。无需降级数据库。旧版读不到改名记录且会重新触发上述缺陷，核清身份前保持导入暂停。整段撤回再按首轮记录执行。逐仓待办、断点恢复、并发和进度界面仍在原卡。
 
 **首轮本地结果 · 2026-12-12**　从 ARCH-01 文档交接 `8350fc7` 切出 `fix/sync-02-repository-identity`。`cbc3d30` 登记首段范围，`f86f161` 只加失败回归，候选代码到 `af6a696`。仅处理完整分页后的仓库身份与快照提交。统筹复核前保留 P1 状态，整卡继续开放。以下路径相对 `target/verification/`。
 
@@ -187,9 +201,9 @@
 
 **身份决定**　040 的账号与仓库全名组合仍唯一。按全名覆盖会串资料，删除原行会连带丢失关联。仅在旧名被另一 ID 占用时调整原行的显示名，保留原主键、所有者、库名和关联。快照中缺席的旧行标为已移除并保留原仓标识，原 ID 返回时恢复。关联原帖时保留原链接，在 `kg_edges` 写入规则建议，不改成人工确认。[命令索引](../SYNC_COMMANDS.md#writes)记录事务、读取方和恢复方式。本地主线 `6eb40df` 到 040，PR #7 本地对象 `48ed988` 已用 `041_capture_inbox_star`。本段无迁移，整合 CAP-01 前须按当时主线复核身份绑定、导入行留存和来源读取。
 
-**备份决定**　仓库 Gist v1 添加可选字符串 `githubRepositoryId`，有 ID 时按接收账号和数字 ID 对应。没有数字 ID 的旧 `imported:` 行在同步时保留原资料，遇到同名远端仓库时分开存放，旧行退出活跃列表。显式导入旧备份时，旧行或原帖显示名称转手便拦截。若既无数字 ID 也无冲突记录，仍兼容原先的按名导入。040 无完整改名历史，无法保证还原其归属，不自动修复过去已混写的资料。后续有可验证的身份记录时再评估绑定。
+**首轮备份决定（返工前）**　仓库 Gist v1 添加可选字符串 `githubRepositoryId`，有 ID 时按接收账号和数字 ID 对应。没有数字 ID 的旧 `imported:` 行在同步时保留原资料，遇到同名远端仓库时分开存放，旧行退出活跃列表。显式导入旧备份时，旧行或原帖显示名称转手便拦截。若既无数字 ID 也无冲突记录，仍兼容原先的按名导入。040 无完整改名历史，无法保证还原其归属，不自动修复过去已混写的资料。后续有可验证的身份记录时再评估绑定。
 
-**五项验收**
+**首轮五项验收**
 
 | 项目 | 本机结果与复核入口 |
 |---|---|

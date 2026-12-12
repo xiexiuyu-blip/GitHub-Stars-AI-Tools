@@ -131,7 +131,7 @@ flowchart LR
 
 ### SYNC-02　把后续工作与收藏一起记住
 
-**首段候选**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。只有提交成功才发收藏通知并交出新增 ID。账号验真写入、抓 README、排队和归类各保留原边界。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
+**首段候选**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。实际让出原名的批次将[改名记录](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs)写入同一事务，供[备份恢复](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)核对。只有提交成功才发收藏通知并交出新增 ID。账号验真写入、抓 README、排队和归类各保留原边界。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
 
 **后续设计**　当前新增名单仍在内存，尚无同步批次、逐仓待办和恢复界面。下面是后续模块内部的伪代码，IPC 保留现有命令名和响应字段。
 
