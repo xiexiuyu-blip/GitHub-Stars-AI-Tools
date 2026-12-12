@@ -187,6 +187,7 @@ export async function runSyncChecks({ run, nav }) {
     await page.evaluate(() => {
       const f = window.__FSL_ACCEPTANCE__;
       f.emit('task-progress', f.lastSync);
+      f.emit('sync-scenarios-changed', f.lastSync.syncCommit);
       f.finish();
     });
     await settle(page);
@@ -246,5 +247,148 @@ export async function runSyncChecks({ run, nav }) {
     await row(page, 'cover').waitFor({ state: 'detached' });
     await heading(page, 'new-star');
     assert.equal(await page.getByText(/当前项目已移到后面的页面/).count(), 0);
+  });
+
+  for (const [name, delayNext, change] of [
+    ['34-sync-reselect-list', 'list_library_view', 'keep'],
+    ['35-sync-reselect-detail', 'get_library_detail', 'keep'],
+    ['36-sync-reselect-removed', 'get_library_detail', 'remove'],
+    ['37-sync-reselect-filtered', 'list_library_view', 'filter'],
+  ]) {
+    await run(name, async (page) => {
+      await nav(page, '资料库');
+      await detail(page, 1, 'paged:1');
+      if (change === 'filter') {
+        await button(page, /^没看\s*250$/).click();
+        await page.getByRole('button', { name: /^没看\s*250$/, pressed: true }).waitFor();
+      }
+      await row(page, 'paged-80').waitFor();
+      await page.evaluate(({ delayNext, change }) => {
+        const f = window.__FSL_ACCEPTANCE__;
+        f.delayNext = delayNext;
+        if (change === 'remove') f.removed = f.items.splice(79, 1);
+        if (change === 'filter') f.items[79] = { ...f.items[79], readingGroup: 'want', readingStatus: 'want_to_try' };
+      }, { delayNext, change });
+      await sync(page);
+      await pending(page);
+      await row(page, 'paged-80').click();
+      await detail(page, 2, 'paged:80');
+      await release(page);
+      await button(page, change === 'keep' ? /^全部\s*251$/ : change === 'filter' ? /^没看\s*250$/ : /^全部\s*250$/).waitFor();
+      await row(page, 'new-star').waitFor();
+      const selected = await page.getByRole('heading', { name: /^paged-/ }).allTextContents();
+      const expected = change === 'keep' ? 'paged-80' : 'paged-79';
+      assert.deepEqual(selected, [expected], '按最新人工选择和当前筛选决定是否保留详情');
+      await detail(page, 2, change === 'keep' ? 'paged:80' : 'paged:79');
+      const reads = await page.evaluate(() => {
+        const { calls } = window.__FSL_ACCEPTANCE__;
+        return calls.slice(calls.findIndex((c) => c.command === 'sync_github_stars'))
+          .filter((c) => c.command === 'list_library_view').map((c) => c.args.filters);
+      });
+      assert.equal(reads.length, 2, '复查改选项目不能逐页搜索全库');
+      assert.equal(reads[1].selectedId, 'paged:80');
+      if (change === 'filter') assert.equal(reads[1].reading, 'unseen');
+      const hint = page.getByText(/当前项目已移到后面的页面/);
+      assert.equal(await hint.count(), change === 'keep' ? 1 : 0);
+      await button(page, '加载更多').click();
+      await row(page, 'paged-81').waitFor();
+      assert.equal(await row(page, 'paged-80').count(), change === 'keep' ? 1 : 0);
+      await heading(page, expected);
+      await hint.waitFor({ state: 'detached' });
+      return { selected, reads };
+    });
+  }
+
+  const design = (page, count) => page.getByRole('button', { name: new RegExp(`^图文设计\\s*${count}$`), pressed: true });
+  const openDesign = async (page) => {
+    await nav(page, '资料库');
+    await button(page, /^图文设计\s*4$/).click();
+    await design(page, 4).waitFor();
+    await detail(page, 1);
+  };
+  const classify = async (page) => {
+    await page.evaluate(() => window.__FSL_ACCEPTANCE__.classify());
+    await settle(page);
+  };
+  const finish = async (page) => {
+    await page.evaluate(() => window.__FSL_ACCEPTANCE__.finish());
+    await button(page, '同步').waitFor();
+    await settle(page);
+  };
+
+  await run('38-sync-classification', async (page) => {
+    await openDesign(page);
+    const before = await calls(page, 'list_library_view');
+    await configure(page, { pauseClassification: true, pauseReturn: true });
+    await sync(page);
+    await detail(page, 2);
+    await design(page, 4).waitFor();
+    assert.equal(await row(page, 'new-star').count(), 0);
+    await page.evaluate(() => {
+      const f = window.__FSL_ACCEPTANCE__;
+      const payload = f.lastSync.syncCommit;
+      f.emit('sync-scenarios-changed', { ...payload, accountId: '2' });
+      f.emit('sync-scenarios-changed', { ...payload, requestId: payload.requestId + 1 });
+    });
+    await settle(page);
+    assert.equal(await calls(page, 'list_library_view'), before + 1);
+    await classify(page);
+    await design(page, 5).waitFor();
+    await detail(page, 3);
+    assert.equal(await row(page, 'new-star').count(), 1);
+    await button(page, '同步中').waitFor();
+    await page.evaluate(() => {
+      const f = window.__FSL_ACCEPTANCE__;
+      f.previous = f.lastSync.syncCommit;
+      f.emit('sync-scenarios-changed', f.previous);
+      f.emit('task-progress', f.lastSync);
+    });
+    await finish(page);
+    assert.equal(await calls(page, 'list_library_view'), before + 2, '同一归类通知和命令返回不得重复刷新');
+    await sync(page);
+    await detail(page, 4);
+    await page.evaluate(() => {
+      const f = window.__FSL_ACCEPTANCE__;
+      f.emit('sync-scenarios-changed', f.previous);
+    });
+    await classify(page);
+    await finish(page);
+    assert.equal(await calls(page, 'list_library_view'), before + 3, '迟到的归类事件和无变化的归类都不应重读');
+    await design(page, 5).waitFor();
+    return page.evaluate((before) => window.__FSL_ACCEPTANCE__.calls
+      .filter((call) => call.command === 'list_library_view')
+      .slice(before).map((call) => call.args.filters.scenario), before);
+  });
+
+  await run('39-sync-classification-fallback', async (page) => {
+    await openDesign(page);
+    const before = await calls(page, 'list_library_view');
+    await configure(page, { pauseClassification: true, pauseReturn: true, omitClassification: true, delayNext: 'list_library_view' });
+    await sync(page);
+    await pending(page);
+    await classify(page);
+    assert.equal(await calls(page, 'list_library_view'), before + 1);
+    await finish(page);
+    await design(page, 5).waitFor();
+    await detail(page, 3);
+    await release(page);
+    await design(page, 5).waitFor();
+    await detail(page, 3);
+    assert.equal(await row(page, 'new-star').count(), 1, '旧筛选快照不得覆盖归类结果');
+    assert.equal(await calls(page, 'list_library_view'), before + 2);
+  });
+
+  await run('40-sync-classification-today', async (page) => {
+    await detail(page, 1);
+    await configure(page, { pauseClassification: true, pauseReturn: true });
+    const before = await calls(page, 'get_today_view');
+    await sync(page);
+    await page.getByText('new-star', { exact: true }).click();
+    await detail(page, 2, 'fixture:sync');
+    await classify(page);
+    await detail(page, 3, 'fixture:sync');
+    await button(page, '同步中').waitFor();
+    await finish(page);
+    assert.equal(await calls(page, 'get_today_view'), before + 2, '今日和顶栏共用每次查询');
   });
 }

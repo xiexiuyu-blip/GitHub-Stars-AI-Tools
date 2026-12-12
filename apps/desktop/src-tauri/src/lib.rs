@@ -9702,6 +9702,60 @@ mod tests {
         (outcome, finished)
     }
 
+    #[test]
+    fn sync_scenario_change_is_visible_before_old_readmes_and_only_notified_on_membership_change() {
+        let harness = SyncHarness::new();
+        harness.db.repo("new", 1, "2026-10-01T00:00:00Z", None);
+        let db = harness.db.open();
+        db.execute("UPDATE repositories SET description = '小红书'", [])
+            .unwrap();
+        let (outcome, _) = run_recorded(&harness, &["new"], OldRefresh::Normal, false);
+        assert!(outcome.is_ok());
+        let count = || {
+            db.query_row(
+                "SELECT count(*) FROM entity_scenarios WHERE entity_id = 'new'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let notifications = || {
+            harness
+                .timeline()
+                .iter()
+                .filter(|line| line.as_str() == "sync-scenarios-changed")
+                .count()
+        };
+        assert_eq!(count(), 1);
+        assert_eq!(notifications(), 1);
+        let change = harness.position("sync-scenarios-changed");
+        assert!(harness.position("step3:classify") < change);
+        assert!(change < harness.position(&harness.entry_starting_with("step4:refresh-old")));
+        harness.with_flow(readme_follow::FetchLimits::for_sync(), |flow| {
+            let ids = ["new".to_owned()];
+            flow.classify_new_stars(&[]);
+            flow.classify_new_stars(&ids);
+            db.execute("UPDATE entity_scenarios SET confidence = 0.1", [])
+                .unwrap();
+            flow.classify_new_stars(&ids);
+            assert_eq!(notifications(), 1, "重复命中或只改置信度不刷新");
+            db.execute("UPDATE repositories SET description = ''", [])
+                .unwrap();
+            flow.classify_new_stars(&ids);
+            assert_eq!(count(), 0);
+            assert_eq!(notifications(), 2, "归类被移除也要刷新");
+            db.execute_batch(
+                "UPDATE repositories SET description = '小红书';
+                 CREATE TRIGGER reject_link BEFORE INSERT ON entity_scenarios
+                 BEGIN SELECT RAISE(ABORT, '测试回滚'); END;",
+            )
+            .unwrap();
+            flow.classify_new_stars(&ids);
+            assert_eq!(count(), 0);
+            assert_eq!(notifications(), 2, "事务未提交不刷新");
+        });
+    }
+
     /// 两个新收藏（没有 README）、两个老仓库（一个有缓存但已过期、一个没缓存）、一个新鲜的。
     fn standard_library(harness: &SyncHarness) {
         let db = &harness.db;
