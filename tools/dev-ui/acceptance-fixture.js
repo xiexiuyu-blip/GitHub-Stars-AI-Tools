@@ -32,6 +32,7 @@ export function installFixture(testName) {
     readmeVersion: 1,
     readmeMissing: false,
     clipboard: '',
+    writes: [],
     listeners: {},
     callbacks: {},
     nextId: 1,
@@ -39,7 +40,7 @@ export function installFixture(testName) {
   };
   window.__FSL_ACCEPTANCE__ = state;
   localStorage.setItem('fsl.solve.ai', 'false');
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { state.clipboard = text; }, readText: async () => state.clipboard } });
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { state.clipboard = text; state.writes.push(text); }, readText: async () => state.clipboard } });
   const tier = (item) => item.archived ? 'archived' : !item.pushedAt ? null : Date.now() - Date.parse(item.pushedAt) > 365 * 86400000 ? 'stale' : 'active';
   const counts = { total: 4, scenarios: { design: 4 }, reading: { unseen: 4, want: 0, tried: 0, in_use: 0, dropped: 0 }, cardState: { done: 3, pending: 1 }, forms: { app: 4 }, maintenance: { active: 1, slow: 0, stale: 1, archived: 1 } };
   const inbox = [];
@@ -146,11 +147,20 @@ export function installFixture(testName) {
   const handlers = {
     get_app_settings: () => ({ general: { showWelcomeOnStartup: false }, sync: { enableAutoSync: autoSync }, ai: { enableAutoSummary: false }, theme: { mode: 'system' } }),
     get_github_auth_state: () => ({ ...auth }),
+    clear_ai_api_key: () => null,
+    clear_embedding_api_key: () => null,
+    clear_app_settings: () => null,
+    clear_local_database: () => { items.splice(0); },
     clear_github_token: () => { auth.user = null; auth.hasToken = false; },
     save_github_token: () => {
+      if (state.reconnectSame) {
+        auth.hasToken = true;
+        auth.user = { id: 1, login: 'fixture-user', name: '验收数据' };
+        return auth.user;
+      }
       auth.user = { id: 2, login: 'fixture-second', name: '第二账号' };
       auth.hasToken = true;
-      items.splice(0, items.length, { ...items[0], id: 'second:1', fullName: 'fixture/second' });
+      items.splice(0, items.length, { ...items[0], id: 'second:1', fullName: 'fixture/second', oneLiner: '第二账号的工具' });
       return auth.user;
     },
     get_app_identity: () => ({ productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.1.1-fox.1', isDev: true }),
@@ -328,13 +338,14 @@ export function installFixture(testName) {
       const shown = state.hitIds ? take(state.hitIds) : hits;
       return {
         query, intents: ['封面'], extras: [], hits: shown, moreHits: take(state.moreIds ?? []),
-        preselected: state.defaults ?? [items[0].id, items[1].id], fullMatchCount: shown.length,
+        preselected: state.defaults ?? items.slice(0, 2).map((item) => item.id), fullMatchCount: shown.length,
         gapIntents: [], suggestedScenarioId: 'design', suggestedScenarioCount: shown.length, pendingMatches: 0,
       };
     },
     solve_rerank_v2: () => state.rerankOutput ?? ({ status: 'refused', items: [], noneFit: false, note: null, reason: 'AI 额度：验收未开启', usage: null }),
     scan_local_capabilities: () => [],
-    copy_item_for_codex: ({ repoId, problem }) => `工具 ${repoId} 任务：${problem}`,
+    copy_item_for_codex: ({ repoId, problem }) => problem
+      ? `工具 ${repoId} 任务：${problem.match(/^[^。！？\n]*[。！？]?/u)[0]}` : `工具 ${repoId}`,
     build_reference_pack_v2: ({ request, format }) => {
       const mode = request.mode === 'direct' ? 'direct' : 'use_tools';
       const tools = request.items.map((item, n) => ({
@@ -360,6 +371,11 @@ export function installFixture(testName) {
     confirm_library_card: () => null,
     regenerate_library_card: () => Promise.reject('验收：还没配置 AI 服务'),
     sync_github_stars: async ({ requestId }) => {
+      if (state.expireSync) {
+        auth.user = null;
+        auth.hasToken = false;
+        throw new Error('请先连接 GitHub 账号');
+      }
       const user = auth.user;
       if (state.pauseCommit) await new Promise((resolve) => { state.commit = resolve; });
       state.readmeVersion += 1;
