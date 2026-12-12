@@ -414,3 +414,11 @@ export function describeUpdateStatus(input: UpdateStatusInput): string {
       return '这个版本不会自动检查更新。有新版本时，会由开发者重新安装；你的资料不受影响。';
   }
 }
+
+export function getItemProgress(accountId: string, repoId: string) {
+  return call<import('./item-progress').ItemProgress>('get_item_progress', { accountId, repoId });
+}
+
+export function retryItemStep(accountId: string, repoId: string, step: import('./item-progress').ItemStep, version: string) {
+  return call<void>('retry_item_step', { accountId, repoId, step, version });
+}

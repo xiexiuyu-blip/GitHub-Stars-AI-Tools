@@ -33,6 +33,7 @@ import type { LibraryEntry } from '@/lib/library-session';
 import type { SolveDraftStore } from '@/lib/solve-draft';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
 import type { StarsRevision } from '@/hooks/use-stars-workspace';
+import { useItemProgress } from '@/hooks/use-item-progress';
 import { useItemCopy } from '@/hooks/use-item-copy';
 import { useLibraryPosition } from '@/hooks/use-library-position';
 import { useViewSelection } from '@/hooks/use-view-selection';
@@ -47,6 +48,7 @@ import { cn } from '@/lib/utils';
 const KEYWORD_DEBOUNCE_MS = 200;
 
 type LibraryPageProps = {
+  accountId: string | null;
   drafts: SolveDraftStore;
   entry: LibraryEntry;
   reading: LibraryReading;
@@ -511,6 +513,12 @@ export function LibraryPage(props: LibraryPageProps) {
   const shownDetail = detail && detail.id === selectedId
     ? { ...detail, readingGroup: findItem(detail.id)?.readingGroup ?? detail.readingGroup }
     : null;
+  const progress = useItemProgress(props.accountId, hideDetail ? null : shownDetail, props.starsRevision, fresh => {
+    if (selectedIdRef.current !== fresh.id) return;
+    if (detailRef.current?.cardReview === 'confirmed' && fresh.cardReview !== 'confirmed') return;
+    setDetail(current => current?.id === fresh.id ? { ...fresh, readingGroup: current.readingGroup } : current);
+    setServerItems(rows => rows.map(row => row.id === fresh.id ? { ...row, ...fresh, readingGroup: row.readingGroup } : row));
+  });
   const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = layout === 'narrow' && detailOpen;
   // 详情栏要比列表宽或一样宽：封面、标签页、项目说明都在这里，太窄会被裁
@@ -623,6 +631,7 @@ export function LibraryPage(props: LibraryPageProps) {
           {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
           <ItemDetail
             detail={shownDetail}
+            progress={progress}
             loading={detailLoading}
             error={detailError}
             scenarios={scenarios}

@@ -256,6 +256,7 @@ function AppContent() {
       case 'library':
         return (
           <V2LibraryPage
+            accountId={workspace.authState.user ? String(workspace.authState.user.id) : null}
             key={library.key}
             drafts={drafts}
             starsRevision={workspace.starsRevision}
