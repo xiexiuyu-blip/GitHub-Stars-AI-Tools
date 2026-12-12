@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LibraryDetail, LibraryFilters, LibraryItem, ReadingGroup, ScenarioSummary, TodayView } from '@/lib/contracts';
 import {
-  COPY_FAILED_NOTICE,
   WEEK_NEW_LABEL,
   applyReadingOverrides,
   assembleWeekGroups,
   buildTodayLead,
-  codexFallbackText,
-  copiedNotice,
   greetingFor,
   itemsForReadingFilter,
   pickReason,
@@ -17,7 +14,6 @@ import {
 } from '@/lib/item-format';
 import {
   confirmLibraryCard,
-  copyItemForCodex,
   describeInvokeError,
   getGithubAuthState,
   getTodayView,
@@ -29,6 +25,7 @@ import { automationHint } from '@/lib/automation-view';
 import type { LibraryPreset } from '@/lib/library-filters';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
 import type { StarsRevision } from '@/hooks/use-stars-workspace';
+import { useItemCopy } from '@/hooks/use-item-copy';
 import { useViewSelection } from '@/hooks/use-view-selection';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { useListKeys } from '@/hooks/use-list-keys';
@@ -292,35 +289,6 @@ export function TodayPage(props: TodayPageProps) {
     });
   }
 
-  async function writeClipboard(text: string): Promise<boolean> {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard');
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      toast.show({ title: COPY_FAILED_NOTICE });
-      return false;
-    }
-  }
-
-  async function copyForCodex(id: string) {
-    const projectName = labelOf(id);
-    let text = '';
-    try {
-      text = await copyItemForCodex(id);
-    } catch (reason) {
-      const message = describeInvokeError(reason);
-      if (message.includes('这个功能还没接上') && detail?.id === id) {
-        text = codexFallbackText(detail);
-      } else {
-        toast.show({ title: message });
-        return;
-      }
-    }
-    const copied = await writeClipboard(text);
-    if (copied) toast.show({ title: copiedNotice('install'), sub: projectName || undefined });
-  }
-
   async function confirmCard(id: string) {
     try {
       await confirmLibraryCard(id);
@@ -331,6 +299,9 @@ export function TodayPage(props: TodayPageProps) {
   }
 
 
+  const hideDetail = narrow && !detailOpen;
+  const itemCopy = useItemCopy({ id: selectedId, detail, labelOf, hidden: hideDetail });
+
   useListKeys({
     ids: ordered.map((item) => item.id),
     currentId: selectedId,
@@ -338,9 +309,7 @@ export function TodayPage(props: TodayPageProps) {
     onStatus: (group) => {
       if (selectedId) void changeReading(selectedId, group);
     },
-    onCopy: () => {
-      if (selectedId) void copyForCodex(selectedId);
-    },
+    onCopy: itemCopy.onCopyCodex,
   });
 
   function choose(next: TodayFilter) {
@@ -376,7 +345,6 @@ export function TodayPage(props: TodayPageProps) {
     : null;
   const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = narrow && detailOpen;
-  const hideDetail = narrow && !detailOpen;
   const empty = todayEmptyCopy(filter);
   const hint = automationHint(automation, today?.counts?.cardsPending ?? 0);
   // 统计卡上写的是全部，列表最多列一屏：差多少就老实说，并给一个去资料库看全部的入口
@@ -441,18 +409,8 @@ export function TodayPage(props: TodayPageProps) {
             onRegenerate={() => { if (selectedId) void regenerateCard(selectedId); }}
             onOpenToolbox={props.onOpenToolbox}
             onOpenAiSettings={props.onOpenAiSettings}
-            onCopyCodex={() => { if (selectedId) void copyForCodex(selectedId); }}
+            {...itemCopy}
             onAddToSolve={shownDetail ? () => addCurrentToSolve(shownDetail) : undefined}
-            onCopyHow={(text) => {
-              void writeClipboard(text).then((copied) => {
-                if (copied) toast.show({ title: '已复制' });
-              });
-            }}
-            onCopyPrompt={(text, kind) => {
-              void writeClipboard(text).then((copied) => {
-                if (copied) toast.show({ title: copiedNotice(kind) });
-              });
-            }}
           />
         </Card>
       </div>

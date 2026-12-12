@@ -32,7 +32,7 @@ export function installFixture(testName) {
     readmeVersion: 1,
     readmeMissing: false,
     clipboard: '',
-    writes: [],
+    clipboardWrites: [],
     listeners: {},
     callbacks: {},
     nextId: 1,
@@ -40,7 +40,7 @@ export function installFixture(testName) {
   };
   window.__FSL_ACCEPTANCE__ = state;
   localStorage.setItem('fsl.solve.ai', 'false');
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { state.clipboard = text; state.writes.push(text); }, readText: async () => state.clipboard } });
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { state.clipboard = text; state.clipboardWrites.push(text); }, readText: async () => state.clipboard } });
   const tier = (item) => item.archived ? 'archived' : !item.pushedAt ? null : Date.now() - Date.parse(item.pushedAt) > 365 * 86400000 ? 'stale' : 'active';
   const counts = { total: 4, scenarios: { design: 4 }, reading: { unseen: 4, want: 0, tried: 0, in_use: 0, dropped: 0 }, cardState: { done: 3, pending: 1 }, forms: { app: 4 }, maintenance: { active: 1, slow: 0, stale: 1, archived: 1 } };
   const inbox = [];

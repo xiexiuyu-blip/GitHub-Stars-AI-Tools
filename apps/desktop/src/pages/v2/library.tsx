@@ -1,9 +1,8 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { LibraryCounts, LibraryDetail, LibraryItem, LibraryPage as LibraryPageResult, ReadingGroup, ScenarioSummary } from '@/lib/contracts';
-import { COPY_FAILED_NOTICE, DROP_HINT_LIBRARY, codexFallbackText, copiedNotice, readingGroupLabel } from '@/lib/item-format';
+import { DROP_HINT_LIBRARY, readingGroupLabel } from '@/lib/item-format';
 import {
   confirmLibraryCard,
-  copyItemForCodex,
   describeInvokeError,
   listLibraryView,
   listScenarios,
@@ -36,6 +35,7 @@ import { loadLibrarySession, saveLibrarySession } from '@/lib/library-session';
 import type { SolveDraftStore } from '@/lib/solve-draft';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
 import type { StarsRevision } from '@/hooks/use-stars-workspace';
+import { useItemCopy } from '@/hooks/use-item-copy';
 import { useViewSelection } from '@/hooks/use-view-selection';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
@@ -126,7 +126,6 @@ export function LibraryPage(props: LibraryPageProps) {
   const syncPending = useRef(false);
   const fallbackChecked = useRef(false);
   const changeReadingRef = useRef<(id: string, group: ReadingGroup) => void>(() => {});
-  const copyForCodexRef = useRef<(id: string) => void>(() => {});
   uiRef.current = ui;
   keywordDraftRef.current = keywordDraft;
   overridesRef.current = overrides;
@@ -372,6 +371,9 @@ export function LibraryPage(props: LibraryPageProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const hideDetail = layout === 'narrow' && !detailOpen;
+  const itemCopy = useItemCopy({ id: selectedId, detail, labelOf, hidden: hideDetail });
+
   useListKeys({
     ids: items.map((item) => item.id),
     currentId: selectedId,
@@ -379,9 +381,7 @@ export function LibraryPage(props: LibraryPageProps) {
     onStatus: (group) => {
       if (selectedId) void changeReading(selectedId, group);
     },
-    onCopy: () => {
-      if (selectedId) void copyForCodex(selectedId);
-    },
+    onCopy: itemCopy.onCopyCodex,
   });
 
   function displayedGroup(id: string): ReadingGroup | null {
@@ -498,35 +498,6 @@ export function LibraryPage(props: LibraryPageProps) {
     });
   }
 
-  async function writeClipboard(text: string): Promise<boolean> {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard');
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      toast.show({ title: COPY_FAILED_NOTICE });
-      return false;
-    }
-  }
-
-  async function copyForCodex(id: string) {
-    const projectName = labelOf(id);
-    let text = '';
-    try {
-      text = await copyItemForCodex(id);
-    } catch (reason) {
-      const message = describeInvokeError(reason);
-      if (message.includes('这个功能还没接上') && detailRef.current?.id === id) {
-        text = codexFallbackText(detailRef.current);
-      } else {
-        toast.show({ title: message });
-        return;
-      }
-    }
-    const copied = await writeClipboard(text);
-    if (copied) toast.show({ title: copiedNotice('install'), sub: projectName || undefined });
-  }
-
   async function confirmCard(id: string) {
     try {
       await confirmLibraryCard(id);
@@ -542,7 +513,6 @@ export function LibraryPage(props: LibraryPageProps) {
 
 
   changeReadingRef.current = (id, group) => { void changeReading(id, group); };
-  copyForCodexRef.current = (id) => { void copyForCodex(id); };
 
   async function loadMore() {
     if (loadingMoreRef.current || noMoreRef.current || listPhase === 'loading' || syncFailed) return;
@@ -646,7 +616,6 @@ export function LibraryPage(props: LibraryPageProps) {
     : null;
   const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = layout === 'narrow' && detailOpen;
-  const hideDetail = layout === 'narrow' && !detailOpen;
   // 详情栏要比列表宽或一样宽：封面、标签页、项目说明都在这里，太窄会被裁
   const gridClass = layout === 'wide'
     ? 'grid-cols-[200px_minmax(320px,1fr)_minmax(440px,560px)]'
@@ -765,18 +734,8 @@ export function LibraryPage(props: LibraryPageProps) {
             onRegenerate={() => { if (selectedId) void regenerateCard(selectedId); }}
             onOpenToolbox={props.onOpenToolbox}
             onOpenAiSettings={props.onOpenAiSettings}
-            onCopyCodex={() => { if (selectedId) void copyForCodex(selectedId); }}
+            {...itemCopy}
             onAddToSolve={shownDetail ? () => addCurrentToSolve(shownDetail) : undefined}
-            onCopyHow={(text) => {
-              void writeClipboard(text).then((copied) => {
-                if (copied) toast.show({ title: '已复制' });
-              });
-            }}
-            onCopyPrompt={(text, kind) => {
-              void writeClipboard(text).then((copied) => {
-                if (copied) toast.show({ title: copiedNotice(kind) });
-              });
-            }}
           />
         </Card>
       </div>

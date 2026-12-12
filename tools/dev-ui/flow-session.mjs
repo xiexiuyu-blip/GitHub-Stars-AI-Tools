@@ -6,7 +6,7 @@ const install = (page) => button(page, '复制「帮我装好并试用」给 AI 
 const heading = (page, name) => page.getByRole('heading', { name, exact: true }).waitFor();
 const privateInput = 'A 的未提交题目，保留本机副本';
 const saved = 'A 的历史任务';
-const writes = (page) => page.evaluate(() => window.__FSL_ACCEPTANCE__.writes);
+const writes = (page) => page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboardWrites);
 const claim = (page) => button(page, '加入当前方案').click();
 const selected = (page) => page.getByRole('button', { name: /^从交接单移除 / });
 const programs = (page) => format(page, /程序用/);

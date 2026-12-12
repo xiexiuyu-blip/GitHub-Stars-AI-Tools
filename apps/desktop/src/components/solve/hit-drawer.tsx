@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import type { ScenarioSummary, SolveHit } from '@/lib/contracts';
-import { confirmLibraryCard, copyItemForCodex, describeInvokeError, setLibraryReading } from '@/lib/api';
-import { readingGroupLabel, codexFallbackText } from '@/lib/item-format';
+import { confirmLibraryCard, describeInvokeError, setLibraryReading } from '@/lib/api';
+import { readingGroupLabel } from '@/lib/item-format';
 import { COPY_FOR_CODEX_TOAST, copyPromptToast } from '@/lib/solve-view';
-import { useCopy } from '@/hooks/use-copy';
+import { useItemCopy } from '@/hooks/use-item-copy';
 import { useLibraryDetail } from '@/hooks/use-library-detail';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { Button, useToast } from '@/components/kit';
@@ -29,17 +29,16 @@ export function HitDrawer(props: {
   onOpenAiSettings?: () => void;
 }) {
   const toast = useToast();
-  const copy = useCopy();
   const regenerate = useRegenerate(props.onOpenToolbox);
-  const copySequence = useRef(0);
-  // 这里的文案要等后端返回。抽屉关闭、换题或换工具后就不再有权写剪贴板。
-  useLayoutEffect(() => () => { copySequence.current++; }, [props.hit.id, props.problem]);
-
-  function copyText(text: string, title: string) {
-    copySequence.current++;
-    void copy(text, title);
-  }
   const { detail, loading, error, retry, paintReading } = useLibraryDetail(props.hit.id);
+  const itemCopy = useItemCopy({
+    id: props.hit.id,
+    detail,
+    problem: props.problem,
+    labelOf: () => props.hit.fullName,
+    installNotice: COPY_FOR_CODEX_TOAST,
+    promptNotice: copyPromptToast,
+  });
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -57,24 +56,6 @@ export function HitDrawer(props: {
     } catch (reason) {
       toast.show({ title: describeInvokeError(reason) });
     }
-  }
-
-  async function copyForCodex() {
-    const request = ++copySequence.current;
-    let text = '';
-    try {
-      text = await copyItemForCodex(props.hit.id, props.problem);
-    } catch (reason) {
-      if (copySequence.current !== request) return;
-      const message = describeInvokeError(reason);
-      if (message.includes('这个功能还没接上') && detail) {
-        text = codexFallbackText(detail);
-      } else {
-        toast.show({ title: message });
-        return;
-      }
-    }
-    if (copySequence.current === request) await copy(text, COPY_FOR_CODEX_TOAST, props.hit.fullName);
   }
 
   return (
@@ -98,6 +79,11 @@ export function HitDrawer(props: {
             {props.picked ? '从交接单移除' : '加入交接单'}
           </Button>
         </div>
+        {props.problem ? (
+          <p className="m-0 border-b border-border px-4 py-2 text-xs text-on-surface-variant">
+            单独复制工具时只带题目摘要。要保留完整要求，请在交接单里选「文档」或「程序用」。
+          </p>
+        ) : null}
         <div className="flex min-h-0 flex-1 flex-col">
           <ItemDetail
             detail={detail}
@@ -114,9 +100,7 @@ export function HitDrawer(props: {
             onRegenerate={() => { void regenerate(props.hit.id); }}
             onOpenToolbox={props.onOpenToolbox}
             onOpenAiSettings={props.onOpenAiSettings}
-            onCopyCodex={() => { void copyForCodex(); }}
-            onCopyHow={(text) => copyText(text, '已复制')}
-            onCopyPrompt={(text) => copyText(text, copyPromptToast(text))}
+            {...itemCopy}
           />
         </div>
       </aside>
