@@ -10,13 +10,15 @@ import { runReceiptChecks } from './library-receipts.mjs';
 import { runReadingChecks } from './library-reading.mjs';
 import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
+import { runSyncReads } from './sync-reads.mjs';
+import { runSyncEntries } from './sync-entries.mjs';
 import { runSyncContract } from './sync-contract.mjs';
 import { runSyncChecks } from './sync.mjs';
 import { runUpgrade } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || args[0] !== '--upgrade')) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade]');
+if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -41,8 +43,13 @@ const results = [];
 try {
   browser = await chromium.launch({ headless: true, ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
-    const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...options });
-    await context.addInitScript(installFixture, name);
+    const { prepare, welcome, ...contextOptions } = options;
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions });
+    if (prepare) {
+      // 两个独立 init script 在页面中的执行顺序未定义。只串接仓内固定的夹具函数。
+      const id = JSON.stringify(name);
+      await context.addInitScript({ content: `(${installFixture})(${id});(${prepare})(${id});` });
+    } else await context.addInitScript(installFixture, name);
     await context.route('**/*', (route) => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
     const page = await context.newPage();
     const errors = [];
@@ -50,7 +57,8 @@ try {
     page.setDefaultTimeout(5000);
     try {
       await page.goto(url);
-      await page.getByRole('heading', { name: /验收数据/ }).waitFor();
+      if (welcome) await page.getByRole('button', { name: '开始设置' }).waitFor();
+      else await page.getByRole('heading', { name: /验收数据/ }).waitFor();
       const evidence = await test(page);
       assert.deepEqual(errors, [], '未处理的页面异常');
       results.push({ name, passed: true, evidence });
@@ -69,8 +77,12 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
-  const suite = upgrade ? runUpgrade : runBaseline;
-  await suite({ run, nav, find, copyButton });
+  if (args[0] === '--sync-reads') {
+    for (let i = 1; i <= 5; i++) await runSyncReads({ run, nav }, `136-sync-reads-${i}`);
+  } else {
+    const suite = upgrade ? runUpgrade : runBaseline;
+    await suite({ run, nav, find, copyButton });
+  }
 } finally {
   if (browser) await browser.close();
   await new Promise((resolve) => server.close(resolve));
@@ -363,6 +375,8 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runUpgrade({ run, nav, find, copyButton });
   await runSyncChecks({ run, nav });
   await runSyncContract({ run, nav });
+  await runSyncEntries({ run });
+  await runSyncReads({ run, nav });
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });
