@@ -311,4 +311,23 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
       await button(page, expired ? '连接 GitHub' : '断开连接').waitFor();
     });
   }
+
+  await run('83-flow-late-disconnect', async (page) => {
+    await button(page, '打开设置').click();
+    await configure(page, { delayFailure: 'fetch_repository_readmes' });
+    await button(page, '下载项目说明').click();
+    await pendingRead(page);
+    await configure(page, { delayNext: 'clear_github_token' });
+    await button(page, '断开连接').click();
+    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.pendingReads.length === 2);
+    // 当前连接先因 401 断开。新连接建立后，旧的「断开连接」才回执。
+    await releaseRead(page);
+    await connect(page);
+    await nav(page, '找方案');
+    await question(page).fill('新连接的任务');
+    await releaseRead(page);
+    assert.equal(await question(page).inputValue(), '新连接的任务');
+    await button(page, '打开设置').click();
+    await page.getByText('@fixture-second', { exact: true }).first().waitFor();
+  });
 }

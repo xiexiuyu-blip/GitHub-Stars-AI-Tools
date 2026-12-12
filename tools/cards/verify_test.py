@@ -59,7 +59,7 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual("FAIL", status(rows))
 
     def test_daily_sync_and_flow_keep_the_full_upgrade_ids(self):
-        daily = [{"name": f"{i:02}-journey", "passed": True} for i in range(1, 83)]
+        daily = [{"name": f"{i:02}-journey", "passed": True} for i in range(1, 84)]
 
         def check(rows):
             (self.folder / "results.json").write_text(json.dumps({"fixtureOnly": True, "results": rows}))
