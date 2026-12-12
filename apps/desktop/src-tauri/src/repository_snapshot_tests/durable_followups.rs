@@ -75,8 +75,7 @@ fn child() {
             },
             |_, id, _| Ok(Some(doc(id))),
             &|id, phase| {
-                assert_eq!(id, NEW);
-                if stop == format!("{phase:?}") {
+                if id == NEW && stop == format!("{phase:?}") {
                     std::process::exit(73)
                 }
             },
@@ -84,7 +83,9 @@ fn child() {
         .unwrap();
         return;
     }
-    let s = run(&storage, &incoming(), &stop, &|id, _| Ok(Some(doc(id))));
+    let s = run(&storage, &recovery::pair(), &stop, &|id, _| {
+        Ok(Some(doc(id)))
+    });
     assert_eq!(s.created_count, 0);
 }
 fn process(db: &Lab, point: &str, code: i32) {
@@ -206,6 +207,7 @@ fn four_process_exit_points_two_reopens_and_sync() {
         process(&db, "sync", 0);
         assert_eq!(counts(&db), (1, 1, 1, 1));
         assert_eq!(work(&db, NEW), w);
+        recovery::complete(&db, recovery::OTHER);
     }
 }
 
@@ -282,4 +284,5 @@ fn switched_account_cannot_claim_prior_cards() {
     assert_eq!(job.target_id, NEW);
     assert_eq!(job.reserved, crate::jobs::CLAIM_RESERVE_TOKENS);
 }
+mod recovery;
 mod spending;
