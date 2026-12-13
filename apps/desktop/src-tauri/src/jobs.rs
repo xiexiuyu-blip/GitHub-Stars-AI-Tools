@@ -583,6 +583,13 @@ pub fn claim_next(
             .map_err(|error| format!("任务认领失败：{error}"))?;
         return Ok(None);
     }
+    if reserved > 0 && job_type == "repo_card" {
+        let period = budget_gate
+            .full_scan_periods
+            .last()
+            .filter(|p| budget_gate.unlimited && p.finished_at == now);
+        authorization::bind_claim(&tx, &id, period.map(|p| p.started_at.as_str()))?;
+    }
     tx.commit()
         .map_err(|error| format!("任务认领失败：{error}"))?;
     Ok(Some(JobRecord {
@@ -1587,7 +1594,7 @@ pub(crate) fn add_charge(
     _reserved: i64,
     tokens: u64,
 ) -> Result<(), String> {
-    let tokens = i64::try_from(tokens.min(5_000_000)).unwrap_or(0);
+    let tokens = i64::try_from(tokens).map_err(|_| "实际用量超出账本范围".to_owned())?;
     let conn = open_db(db_path)?;
     let changed = conn.execute(
         "UPDATE ai_jobs SET input_tokens = input_tokens + ?1, updated_at = ?3, finished_at = CASE WHEN status = 'cancelled' THEN ?3 ELSE finished_at END WHERE id = ?2 AND status IN ('running', 'cancelled')",
@@ -1617,6 +1624,14 @@ pub(crate) fn reserve_card_retry(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("任务额度检查失败：{e}"))?;
     let authorized = authorization::running_grant(&tx, id, &control, &now, None)?;
+    let current: i64 = tx
+        .query_row("SELECT attempts FROM ai_jobs WHERE id=?1", [id], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
+    if current != attempt {
+        return Err("任务已重新认领，不能追加上次的预留。".into());
+    }
     let target = i64::try_from(spent.saturating_add(estimate)).unwrap_or(i64::MAX);
     let additional = target.saturating_sub(initial).saturating_sub(extra).max(0);
     if authorized {
@@ -4126,7 +4141,7 @@ mod tests {
         let conn = db.conn();
         let now = now_db_time();
         for id in ["a", "b"] {
-            conn.execute("INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, input_tokens, updated_at) VALUES (?1, 'acct', 'repo_card', 'repository', ?1, 'running', 12000, ?2)", params![id, now]).unwrap();
+            conn.execute("INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, attempts, input_tokens, updated_at) VALUES (?1, 'acct', 'repo_card', 'repository', ?1, 'running', 1, 12000, ?2)", params![id, now]).unwrap();
         }
         set_daily_budget(&queue_control_path(db.path()), 35_000).unwrap();
         let path = db.path().to_path_buf();
