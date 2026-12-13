@@ -24,7 +24,7 @@
 |---|---|---|---|
 | SYNC-01 | 待合入 · P1 · [本地结果](plans/first-cycle.md#sync-01) | 同步完成留在当前页，新增可见，计数与详情一致。慢响应不倒退，原筛选与仍有效的选择保留 | 本地 `11dc3c3`，两处 P1 与三处 P2 已修，统筹复验通过。首开失败提示已由 LIB-01 第 104 项验证并关闭 |
 | COST-01 | [Draft #11](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/11) · P1 | 按确认记录核对成员、预留与停止线，失败保留用量 | 后端与状态工具待审，确认弹窗交 Antigravity |
-| CAP-01 | 可开工 · P1 | 修 PR #7 的出处关联与仅补本机重试，已取消 Star 时不代用户再次写入。建立稳定身份测试 | 在 PR 最新基线上复现，和其他迁移串行（2） |
+| CAP-01 | [Draft #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12) · P1 | 按稳定 ID 绑定出处，补同步只读远端，统一 041 | 替代 #7，待与 #10 联验 |
 | FLOW-01 | 待合入 · P1 · [返工结果](plans/first-cycle.md#flow-01) | 改题禁止复制旧稿，同题保留手选。换账号不带入旧任务，旧请求不覆盖复制或断开新连接 | `fix/flow-01-handoff`，`e912658` 已通过统筹浏览器和原生隔离复验 |
 | ARCH-01 | 同步域待合入 · P2 · [任务卡](plans/first-cycle.md#arch-01) | 盘点调用者、权限、兼容与测试，保住读取 README、设置、备份和单仓重试。首个命令可独立验证 | [同步命令索引](SYNC_COMMANDS.md) 在 `e0dac2a` 通过统筹本地验收。仓库身份与部分提交的 P1 归 SYNC-02，见[复现步骤](SYNC_COMMANDS.md#writes) |
 | SYNC-02 | [首段待合入](plans/first-cycle.md#sync-02) · [第二段后端统筹通过，待合入](plans/first-cycle.md#sync-02-followups) · P1 | 按账号和仓库 ID 提交完整快照，隔离同名仓库。入库同时记下 README、排队和规则归类进度，重开或同步时续做 | `2aba70c` 首段统筹通过。`9823801` 修正派生任务授权、旧窗口收尾及重试顺序，复用 040。仍待 .3 逐仓展示及恢复、.4 单仓 Star 并发。见[写入与恢复](SYNC_COMMANDS.md#writes) |
