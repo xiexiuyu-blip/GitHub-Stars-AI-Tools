@@ -331,3 +331,37 @@ fn cap_retains_explicit_local_identity_after_remote_removal() {
     assert_eq!(apply(&db.0, &[]).unwrap(), (vec![], 0, 0, 1));
     assert_eq!(db.conn().query_row("SELECT github_starred, sync_status,github_repository_id FROM repositories WHERE id='1001:2'",[],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).unwrap(),(false,"active".into(),"2".into()));
 }
+
+#[test]
+fn cap_retained_takeover_keeps_local_identity_and_only_opens_verified_urls() {
+    let db = Lab::new();
+    db.sql("UPDATE repositories SET retained_locally=1 WHERE id='1001:2'");
+    for _ in 0..2 {
+        db.step(&[repo(9, NAME)]);
+        db.check(&[(OLD, "owner／two（原仓库 1001:2）"), (NEW, NAME)]);
+        let old = library_view::get_library_detail(db.0.database_path(), OLD).unwrap();
+        assert!(old.retained_locally && !old.github_starred);
+        assert!(old.item.html_url.is_empty());
+        let new = library_view::get_library_detail(db.0.database_path(), NEW).unwrap();
+        assert!(new.github_starred && !new.retained_locally);
+        assert_eq!(new.item.html_url, "https://github.com/owner/two");
+        let saved = db.0.export_repository_library_snapshot("1001").unwrap();
+        assert_eq!(saved.repositories.len(), 2);
+        let row = saved
+            .repositories
+            .iter()
+            .find(|row| row.github_repository_id.as_deref() == Some("2"))
+            .unwrap();
+        assert_eq!(
+            (&*row.owner, &*row.name, &*row.note_markdown),
+            ("owner", "two", "only-2")
+        );
+        assert_eq!(row.full_name, old.item.full_name);
+        assert!(row.html_url.is_empty());
+    }
+    db.step(&[repo(9, NAME), repo(2, "owner/back")]);
+    db.check(&[(OLD, "owner/back"), (NEW, NAME)]);
+    let old = library_view::get_library_detail(db.0.database_path(), OLD).unwrap();
+    assert_eq!(old.item.html_url, "https://github.com/owner/back");
+    assert!(old.github_starred && old.retained_locally);
+}
