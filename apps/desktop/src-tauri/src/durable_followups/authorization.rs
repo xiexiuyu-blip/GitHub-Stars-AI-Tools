@@ -25,11 +25,14 @@ fn active() -> String {
 
 // 已排队的任务只接受之后的全量确认。点击全量整理时同批新建的补缺行单独绑定本次确认。
 // 参数只能是本模块固定的 SQL 占位符，时间一律绑定。
+// 单张授权在确认批次前已过期时允许重新授权。以批次开始时间为界，
+// 不能让仍有效的单张授权在稍后到期时自动转入这一批。
 fn member(start: &str) -> String {
     format!("(CASE WHEN EXISTS(SELECT 1 FROM jobs WHERE idempotency_key='spend-batch:v1:'||{start})
        THEN NOT EXISTS(SELECT 1 FROM jobs WHERE idempotency_key='spend-batch:v1:'||{start}
             AND json_extract(payload_json,'$.revokedByRestore')=1)
-       AND ai_jobs.spend_authorized_until IS NULL AND EXISTS(SELECT 1 FROM jobs m WHERE
+       AND (ai_jobs.spend_authorized_until IS NULL OR ai_jobs.spend_authorized_until < {start})
+       AND EXISTS(SELECT 1 FROM jobs m WHERE
        m.idempotency_key='spend-member:v1:'||{start}||':'||ai_jobs.id AND m.account_id=ai_jobs.account_id
        AND json_extract(m.payload_json,'$.repo')=ai_jobs.target_id)
        ELSE NOT {SCOPED} OR ai_jobs.created_at < {start}

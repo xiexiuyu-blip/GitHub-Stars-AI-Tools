@@ -631,7 +631,13 @@ fn library_capture_sources(
          ) history ON history.src_id=l.source_id AND history.url=l.target_url
          LEFT JOIN inbox_items known ON known.account_id=?1 AND known.normalized_url=l.target_url
             AND NOT EXISTS (SELECT 1 FROM repository_renames h WHERE h.account_id=?1 AND 'https://github.com/'||lower(h.old_name)=l.target_url)
-         WHERE i.account_id = ?1 AND i.item_type<>'github_repository' AND l.needs_review=0 AND (
+         WHERE i.account_id = ?1 AND l.needs_review=0
+           -- 仓库首页也可作为原文。排除同一仓库、尚未绑定 ID 的自身链接及直收条目。
+           AND (i.item_type<>'github_repository' OR (
+             s.source_id IS NOT NULL AND i.repository_id IS NOT ?5
+             AND i.normalized_url <> ?2 COLLATE NOCASE
+             AND i.normalized_url <> l.target_url COLLATE NOCASE
+           )) AND (
              COALESCE(l.repository_id,history.dst_id,known.repository_id) = ?5 OR
              (l.repository_id IS NULL AND known.repository_id IS NULL AND history.dst_id IS NULL AND
               (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!'))
