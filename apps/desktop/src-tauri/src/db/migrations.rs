@@ -1937,3 +1937,6 @@ INSERT INTO schema_migrations(version, name) VALUES ('041', 'capture_inbox_star'
         }
     }
 }
+
+#[cfg(test)]
+mod data_upgrade;
