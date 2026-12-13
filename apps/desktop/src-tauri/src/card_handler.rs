@@ -983,6 +983,7 @@ fn now_stamp() -> String {
 
 #[cfg(test)]
 mod tests {
+    mod cost_contract;
     use super::*;
 
     #[test]
