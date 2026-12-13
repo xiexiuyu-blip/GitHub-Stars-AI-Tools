@@ -34,6 +34,7 @@ mod solve;
 mod solve_rerank;
 mod spend_contract;
 mod spend_guard;
+mod spend_settlement;
 mod storage;
 mod v2_ops;
 mod vector_index;

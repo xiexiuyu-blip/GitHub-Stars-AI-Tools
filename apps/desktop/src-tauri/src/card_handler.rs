@@ -452,6 +452,11 @@ pub fn request_regenerate(
     let Some(account_id) = account_id else {
         return Err("找不到这个仓库".to_owned());
     };
+    let existing:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE job_type='repo_card' AND target_type='repository'
+      AND status='queued' AND target_id=?1 AND account_id=?2 AND spend_authorized_until>=?3)",params![repo_id,account_id,now],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if existing {
+        return Ok(());
+    }
     let card_json = read_card_json(&tx, repo_id)?;
     let updated = rewrite_review_status(card_json.as_deref(), "suggested")?;
     let running: i64 = tx

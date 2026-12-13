@@ -600,7 +600,7 @@ pub fn claim_next(
 
 pub(crate) fn spend_blocked_by_unsettled(conn: &Connection) -> Result<bool, String> {
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE prompt_version = 'accounting-unsettled')",
+        "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE prompt_version = 'accounting-unsettled') OR EXISTS(SELECT 1 FROM jobs WHERE idempotency_key GLOB 'spend-due:v1:*' AND status='pending')",
         [],
         |row| row.get(0),
     )
@@ -646,6 +646,20 @@ pub fn finish_job(
     result: Result<JobSuccess, JobFailure>,
     jitter: f64,
 ) -> Result<bool, String> {
+    let settled = finish_once(db_path, job, now, result.clone(), jitter);
+    if settled.is_err() {
+        crate::spend_settlement::save(db_path, job, now, &result)?;
+    }
+    settled
+}
+
+fn finish_once(
+    db_path: &Path,
+    job: &JobRecord,
+    now: &str,
+    result: Result<JobSuccess, JobFailure>,
+    jitter: f64,
+) -> Result<bool, String> {
     let _ = parse_db_time(now)?;
     if let Err(JobFailure::Unsettled { message, .. }) = &result {
         mark_accounting_unsettled(db_path, &job.id, now, message)?;
@@ -670,6 +684,15 @@ pub fn finish_job(
             |row| row.get(0),
         )
         .map_err(|error| format!("任务收尾失败：{error}"))?;
+    if cancelled {
+        let fresh=tx.execute("INSERT OR IGNORE INTO jobs(id,account_id,type,payload_json,status,idempotency_key)
+            SELECT lower(hex(randomblob(16))),account_id,'summarize','{}','succeeded',
+             'spend-cancel:v1:'||id||':'||coalesce(started_at,'')||':'||?2 FROM ai_jobs WHERE id=?1",
+             params![job.id,job.attempts]).map_err(|e|e.to_string())?;
+        if fresh == 0 {
+            return Ok(false);
+        }
+    }
     let mut retain_retry_reserve = false;
     let changed = match result {
         Ok(success) if cancelled => {
@@ -749,6 +772,7 @@ pub fn finish_job(
         ],
     )
     .map_err(|error| format!("任务额度结算失败：{error}"))?;
+    crate::spend_settlement::clear(&tx, &job.id).map_err(|e| e.to_string())?;
     tx.commit()
         .map_err(|error| format!("任务收尾失败：{error}"))?;
     Ok(changed)
@@ -943,12 +967,14 @@ pub fn start_worker(db_path: &Path, handlers: Vec<Arc<dyn JobHandler>>) -> Worke
 /// 不能因为程序被关掉、重新编译或崩溃就当没发生过。隔一会儿才再认领，免得一直崩的任务立刻又花一次。
 /// `updated_at` 不改：那次请求发生在认领的时候，预留按那个时间进 24 小时窗口。改成现在，
 /// 几天前就停在 running 的旧行会把预留「重新记到今天」。
-fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize, String> {
+pub(crate) fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize, String> {
     let not_before = shift_db_time(now, INTERRUPTED_RETRY_DELAY_SECS)?;
     // 两条 UPDATE 在一个事务里，中间不会有别的连接插进一条 running 的预留行
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| format!("中断任务恢复失败：{error}"))?;
+    crate::spend_settlement::recover(&tx)
+        .map_err(|e| format!("上次用量仍未结算，暂停处理：{e}"))?;
     tx.execute(
         "UPDATE ai_jobs SET status = 'cancelled', finished_at = updated_at
          WHERE status = 'running' AND target_id LIKE 'legacy-%'",

@@ -181,3 +181,141 @@ fn batch_freezes_job_ids_and_atomic_last_slot() {
     .unwrap();
     assert!(authorization::before_request(db.path(), &j).is_err());
 }
+
+#[test]
+fn restart_repairs_failed_settlement_exactly_once() {
+    let db = TempDb::new("settle");
+    let c = db.open();
+    insert_repo(&c, "acct:1", "active");
+    launch(&db);
+    let j = claim(&db).unwrap();
+    c.execute_batch("CREATE TRIGGER reject_finish BEFORE UPDATE OF input_tokens ON ai_jobs BEGIN SELECT raise(ABORT,'write fail'); END;").unwrap();
+    let now = jobs::now_db_time();
+    let r = Ok(JobSuccess {
+        input_tokens: 700,
+        output_tokens: 300,
+        model: "test".into(),
+        provider: "fake".into(),
+        prompt_version: "v1".into(),
+        input_hash: "h".into(),
+        skipped: false,
+    });
+    assert!(jobs::finish_job(db.path(), &j, &now, r, 0.).is_err());
+    assert!(jobs::spend_blocked_by_unsettled(&c).unwrap());
+    assert!(jobs::recover_running_jobs(&db.open(), &now).is_err());
+    c.execute_batch("DROP TRIGGER reject_finish").unwrap();
+    for _ in 0..2 {
+        jobs::recover_running_jobs(&db.open(), &now).unwrap();
+        assert!(!jobs::spend_blocked_by_unsettled(&c).unwrap());
+        assert_eq!(
+            cell_i64(&c, "SELECT sum(input_tokens+output_tokens) FROM ai_jobs"),
+            1000
+        );
+        assert_eq!(open_jobs(&db), 0);
+    }
+}
+#[test]
+fn cancelled_late_reply_is_idempotent() {
+    let db = TempDb::new("cancel");
+    let c = db.open();
+    insert_repo(&c, "acct:1", "active");
+    launch(&db);
+    let j = claim(&db).unwrap();
+    c.execute(
+        "UPDATE ai_jobs SET status='cancelled',finished_at=updated_at",
+        [],
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let r = Ok(JobSuccess {
+            input_tokens: 17000,
+            output_tokens: 300,
+            model: "test".into(),
+            provider: "fake".into(),
+            prompt_version: "v1".into(),
+            input_hash: "h".into(),
+            skipped: false,
+        });
+        assert!(!jobs::finish_job(db.path(), &j, &jobs::now_db_time(), r, 0.).unwrap());
+        assert_eq!(
+            cell_i64(
+                &c,
+                "SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='cancelled'"
+            ),
+            17300
+        );
+    }
+}
+#[test]
+fn two_replies_preserve_seven_hundred_and_three_hundred_after_save_failure() {
+    for (budget, requests, tokens) in [(12000, 1, 700), (80000, 2, 1000)] {
+        let db = TempDb::new("repair-cost");
+        prepare_runnable(&db);
+        let c = db.open();
+        jobs::set_daily_budget(&jobs::queue_control_path(db.path()), budget).unwrap();
+        c.execute_batch("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,attempts,input_tokens) VALUES('job-1','acct','repo_card','repository','r1','running',1,12000);
+ CREATE TRIGGER fail_save BEFORE INSERT ON repo_ai_documents BEGIN SELECT raise(ABORT,'no space');END;").unwrap();
+        let (handler, calls) = scripted(
+            Ok(ok_config()),
+            vec![
+                reply("{", "test", 600, 100),
+                reply(&valid_json(), "test", 200, 100),
+            ],
+        );
+        let mut j = job("job-1", "repository", "r1");
+        j.reserved = 12000;
+        let r = handler.run(&j, db.path());
+        assert!(r.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), requests);
+        jobs::finish_job(db.path(), &j, &jobs::now_db_time(), r, 0.).unwrap();
+        assert_eq!(
+            cell_i64(&c, "SELECT sum(input_tokens+output_tokens) FROM ai_jobs"),
+            tokens
+        );
+    }
+}
+#[test]
+fn one_off_repeated_confirm_does_not_extend_or_cover_neighbor() {
+    for minute in [29, 31] {
+        let db = TempDb::new("single");
+        let mut c = db.open();
+        seed_confirmed(&c, "acct:1");
+        insert_repo(&c, "acct:2", "active");
+        enqueue_new_stars(db.path(), &["acct:2".into()]).unwrap();
+        let now = jobs::now_db_time();
+        let start = || request_regenerate(db.path(), &configured_ai(), "acct:1", true).unwrap();
+        start();
+        let until = || {
+            c.query_row(
+                "SELECT spend_authorized_until FROM ai_jobs WHERE target_id='acct:1'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+        };
+        let original = until();
+        start();
+        assert_eq!(original, until());
+        let gate = jobs::BudgetGate {
+            paused: false,
+            unlimited: false,
+            daily_budget_tokens: 0,
+            full_scan_periods: vec![],
+        };
+        let candidate = jobs::ClaimCandidate {
+            job_type: "repo_card".into(),
+            spends_tokens: true,
+        };
+        let claimed = jobs::claim_next(
+            &mut c,
+            &jobs::shift_db_time(&now, 60 * minute).unwrap(),
+            &[candidate],
+            &gate,
+        )
+        .unwrap();
+        assert_eq!(
+            claimed.map(|j| j.target_id),
+            (minute == 29).then(|| "acct:1".to_owned())
+        );
+    }
+}
