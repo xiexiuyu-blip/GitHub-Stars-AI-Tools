@@ -6166,12 +6166,12 @@ mod tests {
 
     #[test]
     fn the_rerank_deadline_covers_slow_headers_and_the_body_together() {
-        // 响应头 0.5 秒才到、响应体又一直等不完；整个请求的时限 1 秒：从开始连接算起 1 秒左右就该结束
-        // （reqwest 的 blocking 客户端自己的 timeout 是响应头、响应体各一个，会等到 1.5 秒）
+        // 响应头 0.75 秒才到、响应体又一直等不完；整个请求的时限 1 秒：从开始连接算起 1 秒左右就该结束
+        // （reqwest 的 blocking 客户端自己的 timeout 是响应头、响应体各一个，会等到 1.75 秒）
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let server = CountingServer::start(vec![Reply::SlowStall(500, r#"{"choices":["#)]);
+        let server = CountingServer::start(vec![Reply::SlowStall(750, r#"{"choices":["#)]);
         let started = Instant::now();
         let error = complete_solve_rerank_with(
             &loopback_config(server.url.clone()),
@@ -6187,8 +6187,8 @@ mod tests {
             "{error}"
         );
         assert!(
-            waited < Duration::from_millis(1_250),
-            "合计时限 1 秒，不能等到 1.5 秒：{waited:?}"
+            waited < Duration::from_millis(1_500),
+            "合计时限 1 秒，不能等到 1.75 秒：{waited:?}"
         );
         assert_eq!(rerank_ledger(&dir), ("cancelled".to_owned(), 10_000, 0));
     }
@@ -6199,7 +6199,7 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let server = CountingServer::start(vec![Reply::SlowStall(500, r#"{"choices":["#)]);
+        let server = CountingServer::start(vec![Reply::SlowStall(750, r#"{"choices":["#)]);
         let options = AiCallOptions {
             timeout_secs: 1,
             max_attempts: 1,
@@ -6216,8 +6216,8 @@ mod tests {
         assert_eq!(server.finish().len(), 1);
         assert!(error.contains("响应读取失败"), "{error}");
         assert!(
-            waited >= Duration::from_millis(1_250),
-            "响应头 0.5 秒到之后，响应体还有自己的 1 秒：{waited:?}"
+            waited >= Duration::from_millis(1_500),
+            "响应头 0.75 秒到之后，响应体还有自己的 1 秒：{waited:?}"
         );
         assert_eq!(
             rerank_ledger(&dir),
