@@ -111,6 +111,10 @@ fn roundtrip(collision: bool, same: bool) {
             if i == 0 && !same { 3 } else { 0 }
         );
         check(&dst, "1001", !same, collision);
+        let history: i64 = dst.conn().query_row(
+            "SELECT count(*) FROM repository_renames WHERE account_id='1001' AND repo_id='1001:91' AND lower(old_name)='org/first'",
+            [], |r|r.get(0)).unwrap();
+        assert_eq!(history, i64::from(collision));
         if i == 1 {
             snap = export(&dst, "1001");
         }
