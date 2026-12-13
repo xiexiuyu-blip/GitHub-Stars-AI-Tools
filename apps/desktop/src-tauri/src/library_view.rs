@@ -1993,6 +1993,8 @@ fn strip_html_tags(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    mod repository_sources;
+
     use super::*;
     use crate::db::migrations::migrate_database;
     use rusqlite::Connection;
