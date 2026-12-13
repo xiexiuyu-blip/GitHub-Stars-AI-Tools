@@ -1022,6 +1022,9 @@ fn worker_loop(
         match claim_for_worker(&db_path, handlers.as_slice()) {
             Ok(Some(job)) => {
                 inner.inflight.fetch_add(1, Ordering::SeqCst);
+                if job.job_type == "repo_card" {
+                    crate::durable_followups::item::changed(&job.target_id);
+                }
                 let outcome = run_handler(handlers.as_slice(), &job, &db_path);
                 let now = now_db_time();
                 // 抖动固定为 0：重试时间可预期。测试要覆盖抖动时，直接把固定值传给 finish_job。
@@ -1051,6 +1054,9 @@ fn worker_loop(
                             break;
                         }
                     }
+                }
+                if job.job_type == "repo_card" {
+                    crate::durable_followups::item::changed(&job.target_id);
                 }
                 inner.inflight.fetch_sub(1, Ordering::SeqCst);
             }

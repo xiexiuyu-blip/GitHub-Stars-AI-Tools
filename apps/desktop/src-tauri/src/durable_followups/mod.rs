@@ -1,5 +1,7 @@
 //! 同步和启动恢复共用逐仓处理器。一次只处理开始时仍未完成的工作，网络等待不占 SQLite 写事务。
 pub(crate) mod authorization;
+pub(crate) mod item;
+mod locks;
 pub(crate) mod startup;
 mod steps;
 pub(crate) mod store;
@@ -9,10 +11,7 @@ use crate::{
     AppStorage, Clock, ReadmeFetcher, ReadmeRefresh,
 };
 pub(crate) use startup::start;
-use std::{
-    fs::OpenOptions,
-    panic::{catch_unwind, AssertUnwindSafe},
-};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 pub(crate) use steps::Phase;
 use steps::Target;
 use store::Step;
@@ -58,6 +57,9 @@ impl Runner<'_> {
     ) -> Result<ResultRow, String> {
         let mut result = ResultRow::default();
         let path = self.storage.database_path();
+        let Some(_lease) = locks::acquire(path, Some(id))? else {
+            return Ok(result);
+        };
         let conn = open_db(path)?;
         let Some(work) = store::progress(&conn, self.account, id)? else {
             return Ok(result);
@@ -134,18 +136,9 @@ impl Runner<'_> {
         report
             .attempted
             .extend(targets.iter().map(|(id, _)| id.clone()));
-        // 进程被终止时系统立即释放锁。文件本身无状态，不能在还有使用者时删除。
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path.with_added_extension("follow.lock"))
-            .map_err(|e| format!("无法打开收藏恢复锁：{e}"))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Ok((report, false)),
-            Err(e) => return Err(format!("无法取得收藏恢复锁：{e}")),
-        }
+        let Some(_lock) = locks::acquire(path, None)? else {
+            return Ok((report, false));
+        };
         // 种子失败不阻断抓取与排队。逐仓归类事务会重新核对账号及种子。
         let seeded = crate::scenarios::seed_for_account(path, Some(self.account)).is_ok();
         let started = (self.now)();

@@ -89,6 +89,7 @@ impl Target<'_> {
         *phase.state(&mut work) = state;
         work.save(&tx, self.account, failed)?;
         tx.commit().map_err(|e| e.to_string())?;
+        super::item::changed(self.repo);
         Ok(Some(changed))
     }
 

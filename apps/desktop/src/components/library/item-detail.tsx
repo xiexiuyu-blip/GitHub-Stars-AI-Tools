@@ -30,6 +30,8 @@ import { Button, CoverImage, EmptyState, LangDot, RepoAvatar, ScenarioChip, Star
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { CommunityPanel, InstallPanel, PreviewPanel, ReadmePanel, SectionTitle, SoftCard } from './detail-panels';
+import { ProgressPanel } from './item-progress';
+import type { ItemProgressView } from '@/hooks/use-item-progress';
 import { ReadingSegmented } from './reading-segmented';
 
 type TabKey = 'overview' | 'install' | 'preview' | 'readme' | 'community';
@@ -38,6 +40,7 @@ type TabKey = 'overview' | 'install' | 'preview' | 'readme' | 'community';
 let lastTab: TabKey = 'overview';
 
 export function ItemDetail(props: {
+  progress?: ItemProgressView;
   detail: LibraryDetail | null;
   loading?: boolean;
   error?: string | null;
@@ -177,6 +180,8 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
 
           <ReadingSegmented className="mt-4" value={detail.readingGroup} onChange={props.onReadingChange} />
 
+          {props.progress ? <ProgressPanel view={props.progress} settings={props.onOpenToolbox} /> : null}
+
           {detail.hasCard ? (
             <div className="mt-4 rounded-lg bg-accent px-4 py-3.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-accent-foreground">
@@ -232,7 +237,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
               ) : null}
             </div>
           ) : (
-            <PendingNote fullName={detail.fullName} description={detail.description} onOpenToolbox={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
+            <PendingNote local={!!props.progress} fullName={detail.fullName} description={detail.description} onOpenToolbox={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
           )}
 
           <div role="tablist" aria-label="工具详情" className="mt-5 flex gap-0.5 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -479,9 +484,9 @@ function DetailSkeleton() {
 }
 
 /** 还没有中文说明：解释原因，按问题直达 AI 设置或自动整理，下面先显示 GitHub 原文。 */
-export function PendingNote(props: { fullName: string; description: string | null | undefined; onOpenToolbox?: () => void; onOpenAiSettings?: () => void }) {
+export function PendingNote(props: { local?: boolean; fullName: string; description: string | null | undefined; onOpenToolbox?: () => void; onOpenAiSettings?: () => void }) {
   const { status } = useAiAutomation();
-  const note = itemPendingNote(status);
+  const note = props.local ? {text: "", actionLabel: null} : itemPendingNote(status);
   const onAction = note.actionTarget === 'ai-settings' ? props.onOpenAiSettings : props.onOpenToolbox;
   const explainers = explainerLinks(props.fullName);
   return (
@@ -493,7 +498,7 @@ export function PendingNote(props: { fullName: string; description: string | nul
           <Button variant="text" size="sm" className="ml-auto h-6 px-1 text-xs" onClick={onAction}>{note.actionLabel}</Button>
         ) : null}
       </div>
-      <p className="mt-1.5 text-sm text-on-surface-variant">{note.text}</p>
+      {note.text ? <p className="mt-1.5 text-sm text-on-surface-variant">{note.text}</p> : null}
       <p className="mt-1.5 text-[15px] leading-[1.75] text-foreground">{cleanDescription(props.description) || '作者没写简介'}</p>
       {explainers.length > 0 ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2.5 text-xs text-on-surface-variant">

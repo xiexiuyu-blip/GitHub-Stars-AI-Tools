@@ -16,7 +16,7 @@ tools/cards/run.sh verify all
 
 | 命令末尾 | 实际执行范围 | 怎么使用 |
 |---|---|---|
-| `verify baseline` | 共享包与前端构建、Vitest、Rust 格式/编译/库测试、Python 脚本、更新清单和 MCP 的 Node 测试、141 条日常浏览器旅程（01–136 和 UI-01 至 UI-05） | 核对既有行为。Rust 排除一条系统钥匙串测试，默认忽略项另列 |
+| `verify baseline` | 共享包与前端构建、Vitest、Rust 格式/编译/库测试、Python 脚本、更新清单和 MCP 的 Node 测试、147 条日常浏览器旅程（01–142 和 UI-01 至 UI-05） | 核对既有行为。Rust 排除一条系统钥匙串测试，默认忽略项另列 |
 | `verify upgrade` | 构建 + UI-01 至 UI-05 五条升级验收 | 单独复核升级问题，五项全部必过 |
 | `verify all` | 执行 baseline，从同轮完整日常报告单列五项升级结果。构建和各旅程都只跑一次 | 建立基线、跨域改动、合入前和候选版使用。不会发布、启动正式应用或调用真实模型 |
 
@@ -30,15 +30,15 @@ tools/cards/run.sh verify all
 |---|---|---|
 | SYNC-01 | UI-01、原 10、23、[26–43](../tools/dev-ui/sync.mjs)、`use-view-selection.test.ts`、Rust `sync_commit`、`sync_scenario`、`sync_selection`、`list_summary_sorts_counts_thin` | 今日和资料库按本账号成功提交更新。保留筛选、滚动和有效详情。测零新增、同秒连续、漏事件、切账号、跨页改选与重试、归类迟到、全场景标签与局部计数。原生 IPC 与焦点单验 |
 | COST-01 | Rust `cost_contract`、`jobs`、`spend_guard`、`card_handler` 与 `spend-contract.test.ts` | COST-01.1–5 共用估算样本，`sync-native` 验证旧调用、回传预览、停止和重放，模型只用替身 |
-| CAP-01 | Rust `capture_inbox`、`repository_snapshot_tests`、`collision` 和原生 ACL | [Draft #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12)，CAP-01.1–4、SYNC-02.4。核对两次补同步零写入及换主后的出处 |
+| CAP-01 | Rust `capture_inbox`、`repository_snapshot_tests`、`collision` 和原生 ACL | [已合入 #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12)，CAP-01.1–4、SYNC-02.4。核对两次补同步零写入及换主后的出处 |
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
-| SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。另验 .3 界面和 .4 单仓并发 |
-| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [Draft #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权 |
+| SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
+| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权 |
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
 | ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[136 的同样本对照](SYNC_COMMANDS.md#reads) | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
 | ARCH-03 | Rust 存储及各域测试 | 同一临时库比较改造前后查询结果、错误与事件顺序，注入事务中途失败无半写。移除旧命令前按 ARCH-01 回查 |
-| API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [Draft #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
+| API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
 | UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 见下文窗口矩阵。补设置六页签、焦点、错误恢复、同步中可继续浏览 |
@@ -52,7 +52,7 @@ tools/cards/run.sh verify all
 
 ## 3　固定样本和执行方法
 
-**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–43](../tools/dev-ui/sync.mjs)、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、[131–132](../tools/dev-ui/sync-contract.mjs)、[133–135](../tools/dev-ui/sync-entries.mjs)、[136](../tools/dev-ui/sync-reads.mjs) 和[全部五项升级用例](../tools/dev-ui/upgrade.mjs)。日常和独立升级使用同一套断言、生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
+**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–43](../tools/dev-ui/sync.mjs)、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、[131–132](../tools/dev-ui/sync-contract.mjs)、[133–135](../tools/dev-ui/sync-entries.mjs)、[136](../tools/dev-ui/sync-reads.mjs)、[137–142](../tools/dev-ui/item-progress.mjs) 和[全部五项升级用例](../tools/dev-ui/upgrade.mjs)。日常和独立升级使用同一套断言、生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
 
 | 用例 | 复现 | 唯一可接受的核心结果 |
 |---|---|---|

@@ -23,12 +23,12 @@
 | ID | 现状与顺序 | 交付与完成标志 | 依赖和建议拆分 |
 |---|---|---|---|
 | SYNC-01 | 待合入 · P1 · [本地结果](plans/first-cycle.md#sync-01) | 同步完成留在当前页，新增可见，计数与详情一致。慢响应不倒退，原筛选与仍有效的选择保留 | 本地 `11dc3c3`，两处 P1 与三处 P2 已修，统筹复验通过。首开失败提示已由 LIB-01 第 104 项验证并关闭 |
-| COST-01 | [Draft #11](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/11) · P1 | 按确认记录核对成员、预留与停止线，失败保留用量 | 后端与状态工具待审，确认弹窗交 Antigravity |
-| CAP-01 | [Draft #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12) · P1 | 按稳定 ID 绑定出处，补同步只读远端，统一 041 | 替代 #7，待与 #10 联验 |
+| COST-01 | [已合入 #11](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/11) · P1 | 按确认记录核对成员、预留与停止线，失败保留用量 | 确认弹窗由 Antigravity 单独交付 |
+| CAP-01 | [已合入 #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12) · P1 | 按稳定 ID 绑定出处，补同步只读远端，统一 041 | 替代 #7，待与 #10 联验 |
 | FLOW-01 | 待合入 · P1 · [返工结果](plans/first-cycle.md#flow-01) | 改题禁止复制旧稿，同题保留手选。换账号不带入旧任务，旧请求不覆盖复制或断开新连接 | `fix/flow-01-handoff`，`e912658` 已通过统筹浏览器和原生隔离复验 |
 | ARCH-01 | 同步域待合入 · P2 · [任务卡](plans/first-cycle.md#arch-01) | 盘点调用者、权限、兼容与测试，保住读取 README、设置、备份和单仓重试。首个命令可独立验证 | [同步命令索引](SYNC_COMMANDS.md) 在 `e0dac2a` 通过统筹本地验收。仓库身份与部分提交的 P1 归 SYNC-02，见[复现步骤](SYNC_COMMANDS.md#writes) |
-| SYNC-02 | [首段待合入](plans/first-cycle.md#sync-02) · [第二段后端统筹通过，待合入](plans/first-cycle.md#sync-02-followups) · P1 | 按账号和仓库 ID 提交完整快照，隔离同名仓库。入库同时记下 README、排队和规则归类进度，重开或同步时续做 | `2aba70c` 首段统筹通过。`9823801` 修正派生任务授权、旧窗口收尾及重试顺序，复用 040。仍待 .3 逐仓展示及恢复、.4 单仓 Star 并发。见[写入与恢复](SYNC_COMMANDS.md#writes) |
-| DATA-01 | [Draft #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13) · P1 | 单账号 039、040 升级和恢复，迁移 041 | .2–3 待审，.1 和 .5 多账号留 P2，.4 留 M1 |
+| SYNC-02 | [首段](plans/first-cycle.md#sync-02)和[第二段](plans/first-cycle.md#sync-02-followups)已合入 · P1 | 按账号和仓库 ID 提交完整快照，隔离同名仓库。按项目记录进度并恢复单步任务 | [.3 项目进度与单步恢复](plans/first-cycle.md#sync-02-item) Draft #10，待界面与文案验收。.4 单仓并发随 #12 合入。见[写入与恢复](SYNC_COMMANDS.md#writes) |
+| DATA-01 | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13) · P1 | 单账号 039、040 升级和恢复，迁移 041 | .2–3 已合入，.1 和 .5 多账号留 P2，.4 留 M1 |
 
 **A 验收**　在隔离库收进一批新项目，提交后中断再开，当前页能看见且每项都有去向。静默花费、错账号、错出处、重复 Star、旧交接单均为零。PR #7 若未达到条件则保持未接入，其他独立修复可先合并。
 
@@ -39,7 +39,7 @@
 | LIB-01 | 待合入 · P1 · [本地结果](plans/first-cycle.md#lib-01) | 全局搜索选中具体项目必能落到详情，允许返回旧筛选。修改状态后补齐下一页，换页回来定位原项目 | `28d47e8` 已补齐同步定位、宽窄屏返回、跨页写入和保存中撤销。日常 135/135，统筹浏览器 15/15 和原生临时库复验通过 |
 | ARCH-02 | 待前置 · P2 | 卸掉无页面消费的全库预取，按需查询，原来的设置计数、失败重试、Gist 和 README 仍有效 | ARCH-01、SYNC-01。[5,001 条对照](SYNC_COMMANDS.md#reads)显示启动与同步共读取 10,003 行旧列表，迁消费者后再撤预取（2） |
 | ARCH-03 | 待前置 · P2 | 按同步、收集、检索、用量分域。命令只接参数和转换结果，各域拥有自己的事务与测试。老命令逐个举证再退 | ARCH-01，随对应业务每域一批 |
-| API-01 | [Draft #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 |
+| API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 |
 | FIND-01 | 待前置 · P2 | 统一资料库、全局搜索、找方案与只读接口的基础召回，说明命中哪段。本人可找笔记、出处、正文，外部看不到私有命中痕迹 | DATA-01、API-01，先关键词与别名，再评估可选本地向量（2–3） |
 | FIND-02 | 待前置 · P1 | “能否导出 PSD、能否离线在 Mac 用”必须有依据。未知进入待核实，不自动勾选，交接单只含最终选择、引用与限制 | 可先补反例，结合 FIND-01、FLOW-01 接入（2） |
 | UX-01 | 可开工 · P2 | 小窗可滚动完成交接，键盘开关详情能回到原项，设置跳转到正确位置。今日按待处理事项给出下一步，离线与空状态说明原因 | 先窄窗和键盘，再补状态提示（2） |
