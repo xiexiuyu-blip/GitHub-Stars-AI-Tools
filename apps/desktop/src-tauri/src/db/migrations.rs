@@ -348,12 +348,18 @@ PRAGMA busy_timeout = 5000;
         Some(backup_database(&connection, database_path)?)
     };
 
+    // 所有待执行的版本一起提交，任一版本出错都回到升级前的结构。
+    let tx = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("迁移事务启动失败：{e}"))?;
     let mut applied_now = Vec::new();
     for migration in pending {
-        apply_one(&mut connection, migration)?;
+        apply_sql(&tx, migration)?;
         applied_now.push(format!("{} {}", migration.version, migration.name));
     }
-    integrity_check(&connection, "迁移后")?;
+    integrity_check(&tx, "迁移后")?;
+    foreign_keys(&tx)?;
+    tx.commit().map_err(|e| format!("迁移提交失败：{e}"))?;
 
     Ok(MigrationReport {
         applied: applied_now,
@@ -388,6 +394,25 @@ fn read_applied(connection: &Connection) -> Result<Vec<(String, String)>, String
     Ok(applied)
 }
 
+pub(crate) fn validate_restore(conn: &Connection) -> Result<(), String> {
+    refuse_name_mismatch(&read_applied(conn)?)?;
+    foreign_keys(conn)
+}
+
+fn foreign_keys(conn: &Connection) -> Result<(), String> {
+    let invalid: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("外键核对失败：{e}"))?;
+    if invalid {
+        return Err("资料库存在失去关联的数据，已停止操作。".into());
+    }
+    Ok(())
+}
+
 fn refuse_name_mismatch(applied: &[(String, String)]) -> Result<(), String> {
     for (version, name) in applied {
         if let Some(expected) = MIGRATIONS
@@ -400,16 +425,28 @@ fn refuse_name_mismatch(applied: &[(String, String)]) -> Result<(), String> {
                     expected.name
                 ));
             }
+        } else {
+            return Err(format!(
+                "无法识别数据库迁移 {version}，本应用只支持至 {}，已拒绝打开。",
+                latest_migration().version
+            ));
         }
     }
     Ok(())
 }
 
+#[cfg(test)]
 fn apply_one(connection: &mut Connection, migration: &Migration) -> Result<(), String> {
-    let sql = strip_session_pragmas(migration.sql);
     let tx = connection
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|error| format!("迁移 {} 无法开始事务：{error}", migration.version))?;
+    apply_sql(&tx, migration)?;
+    tx.commit()
+        .map_err(|error| format!("夹具迁移失败：{error}"))
+}
+
+fn apply_sql(tx: &Connection, migration: &Migration) -> Result<(), String> {
+    let sql = strip_session_pragmas(migration.sql);
     tx.execute_batch(&sql).map_err(|error| {
         format!(
             "迁移 {} {} 执行失败：{error}",
@@ -439,8 +476,7 @@ fn apply_one(connection: &mut Connection, migration: &Migration) -> Result<(), S
             ));
         }
     }
-    tx.commit()
-        .map_err(|error| format!("迁移 {} 提交失败：{error}", migration.version))?;
+
     Ok(())
 }
 
@@ -487,6 +523,7 @@ fn backup_database(connection: &Connection, database_path: &Path) -> Result<Path
     let backup =
         Connection::open(&backup_path).map_err(|error| format!("迁移备份打开失败：{error}"))?;
     integrity_check(&backup, "迁移备份")?;
+    foreign_keys(&backup)?;
     Ok(backup_path)
 }
 
@@ -1937,3 +1974,6 @@ INSERT INTO schema_migrations(version, name) VALUES ('041', 'capture_inbox_star'
         }
     }
 }
+
+#[cfg(test)]
+mod data_upgrade;

@@ -51,7 +51,7 @@ impl Drop for Lab {
 }
 
 impl Lab {
-    fn new() -> Self {
+    fn empty() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "stars-snapshot-{}-{}-{}",
@@ -71,6 +71,11 @@ impl Lab {
         for (id, login) in [("1001", "alice"), ("2002", "bob")] {
             migrations::insert_named_test_account(path, id, login);
         }
+        db
+    }
+
+    fn new() -> Self {
+        let db = Self::empty();
         db.sql(r#"
 INSERT INTO repositories (id,account_id,owner,name,full_name,description,html_url,starred_at)
  VALUES ('1001:2','1001','owner','two','owner/two','project-2','https://github.com/owner/two','2026-01-01'),
@@ -101,6 +106,9 @@ INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://g
     }
 
     fn check(&self, expected: &[(&str, &str)]) {
+        self.check_retained(expected, 0)
+    }
+    fn check_retained(&self, expected: &[(&str, &str)], retained: i64) {
         let path = self.0.database_path();
         let page = library_view::list_library_view(
             path,
@@ -117,7 +125,7 @@ INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://g
             .map(|r| (r.id.as_str(), r.full_name.as_str()))
             .collect();
         actual.sort();
-        assert_eq!(page.total_count, expected.len() as i64 + 1);
+        assert_eq!(page.total_count, expected.len() as i64 + 1 + retained);
         assert_eq!(actual, expected);
         let old = library_view::get_library_detail(path, OLD).unwrap();
         assert_eq!(old.item.description.as_deref(), Some("project-2"));
@@ -301,6 +309,7 @@ fn full_pages_only_and_replay() {
 
 mod durable_followups;
 mod effects;
+mod gist_collision;
 mod history;
 mod restore;
 

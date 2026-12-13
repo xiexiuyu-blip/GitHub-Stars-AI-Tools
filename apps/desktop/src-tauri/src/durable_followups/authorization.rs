@@ -27,7 +27,9 @@ fn active() -> String {
 // 参数只能是本模块固定的 SQL 占位符，时间一律绑定。
 fn member(start: &str) -> String {
     format!("(CASE WHEN EXISTS(SELECT 1 FROM jobs WHERE idempotency_key='spend-batch:v1:'||{start})
-       THEN ai_jobs.spend_authorized_until IS NULL AND EXISTS(SELECT 1 FROM jobs m WHERE
+       THEN NOT EXISTS(SELECT 1 FROM jobs WHERE idempotency_key='spend-batch:v1:'||{start}
+            AND json_extract(payload_json,'$.revokedByRestore')=1)
+       AND ai_jobs.spend_authorized_until IS NULL AND EXISTS(SELECT 1 FROM jobs m WHERE
        m.idempotency_key='spend-member:v1:'||{start}||':'||ai_jobs.id AND m.account_id=ai_jobs.account_id
        AND json_extract(m.payload_json,'$.repo')=ai_jobs.target_id)
        ELSE NOT {SCOPED} OR ai_jobs.created_at < {start}
