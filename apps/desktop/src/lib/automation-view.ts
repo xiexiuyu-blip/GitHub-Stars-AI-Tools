@@ -1,3 +1,4 @@
+import type { SpendPreview } from './contracts';
 /**
  * 「自动整理与备份」「设置」「顶栏」「今日 / 资料库横幅」里用到的纯函数：额度档位、一次性全部整理、状态文案、
  * 同步结果、备份时间、运行检查各行、数字和日期格式。不碰网络、不碰界面，方便单测。
@@ -36,6 +37,7 @@ export type LastFullScan = {
 };
 
 export type AutomationStatus = {
+  spendPreview?: SpendPreview | null;
   enabled: boolean;
   dailyBudgetTokens: number;
   paused: boolean;
@@ -300,7 +302,7 @@ export type FullScanPanel = { title: string; description: string | null } & (
   | { kind: 'loading' }
   | { kind: 'unavailable'; reason: string }
   | { kind: 'nothing'; last: string | null }
-  | { kind: 'ready'; pending: number; estimate: string; last: string | null; body: string; buttonLabel: string }
+  | { kind: 'ready'; preview?: SpendPreview; pending: number; estimate: string; last: string | null; body: string; buttonLabel: string }
   | {
       kind: 'running';
       done: number;
@@ -344,7 +346,7 @@ export function fullScanPanel(status: AutomationStatus | null): FullScanPanel {
   }
   if (!status.providerConfigured) return { kind: 'unavailable', title: '整理现有收藏', description: null, reason: FULL_SCAN_UNAVAILABLE };
   const last = lastFullScanText(status.lastFullScan);
-  const pending = fullScanPending(status);
+  const pending = status.spendPreview?.count ?? fullScanPending(status);
   if (pending <= 0) return {
     kind: 'nothing',
     title: '现有收藏都整理好了',
@@ -353,9 +355,10 @@ export function fullScanPanel(status: AutomationStatus | null): FullScanPanel {
   };
   const counts = organizeCounts(status);
   const firstStep = counts ? counts.organized * 2 < counts.total : status.lastFullScan == null;
-  const estimate = roundedEstimate(estimateFullScanTokens(pending, status.avgTokensPerCard));
+  const estimate = roundedEstimate(status.spendPreview?.estimateTokens ?? estimateFullScanTokens(pending, status.avgTokensPerCard));
   return {
     kind: 'ready',
+    ...(status.spendPreview ? { preview: status.spendPreview } : {}),
     title: firstStep ? '第一步：把现有收藏整理一遍' : `现在就整理 ${pending} 个`,
     description: firstStep
       ? '只在第一次用、或说明的格式升级之后做一次：一口气把现有收藏整理完，不受每天额度限制。整理完，以后就只剩下面的「每天自动整理」。'
@@ -399,7 +402,7 @@ export function automationState(status: AutomationStatus | null): AutomationStat
   if (status.queued + status.running > 0) {
     return { label: '整理中', hue: 148, detail: '在后台一个个整理，整理好的会出现在「今日」和「资料库」里。' };
   }
-  const pending = fullScanPending(status);
+  const pending = status.spendPreview?.count ?? fullScanPending(status);
   if (pending > 0) {
     return {
       label: '已开启，后台暂时没有排队的',
@@ -927,3 +930,8 @@ export const WELCOME_COPY = {
   ],
   enterFailed: '没能进入。你的资料都还在。点「进入工作台」再试一次；还不行就重启应用，再不行把这条截图发给开发者。',
 } as const;
+
+export function scanConfirmation(preview: SpendPreview, now = Date.now()) {
+  if (!preview.previewId || !Number.isFinite(Date.parse(preview.expiresAt)) || now >= Date.parse(preview.expiresAt)) return null;
+  return { confirmed: true, previewId: preview.previewId } as const;
+}

@@ -119,7 +119,7 @@ pub(crate) fn extract_capture_batch_links(text: &str) -> Vec<ExtractedLink> {
 pub(crate) const MAX_SOURCE_LINKS: usize = 100;
 pub(crate) const SOURCE_TEXT_LIMIT_BYTES: usize = 64 * 1024;
 
-/// 从原文抽取候选并保留具体的 Skill 路径。
+/// 从原文抽取候选并保留教程和 Skill 的具体路径。
 pub(crate) fn extract_source_links(text: &str) -> Vec<ExtractedLink> {
     unique_links(text, MAX_SOURCE_LINKS, build_source_link)
 }
@@ -129,7 +129,7 @@ fn build_source_link(raw: &str) -> Option<ExtractedLink> {
     if link.blocked_reason.is_some() {
         return Some(link);
     }
-    let parsed = url::Url::parse(&link.url).ok()?;
+    let mut parsed = url::Url::parse(&link.url).ok()?;
     let segments: Vec<_> = parsed
         .path_segments()?
         .filter(|part| !part.is_empty())
@@ -153,12 +153,14 @@ fn build_source_link(raw: &str) -> Option<ExtractedLink> {
             segments[1].to_ascii_lowercase(),
             segments[2..].join("/")
         );
-    } else if link.kind == "github_repo" && segments.len() >= 5 && !segments[3].is_empty() {
-        let file = segments[2] == "blob"
+    } else if link.kind == "github_repo" && segments.len() > 2 {
+        let file = segments.len() >= 5
+            && segments[2] == "blob"
             && segments
                 .last()
                 .is_some_and(|last| last.eq_ignore_ascii_case("skill.md"));
-        let directory = segments[2] == "tree"
+        let directory = segments.len() >= 5
+            && segments[2] == "tree"
             && segments[4..].iter().enumerate().any(|(index, part)| {
                 (part.eq_ignore_ascii_case("skill") || part.eq_ignore_ascii_case("skills"))
                     && index + 1 < segments[4..].len()
@@ -167,6 +169,16 @@ fn build_source_link(raw: &str) -> Option<ExtractedLink> {
             link.kind = "github_skill".to_owned();
             link.normalized_url.push('/');
             link.normalized_url.push_str(&segments[2..].join("/"));
+        } else {
+            let path = format!(
+                "/{}/{}/{}",
+                segments[0].to_ascii_lowercase(),
+                segments[1].trim_end_matches(".git").to_ascii_lowercase(),
+                segments[2..].join("/")
+            );
+            parsed.set_path(&path);
+            link.normalized_url = normalize_web(&mut parsed, "github.com");
+            link.kind = "github".to_owned();
         }
     }
     Some(link)
@@ -182,32 +194,6 @@ pub(crate) fn source_url_link(url: &str) -> Option<ExtractedLink> {
         return None;
     }
     build_source_link(url).filter(|link| link.blocked_reason.is_none())
-}
-
-/// 作为来源页本身传入的独立地址（如 GitHub Issue / Discussion / PR）：保留子页面路径，避免同仓不同帖互相覆盖。
-pub(crate) fn source_origin_link(url: &str) -> Option<ExtractedLink> {
-    let mut link = source_url_link(url)?;
-    if link.kind == "github_repo" {
-        let mut parsed = url::Url::parse(&link.url).ok()?;
-        let segments: Vec<String> = parsed
-            .path_segments()
-            .map(|parts| {
-                parts
-                    .filter(|part| !part.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if segments.len() > 2 {
-            let owner = segments[0].to_ascii_lowercase();
-            let repo = segments[1].trim_end_matches(".git").to_ascii_lowercase();
-            let rest = segments[2..].join("/");
-            parsed.set_path(&format!("/{owner}/{repo}/{rest}"));
-            link.normalized_url = normalize_web(&mut parsed, "github.com");
-            link.kind = "github".to_owned();
-        }
-    }
-    Some(link)
 }
 
 pub(crate) fn normalized_x_post_id(url: &str) -> Option<&str> {
@@ -645,7 +631,7 @@ mod tests {
                 "github_skill",
                 "github_skill",
                 "github_skill",
-                "github_repo"
+                "github"
             ]
         );
         assert_eq!(
@@ -664,13 +650,16 @@ mod tests {
             links[3].normalized_url,
             "https://github.com/acme/repo/tree/Main/tools/Skills/one"
         );
-        assert_eq!(links[4].normalized_url, "https://github.com/acme/repo");
+        assert_eq!(
+            links[4].normalized_url,
+            "https://github.com/acme/repo/tree/Main/src/utils"
+        );
         assert_eq!(links[2].platform, "github");
         assert_eq!(links[2].owner.as_deref(), Some("Acme"));
         assert_eq!(links[2].name.as_deref(), Some("Repo"));
         assert_eq!(
             extract_source_links("https://github.com/a/b/tree/main/skills")[0].kind,
-            "github_repo"
+            "github"
         );
     }
 

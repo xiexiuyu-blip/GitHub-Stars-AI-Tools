@@ -305,6 +305,15 @@ pub struct LibraryCaptureSource {
     pub original_url: String,
     pub platform: String,
     pub created_at: String,
+    pub user_note: String,
+    pub kind: LibraryCaptureSourceKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryCaptureSourceKind {
+    Recommendation,
+    CaptureNote,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -329,6 +338,8 @@ pub struct LibraryDetail {
     pub topics: Vec<String>,
     pub forks_count: i64,
     pub readme_excerpt: Option<String>,
+    pub github_starred: bool,
+    pub retained_locally: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capture_sources: Vec<LibraryCaptureSource>,
 }
@@ -508,7 +519,7 @@ SELECT r.id, r.full_name, r.html_url, r.description, r.language, r.stars_count,
        r.starred_at, r.pushed_at, d.one_liner_zh, d.card_json, a.read_status,
        r.archived,
        r.forks_count, d.keywords_json, r.topics_json, rd.raw_markdown,
-       r.license_spdx, r.license_name, r.account_id
+       r.license_spdx, r.license_name, r.account_id, r.github_starred, r.retained_locally
 FROM repositories r
 LEFT JOIN annotations a ON a.repo_id = r.id
 LEFT JOIN repo_ai_documents d ON d.repo_id = r.id
@@ -526,6 +537,8 @@ WHERE r.id = ?1
                 row.get::<_, Option<String>>(16)?,
                 row.get::<_, Option<String>>(17)?,
                 row.get::<_, String>(18)?,
+                row.get::<_, bool>(19)?,
+                row.get::<_, bool>(20)?,
             ))
         })
         .optional()
@@ -539,6 +552,8 @@ WHERE r.id = ?1
         license_spdx,
         license_name,
         account,
+        github_starred,
+        retained_locally,
     )) = found
     else {
         return Err("找不到这个仓库".to_owned());
@@ -577,6 +592,8 @@ WHERE r.id = ?1
         topics,
         forks_count,
         readme_excerpt: readme.as_deref().and_then(readme_excerpt),
+        github_starred,
+        retained_locally,
         capture_sources,
     })
 }
@@ -603,7 +620,7 @@ fn library_capture_sources(
     );
     // 同一链接可由不同时期的帖子提到。只使用这条帖子的旧关联，不能复用另一帖的目标行。
     let mut statement = connection.prepare(
-        "SELECT DISTINCT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at
+        "SELECT DISTINCT i.id, i.title, i.original_url, COALESCE(s.platform, i.source_platform), i.created_at, i.user_note, 0
          FROM capture_source_links l JOIN inbox_items i ON i.id = l.source_id
          LEFT JOIN capture_sources s ON s.source_id = i.id
          LEFT JOIN (
@@ -612,12 +629,18 @@ fn library_capture_sources(
              WHERE e.account_id=?1 AND e.src_type='inbox_item' AND e.relation='mentions'
                AND e.dst_type='repository' AND e.id LIKE 'sync-source:%'
          ) history ON history.src_id=l.source_id AND history.url=l.target_url
-         WHERE i.account_id = ?1 AND (
-             history.dst_id = ?5 OR
-             (history.dst_id IS NULL AND
+         LEFT JOIN inbox_items known ON known.account_id=?1 AND known.normalized_url=l.target_url
+            AND NOT EXISTS (SELECT 1 FROM repository_renames h WHERE h.account_id=?1 AND 'https://github.com/'||lower(h.old_name)=l.target_url)
+         WHERE i.account_id = ?1 AND i.item_type<>'github_repository' AND l.needs_review=0 AND (
+             COALESCE(l.repository_id,history.dst_id,known.repository_id) = ?5 OR
+             (l.repository_id IS NULL AND known.repository_id IS NULL AND history.dst_id IS NULL AND
               (l.target_url = ?2 OR l.target_url LIKE ?3 ESCAPE '!' OR l.target_url LIKE ?4 ESCAPE '!'))
          )
-         ORDER BY i.created_at DESC, i.id ASC LIMIT 20"
+         UNION
+         SELECT i.id,i.title,i.original_url,COALESCE(s.platform,i.source_platform),i.created_at,i.user_note,i.item_type='github_repository'
+         FROM inbox_items i LEFT JOIN capture_sources s ON s.source_id=i.id
+         WHERE i.account_id=?1 AND i.repository_id=?5 AND (i.item_type<>'github_repository' OR trim(i.user_note)<>'')
+         ORDER BY 5 DESC,1 ASC LIMIT 20"
     ).map_err(|error| format!("收集来源读取失败：{error}"))?;
     let rows = statement
         .query_map(
@@ -629,6 +652,12 @@ fn library_capture_sources(
                     original_url: row.get(2)?,
                     platform: row.get(3)?,
                     created_at: row.get(4)?,
+                    user_note: row.get(5)?,
+                    kind: if row.get(6)? {
+                        LibraryCaptureSourceKind::CaptureNote
+                    } else {
+                        LibraryCaptureSourceKind::Recommendation
+                    },
                 })
             },
         )
@@ -2187,6 +2216,10 @@ mod tests {
         assert_eq!(detail.capture_sources[0].title, "原帖");
         assert_eq!(detail.capture_sources[0].platform, "x");
         assert_eq!(
+            detail.capture_sources[0].kind,
+            LibraryCaptureSourceKind::Recommendation
+        );
+        assert_eq!(
             serde_json::to_value(&detail).unwrap()["captureSources"][0]["originalUrl"],
             "https://x.com/a/status/1"
         );
@@ -2195,6 +2228,63 @@ mod tests {
                 .unwrap()
         });
         assert!(get_library_detail(&lab.path, "repo")
+            .unwrap()
+            .capture_sources
+            .is_empty());
+    }
+
+    #[test]
+    fn detail_distinguishes_capture_notes_and_excludes_unannotated_repository_sources() {
+        let lab = Lab::new("capture-source-kinds");
+        lab.with(|conn| {
+            Repo::new("repo").save(conn);
+            let mut renamed = Repo::new("renamed");
+            renamed.full_name = "old/empty".to_owned();
+            renamed.save(conn);
+            for (id, url, note) in [
+                ("empty", "https://github.com/old/empty", ""),
+                ("spaces", "https://github.com/old/spaces", "   "),
+                ("noted", "https://github.com/old/noted", "留存时写的备注"),
+            ] {
+                conn.execute(
+                    "INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title,
+                                             item_type, repository_id, user_note)
+                     VALUES (?1, 'acct', ?2, ?2, ?1, 'github_repository', 'repo', ?3)",
+                    params![id, url, note],
+                ).unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, item_type)
+                 VALUES ('post', 'acct', 'https://x.com/a/status/1', 'https://x.com/a/status/1', '推荐帖', 'webpage');
+                 INSERT INTO capture_source_links(source_id, target_url)
+                 VALUES ('post', 'https://github.com/old/empty'), ('empty', 'https://github.com/old/empty');",
+            ).unwrap();
+        });
+
+        let detail = get_library_detail(&lab.path, "repo").unwrap();
+        assert_eq!(detail.capture_sources.len(), 2);
+        let sources: BTreeMap<_, _> = detail
+            .capture_sources
+            .iter()
+            .map(|source| (source.id.as_str(), (source.kind, source.user_note.as_str())))
+            .collect();
+        assert_eq!(
+            sources["post"],
+            (LibraryCaptureSourceKind::Recommendation, "")
+        );
+        assert_eq!(
+            sources["noted"],
+            (LibraryCaptureSourceKind::CaptureNote, "留存时写的备注")
+        );
+        let serialized = serde_json::to_value(detail).unwrap();
+        let kinds: BTreeSet<_> = serialized["captureSources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| source["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, BTreeSet::from(["capture_note", "recommendation"]));
+        assert!(get_library_detail(&lab.path, "renamed")
             .unwrap()
             .capture_sources
             .is_empty());
@@ -3901,6 +3991,8 @@ mod tests {
             topics: vec!["Rust".to_owned()],
             forks_count: 0,
             readme_excerpt: None,
+            github_starred: true,
+            retained_locally: false,
             capture_sources: Vec::new(),
         };
         let detail_json = serde_json::to_value(&detail).unwrap();
@@ -3945,6 +4037,8 @@ mod tests {
                 "topics",
                 "forksCount",
                 "readmeExcerpt",
+                "githubStarred",
+                "retainedLocally",
             ])
         );
         for key in [

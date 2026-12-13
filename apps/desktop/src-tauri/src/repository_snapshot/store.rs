@@ -1,5 +1,5 @@
 //! 040 的 (account_id, full_name) 仍唯一。先释放发生冲突的名称，不改本地主键。
-use super::{compute_removed_repository_ids, github_id, Receipt, Snapshot};
+use super::{compute_removed_repository_ids, Receipt, Snapshot};
 use rusqlite::{params, Transaction, TransactionBehavior};
 use std::{collections::HashMap, path::Path};
 
@@ -14,7 +14,13 @@ pub(super) fn commit(
         .map_err(|e| format!("无法开始收藏同步：{e}"))?;
     let previous = read_states(&tx, account).map_err(|e| format!("读取旧收藏失败：{e}"))?;
     let incoming = snapshot.rows.keys().copied().collect();
-    let removed = compute_removed_repository_ids(&previous.status, &incoming);
+    let absent = compute_removed_repository_ids(&previous.status, &incoming);
+    let mut removed = Vec::new();
+    for id in &absent {
+        if tx.execute("UPDATE repositories SET github_starred=0 WHERE id=?1 AND account_id=?2 AND retained_locally=1",params![id,account]).map_err(|e|e.to_string())?==0 {
+            removed.push(id.clone());
+        }
+    }
     let created_ids = snapshot
         .rows
         .keys()
@@ -22,11 +28,7 @@ pub(super) fn commit(
         .map(|id| (*id).to_owned())
         .collect::<Vec<_>>();
 
-    let released = super::changes::released_names(&previous.names, snapshot);
-    super::sources::preserve(&tx, account, &previous.names, &released)?;
-    release_names(&tx, account, &previous.names, snapshot)
-        .map_err(|e| format!("保留旧仓库身份失败：{e}"))?;
-    write_rows(&tx, snapshot).map_err(|e| format!("写入收藏失败：{e}"))?;
+    write_snapshot(&tx, account, snapshot, &previous)?;
     mark_removed(&tx, account, &removed).map_err(|e| format!("更新已取消收藏失败：{e}"))?;
 
     // 不拿输入量冒充提交量。触发器跳过写入或本地账号不匹配时也整批回滚。
@@ -43,7 +45,7 @@ pub(super) fn commit(
         )
         .map_err(|e| format!("核对收藏注释失败：{e}"))?;
     if missing_annotation
-        || active_count != snapshot.rows.len()
+        || active_count != snapshot.rows.len() + absent.len() - removed.len()
         || stored.status.len() != previous.status.len() + created_ids.len()
         || removed
             .iter()
@@ -55,10 +57,10 @@ pub(super) fn commit(
     {
         return Err("写入的仓库与本次收藏不一致，已取消本次更新。".into());
     }
-    super::changes::record(&tx, account, released)?;
+
     crate::durable_followups::store::record(&tx, account, &created_ids, &removed, active_count)?;
     let receipt = Receipt {
-        updated_count: active_count - created_ids.len(),
+        updated_count: snapshot.rows.len() - created_ids.len(),
         created_ids,
         removed_count: removed.len(),
         active_count,
@@ -86,6 +88,11 @@ fn read_states(tx: &Transaction<'_>, account: &str) -> rusqlite::Result<States> 
     Ok(result)
 }
 
+/// v1 导出时原 owner 和 name 仍在，显示名只用来让出唯一位置。
+pub(super) fn released_display_name(name: &str, id: &str) -> String {
+    format!("{}（原仓库 {id}）", name.replace('/', "／"))
+}
+
 fn release_names(
     tx: &Transaction<'_>,
     account: &str,
@@ -105,10 +112,9 @@ fn release_names(
         }
         // 名称交换时两行都先让位，本批仍在的项目随后写回新名。保留 owner/name 和原 ID。
         // 旧名称已被接管，不能把旧说明的地址指向新项目。
-        let old_name = format!("{}（原仓库 {id}）", name.replace('/', "／"));
-        let url = github_id(account, id)
-            .map(|n| format!("https://api.github.com/repositories/{n}"))
-            .unwrap_or_default();
+        let old_name = released_display_name(name, id);
+        // 未在本批返回的旧 ID 没有可信网页地址。同 ID 再次出现时由 write_rows 写入 GitHub 的 html_url。
+        let url = "";
         release.execute(params![account, id, old_name, url])?;
     }
     Ok(())
@@ -129,7 +135,7 @@ fn write_rows(tx: &Transaction<'_>, snapshot: &Snapshot<'_>) -> rusqlite::Result
             starred_at=excluded.starred_at, pushed_at=excluded.pushed_at,
             license_spdx=excluded.license_spdx, license_name=excluded.license_name,
             archived=COALESCE(excluded.archived,repositories.archived),
-            sync_status='active', updated_at=excluded.updated_at
+            sync_status='active', github_starred=1, updated_at=excluded.updated_at
          WHERE repositories.account_id=excluded.account_id")?;
     let mut annotation = tx.prepare(
         "INSERT INTO annotations(repo_id,account_id) VALUES (?1,?2)
@@ -166,7 +172,7 @@ fn write_rows(tx: &Transaction<'_>, snapshot: &Snapshot<'_>) -> rusqlite::Result
 
 fn mark_removed(tx: &Transaction<'_>, account: &str, removed: &[String]) -> rusqlite::Result<()> {
     let mut stmt = tx.prepare(
-        "UPDATE repositories SET sync_status='removed',
+        "UPDATE repositories SET sync_status='removed',github_starred=0,
          updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE account_id=?1 AND id=?2 AND sync_status='active'",
     )?;
@@ -177,4 +183,56 @@ fn mark_removed(tx: &Transaction<'_>, account: &str, removed: &[String]) -> rusq
         }
     }
     Ok(())
+}
+
+fn write_snapshot(
+    tx: &Transaction<'_>,
+    account: &str,
+    snapshot: &Snapshot<'_>,
+    previous: &States,
+) -> Result<(), String> {
+    let released = super::changes::released_names(&previous.names, snapshot);
+    super::sources::preserve(tx, account, &previous.names, &released)?;
+    release_names(tx, account, &previous.names, snapshot)
+        .map_err(|e| format!("保留旧仓库身份失败：{e}"))?;
+    write_rows(tx, snapshot).map_err(|e| format!("写入收藏失败：{e}"))?;
+
+    super::changes::record(tx, account, released)
+}
+
+/// 单仓没有缺席名单。只处理已确认获得该名称的仓库和因此让出旧名的行。
+pub(crate) fn store_one(
+    tx: &Transaction<'_>,
+    row: &crate::github::StarredRepository,
+    already_starred: bool,
+) -> Result<(String, bool), String> {
+    let account = &row.account_id;
+    let previous = read_states(tx, account).map_err(|e| e.to_string())?;
+    let created = !previous.status.contains_key(&row.id);
+    let mut row = row.clone();
+    if already_starred && !created {
+        row.starred_at = tx
+            .query_row(
+                "SELECT starred_at FROM repositories WHERE id=?1 AND account_id=?2",
+                params![row.id, account],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    let snapshot = Snapshot::validate(account, std::slice::from_ref(&row))?;
+    write_snapshot(tx, account, &snapshot, &previous)?;
+    for (id, name) in &previous.names {
+        if id != &row.id && name.eq_ignore_ascii_case(&row.full_name) {
+            tx.execute("UPDATE repositories SET github_starred=0,sync_status=CASE WHEN retained_locally=1 THEN 'active' ELSE 'removed' END WHERE id=?1 AND account_id=?2",params![id,account]).map_err(|e|e.to_string())?;
+        }
+    }
+    if created {
+        crate::durable_followups::store::record_new(
+            tx,
+            account,
+            std::slice::from_ref(&row.id),
+            &row.id,
+        )?;
+    }
+    Ok((row.id, created))
 }

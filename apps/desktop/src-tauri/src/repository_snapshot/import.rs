@@ -7,7 +7,7 @@ use crate::storage::{
 };
 use rusqlite::{params, Transaction, TransactionBehavior};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::Path,
 };
 
@@ -38,9 +38,14 @@ pub(crate) fn library(
         let mut ids = HashMap::new();
         let mut names = HashSet::new();
         let mut plan = Vec::new();
+        let mut released = BTreeMap::new();
+        let mut unnumbered = HashSet::new();
         for row in &snapshot.repositories {
-            let full = restore::full_name(row)?;
-            let key = full.to_ascii_lowercase();
+            let full = restore::repository_name(row, &snapshot.account_id, account)?;
+            let key = full.display.to_ascii_lowercase();
+            if row.github_repository_id.is_none() {
+                unnumbered.insert(key.clone());
+            }
             let (id, exists) =
                 targets.library(account, &key, row.github_repository_id.as_deref())?;
             if let Some(old) = ids.insert(id.clone(), row) {
@@ -52,7 +57,14 @@ pub(crate) fn library(
             if !names.insert(key) {
                 return Err("备份中同名项目对应不同仓库，已取消导入。".into());
             }
+            if let Some(old_name) = &full.released_key {
+                released.insert(id.clone(), old_name.clone());
+            }
             plan.push((id, full, exists, row));
+        }
+        // 先看完整份快照，避免同批中缺少 ID 的旧名随行顺序落到新仓。
+        if released.values().any(|key| unnumbered.contains(key)) {
+            return Err("备份中已转手的仓库名缺少明确 ID，未导入。".into());
         }
         tags(tx, account, &snapshot.tags)?;
         let mut created = 0;
@@ -60,6 +72,9 @@ pub(crate) fn library(
             if !exists {
                 insert_repository(tx, account, id, full, row)?;
                 created += 1;
+            } else {
+                // 仅为新建的占位行登记历史，重复导入不新增记录。
+                released.remove(id);
             }
             annotate(
                 tx,
@@ -70,6 +85,7 @@ pub(crate) fn library(
                 &row.tag_names,
             )?;
         }
+        super::changes::record(tx, account, released)?;
         Ok(RepositoryLibraryImportSummary {
             tag_count: snapshot.tags.len(),
             repository_count: plan.len(),
@@ -139,23 +155,22 @@ fn insert_repository(
     tx: &Transaction<'_>,
     account: &str,
     id: &str,
-    full: &str,
+    full: &restore::RepositoryName,
     row: &RepositoryLibrarySnapshotRepository,
 ) -> Result<(), String> {
-    let (owner, name) = full.split_once('/').ok_or("仓库快照缺少名称")?;
     let topics = serde_json::to_string(&row.topics).map_err(|e| e.to_string())?;
     write(
         tx,
         "INSERT INTO repositories(id,account_id,owner,name,full_name,description,language,
-         topics_json,html_url,stars_count,forks_count,starred_at,pushed_at,sync_status)
+         topics_json,html_url,stars_count,forks_count,starred_at,pushed_at,sync_status,github_starred,retained_locally)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,
-         COALESCE(NULLIF(?12,''),strftime('%Y-%m-%dT%H:%M:%fZ','now')),?13,'active')",
+         COALESCE(NULLIF(?12,''),strftime('%Y-%m-%dT%H:%M:%fZ','now')),?13,'active',0,1)",
         params![
             id,
             account,
-            owner,
-            name,
-            full,
+            full.owner,
+            full.name,
+            full.display,
             row.description,
             row.language,
             topics,

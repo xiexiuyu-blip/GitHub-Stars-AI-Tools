@@ -10,10 +10,10 @@ fn backup_restores_each_identity_and_can_reactivate_either() {
     let backups = root.join("backups");
     db.step(&[repo(9, NAME)]);
     let saved = backup::create_backup(path, &backups, BackupKind::Manual).unwrap();
-    assert_eq!(saved.schema_version.as_deref(), Some("040"));
+    assert_eq!(saved.schema_version.as_deref(), Some("041"));
     db.step(&[repo(2, NAME)]);
     db.check(&[(OLD, NAME)]);
-    backup::request_restore(root, &backups, &saved.file_name, 40).unwrap();
+    backup::request_restore(root, &backups, &saved.file_name, 41).unwrap();
     let report = backup::apply_pending_restore(root, &backups, || Ok(()))
         .unwrap()
         .unwrap();
@@ -88,7 +88,7 @@ fn failure_after_reserving_a_url_leaves_no_partial_association() {
     db.check(&[(NEW, NAME)]);
     db.sql("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type)
             VALUES ('next','1001','https://example.invalid/new','https://example.invalid/new','新来源','webpage');
-            INSERT INTO capture_source_links VALUES ('next','https://github.com/owner/two')");
+            INSERT INTO capture_source_links(source_id,target_url) VALUES ('next','https://github.com/owner/two')");
     for (id, source) in [(OLD, "post"), (NEW, "next")] {
         let detail = library_view::get_library_detail(db.0.database_path(), id).unwrap();
         assert_eq!(
@@ -108,7 +108,7 @@ fn old_target_cannot_claim_a_later_post_about_the_new_owner() {
     db.step(&[repo(9, NAME)]);
     db.sql("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type)
             VALUES ('next','1001','https://example.invalid/new','https://example.invalid/new','新帖','webpage');
-            INSERT INTO capture_source_links VALUES ('next','https://github.com/owner/two')");
+            INSERT INTO capture_source_links(source_id,target_url) VALUES ('next','https://github.com/owner/two')");
     for (id, source) in [(OLD, "post"), (NEW, "next")] {
         let detail = library_view::get_library_detail(db.0.database_path(), id).unwrap();
         assert_eq!(
@@ -146,9 +146,11 @@ fn legacy_import_without_identity_is_preserved_separately() {
     db.0.import_repository_library_snapshot("1001", &saved)
         .unwrap();
     let rows = [repo(2, NAME), repo(9, "owner/import")];
-    assert_eq!(db.step(&rows), (vec![NEW.into()], 1, 1, 2));
-    assert_eq!(db.step(&rows), (vec![], 2, 0, 2));
-    db.check(&[(OLD, NAME), (NEW, "owner/import")]);
+    // v1 没有远端确认。旧导入项独立保留，同名新仓不能继承它的笔记。
+    assert_eq!(db.step(&rows), (vec![NEW.into()], 1, 0, 3));
+    assert_eq!(db.step(&rows), (vec![], 2, 0, 3));
+    db.check_retained(&[(OLD, NAME), (NEW, "owner/import")], 1);
+    assert!(db.conn().query_row("SELECT retained_locally=1 AND github_starred=0 AND sync_status='active' FROM repositories WHERE id='imported:1001:owner/import'",[],|r|r.get::<_,bool>(0)).unwrap());
     let old = library_view::get_library_detail(db.0.database_path(), "imported:1001:owner/import")
         .unwrap();
     assert_eq!(old.item.reading_status, "in_use");

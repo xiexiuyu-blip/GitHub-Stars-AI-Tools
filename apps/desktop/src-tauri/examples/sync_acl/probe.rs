@@ -17,6 +17,9 @@ fn passed(result: &Value, status: &str, hits: usize) -> bool {
     let denied = result["denied"].as_str().unwrap_or_default();
     let invalid = result["invalid"].as_str().unwrap_or_default();
     result["ready"] == get_backend_status().backend
+        && result["localScopes"] == true
+        && result["star"] == BLOCKED
+        && result["reconcile"] == BLOCKED
         && result["current"] == BLOCKED
         && result["legacy"] == BLOCKED
         && denied.contains("arch_sync_forbidden_probe")
@@ -32,6 +35,9 @@ fn passed(result: &Value, status: &str, hits: usize) -> bool {
             .as_str()
             .is_some_and(|s| s.contains("invalid") && s.contains("step"))
         && status == "disconnected"
+        && result["spend"] == json!([9000, 36000, 1, "stopped"])
+        && result["oldConfirm"] == spend_contract::STALE
+        && result["replay"] == spend_contract::STALE
         && hits == 0
 }
 
@@ -65,7 +71,11 @@ pub(super) fn start() {
     assert_eq!(context.config().identifier, ID);
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            get_backend_status,
+            get_backend_status, get_ai_automation, start_full_scan, stop_full_scan,
+            commands::capture_inbox::star_inbox_repository,
+            commands::capture_inbox::reconcile_inbox_repository,
+            get_local_api_search_token,rotate_local_api_search_token,
+            get_local_api_capture_token,rotate_local_api_capture_token,
             sync_github_stars,
             item_commands::get_item_progress,
             item_commands::retry_item_step,
@@ -81,6 +91,11 @@ pub(super) fn start() {
                  VALUES('42','fixture','none','connected')",
                 [],
             )?;
+            let settings=app_settings_path(app.handle())?;
+            assert!(settings.starts_with(&home));
+            std::fs::create_dir_all(settings.parent().expect("隔离设置目录"))?;
+            std::fs::write(settings, r#"{"ai":{"provider":"openai","model":"fixture"}}"#)?;
+            // 单步补排与全量确认共用一个仓库，既核对队列，也核对一张卡的预估。
             db.execute("INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at)
                 VALUES('42:9','42','fixture','demo','fixture/demo','https://example.invalid/demo','2026-01-01')",[])?;
             let tx=db.unchecked_transaction()?;

@@ -216,8 +216,8 @@ fn rename_receipt_is_atomic_and_replay_creates_no_tasks() {
     let rows = [repo(2, "owner/new"), repo(9, NAME)];
     let before = state(&db);
     db.sql(
-        "CREATE TRIGGER skip_history BEFORE INSERT ON jobs
-        WHEN NEW.type='sync_stars' BEGIN SELECT RAISE(IGNORE); END;",
+        "CREATE TRIGGER skip_history BEFORE INSERT ON repository_renames
+        BEGIN SELECT RAISE(IGNORE); END;",
     );
     assert!(apply(&db.0, &rows).is_err());
     assert_eq!(state(&db), before);
@@ -227,10 +227,9 @@ fn rename_receipt_is_atomic_and_replay_creates_no_tasks() {
     let conn = db.conn();
     let ok: bool = conn
         .query_row(
-            "SELECT count(*)=1 AND type='sync_stars' AND status='succeeded'
-        AND account_id='1001' AND json_extract(payload_json,'$.released.\"1001:2\"')='owner/two'
+            "SELECT count(*)=1 AND repo_id='1001:2' AND account_id='1001' AND old_name='owner/two'
         AND (SELECT count(*) FROM repositories)=3 AND (SELECT count(*) FROM inbox_items)=0
-        AND (SELECT count(*) FROM kg_edges)=0 AND (SELECT count(*) FROM ai_jobs)=0 FROM jobs WHERE idempotency_key GLOB 'stars-rename:v1:*'",
+        AND (SELECT count(*) FROM kg_edges)=0 AND (SELECT count(*) FROM ai_jobs)=0 FROM repository_renames",
             [],
             |r| r.get(0),
         )
@@ -289,7 +288,7 @@ fn restore_database_keeps_no_post_rename_protection() {
     db.step(&[repo(2, "owner/renamed")]);
     let saved = backup::create_backup(path, &backups, BackupKind::Manual).unwrap();
     db.step(&[repo(2, NAME)]);
-    backup::request_restore(root, &backups, &saved.file_name, 40).unwrap();
+    backup::request_restore(root, &backups, &saved.file_name, 41).unwrap();
     assert!(
         backup::apply_pending_restore(root, &backups, || Ok(()))
             .unwrap()

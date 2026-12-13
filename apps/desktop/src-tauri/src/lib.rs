@@ -6,6 +6,7 @@ mod capture_source;
 mod card_handler;
 mod card_pipeline;
 mod card_view;
+mod commands;
 mod community;
 mod db;
 mod dev_guard;
@@ -33,7 +34,9 @@ mod repository_snapshot;
 mod scenarios;
 mod solve;
 mod solve_rerank;
+mod spend_contract;
 mod spend_guard;
+mod spend_settlement;
 mod storage;
 mod v2_ops;
 mod vector_index;
@@ -1135,12 +1138,18 @@ fn enqueue_cards_now(app_handle: tauri::AppHandle, scope: String) -> Result<usiz
 /// 花钱的决定只能由 Fox 本人做：界面先弹确认，确认后带 `confirmed = true` 调用，没带就拒绝。
 #[tauri::command]
 fn start_full_scan(
+    preview_id: Option<String>,
     app_handle: tauri::AppHandle,
     confirmed: bool,
 ) -> Result<card_handler::AutomationStatus, String> {
     let storage = AppStorage::from_app_handle(&app_handle)?;
     let settings = read_app_settings_value(&app_handle)?;
-    card_handler::start_full_scan(storage.database_path(), &settings, confirmed)
+    card_handler::confirm_scan(
+        storage.database_path(),
+        &settings,
+        confirmed,
+        preview_id.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -4525,6 +4534,8 @@ fn sync_github_stars_worker(
         ),
     );
     let mut scanned_count = 0_usize;
+    let lock = github::star_reconciliation_lock(storage.database_path(), &account_id)?;
+    let guard = lock.lock().map_err(|_| "收藏同步暂不可用".to_owned())?;
     let repositories = collect_authoritative_star_pages(github::starred_page_size(), |page| {
         let page_items = github::fetch_starred_repositories_page(&token, &account_id, page)?;
         let page_len = page_items.len();
@@ -4554,7 +4565,10 @@ fn sync_github_stars_worker(
         user.login,
         request_id,
         &repositories,
-        |completed| emit_task_progress(&app_handle, completed),
+        |completed| {
+            drop(guard);
+            emit_task_progress(&app_handle, completed)
+        },
         |created_ids, on_scenarios_changed| {
             run_post_sync_steps(
                 &mut PostSyncFlow {
@@ -6838,6 +6852,7 @@ async fn fetch_github_ranking_readme(
 
 #[tauri::command]
 async fn star_github_ranking_repository(
+    app_handle: tauri::AppHandle,
     request: StarGithubRankingRepositoryRequest,
 ) -> Result<RankingStarResult, String> {
     run_background_task("加入 GitHub Stars", move || {
@@ -6847,6 +6862,9 @@ async fn star_github_ranking_repository(
             return Err("当前 GitHub 账号与排行榜所属账号不一致，请重新连接后再操作。".to_owned());
         }
         let full_name = request.full_name.trim().to_owned();
+        let storage = AppStorage::from_app_handle(&app_handle)?;
+        let lock = github::star_reconciliation_lock(storage.database_path(), &request.account_id)?;
+        let _guard = lock.lock().map_err(|_| "收藏同步暂不可用".to_owned())?;
         github::star_repository(&token, &full_name)?;
         Ok(RankingStarResult {
             full_name,
@@ -7120,6 +7138,8 @@ fn star_github_recommendation_candidate_worker(
             Some(candidate.full_name.clone()),
         ),
     );
+    let lock = github::star_reconciliation_lock(storage.database_path(), &account_id)?;
+    let _guard = lock.lock().map_err(|_| "收藏同步暂不可用".to_owned())?;
     github::star_repository(&token, &full_name)?;
     let next_candidate = storage.update_github_recommendation_candidate_status(
         &account_id,
@@ -7921,6 +7941,8 @@ pub fn run() {
             list_github_rankings,
             list_personal_rankings,
             fetch_github_ranking_readme,
+            commands::capture_inbox::star_inbox_repository,
+            commands::capture_inbox::reconcile_inbox_repository,
             star_github_ranking_repository,
             recommend_github_repositories,
             list_github_recommendation_candidates,
@@ -8133,6 +8155,10 @@ mod tests {
 
     #[test]
     fn capture_source_commands_are_allowed_by_main_capability() {
+        for command in ["star_inbox_repository", "reconcile_inbox_repository"] {
+            assert!(include_str!("../permissions/gsat-commands.toml")
+                .contains(&format!("\"{command}\"")));
+        }
         let permissions = include_str!("../permissions/gsat-commands.toml");
         let manifest = include_str!("../gen/schemas/acl-manifests.json");
         for command in [

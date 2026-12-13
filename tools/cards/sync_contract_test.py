@@ -16,6 +16,8 @@ PROBE = "arch_sync_forbidden_probe"
 # 即使同时删除注册和两份授权，下列旧入口也不能静默消失。
 KEEP = set("""
 sync_github_stars get_github_auth_state save_github_token clear_github_token
+get_local_api_search_token rotate_local_api_search_token
+get_local_api_capture_token rotate_local_api_capture_token
 get_app_settings save_app_settings clear_app_settings check_runtime_readiness
 fetch_repository_readmes fetch_repository_readme get_repository_detail
 list_repositories list_repository_languages get_repository_filter_counts list_tags
@@ -23,7 +25,7 @@ get_repository_annotation list_github_recommendation_candidates get_dashboard_st
 list_library_view get_library_detail get_item_progress retry_item_step list_scenarios get_today_view
 retry_failed_ai_jobs regenerate_library_card generate_repository_ai_document
 batch_generate_repository_ai_documents star_github_recommendation_candidate
-star_github_ranking_repository fetch_github_ranking_readme fetch_github_recommendation_readme
+star_github_ranking_repository star_inbox_repository reconcile_inbox_repository fetch_github_ranking_readme fetch_github_recommendation_readme
 get_backup_status list_backups create_backup_now request_restore_backup create_dev_backup
 import_annotation_gist export_annotation_gist import_repository_library_gist
 export_repository_library_gist export_library_markdown export_library_csv
@@ -137,9 +139,9 @@ class SyncWiring(unittest.TestCase):
         worker = rust.split("fn sync_github_stars_worker(", 1)[1].split("\n}", 1)[0]
         self.assert_ordered(command, "request_id:Option<u32>",
                             "sync_github_stars_worker(app_handle,request_id)")
-        self.assert_ordered(worker, "collect_authoritative_star_pages(", "Ok(page_items)})?;",
+        self.assert_ordered(worker, "github::star_reconciliation_lock(", "letguard=lock.lock()", "collect_authoritative_star_pages(", "Ok(page_items)})?;",
                             "repository_snapshot::finish(&storage,account_id.clone(),user.login,request_id,&repositories,",
-                            "|completed|emit_task_progress(&app_handle,completed)",
+                            "|completed|{drop(guard);emit_task_progress(&app_handle,completed)}",
                             "|created_ids,on_scenarios_changed|{run_post_sync_steps(",
                             "PostSyncFlow{on_scenarios_changed,storage:&storage,account_id:&account_id,",
                             "},created_ids,", "app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT,commit)")
@@ -155,9 +157,13 @@ class SyncWiring(unittest.TestCase):
                             "scenarios_changed=true", "ifletSome(commit)=&commit",
                             "emit_scenarios(commit)", "Ok(StarSyncSummary{")
         store = (folder / "store.rs").read_text(encoding="utf-8")
+        self.assert_ordered(store.split("fn write_snapshot(", 1)[1].split("\n}", 1)[0],
+                            "sources::preserve(tx,", "release_names(tx,", "write_rows(tx,", "changes::record(tx,")
+        self.assert_ordered(store.split("fn store_one(", 1)[1].split("\n}", 1)[0],
+                            "Snapshot::validate(", "write_snapshot(tx,account,&snapshot,&previous)")
         self.assert_ordered(store.split("fn commit(", 1)[1].split("\n}", 1)[0],
                             "transaction_with_behavior(TransactionBehavior::Immediate)",
-                            "read_states(&tx,account)", "release_names(&tx,", "write_rows(&tx,",
+                            "read_states(&tx,account)", "write_snapshot(&tx,account,snapshot,&previous)",
                             "mark_removed(&tx,", "read_states(&tx,account)",
                             "durable_followups::store::record(&tx,account,&created_ids,&removed,active_count)?;",
                             "tx.commit()", "Ok(receipt)")

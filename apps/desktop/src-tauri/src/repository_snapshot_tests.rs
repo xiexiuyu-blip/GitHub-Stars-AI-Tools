@@ -51,7 +51,7 @@ impl Drop for Lab {
 }
 
 impl Lab {
-    fn new() -> Self {
+    fn empty() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "stars-snapshot-{}-{}-{}",
@@ -71,6 +71,11 @@ impl Lab {
         for (id, login) in [("1001", "alice"), ("2002", "bob")] {
             migrations::insert_named_test_account(path, id, login);
         }
+        db
+    }
+
+    fn new() -> Self {
+        let db = Self::empty();
         db.sql(r#"
 INSERT INTO repositories (id,account_id,owner,name,full_name,description,html_url,starred_at)
  VALUES ('1001:2','1001','owner','two','owner/two','project-2','https://github.com/owner/two','2026-01-01'),
@@ -101,6 +106,9 @@ INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://g
     }
 
     fn check(&self, expected: &[(&str, &str)]) {
+        self.check_retained(expected, 0)
+    }
+    fn check_retained(&self, expected: &[(&str, &str)], retained: i64) {
         let path = self.0.database_path();
         let page = library_view::list_library_view(
             path,
@@ -117,7 +125,7 @@ INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://g
             .map(|r| (r.id.as_str(), r.full_name.as_str()))
             .collect();
         actual.sort();
-        assert_eq!(page.total_count, expected.len() as i64 + 1);
+        assert_eq!(page.total_count, expected.len() as i64 + 1 + retained);
         assert_eq!(actual, expected);
         let old = library_view::get_library_detail(path, OLD).unwrap();
         assert_eq!(old.item.description.as_deref(), Some("project-2"));
@@ -301,5 +309,68 @@ fn full_pages_only_and_replay() {
 
 mod durable_followups;
 mod effects;
+mod gist_collision;
 mod history;
 mod restore;
+
+#[test]
+fn hidden_url_never_opens_a_reassigned_name_or_api_response() {
+    let db = Lab::new();
+    let url = || {
+        db.conn()
+            .query_row(
+                "SELECT html_url FROM repositories WHERE id='1001:2'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    db.step(&[repo(2, "owner/moved"), repo(9, NAME)]);
+    assert_eq!(url(), "https://github.com/owner/moved");
+    db.step(&[repo(9, "owner/moved")]);
+    assert_eq!(url(), "");
+    db.step(&[repo(9, "owner/moved"), repo(2, "owner/back")]);
+    assert_eq!(url(), "https://github.com/owner/back");
+}
+
+#[test]
+fn cap_retains_explicit_local_identity_after_remote_removal() {
+    let db = Lab::new();
+    db.sql("UPDATE repositories SET retained_locally=1 WHERE id='1001:2'");
+    assert_eq!(apply(&db.0, &[]).unwrap(), (vec![], 0, 0, 1));
+    assert_eq!(db.conn().query_row("SELECT github_starred, sync_status,github_repository_id FROM repositories WHERE id='1001:2'",[],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).unwrap(),(false,"active".into(),"2".into()));
+}
+
+#[test]
+fn cap_retained_takeover_keeps_local_identity_and_only_opens_verified_urls() {
+    let db = Lab::new();
+    db.sql("UPDATE repositories SET retained_locally=1 WHERE id='1001:2'");
+    for _ in 0..2 {
+        db.step(&[repo(9, NAME)]);
+        db.check(&[(OLD, "owner／two（原仓库 1001:2）"), (NEW, NAME)]);
+        let old = library_view::get_library_detail(db.0.database_path(), OLD).unwrap();
+        assert!(old.retained_locally && !old.github_starred);
+        assert!(old.item.html_url.is_empty());
+        let new = library_view::get_library_detail(db.0.database_path(), NEW).unwrap();
+        assert!(new.github_starred && !new.retained_locally);
+        assert_eq!(new.item.html_url, "https://github.com/owner/two");
+        let saved = db.0.export_repository_library_snapshot("1001").unwrap();
+        assert_eq!(saved.repositories.len(), 2);
+        let row = saved
+            .repositories
+            .iter()
+            .find(|row| row.github_repository_id.as_deref() == Some("2"))
+            .unwrap();
+        assert_eq!(
+            (&*row.owner, &*row.name, &*row.note_markdown),
+            ("owner", "two", "only-2")
+        );
+        assert_eq!(row.full_name, old.item.full_name);
+        assert!(row.html_url.is_empty());
+    }
+    db.step(&[repo(9, NAME), repo(2, "owner/back")]);
+    db.check(&[(OLD, "owner/back"), (NEW, NAME)]);
+    let old = library_view::get_library_detail(db.0.database_path(), OLD).unwrap();
+    assert_eq!(old.item.html_url, "https://github.com/owner/back");
+    assert!(old.github_starred && old.retained_locally);
+}

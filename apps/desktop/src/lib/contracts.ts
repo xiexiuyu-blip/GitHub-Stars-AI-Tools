@@ -104,6 +104,8 @@ export type LibraryPage = {
 };
 
 export type LibraryCaptureSource = {
+  userNote?: string;
+  kind?: 'recommendation' | 'capture_note';
   id: string;
   title: string;
   originalUrl: string;
@@ -133,6 +135,8 @@ export type LibraryDetail = LibraryItem & {
   /** README 摘录，最多约 1500 个字符，没有 README 为 null */
   readmeExcerpt: string | null;
   /** 收集箱中关联到此项目或具体 Skill 的来源帖文（兼容旧后端可缺失） */
+  githubStarred?: boolean;
+  retainedLocally?: boolean;
   captureSources?: LibraryCaptureSource[];
 };
 
@@ -264,7 +268,7 @@ export type SavedCaptureSource = {
   duplicateSubmission: boolean;
 };
 
-export type CaptureSourceCandidate = CapturePreviewRow & { linked: boolean };
+export type CaptureSourceCandidate = CapturePreviewRow & { linked: boolean; needsReview?: boolean };
 
 export type CaptureSourceView = {
   title: string;
@@ -281,7 +285,22 @@ export type CollectedCaptureCandidates = {
 };
 
 /** 命令 `list_inbox({ status, limit, offset })` → InboxPage。收集箱里的条目。 */
+export type InboxStarRequest = { accountId: string; itemId: string };
+export type InboxStarResult = {
+  status: 'imported' | 'starred_pending_sync' | 'unstarred' | 'failed';
+  repositoryId: string | null;
+  githubRepositoryId: string | null;
+  fullName: string | null;
+  githubStarred: boolean;
+  retainedLocally: boolean;
+  error: string | null;
+};
+
 export type InboxItem = {
+  githubStarred?: boolean;
+  retainedLocally?: boolean;
+  starImportState?: 'pending' | 'starred_pending_sync' | 'follow_up' | 'imported' | 'unstarred' | null;
+  starImportError?: string;
   id: string;
   originalUrl: string;
   normalizedUrl: string;
@@ -323,7 +342,7 @@ export type FetchSummary = { done: number; failed: number; skipped: number; rema
 export type InboxPage = {
   items: InboxItem[];
   totalCount: number;
-  counts: { pending: number; ready: number; failed: number; archived: number };
+  counts: { pending: number; ready: number; failed: number; archived: number; fetchFailed?: number; processingFailed?: number; imported?: number };
 };
 
 /** 命令 `set_inbox_status({ id, status })`：归档、恢复等；`set_inbox_note({ id, note })`：写备注（最多 500 字） */
@@ -465,4 +484,15 @@ export type RepoCommunity = {
   stale: boolean;
   items: CommunityItem[];
   errors: Array<{ source: 'hn' | 'github_issue'; message: string }>;
+};
+
+/** 只允许把打开确认时的 previewId 原样交还，不按显示值反算。 */
+export type SpendPreview = {
+  previewId: string;
+  accountId: string;
+  count: number;
+  estimateTokens: number;
+  stopTokens: number;
+  expiresAt: string;
+  durationSeconds: number;
 };

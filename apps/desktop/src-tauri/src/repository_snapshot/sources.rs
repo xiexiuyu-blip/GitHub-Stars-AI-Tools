@@ -3,7 +3,7 @@
 use rusqlite::{params, Transaction};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) fn github_name(url: &str) -> Option<String> {
+pub(crate) fn github_name(url: &str) -> Option<String> {
     let path = url
         .strip_prefix("https://github.com/")
         .or_else(|| url.strip_prefix("https://raw.githubusercontent.com/"))?;
@@ -46,7 +46,7 @@ fn store_links(
     let mut stmt = tx.prepare(
         "SELECT l.source_id,l.target_url FROM capture_source_links l
          JOIN inbox_items src ON src.id=l.source_id
-         WHERE src.account_id=?1
+         WHERE src.account_id=?1 AND l.repository_id IS NULL AND l.needs_review=0
            AND NOT EXISTS (
              SELECT 1 FROM kg_edges e, json_each(e.evidence_json) proof
              WHERE e.account_id=?1 AND e.src_type='inbox_item' AND e.src_id=l.source_id
@@ -63,6 +63,7 @@ fn store_links(
         };
         if let Some(id) = changed.get(&name) {
             let id = id.ok_or(rusqlite::Error::InvalidQuery)?;
+            tx.execute("UPDATE capture_source_links SET repository_id=?1 WHERE source_id=?2 AND target_url=?3 AND repository_id IS NULL",params![id,row.get::<_,String>(0)?,url])?;
             by_pair.entry((row.get(0)?, id)).or_default().push(url);
         }
     }

@@ -465,6 +465,16 @@ pub fn claim_next(
     if spend_blocked_by_unsettled(&tx)? {
         return Ok(None);
     }
+    // 认领和预留共用写事务。批内余额不足时成员不能改走每天额度。
+    if let Some(period) = budget_gate
+        .full_scan_periods
+        .last()
+        .filter(|p| budget_gate.unlimited && p.finished_at == now)
+    {
+        if !crate::spend_contract::fits(&tx, &period.started_at, CLAIM_RESERVE_TOKENS)? {
+            return Ok(None);
+        }
+    }
     // 在跑任务的预留已经写在它们自己的行里，算在 used 里；再加上这一条自己的预留也放得下才认领。
     let used = daily_tokens_excluding(&tx, &budget_gate.full_scan_periods, now)?;
     let spending_open = budget_gate.daily_budget_tokens > 0
@@ -573,6 +583,13 @@ pub fn claim_next(
             .map_err(|error| format!("任务认领失败：{error}"))?;
         return Ok(None);
     }
+    if reserved > 0 && job_type == "repo_card" {
+        let period = budget_gate
+            .full_scan_periods
+            .last()
+            .filter(|p| budget_gate.unlimited && p.finished_at == now);
+        authorization::bind_claim(&tx, &id, period.map(|p| p.started_at.as_str()))?;
+    }
     tx.commit()
         .map_err(|error| format!("任务认领失败：{error}"))?;
     Ok(Some(JobRecord {
@@ -590,7 +607,7 @@ pub fn claim_next(
 
 pub(crate) fn spend_blocked_by_unsettled(conn: &Connection) -> Result<bool, String> {
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE prompt_version = 'accounting-unsettled')",
+        "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE prompt_version = 'accounting-unsettled') OR EXISTS(SELECT 1 FROM jobs WHERE idempotency_key GLOB 'spend-due:v1:*' AND status='pending')",
         [],
         |row| row.get(0),
     )
@@ -636,6 +653,20 @@ pub fn finish_job(
     result: Result<JobSuccess, JobFailure>,
     jitter: f64,
 ) -> Result<bool, String> {
+    let settled = finish_once(db_path, job, now, result.clone(), jitter);
+    if settled.is_err() {
+        crate::spend_settlement::save(db_path, job, now, &result)?;
+    }
+    settled
+}
+
+fn finish_once(
+    db_path: &Path,
+    job: &JobRecord,
+    now: &str,
+    result: Result<JobSuccess, JobFailure>,
+    jitter: f64,
+) -> Result<bool, String> {
     let _ = parse_db_time(now)?;
     if let Err(JobFailure::Unsettled { message, .. }) = &result {
         mark_accounting_unsettled(db_path, &job.id, now, message)?;
@@ -660,6 +691,15 @@ pub fn finish_job(
             |row| row.get(0),
         )
         .map_err(|error| format!("任务收尾失败：{error}"))?;
+    if cancelled {
+        let fresh=tx.execute("INSERT OR IGNORE INTO jobs(id,account_id,type,payload_json,status,idempotency_key)
+            SELECT lower(hex(randomblob(16))),account_id,'summarize','{}','succeeded',
+             'spend-cancel:v1:'||id||':'||coalesce(started_at,'')||':'||?2 FROM ai_jobs WHERE id=?1",
+             params![job.id,job.attempts]).map_err(|e|e.to_string())?;
+        if fresh == 0 {
+            return Ok(false);
+        }
+    }
     let mut retain_retry_reserve = false;
     let changed = match result {
         Ok(success) if cancelled => {
@@ -739,6 +779,7 @@ pub fn finish_job(
         ],
     )
     .map_err(|error| format!("任务额度结算失败：{error}"))?;
+    crate::spend_settlement::clear(&tx, &job.id).map_err(|e| e.to_string())?;
     tx.commit()
         .map_err(|error| format!("任务收尾失败：{error}"))?;
     Ok(changed)
@@ -933,12 +974,14 @@ pub fn start_worker(db_path: &Path, handlers: Vec<Arc<dyn JobHandler>>) -> Worke
 /// 不能因为程序被关掉、重新编译或崩溃就当没发生过。隔一会儿才再认领，免得一直崩的任务立刻又花一次。
 /// `updated_at` 不改：那次请求发生在认领的时候，预留按那个时间进 24 小时窗口。改成现在，
 /// 几天前就停在 running 的旧行会把预留「重新记到今天」。
-fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize, String> {
+pub(crate) fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize, String> {
     let not_before = shift_db_time(now, INTERRUPTED_RETRY_DELAY_SECS)?;
     // 两条 UPDATE 在一个事务里，中间不会有别的连接插进一条 running 的预留行
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| format!("中断任务恢复失败：{error}"))?;
+    crate::spend_settlement::recover(&tx)
+        .map_err(|e| format!("上次用量仍未结算，暂停处理：{e}"))?;
     tx.execute(
         "UPDATE ai_jobs SET status = 'cancelled', finished_at = updated_at
          WHERE status = 'running' AND target_id LIKE 'legacy-%'",
@@ -1303,7 +1346,7 @@ fn daily_tokens_excluding(
 
 /// 队列里某个状态的任务数。旧功能（`spend_guard`）的账本行不算：它们不是队列任务，
 /// 数进去，一次 AI 搜索在途时界面就会说「正在后台整理」「进行中 1」。用量（`tokens_used_since`）照旧含它们。
-/// 全量整理的刹车线：用量超过它就自动结束。按开始时要整理的个数 × `FULL_SCAN_TOKENS_PER_CARD` × 4，至少 300 万。
+/// 仅供没有批次收据的旧时段兼容。全量整理的刹车线：用量超过它就自动结束。按开始时要整理的个数 × `FULL_SCAN_TOKENS_PER_CARD` × 4，至少 300 万。
 pub(crate) fn full_scan_ceiling(total: i64) -> i64 {
     total
         .max(0)
@@ -1356,7 +1399,11 @@ pub(crate) fn full_scan_open(conn: &Connection, control: &QueueControl, now: &st
         return false;
     };
     match authorization::scan_tokens(conn, &scan.started_at) {
-        Ok(used) => used <= full_scan_ceiling(scan.total),
+        Ok(used) => match crate::spend_contract::limit(conn, &scan.started_at) {
+            Ok(Some(limit)) => used <= limit,
+            Ok(None) => used <= full_scan_ceiling(scan.total),
+            Err(_) => false,
+        },
         Err(_) => false,
     }
 }
@@ -1382,7 +1429,14 @@ pub(crate) fn settle_full_scan(
         Ok(deadline) => now >= deadline.as_str(),
         Err(_) => true,
     };
-    let reason = if used > full_scan_ceiling(scan.total) {
+    let capped = if let Some(limit) = crate::spend_contract::limit(conn, &scan.started_at)? {
+        let inflight:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE status='running' AND job_type='repo_card' AND id NOT GLOB 'card-retry-reserve:*')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+        used > limit
+            || (remaining > 0 && !inflight && used.saturating_add(CLAIM_RESERVE_TOKENS) > limit)
+    } else {
+        used > full_scan_ceiling(scan.total)
+    };
+    let reason = if capped {
         "ceiling"
     } else if remaining == 0 {
         "completed"
@@ -1546,7 +1600,7 @@ pub(crate) fn add_charge(
     _reserved: i64,
     tokens: u64,
 ) -> Result<(), String> {
-    let tokens = i64::try_from(tokens.min(5_000_000)).unwrap_or(0);
+    let tokens = i64::try_from(tokens).map_err(|_| "实际用量超出账本范围".to_owned())?;
     let conn = open_db(db_path)?;
     let changed = conn.execute(
         "UPDATE ai_jobs SET input_tokens = input_tokens + ?1, updated_at = ?3, finished_at = CASE WHEN status = 'cancelled' THEN ?3 ELSE finished_at END WHERE id = ?2 AND status IN ('running', 'cancelled')",
@@ -1576,8 +1630,25 @@ pub(crate) fn reserve_card_retry(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("任务额度检查失败：{e}"))?;
     let authorized = authorization::running_grant(&tx, id, &control, &now, None)?;
+    let current: i64 = tx
+        .query_row("SELECT attempts FROM ai_jobs WHERE id=?1", [id], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
+    if current != attempt {
+        return Err("任务已重新认领，不能追加上次的预留。".into());
+    }
     let target = i64::try_from(spent.saturating_add(estimate)).unwrap_or(i64::MAX);
     let additional = target.saturating_sub(initial).saturating_sub(extra).max(0);
+    if authorized {
+        if let Some(scan) = &control.full_scan {
+            if authorization::in_batch(&tx, id, &scan.started_at)?
+                && !crate::spend_contract::fits(&tx, &scan.started_at, additional)?
+            {
+                return Err("AI 额度：本轮剩余额度不足，无法继续请求".into());
+            }
+        }
+    }
     let used = daily_tokens_used(&tx, &control, &now)?;
     if !authorized
         && (control.daily_budget_tokens == 0
@@ -4076,7 +4147,7 @@ mod tests {
         let conn = db.conn();
         let now = now_db_time();
         for id in ["a", "b"] {
-            conn.execute("INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, input_tokens, updated_at) VALUES (?1, 'acct', 'repo_card', 'repository', ?1, 'running', 12000, ?2)", params![id, now]).unwrap();
+            conn.execute("INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, attempts, input_tokens, updated_at) VALUES (?1, 'acct', 'repo_card', 'repository', ?1, 'running', 1, 12000, ?2)", params![id, now]).unwrap();
         }
         set_daily_budget(&queue_control_path(db.path()), 35_000).unwrap();
         let path = db.path().to_path_buf();

@@ -4,6 +4,8 @@ pub(crate) mod import;
 mod restore;
 mod sources;
 mod store;
+pub(crate) use sources::github_name;
+pub(crate) use store::store_one;
 
 use crate::{
     github::StarredRepository, storage::AppStorage, sync_complete_message, StarSyncCommit,

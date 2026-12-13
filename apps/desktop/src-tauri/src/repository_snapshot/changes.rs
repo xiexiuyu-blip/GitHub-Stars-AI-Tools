@@ -1,15 +1,8 @@
-//! 040 没有仓库别名表。只给实际发生名称变更的 Stars 同步保存一条已完成的任务记录。
-//! 保存原 ID 和让出的名字，不生成占位仓库、收集条目、图谱关系或待运行任务。
+//! 名称易主记录与快照在同一事务内提交。
 use super::Snapshot;
 use rusqlite::{params, Connection, Transaction};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[derive(Serialize, Deserialize)]
-struct Changes {
-    // 本地 ID → 变更前的全名。即便原 ID 后来取回原名，也不能证明无 ID 备份属于哪一任。
-    released: BTreeMap<String, String>,
-}
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) fn released_names(
     previous: &HashMap<String, String>,
@@ -44,17 +37,14 @@ pub(super) fn record(
     if released.is_empty() {
         return Ok(());
     }
-    let payload = serde_json::to_string(&Changes { released }).map_err(|e| e.to_string())?;
-    let written = tx
-        .execute(
-            "INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
-         SELECT k,?1,'sync_stars','succeeded',k,?2
-         FROM (SELECT 'stars-rename:v1:' || lower(hex(randomblob(16))) AS k)",
-            params![account, payload],
-        )
-        .map_err(|e| format!("保存仓库改名记录失败：{e}"))?;
-    if written != 1 {
-        return Err("未保存仓库改名记录，已取消同步。".into());
+    let receipt: String = tx
+        .query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    for (repo, name) in released {
+        let written=tx.execute("INSERT INTO repository_renames(receipt_id,account_id,repo_id,old_name) VALUES(?1,?2,?3,?4)",params![receipt, account, repo,name]).map_err(|e|format!("保存仓库改名记录失败：{e}"))?;
+        if written != 1 {
+            return Err("未保存仓库改名记录，已取消同步。".into());
+        }
     }
     Ok(())
 }
@@ -65,23 +55,13 @@ pub(super) fn load(
     names: &mut HashSet<String>,
 ) -> Result<(), String> {
     let mut stmt = conn
-        .prepare(
-            "SELECT payload_json FROM jobs WHERE account_id=?1 AND type='sync_stars'
-         AND status='succeeded' AND idempotency_key GLOB 'stars-rename:v1:*'",
-        )
+        .prepare("SELECT old_name FROM repository_renames WHERE account_id=?1")
         .map_err(|e| format!("读取仓库改名记录失败：{e}"))?;
     let rows = stmt
         .query_map([account], |row| row.get::<_, String>(0))
         .map_err(|e| e.to_string())?;
     for row in rows {
-        let changes: Changes = serde_json::from_str(&row.map_err(|e| e.to_string())?)
-            .map_err(|_| "仓库改名记录损坏，无法安全匹配旧备份。".to_string())?;
-        names.extend(
-            changes
-                .released
-                .into_values()
-                .map(|n| n.to_ascii_lowercase()),
-        );
+        names.insert(row.map_err(|e| e.to_string())?.to_ascii_lowercase());
     }
     Ok(())
 }

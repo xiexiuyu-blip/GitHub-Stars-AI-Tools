@@ -227,3 +227,58 @@ fn failed_task_cannot_borrow_a_later_window_or_replace_a_confirmed_card() {
         "failed"
     );
 }
+
+#[test]
+fn queued_progress_respects_remaining_batch_reserve() {
+    use crate::{card_handler, jobs};
+    let db = Lab::empty();
+    db.sql("UPDATE github_accounts SET updated_at='2030-01-01' WHERE id='1001'");
+    db.step(&incoming());
+    let path = db.0.database_path();
+    let settings = serde_json::json!({"ai":{"provider":"openai","model":"fixture"}});
+    db.sql(
+        "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<50)
+        INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,input_tokens)
+        SELECT 'sample-'||x,'1001','repo_card','repository','sample-'||x,'succeeded',2000 FROM n",
+    );
+    let preview = card_handler::automation_status(path, &settings)
+        .unwrap()
+        .spend_preview
+        .unwrap();
+    assert_eq!(preview.stop_tokens, 16000);
+    card_handler::confirm_scan(path, &settings, true, Some(&preview.preview_id)).unwrap();
+    assert_eq!(read(&db).card.state, "queued");
+    let now = jobs::now_db_time();
+    let scan = jobs::read_control(&jobs::queue_control_path(path))
+        .full_scan
+        .unwrap();
+    let gate = jobs::BudgetGate {
+        paused: false,
+        unlimited: true,
+        daily_budget_tokens: 0,
+        full_scan_periods: vec![jobs::FullScanPeriod {
+            started_at: scan.started_at,
+            finished_at: now.clone(),
+        }],
+    };
+    let types = [jobs::ClaimCandidate {
+        job_type: "repo_card".into(),
+        spends_tokens: true,
+    }];
+    let first = jobs::claim_next(&mut db.conn(), &now, &types, &gate)
+        .unwrap()
+        .unwrap();
+    let waiting = if first.target_id == NEW {
+        "1001:2"
+    } else {
+        NEW
+    };
+    assert_eq!(first.reserved, 12000);
+    assert_eq!(
+        item::read(path, "1001", waiting).unwrap().card.state,
+        "budget"
+    );
+    assert!(jobs::claim_next(&mut db.conn(), &now, &types, &gate)
+        .unwrap()
+        .is_none());
+}
