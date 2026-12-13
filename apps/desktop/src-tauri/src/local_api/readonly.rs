@@ -1,0 +1,121 @@
+//! 外部只读检索。用同一份公开投影计算命中、总数和顺序，不读取个人笔记、收集正文或 README。
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{json, Value};
+use std::path::Path;
+
+fn public_text(input: Option<&str>) -> Option<&str> {
+    input.filter(|value| {
+        let lower = value.to_ascii_lowercase();
+        // 整个字段不参与检索及输出，避免删掉路径后仍能通过总数、摘要和排序推断命中。
+        let bytes = lower.as_bytes();
+        for (i, &ch) in bytes.iter().enumerate() {
+            if ch == b'\\' {
+                return false;
+            }
+            if ch != b'/' {
+                continue;
+            }
+            let prev = i.checked_sub(1).and_then(|pos| bytes.get(pos)).copied();
+            if prev == Some(b':') && bytes.get(i + 1) != Some(&b'/') {
+                return false;
+            }
+            if prev.map_or(true, |c| {
+                c.is_ascii_whitespace() || b"~=([{<>\"'`".contains(&c)
+            }) {
+                return false;
+            }
+        }
+        ![
+            "file:",
+            "/users/",
+            "/home/",
+            "/tmp/",
+            "/private/",
+            "/volumes/",
+            "/var/",
+            "/mnt/",
+            "/root/",
+            "/opt/",
+            "/etc/",
+            "/applications/",
+        ]
+        .iter()
+        .any(|p| lower.contains(p))
+    })
+}
+
+fn valid_name(name: &str) -> bool {
+    let Some((owner, repo)) = name.split_once('/') else {
+        return false;
+    };
+    [owner, repo].iter().all(|part| {
+        !matches!(*part, "" | "." | "..")
+            && part
+                .bytes()
+                .all(|ch| ch.is_ascii_alphanumeric() || b"-_.".contains(&ch))
+    })
+}
+
+pub(super) fn search(path: &Path, q: &str) -> rusqlite::Result<Value> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let keyword = q.trim().to_ascii_lowercase();
+    // 与桌面端当前账号的选择一致。最近更新时间相同、无法确定归属时返回空集。
+    let mut stmt=conn.prepare(
+        "WITH current_account AS (
+            SELECT id FROM github_accounts WHERE updated_at=(SELECT max(updated_at) FROM github_accounts)
+            GROUP BY updated_at HAVING count(*)=1 AND min(connection_status)='connected'
+        )
+        SELECT r.id,r.full_name,r.description,r.language,r.html_url,r.stars_count,
+               a.read_status,d.one_liner_zh,d.summary_zh
+        FROM repositories r JOIN current_account c ON c.id=r.account_id
+        LEFT JOIN annotations a ON a.repo_id=r.id AND a.account_id=r.account_id
+        LEFT JOIN repo_ai_documents d ON d.repo_id=r.id
+        WHERE r.sync_status='active' AND (?1='' OR instr(lower(r.full_name),?1)>0
+            OR instr(lower(r.description),?1)>0 OR instr(lower(d.summary_zh),?1)>0)
+        ORDER BY r.starred_at DESC,r.id ASC")?;
+    let mut rows = stmt.query([&keyword])?;
+    let mut items = Vec::new();
+    let mut total = 0usize;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let full: String = row.get(1)?;
+        if !valid_name(&full) || public_text(Some(&id)).is_none() {
+            continue;
+        }
+        let description: Option<String> = row.get(2)?;
+        let description = public_text(description.as_deref());
+        let summary: Option<String> = row.get(8)?;
+        let summary = public_text(summary.as_deref());
+        let mut fields = Vec::new();
+        if !keyword.is_empty() {
+            for (field, value) in [
+                ("fullName", Some(full.as_str())),
+                ("description", description),
+                ("summaryZh", summary),
+            ] {
+                if value.is_some_and(|v| v.to_ascii_lowercase().contains(&keyword)) {
+                    fields.push(field)
+                }
+            }
+            if fields.is_empty() {
+                continue;
+            }
+        }
+        total += 1;
+        if items.len() >= 20 {
+            continue;
+        }
+        let language: Option<String> = row.get(3)?;
+        let url: String = row.get(4)?;
+        let canonical = format!("https://github.com/{full}");
+        let status: Option<String> = row.get(6)?;
+        let short: Option<String> = row.get(7)?;
+        items.push(json!({
+            "id":id, "fullName":full, "description":description, "language":public_text(language.as_deref()),
+            "htmlUrl":if url.eq_ignore_ascii_case(&canonical){url.as_str()}else{""},
+            "starsCount":row.get::<_,i64>(5)?, "readingLabel":crate::v2_ops::reading_label(status.as_deref()),
+            "oneLiner":public_text(short.as_deref()).or(summary), "matchedFields":fields
+        }));
+    }
+    Ok(json!({"items":items,"totalCount":total}))
+}

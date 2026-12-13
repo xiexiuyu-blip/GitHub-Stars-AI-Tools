@@ -38,7 +38,7 @@ tools/cards/run.sh verify all
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
 | ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[136 的同样本对照](SYNC_COMMANDS.md#reads) | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
 | ARCH-03 | Rust 存储及各域测试 | 同一临时库比较改造前后查询结果、错误与事件顺序，注入事务中途失败无半写。移除旧命令前按 ARCH-01 回查 |
-| API-01 | Node MCP、Rust `local_api`、`capture` | 专项 API-01。补外部检索私有词对照与桌面真权限。外部文章内容不能触发执行 |
+| API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [Draft #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
 | UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 见下文窗口矩阵。补设置六页签、焦点、错误恢复、同步中可继续浏览 |

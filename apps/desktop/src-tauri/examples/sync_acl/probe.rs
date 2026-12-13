@@ -17,6 +17,7 @@ fn passed(result: &Value, status: &str, hits: usize) -> bool {
     let denied = result["denied"].as_str().unwrap_or_default();
     let invalid = result["invalid"].as_str().unwrap_or_default();
     result["ready"] == get_backend_status().backend
+        && result["localScopes"] == true
         && result["star"] == BLOCKED
         && result["reconcile"] == BLOCKED
         && result["current"] == BLOCKED
@@ -64,6 +65,8 @@ pub(super) fn start() {
             get_backend_status, get_ai_automation, start_full_scan, stop_full_scan,
             commands::capture_inbox::star_inbox_repository,
             commands::capture_inbox::reconcile_inbox_repository,
+            get_local_api_search_token,rotate_local_api_search_token,
+            get_local_api_capture_token,rotate_local_api_capture_token,
             sync_github_stars,
             arch_sync_forbidden_probe
         ])
