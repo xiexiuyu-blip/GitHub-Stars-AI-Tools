@@ -139,3 +139,61 @@ fn readonly_errors_do_not_include_local_details_and_never_create_a_database() {
     assert_eq!(body, error_body("检索暂不可用，请检查资料库。"));
     assert!(!lab.0.exists());
 }
+
+#[test]
+fn phase1_p2_public_slashes_remain_searchable_in_description_and_summary() {
+    let (lab, read) = sample();
+    let c = v2_ops::open_db(&lab.0).unwrap();
+    c.execute(
+        "UPDATE repositories SET description='CI / CD on Mac / Linux' WHERE id='acct:1'",
+        [],
+    )
+    .unwrap();
+    c.execute("UPDATE repo_ai_documents SET summary_zh='前端 (React / Vue)', one_liner_zh='' WHERE repo_id='acct:1'",[]).unwrap();
+    for (term, field) in [
+        ("CI", "description"),
+        ("Linux", "description"),
+        ("Vue", "summaryZh"),
+    ] {
+        let page = find(&lab.0, &read, term);
+        assert_eq!(page["totalCount"], 1, "{term}");
+        assert_eq!(page["items"][0]["matchedFields"], json!([field]));
+        assert_eq!(page["items"][0]["description"], "CI / CD on Mac / Linux");
+    }
+}
+
+#[test]
+fn phase1_p2_separator_does_not_make_a_path_public() {
+    let (lab, read) = sample();
+    let c = v2_ops::open_db(&lab.0).unwrap();
+    for path in [
+        "/users/demo",
+        "/Users/demo",
+        "/tmp/demo",
+        "~/demo",
+        "file:demo",
+        r"C:\demo",
+        "/workspace/demo",
+        "/home/demo",
+    ] {
+        let text = format!("CI / CD ({path}/private-marker)");
+        c.execute(
+            "UPDATE repositories SET description=?1 WHERE id='acct:1'",
+            [&text],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE repo_ai_documents SET one_liner_zh=?1,summary_zh=?1 WHERE repo_id='acct:1'",
+            [&text],
+        )
+        .unwrap();
+        assert_eq!(
+            find(&lab.0, &read, "private-marker"),
+            json!({"items":[],"totalCount":0}),
+            "{path}"
+        );
+        assert!(!find(&lab.0, &read, "vector")
+            .to_string()
+            .contains("private-marker"));
+    }
+}

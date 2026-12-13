@@ -16,6 +16,12 @@ fn public_text(input: Option<&str>) -> Option<&str> {
                 continue;
             }
             let prev = i.checked_sub(1).and_then(|pos| bytes.get(pos)).copied();
+            // 两侧都有空白的斜杠是词间分隔符，继续检查同一字段中的其他路径。
+            if prev.is_some_and(|c| c.is_ascii_whitespace())
+                && bytes.get(i + 1).is_some_and(u8::is_ascii_whitespace)
+            {
+                continue;
+            }
             if prev == Some(b':') && bytes.get(i + 1) != Some(&b'/') {
                 return false;
             }
