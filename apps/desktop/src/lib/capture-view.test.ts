@@ -392,6 +392,65 @@ describe('收集箱条目文案和列表拼接', () => {
     expect(next.counts).toEqual({ pending: 1, ready: 0, failed: 1, archived: 5 });
   });
 
+  it('归档未入库的 ready 与读取失败条目时，按后端复合口径扣减 pending 和 failed', () => {
+    const readyPage = page({
+      items: [item({ id: 'r', status: 'ready', repositoryId: null })],
+      totalCount: 1,
+      counts: { pending: 1, ready: 1, failed: 0, archived: 0 },
+    });
+    expect(removeInboxItem(readyPage, 'r', 'ready', 'archived').counts).toEqual({
+      pending: 0,
+      ready: 0,
+      failed: 0,
+      archived: 1,
+    });
+
+    const fetchFailedPage = page({
+      items: [item({ id: 'f', status: 'pending', fetchStatus: 'failed' })],
+      totalCount: 1,
+      counts: { pending: 1, ready: 0, failed: 1, archived: 0, fetchFailed: 1, processingFailed: 0, imported: 0 },
+    });
+    expect(removeInboxItem(fetchFailedPage, 'f', 'pending', 'archived').counts).toEqual({
+      pending: 0,
+      ready: 0,
+      failed: 0,
+      archived: 1,
+      fetchFailed: 0,
+      processingFailed: 0,
+      imported: 0,
+    });
+
+    const restoredPage = page({
+      items: [item({ id: 'f', status: 'archived', fetchStatus: 'failed' })],
+      totalCount: 1,
+      counts: { pending: 0, ready: 0, failed: 0, archived: 1, fetchFailed: 0, processingFailed: 0, imported: 0 },
+    });
+    expect(removeInboxItem(restoredPage, 'f', 'archived', 'pending').counts).toEqual({
+      pending: 1,
+      ready: 0,
+      failed: 1,
+      archived: 0,
+      fetchFailed: 1,
+      processingFailed: 0,
+      imported: 0,
+    });
+
+    const importedPage = page({
+      items: [item({ id: 'im', status: 'ready', repositoryId: 'acct:1', starImportState: 'imported' })],
+      totalCount: 1,
+      counts: { pending: 0, ready: 1, failed: 0, archived: 0, fetchFailed: 0, processingFailed: 0, imported: 1 },
+    });
+    expect(removeInboxItem(importedPage, 'im', 'ready', 'archived').counts).toEqual({
+      pending: 0,
+      ready: 0,
+      failed: 0,
+      archived: 1,
+      fetchFailed: 0,
+      processingFailed: 0,
+      imported: 0,
+    });
+  });
+
   it('只打开 http 链接', () => {
     expect(canOpenUrl(' https://example.com/a ')).toBe(true);
     expect(canOpenUrl('http://10.0.0.1/x')).toBe(true);

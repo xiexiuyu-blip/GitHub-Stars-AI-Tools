@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fullScanPanel, scanConfirmation, type AutomationStatus } from './automation-view';
+import { formatTokens, fullScanConfirmLines, fullScanPanel, roundedEstimate, scanConfirmation, type AutomationStatus } from './automation-view';
 import samples from './spend-samples.json';
 
 it.each(samples)('按后端原值展示并确认 $count 项，均值 $sample', sample => {
@@ -11,6 +11,8 @@ it.each(samples)('按后端原值展示并确认 $count 项，均值 $sample', s
   expect(panel.pending).toBe(sample.count);
   expect(panel.preview.stopTokens).toBe(sample.stopTokens);
   expect(panel.preview.estimateTokens).toBe(sample.estimateTokens);
+  expect(fullScanConfirmLines(panel.preview.count, roundedEstimate(panel.preview.estimateTokens), panel.preview.stopTokens)[2])
+    .toContain(`上限约 ${formatTokens(sample.stopTokens)} token`);
   expect(scanConfirmation(panel.preview, 0)).toEqual({ confirmed: true, previewId: 'fixed' });
   expect(scanConfirmation(panel.preview, Date.parse(preview.expiresAt))).toBeNull();
 });

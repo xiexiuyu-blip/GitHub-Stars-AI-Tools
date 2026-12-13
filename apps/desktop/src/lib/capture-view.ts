@@ -259,14 +259,47 @@ export function appendInboxItems(current: InboxPage, next: InboxPage): InboxPage
   };
 }
 
+type InboxCountItem = Pick<InboxItem, 'fetchStatus' | 'starImportState' | 'repositoryId'>;
+
+function inboxBucketMembership(status: InboxItem['status'], item?: InboxCountItem) {
+  const archived = status === 'archived';
+  const imported = !archived
+    && (item?.starImportState === 'imported' || item?.starImportState === 'unstarred')
+    && item?.repositoryId != null;
+  const fetchFailed = !archived && item?.fetchStatus === 'failed';
+  const processingFailed = status === 'failed';
+  return {
+    pending: (status === 'pending' || status === 'ready') && !imported,
+    ready: status === 'ready',
+    failed: processingFailed || fetchFailed,
+    archived,
+    fetchFailed,
+    processingFailed,
+    imported,
+  };
+}
+
 export function shiftInboxCounts(
   counts: InboxPage['counts'],
   from: InboxItem['status'],
   to: InboxItem['status'],
+  item?: InboxCountItem,
 ): InboxPage['counts'] {
   if (from === to) return counts;
-  const next: InboxPage['counts'] = { ...counts, [from]: Math.max(0, counts[from] - 1) };
-  next[to] = counts[to] + 1;
+  const before = inboxBucketMembership(from, item);
+  const after = inboxBucketMembership(to, item);
+  const delta = (key: keyof typeof before) => (after[key] ? 1 : 0) - (before[key] ? 1 : 0);
+  const adjust = (current: number, diff: number) => Math.max(0, current + diff);
+  const next: InboxPage['counts'] = {
+    ...counts,
+    pending: adjust(counts.pending, delta('pending')),
+    ready: adjust(counts.ready, delta('ready')),
+    failed: adjust(counts.failed, delta('failed')),
+    archived: adjust(counts.archived, delta('archived')),
+  };
+  if (counts.fetchFailed !== undefined) next.fetchFailed = adjust(counts.fetchFailed, delta('fetchFailed'));
+  if (counts.processingFailed !== undefined) next.processingFailed = adjust(counts.processingFailed, delta('processingFailed'));
+  if (counts.imported !== undefined) next.imported = adjust(counts.imported, delta('imported'));
   return next;
 }
 
@@ -276,10 +309,11 @@ export function removeInboxItem(
   from: InboxItem['status'],
   to: InboxItem['status'],
 ): InboxPage {
+  const target = page.items.find((entry) => entry.id === id);
   return {
     items: page.items.filter((item) => item.id !== id),
     totalCount: Math.max(0, page.totalCount - 1),
-    counts: shiftInboxCounts(page.counts, from, to),
+    counts: shiftInboxCounts(page.counts, from, to, target),
   };
 }
 

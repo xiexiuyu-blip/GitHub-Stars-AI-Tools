@@ -361,6 +361,7 @@ export function CapturePage() {
     try {
       await setInboxStatus(item.id, action.target);
       setInbox((current) => (current ? removeInboxItem(current, item.id, item.status, action.target) : current));
+      void refreshSilently();
       if (editingThis) cancelNote();
       const back = undoTarget(item.status);
       if (action.target === 'archived' && back) {
