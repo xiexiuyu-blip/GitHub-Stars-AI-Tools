@@ -177,3 +177,79 @@ fn owner_cost_retry_across_confirmation_and_late_actuals_are_not_capped() {
         );
     }
 }
+
+#[test]
+fn owner_cost_claim_binding_survives_stale_control_and_stopped_scan() {
+    let db = setup(12000);
+    let start = confirm(&db);
+    // 旧控制文件先于确认读出，SQLite 认领事务在确认后才获得写锁。
+    let a = jobs::claim_next(
+        &mut db.open(),
+        &jobs::now_db_time(),
+        &[jobs::ClaimCandidate {
+            job_type: "repo_card".into(),
+            spends_tokens: true,
+        }],
+        &jobs::BudgetGate {
+            paused: false,
+            daily_budget_tokens: 12000,
+            unlimited: false,
+            full_scan_periods: vec![],
+        },
+    )
+    .unwrap()
+    .unwrap();
+    check(&db, &start, 12000, 0);
+    assert!(retry(&db, &a, 0, 1).is_err());
+    let b = claim(&db).unwrap();
+    check(&db, &start, 12000, 12000);
+    let path = jobs::queue_control_path(db.path());
+    jobs::stop_full_scan(&db.open(), &path, &jobs::now_db_time()).unwrap();
+    jobs::set_daily_budget(&path, 100000).unwrap();
+    assert!(authorization::before_request(db.path(), &b).is_err());
+    assert!(retry(&db, &b, 0, 1).is_err());
+    assert!(authorization::before_request(db.path(), &a).is_ok());
+    assert!(
+        jobs::reserve_card_retry(db.path(), &a.id, a.attempts + 1, a.reserved, 0, 1, 12000)
+            .is_err()
+    );
+}
+
+#[test]
+fn owner_cost_claim_between_preview_and_confirmation_requires_a_fresh_preview() {
+    let db = setup(12000);
+    let p = automation_status(db.path(), &fs_settings())
+        .unwrap()
+        .spend_preview
+        .unwrap();
+    claim(&db).unwrap();
+    assert!(confirm_scan(db.path(), &fs_settings(), true, Some(&p.preview_id)).is_err());
+    assert_eq!(
+        cell_i64(
+            &db.open(),
+            "SELECT count(*) FROM jobs WHERE idempotency_key GLOB 'spend-batch:v1:*'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn owner_cost_recorded_failure_keeps_all_known_tokens() {
+    let db = setup(12000);
+    let a = claim(&db).unwrap();
+    let start = confirm(&db);
+    jobs::add_charge(db.path(), &a.id, a.reserved, 5_000_001).unwrap();
+    check(&db, &start, 5_012_001, 0);
+    jobs::finish_job(
+        db.path(),
+        &a,
+        &jobs::now_db_time(),
+        Err(jobs::JobFailure::Fatal {
+            kind: jobs::ErrorKind::Recorded,
+            message: "已知用量".to_owned(),
+        }),
+        0.0,
+    )
+    .unwrap();
+    check(&db, &start, 5_000_001, 0);
+}

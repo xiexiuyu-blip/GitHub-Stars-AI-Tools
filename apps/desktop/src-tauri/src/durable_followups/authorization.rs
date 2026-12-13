@@ -58,6 +58,43 @@ pub(crate) fn append_claim_filter(
     }
 }
 
+/// 与认领在同一事务内记下本次授权来源。追加预留跟随原任务；下一次认领不能继承旧凭据。
+pub(crate) fn bind_claim(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    period: Option<&str>,
+) -> Result<(), String> {
+    // 空批次标记日额度或单行授权，避免读取旧控制文件后才获得写锁的任务改借全量。
+    let start = match period {
+        Some(start) if crate::spend_contract::limit(tx, start)?.is_none() => return Ok(()),
+        Some(start) if in_batch(tx, id, start)? => start,
+        _ => "",
+    };
+    let n = tx
+        .execute(
+            "INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
+        SELECT lower(hex(randomblob(16))),account_id,'summarize','succeeded','spend-claim:v1:'||id,
+               json_object('batch',?2,'attempt',attempts,'claimed',started_at,'repo',target_id)
+        FROM ai_jobs WHERE id=?1 AND status='running'
+        ON CONFLICT(idempotency_key) DO UPDATE SET payload_json=excluded.payload_json
+        WHERE jobs.account_id=excluded.account_id AND jobs.type='summarize'",
+            params![id, start],
+        )
+        .map_err(|e| format!("记录整理授权来源失败：{e}"))?;
+    if n != 1 {
+        return Err("无法确认本次整理的授权来源。".into());
+    }
+    Ok(())
+}
+
+// 认领时间和尝试序号一起校验，避免重启重排或单张重做沿用旧授权。
+const FUNDING: &str =
+    "LEFT JOIN jobs funding ON funding.idempotency_key='spend-claim:v1:'||ai_jobs.id
+    AND funding.account_id=ai_jobs.account_id AND funding.type='summarize'
+    AND json_extract(funding.payload_json,'$.repo')=ai_jobs.target_id
+    AND json_extract(funding.payload_json,'$.attempt')=ai_jobs.attempts
+    AND json_extract(funding.payload_json,'$.claimed')=ai_jobs.started_at";
+
 /// 每一次模型请求和追加预留均检查运行状态及归属，单行授权也不能越过账号和收藏状态。
 pub(crate) fn running_grant(
     conn: &Connection,
@@ -75,14 +112,14 @@ pub(crate) fn running_grant(
         .map(|scan| scan.started_at.as_str())
         .unwrap_or_default();
     let sql = format!(
-        "SELECT coalesce(spend_authorized_until >= ?2,0),{}
-        FROM ai_jobs WHERE id=?1 AND status='running' AND job_type='repo_card'
-          AND (?4 IS NULL OR (account_id=?4 AND target_id=?5 AND attempts=?6))
+        "SELECT coalesce(spend_authorized_until >= ?2,0),{},json_extract(funding.payload_json,'$.batch')
+        FROM ai_jobs {FUNDING} WHERE ai_jobs.id=?1 AND ai_jobs.status='running' AND job_type='repo_card'
+          AND (?4 IS NULL OR (ai_jobs.account_id=?4 AND target_id=?5 AND attempts=?6))
           AND (NOT {SCOPED} OR {active})",
         member("?3"),
         active = active()
     );
-    let (single, eligible): (bool, bool) = conn
+    let (single, eligible, funded): (bool, bool, Option<String>) = conn
         .query_row(
             &sql,
             params![
@@ -93,9 +130,18 @@ pub(crate) fn running_grant(
                 expected.map(|j| &j.target_id),
                 expected.map(|j| j.attempts)
             ],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(|_| "AI 额度：任务、账号或收藏状态已变化")?;
+    if funded.as_deref() == Some("") {
+        return Ok(single);
+    }
+    if funded
+        .as_deref()
+        .is_some_and(|batch| batch != start || !eligible)
+    {
+        return Err("该请求原属的整理批次已停止。".into());
+    }
     if !single
         && eligible
         && crate::spend_contract::limit(conn, start)?.is_some()
@@ -138,17 +184,20 @@ pub(crate) fn usage_sql(periods: usize, scan_only: bool) -> String {
             ELSE id END AS owner
         FROM ai_jobs)
         SELECT coalesce(sum(tokens),0) FROM charges
-        LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner WHERE charged_at>=?1",
+        LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner ",
     );
+    sql.push_str(FUNDING);
+    sql.push_str(" WHERE charged_at>=?1");
     if scan_only {
-        sql.push_str(&format!(" AND ai_jobs.id IS NOT NULL AND {}", member("?1")));
+        sql.push_str(&format!(" AND ai_jobs.id IS NOT NULL AND {} AND (funding.id IS NULL OR json_extract(funding.payload_json,'$.batch')=?1)", member("?1")));
     } else {
         for i in 0..periods {
             let start = format!("?{}", 2 * i + 2);
             let end = 2 * i + 3;
             sql.push_str(&format!(
                 " AND NOT (ai_jobs.id IS NOT NULL AND ai_jobs.job_type='repo_card'
-                AND charged_at BETWEEN {start} AND ?{end} AND {})",
+                AND (CASE WHEN funding.id IS NOT NULL THEN json_extract(funding.payload_json,'$.batch')={start}
+                    ELSE charged_at BETWEEN {start} AND ?{end} AND {} END))",
                 member(&start)
             ));
         }

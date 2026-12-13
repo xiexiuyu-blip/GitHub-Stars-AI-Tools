@@ -17,9 +17,9 @@ pub struct Preview {
 }
 pub const STALE: &str = "整理范围或用量预估已变化，请刷新后重新确认。";
 const TTL: i64 = 300;
-fn candidates(c: &Connection) -> Result<Vec<(String, String, String)>, String> {
+fn candidates(c: &Connection) -> Result<Vec<(String, String, String, bool)>, String> {
     let sql = format!(
-        "SELECT repositories.account_id,repositories.id,coalesce(j.id,'')
+        "SELECT repositories.account_id,repositories.id,coalesce(j.id,''),coalesce(j.status='running',0)
  FROM repositories LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id=repositories.id
  LEFT JOIN ai_jobs j ON j.target_id=repositories.id AND j.account_id=repositories.account_id
  AND j.target_type='repository' AND j.job_type='repo_card' AND j.status IN ('running','queued')
@@ -32,13 +32,13 @@ fn candidates(c: &Connection) -> Result<Vec<(String, String, String)>, String> {
     );
     let mut st = c.prepare(&sql).map_err(|e| e.to_string())?;
     let rows = st
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 pub fn preview(c: &Connection, issued: &str) -> Result<Option<Preview>, String> {
     let rows = candidates(c)?;
-    let Some((account, _, _)) = rows.first() else {
+    let Some((account, _, _, _)) = rows.first() else {
         return Ok(None);
     };
     let count = rows.len() as i64;
@@ -70,18 +70,27 @@ pub fn validate(tx: &Transaction<'_>, now: &str, token: &str) -> Result<Preview,
 }
 pub fn freeze(tx: &Transaction<'_>, p: &Preview, now: &str) -> Result<(), String> {
     let mut save=tx.prepare("INSERT INTO jobs(id,account_id,type,payload_json,status,idempotency_key) VALUES(lower(hex(randomblob(16))),?1,'summarize',?2,'succeeded',?3)").map_err(|e|e.to_string())?;
-    let receipt = serde_json::json!({"preview":p,"start":now,"until":jobs::shift_db_time(now,jobs::FULL_SCAN_SECS)?});
+    let rows = candidates(tx)?;
+    if rows.len() as i64 != p.count {
+        return Err(STALE.into());
+    }
+    // 预览包含在途进度，已经认领的请求保留原额度来源。状态变化也会令预览失效。
+    let prior: Vec<_> = rows
+        .iter()
+        .filter(|row| row.3)
+        .map(|row| row.2.as_str())
+        .collect();
+    let receipt = serde_json::json!({"preview":p,"alreadyRunning":prior,"start":now,"until":jobs::shift_db_time(now,jobs::FULL_SCAN_SECS)?});
     save.execute(params![
         p.account_id,
         receipt.to_string(),
         format!("spend-batch:v1:{now}")
     ])
     .map_err(|_| STALE)?;
-    let rows = candidates(tx)?;
-    if rows.len() as i64 != p.count {
-        return Err(STALE.into());
-    }
-    for (account, target, job) in rows {
+    for (account, target, job, running) in rows {
+        if running {
+            continue;
+        }
         if job.is_empty() || account != p.account_id {
             return Err(STALE.into());
         }
