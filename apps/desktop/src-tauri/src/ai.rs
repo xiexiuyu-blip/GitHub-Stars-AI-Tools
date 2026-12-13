@@ -4519,6 +4519,29 @@ mod tests {
     }
 
     /// 等一个连接，最多 15 秒：客户端少发了请求（实现改动、被额度闸门拒绝）时，假服务别永远阻塞、把整个测试进程挂死。
+    fn unrelated_get(bytes: &[u8]) -> bool {
+        let Some(path) = bytes
+            .strip_prefix(b"GET ")
+            .and_then(|tail| tail.iter().position(|b| *b == b' ').map(|end| &tail[..end]))
+        else {
+            return false;
+        };
+        !path.starts_with(b"/test") && !path.starts_with(b"/elsewhere")
+    }
+
+    #[test]
+    fn unrelated_local_get_cannot_advance_a_script_or_hide_a_redirect() {
+        assert!(unrelated_get(b"GET / HTTP/1.1"));
+        for line in [
+            "POST / HTTP/1.1",
+            "GET /test HTTP/1.1",
+            "GET /elsewhere HTTP/1.1",
+            "GET /tes",
+        ] {
+            assert!(!unrelated_get(line.as_bytes()));
+        }
+    }
+
     fn accept_within(listener: &TcpListener) -> Option<std::net::TcpStream> {
         listener.set_nonblocking(true).expect("应能设置非阻塞");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
@@ -4527,12 +4550,15 @@ mod tests {
                 Ok((stream, _)) => {
                     // 有的系统上，接进来的连接会继承监听口的非阻塞模式
                     stream.set_nonblocking(false).expect("应能恢复阻塞");
-                    // 空连接没有发送 HTTP 请求，不消耗预设响应。任何非空内容（包括不完整请求）都计数。
+                    // 空连接和与假服务路径无关的本机 GET 不消耗脚本。所有 POST 和重定向目标仍计数。
                     stream
                         .set_read_timeout(Some(Duration::from_secs(2)))
                         .unwrap();
-                    if matches!(stream.peek(&mut [0]), Ok(0)) {
-                        continue;
+                    let mut prefix = [0; 128];
+                    if let Ok(n) = stream.peek(&mut prefix) {
+                        if n == 0 || unrelated_get(&prefix[..n]) {
+                            continue;
+                        }
                     }
                     return Some(stream);
                 }
@@ -5740,7 +5766,7 @@ mod tests {
                                     .set_read_timeout(Some(Duration::from_secs(2)))
                                     .expect("应能设置读取超时");
                                 let request = read_http_request(&mut stream);
-                                if request.is_empty() {
+                                if request.is_empty() || unrelated_get(request.as_bytes()) {
                                     continue;
                                 }
                                 requests.lock().expect("测试锁").push(request);
