@@ -81,3 +81,61 @@ fn readonly_evidence_and_paths_are_filtered_before_counting() {
     assert_eq!(page["totalCount"], 1);
     assert!(!page.to_string().contains("local-only"));
 }
+
+#[test]
+fn readonly_rotation_and_capture_permissions_are_independent() {
+    let (lab, old) = sample();
+    let db = &lab.0;
+    let c = v2_ops::open_db(db).unwrap();
+    let baseline = || {
+        c.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = baseline();
+    let capture = ensure_capture_token(db).unwrap();
+    let read = rotate_search_token(db).unwrap();
+    let usage = |t: &str| {
+        route(
+            db,
+            &authed(
+                "POST",
+                "/v1/usage",
+                t,
+                &[("Content-Type", "application/json")],
+                r#"{"entityId":"acct:1","verdict":"useful","note":"样本"}"#,
+            ),
+        )
+        .0
+    };
+    let search = |t: &str| route(db, &authed("GET", "/v1/search?q=vector", t, &[], "")).0;
+    let save = |t: &str| post_capture(db, t, r#"{"text":"https://github.com/fox/new"}"#).0;
+    for (key, expected) in [
+        (&old, [401, 401, 401]),
+        (&read, [200, 403, 403]),
+        (&capture, [403, 200, 403]),
+    ] {
+        assert_eq!(search(key), expected[0]);
+        if expected[1] != 200 {
+            assert_eq!(save(key), expected[1]);
+        }
+        assert_eq!(usage(key), expected[2]);
+    }
+    assert_eq!(before, baseline());
+    assert_eq!(save(&capture), 200);
+    rotate_capture_token(db).unwrap();
+    assert_eq!(save(&capture), 401);
+    assert_eq!(search(&read), 200);
+}
+
+#[test]
+fn readonly_errors_do_not_include_local_details_and_never_create_a_database() {
+    let lab = Lab(temp_db("no-library"));
+    let read = enable_for_test(&lab.0);
+    let (status, body) = route(
+        &lab.0,
+        &authed("GET", "/v1/search?q=example", &read, &[], ""),
+    );
+    assert_eq!(status, 500);
+    assert_eq!(body, error_body("检索暂不可用，请检查资料库。"));
+    assert!(!lab.0.exists());
+}

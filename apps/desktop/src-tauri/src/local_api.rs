@@ -8,6 +8,7 @@
 //!   这把令牌只能往收集箱里放链接，访问其它接口返回 403。两把令牌互不影响。
 //! - 校验 `Host`（防 DNS 重绑定）；带 `Origin` 头的请求一律拒绝（网页脚本发起的请求都会带），
 //!   响应也不带任何 CORS 头，浏览器里的页面既写不进来也读不出去。
+mod readonly;
 use crate::v2_ops;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -585,19 +586,9 @@ pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
             }
             return (401, error_body("缺少或错误的令牌"));
         }
-        return match v2_ops::list_workspace(
-            database_path,
-            &query_value(&request.target, "q"),
-            "",
-            "",
-            20,
-            0,
-        ) {
-            Ok(page) => (
-                200,
-                serde_json::to_string(&page).unwrap_or_else(|_| error_body("结果序列化失败")),
-            ),
-            Err(error) => (500, error_body(&error)),
+        return match readonly::search(database_path, &query_value(&request.target, "q")) {
+            Ok(page) => (200, page.to_string()),
+            Err(_) => (500, error_body("检索暂不可用，请检查资料库。")),
         };
     }
     // 专用令牌碰到非授权接口：明确 403，不要落到后面的 401。
