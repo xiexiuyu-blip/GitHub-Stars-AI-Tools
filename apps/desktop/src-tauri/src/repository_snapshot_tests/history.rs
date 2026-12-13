@@ -146,9 +146,11 @@ fn legacy_import_without_identity_is_preserved_separately() {
     db.0.import_repository_library_snapshot("1001", &saved)
         .unwrap();
     let rows = [repo(2, NAME), repo(9, "owner/import")];
-    assert_eq!(db.step(&rows), (vec![NEW.into()], 1, 1, 2));
-    assert_eq!(db.step(&rows), (vec![], 2, 0, 2));
-    db.check(&[(OLD, NAME), (NEW, "owner/import")]);
+    // v1 没有远端确认。旧导入项独立保留，同名新仓不能继承它的笔记。
+    assert_eq!(db.step(&rows), (vec![NEW.into()], 1, 0, 3));
+    assert_eq!(db.step(&rows), (vec![], 2, 0, 3));
+    db.check_retained(&[(OLD, NAME), (NEW, "owner/import")], 1);
+    assert!(db.conn().query_row("SELECT retained_locally=1 AND github_starred=0 AND sync_status='active' FROM repositories WHERE id='imported:1001:owner/import'",[],|r|r.get::<_,bool>(0)).unwrap());
     let old = library_view::get_library_detail(db.0.database_path(), "imported:1001:owner/import")
         .unwrap();
     assert_eq!(old.item.reading_status, "in_use");

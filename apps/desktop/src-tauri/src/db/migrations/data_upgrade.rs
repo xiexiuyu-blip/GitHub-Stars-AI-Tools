@@ -137,6 +137,7 @@ fn data_upgrade_restored_receipt_is_history_only() {
     .unwrap();
     assert!(report.ok);
     let c = lab.conn();
+    verify_fields(&c, true, true);
     assert_eq!(
         int(
             &c,
@@ -163,4 +164,236 @@ fn data_upgrade_empty_gist_does_not_invent_a_remote_star() {
         .import_repository_library_snapshot("acct", &snap)
         .unwrap();
     assert_eq!(int(&dst.conn(),"SELECT count(*) FROM repositories WHERE id='acct:42' AND github_starred=0 AND retained_locally=1"),1);
+}
+
+fn verify_fields(c: &Connection, has_source: bool, upgraded: bool) {
+    assert_eq!(text(c, "PRAGMA integrity_check"), "ok");
+    assert_eq!(int(c, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    assert_eq!(
+        int(
+            c,
+            r#"SELECT count(*) FROM v_public_repositories WHERE id='acct:42' AND account_id='acct' AND full_name='fox/new' AND note_md='人工笔记' AND read_status='in_use' AND rating=5 AND one_liner_zh='人工一句话' AND summary_zh='人工摘要' AND json_extract(card_json,'$.review_status')='confirmed' AND json_extract(tags_json,'$[0]')='我的标签'"#
+        ),
+        1
+    );
+    assert_eq!(int(c,"SELECT count(*) FROM inbox_items WHERE id='post' AND original_url='https://example.invalid/post' AND user_note='推荐备注'"),1);
+    assert_eq!(
+        int(
+            c,
+            "SELECT count(*) FROM jobs WHERE id='old' AND status='pending'"
+        ),
+        1
+    );
+    assert_eq!(int(c,"SELECT count(*) FROM ai_jobs WHERE id='used' AND target_id='acct:42' AND input_tokens=700 AND output_tokens=300 AND status='succeeded'"),1);
+    assert_eq!(int(c,"SELECT count(*) FROM jobs WHERE (id='batch' AND json_extract(payload_json,'$.preview.stopTokens')=36000) OR (id='member' AND json_extract(payload_json,'$.repo')='acct:42')"),2);
+    if upgraded {
+        assert_eq!(int(c,"SELECT count(*) FROM repository_renames WHERE repo_id='acct:42' AND account_id='acct' AND old_name='fox/old' AND receipt_id='stars-rename:v1:42'"),1);
+        assert_eq!(int(c, "SELECT count(*) FROM jobs WHERE id='rename'"), 0);
+    } else {
+        assert_eq!(int(c, "SELECT count(*) FROM jobs WHERE id='rename'"), 1);
+    }
+    if has_source {
+        assert_eq!(int(c,"SELECT count(*) FROM capture_source_links l JOIN capture_sources s USING(source_id) WHERE s.body='推荐原文' AND l.source_id='post' AND l.target_url='https://github.com/fox/new/blob/main/a/SKILL.md'"),1);
+    }
+}
+
+#[test]
+fn data_upgrade_wal_preimage_and_second_run_preserve_each_field() {
+    for version in ["039", "040"] {
+        let lab = Lab::old(version);
+        let live = lab.conn();
+        live.execute_batch("PRAGMA wal_autocheckpoint=0;").unwrap();
+        lab.seed(version);
+        live.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+            INSERT INTO tags(id,account_id,name) VALUES('wal','acct','WAL 已提交');",
+        )
+        .unwrap();
+        assert!(
+            lab.0
+                .join("fox-stars-lab.sqlite3-wal")
+                .metadata()
+                .unwrap()
+                .len()
+                > 32
+        );
+        let report = migrate_database(&lab.path()).unwrap();
+        assert_eq!(report.applied.len(), if version == "039" { 2 } else { 1 });
+        let saved = Connection::open_with_flags(
+            report.backup_path.unwrap(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(
+            text(&saved, "SELECT max(version) FROM schema_migrations"),
+            version
+        );
+        verify_fields(&saved, version == "040", false);
+        assert_eq!(
+            text(&saved, "SELECT name FROM tags WHERE id='wal'"),
+            "WAL 已提交"
+        );
+        for _ in 0..2 {
+            let c = lab.conn();
+            assert_eq!(
+                text(&c, "SELECT max(version) FROM schema_migrations"),
+                "041"
+            );
+            assert_eq!(
+                text(
+                    &c,
+                    "SELECT spend_authorized_until FROM ai_jobs WHERE id='one'"
+                ),
+                "2999-01-01"
+            );
+            verify_fields(&c, version == "040", true);
+            assert_eq!(
+                text(&c, "SELECT name FROM tags WHERE id='wal'"),
+                "WAL 已提交"
+            );
+            assert_eq!(
+                crate::library_view::get_library_detail(&lab.path(), "acct:42")
+                    .unwrap()
+                    .capture_sources
+                    .len(),
+                usize::from(version == "040")
+            );
+            let again = migrate_database(&lab.path()).unwrap();
+            assert!(again.applied.is_empty() && again.backup_path.is_none());
+        }
+    }
+}
+
+#[test]
+fn data_upgrade_write_failure_before_first_statement_and_invalid_fk_stop() {
+    let lab = Lab::old("040");
+    lab.seed("040");
+    fs::write(lab.backups(), b"blocked").unwrap();
+    assert!(migrate_database(&lab.path()).is_err());
+    verify_fields(&lab.conn(), true, false);
+    fs::remove_file(lab.backups()).unwrap();
+    lab.conn()
+        .execute_batch(
+            "PRAGMA foreign_keys=OFF;INSERT INTO repo_tags(repo_id,tag_id) VALUES('missing','t')",
+        )
+        .unwrap();
+    assert!(migrate_database(&lab.path()).is_err());
+    assert_eq!(
+        text(&lab.conn(), "SELECT max(version) FROM schema_migrations"),
+        "040"
+    );
+}
+
+#[test]
+fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
+    let lab = Lab::old("040");
+    lab.seed("040");
+    migrate_database(&lab.path()).unwrap();
+    lab.conn().execute_batch("CREATE TRIGGER stop_reset BEFORE UPDATE ON jobs WHEN OLD.id='batch' BEGIN SELECT RAISE(IGNORE);END").unwrap();
+    let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
+    lab.conn()
+        .execute_batch("UPDATE annotations SET note_md='恢复前新增'")
+        .unwrap();
+    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 41).unwrap();
+    let err =
+        backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("撤销失败不能启动消费者"))
+            .unwrap_err();
+    assert!(err.contains("停止启动"));
+    assert!(lab.0.join("pending-restore.json").exists());
+    assert_eq!(
+        text(
+            &lab.conn(),
+            "SELECT spend_authorized_until FROM ai_jobs WHERE id='one'"
+        ),
+        "2999-01-01"
+    );
+    lab.conn()
+        .execute_batch("DROP TRIGGER stop_reset; UPDATE annotations SET note_md='替换后新增'")
+        .unwrap();
+    let result = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
+        jobs::reset_spending_authorization(&jobs::queue_control_path(&lab.path()))
+    })
+    .unwrap()
+    .unwrap();
+    assert!(result.ok);
+    let before =
+        Connection::open(lab.backups().join(result.pre_restore_file_name.unwrap())).unwrap();
+    assert_eq!(
+        text(&before, "SELECT note_md FROM annotations"),
+        "恢复前新增"
+    );
+    assert_eq!(
+        text(&lab.conn(), "SELECT note_md FROM annotations"),
+        "替换后新增"
+    );
+    assert!(!lab.0.join("pending-restore.json").exists());
+}
+
+#[test]
+fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
+    let src = Lab::old("040");
+    src.seed("040");
+    migrate_database(&src.path()).unwrap();
+    let library = src
+        .storage()
+        .export_repository_library_snapshot("acct")
+        .unwrap();
+    let notes = src.storage().export_annotation_snapshot("acct").unwrap();
+    for payload in [
+        serde_json::to_string(&library).unwrap(),
+        serde_json::to_string(&notes).unwrap(),
+    ] {
+        for private in [
+            "人工摘要",
+            "推荐原文",
+            "推荐备注",
+            "fox/old",
+            "stopTokens",
+            "2999-01-01",
+            "SKILL.md",
+        ] {
+            assert!(!payload.contains(private));
+        }
+    }
+    let empty = Lab::old("041");
+    let result = empty
+        .storage()
+        .import_annotation_snapshot("acct", &notes)
+        .unwrap();
+    assert_eq!(result.skipped_repository_count, 1);
+    assert_eq!(int(&empty.conn(), "SELECT count(*) FROM repositories"), 0);
+    empty
+        .storage()
+        .import_repository_library_snapshot("acct", &library)
+        .unwrap();
+    assert_eq!(
+        text(
+            &empty.conn(),
+            "SELECT note_md FROM annotations WHERE repo_id='acct:42'"
+        ),
+        "人工笔记"
+    );
+    assert_eq!(int(&empty.conn(),"SELECT (SELECT count(*) FROM jobs)+(SELECT count(*) FROM ai_jobs)+(SELECT count(*) FROM capture_source_links)+(SELECT count(*) FROM repository_renames)+(SELECT count(*) FROM repo_ai_documents)"),0);
+    for annotation in [true, false] {
+        let c = src.conn();
+        c.execute_batch("UPDATE annotations SET note_md='待回导';UPDATE ai_jobs SET spend_authorized_until=NULL;UPDATE jobs SET payload_json=json_set(payload_json,'$.revokedByRestore',1) WHERE id='batch'").unwrap();
+        if annotation {
+            src.storage()
+                .import_annotation_snapshot("acct", &notes)
+                .unwrap();
+        } else {
+            src.storage()
+                .import_repository_library_snapshot("acct", &library)
+                .unwrap();
+        }
+        verify_fields(&c, true, true);
+        assert_eq!(
+            int(
+                &c,
+                "SELECT count(*) FROM ai_jobs WHERE spend_authorized_until IS NOT NULL"
+            ),
+            0
+        );
+        assert!(!crate::spend_contract::fits(&c, "2026-01-01", 1).unwrap());
+    }
 }

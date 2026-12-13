@@ -147,9 +147,9 @@ fn insert_repository(
     write(
         tx,
         "INSERT INTO repositories(id,account_id,owner,name,full_name,description,language,
-         topics_json,html_url,stars_count,forks_count,starred_at,pushed_at,sync_status)
+         topics_json,html_url,stars_count,forks_count,starred_at,pushed_at,sync_status,github_starred,retained_locally)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,
-         COALESCE(NULLIF(?12,''),strftime('%Y-%m-%dT%H:%M:%fZ','now')),?13,'active')",
+         COALESCE(NULLIF(?12,''),strftime('%Y-%m-%dT%H:%M:%fZ','now')),?13,'active',0,1)",
         params![
             id,
             account,

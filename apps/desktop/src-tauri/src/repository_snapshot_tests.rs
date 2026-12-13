@@ -101,6 +101,9 @@ INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://g
     }
 
     fn check(&self, expected: &[(&str, &str)]) {
+        self.check_retained(expected, 0)
+    }
+    fn check_retained(&self, expected: &[(&str, &str)], retained: i64) {
         let path = self.0.database_path();
         let page = library_view::list_library_view(
             path,
@@ -117,7 +120,7 @@ INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://g
             .map(|r| (r.id.as_str(), r.full_name.as_str()))
             .collect();
         actual.sort();
-        assert_eq!(page.total_count, expected.len() as i64 + 1);
+        assert_eq!(page.total_count, expected.len() as i64 + 1 + retained);
         assert_eq!(actual, expected);
         let old = library_view::get_library_detail(path, OLD).unwrap();
         assert_eq!(old.item.description.as_deref(), Some("project-2"));
