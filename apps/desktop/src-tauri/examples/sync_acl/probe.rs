@@ -17,6 +17,8 @@ fn passed(result: &Value, status: &str, hits: usize) -> bool {
     let denied = result["denied"].as_str().unwrap_or_default();
     let invalid = result["invalid"].as_str().unwrap_or_default();
     result["ready"] == get_backend_status().backend
+        && result["star"] == BLOCKED
+        && result["reconcile"] == BLOCKED
         && result["current"] == BLOCKED
         && result["legacy"] == BLOCKED
         && denied.contains("arch_sync_forbidden_probe")
@@ -60,6 +62,8 @@ pub(super) fn start() {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_backend_status, get_ai_automation, start_full_scan, stop_full_scan,
+            commands::capture_inbox::star_inbox_repository,
+            commands::capture_inbox::reconcile_inbox_repository,
             sync_github_stars,
             arch_sync_forbidden_probe
         ])

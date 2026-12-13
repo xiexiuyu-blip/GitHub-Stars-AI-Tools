@@ -14,6 +14,8 @@ import type {
   DiscoverView,
   FetchSummary,
   InboxPage,
+  InboxStarRequest,
+  InboxStarResult,
   LibraryDetail,
   LibraryFilters,
   LibraryPage,
@@ -159,6 +161,14 @@ export function fetchInboxPending(id?: string): Promise<FetchSummary> {
 
 export function setInboxStatus(id: string, status: SetInboxStatusRequest['status']): Promise<null> {
   return call<null>('set_inbox_status', { id, status });
+}
+
+export function starInboxRepository(request: InboxStarRequest): Promise<InboxStarResult> {
+  return call<InboxStarResult>('star_inbox_repository', { request });
+}
+
+export function reconcileInboxRepository(request: InboxStarRequest): Promise<InboxStarResult> {
+  return call<InboxStarResult>('reconcile_inbox_repository', { request });
 }
 
 export function setInboxNote(id: string, note: string): Promise<null> {

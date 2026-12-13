@@ -705,7 +705,7 @@ pub(crate) fn capture_link_status(
         );
         let starred: bool = connection
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM repositories WHERE account_id = ?1 AND sync_status = 'active' AND lower(full_name) = lower(?2))",
+                "SELECT EXISTS(SELECT 1 FROM repositories WHERE account_id = ?1 AND sync_status = 'active' AND github_starred = 1 AND lower(full_name) = lower(?2))",
                 params![account, full_name],
                 |row| row.get(0),
             )
@@ -1281,7 +1281,7 @@ pub fn list_ranking_board(path: &Path) -> Result<Vec<RankingRow>, String> {
         r#"
 SELECT ranking_sources.id, ranking_sources.name_zh, ranking_sources.enabled, IFNULL(ranking_sources.last_error, ''),
        IFNULL(ranking_entries.full_name, ''), IFNULL(ranking_entries.description, ''),
-       EXISTS(SELECT 1 FROM repositories WHERE repositories.full_name = ranking_entries.full_name AND repositories.sync_status = 'active')
+       EXISTS(SELECT 1 FROM repositories WHERE repositories.full_name = ranking_entries.full_name AND repositories.sync_status = 'active' AND repositories.github_starred = 1)
 FROM ranking_sources
 LEFT JOIN ranking_entries ON ranking_entries.snapshot_id = (
   SELECT id FROM ranking_snapshots WHERE source_id = ranking_sources.id ORDER BY fetched_at DESC LIMIT 1
