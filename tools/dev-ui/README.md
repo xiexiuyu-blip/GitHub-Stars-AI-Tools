@@ -13,7 +13,7 @@ FSL_ACCEPTANCE_OUT=<output-dir> \
 tools/cards/run.sh ui-test
 ```
 
-可设置 `FSL_BUILD_DIR` 指向另一份已构建的 `apps/desktop/dist` 来作原版对照。默认查找现有 `playwright` 包与浏览器。输出 `results.json` 以及截图，任一操作失败返回非零退出码。默认执行 135 条。原 01–25 涵盖主流程和失败恢复。UI-01 至 UI-05 直接调用整组升级验收。[26–43](sync.mjs) 检查同步期间的交互，[44–59](flow.mjs) 检查交接单，[60–83](flow-session.mjs) 检查账号与复制顺序，[84–92](library-navigation.mjs) 检查资料库跳转，[93–113](library-reading.mjs) 检查阅读状态和分页，[114–120、128](library-target.mjs) 检查同步定位与返回，[121–127、129–130](library-receipts.mjs) 检查跨页写入和撤销。UI-01 的 `evidence.reads` 记录列表与详情，26 另记今日读取。43 单独检查 `list_scenarios`，按后端的全场景标记显示「偏少」。
+可设置 `FSL_BUILD_DIR` 指向另一份已构建的 `apps/desktop/dist` 来作原版对照。默认查找现有 `playwright` 包与浏览器。输出 `results.json` 以及截图，任一操作失败返回非零退出码。默认执行 141 条。原 01–25 涵盖主流程和失败恢复。UI-01 至 UI-05 直接调用整组升级验收。[26–43](sync.mjs) 检查同步期间的交互，[44–59](flow.mjs) 检查交接单，[60–83](flow-session.mjs) 检查账号与复制顺序，[84–92](library-navigation.mjs) 检查资料库跳转，[93–113](library-reading.mjs) 检查阅读状态和分页，[114–120、128](library-target.mjs) 检查同步定位与返回，[121–127、129–130](library-receipts.mjs) 检查跨页写入和撤销。UI-01 的 `evidence.reads` 记录列表与详情，26 另记今日读取。43 单独检查 `list_scenarios`，按后端的全场景标记显示「偏少」。
 
 | 日常编号 | 保护的行为 |
 | --- | --- |
@@ -47,6 +47,11 @@ tools/cards/run.sh ui-test
 | 121–127 | 抽屉新写入先于旧回执完成，撤销同步到抽屉，第二次写入失败或零条仍能撤销第一次，今日切筛选不丢计数 |
 | 128 | 720×560 下从 120 详情跳到 160，返回 120 详情再返回列表，原行位置偏差不超过 1 像素 |
 | 129–130 | 「想试」已显示成功，「在用」保存中点撤销。失败后再点可回没看，成功后再点只回想试，核对实际三次请求 |
+| [131–132](sync-contract.mjs) | 注入 [Rust 同步样本](sync-wire.json)，校验错号、迟到事件、两阶段刷新与旧摘要登录名兜底 |
+| [133–135](sync-entries.mjs) | 设置直接同步与动态按钮、失败重试、自检与备份分流，欢迎页连接后再同步，旧选中项重试单仓 README |
+| [136](sync-reads.mjs) | 5,001 项启动、进入资料库、新增 1 项。记录各阶段命令数、实际分页返回行数和首行可点击耗时 |
+
+沿用上方构建和环境变量，`tools/cards/run.sh ui-test --sync-reads` 另开五个全新上下文，结果在 `FSL_ACCEPTANCE_OUT` 的 `results.json` 中。比较[基线](../../docs/SYNC_COMMANDS.md#reads)时核对最终项目和读取范围，不要求重复旧列表开销。
 
 所有连接、清库、README 和 Gist 操作均由页面内的 Tauri 替身处理。剪贴板写入只记录到当前测试上下文。
 

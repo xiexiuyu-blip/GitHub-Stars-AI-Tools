@@ -175,7 +175,7 @@ pub fn seed_scenarios_report(path: &Path) -> Result<SeedReport, String> {
     seed_for_account(path, None)
 }
 
-fn seed_for_account(path: &Path, expected: Option<&str>) -> Result<SeedReport, String> {
+pub(crate) fn seed_for_account(path: &Path, expected: Option<&str>) -> Result<SeedReport, String> {
     let seed = load_seed()?;
     let mut connection = open_db(path)?;
     let tx = connection
@@ -674,12 +674,23 @@ fn classify_for_account(
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("归类事务开启失败：{error}"))?;
-    let account = classification_account(&tx, expected)?;
-    let scenarios = load_scenarios(&tx, &account)?;
+    let stats = classify_in(&tx, repo_ids, expected)?;
+    tx.commit()
+        .map_err(|error| format!("归类提交失败：{error}"))?;
+    Ok(stats)
+}
+
+pub(crate) fn classify_in(
+    tx: &rusqlite::Transaction<'_>,
+    repo_ids: Option<&[String]>,
+    expected: Option<&str>,
+) -> Result<ClassifyStats, String> {
+    let account = classification_account(tx, expected)?;
+    let scenarios = load_scenarios(tx, &account)?;
     if scenarios.is_empty() {
         return Err("还没有可归类的场景。".to_owned());
     }
-    let repos = load_repos(&tx, &account, repo_ids)?;
+    let repos = load_repos(tx, &account, repo_ids)?;
     let mut counts = vec![0usize; scenarios.len()];
     let mut assigned = 0;
     let mut inserted = 0;
@@ -695,7 +706,7 @@ fn classify_for_account(
             counts[index] += 1;
             matched.push(scenario.id.clone());
             match write_rule(
-                &tx,
+                tx,
                 &account,
                 &repo.id,
                 &scenario.id,
@@ -709,7 +720,7 @@ fn classify_for_account(
                 }
             }
         }
-        removed += delete_stale(&tx, &account, &repo.id, &matched)?;
+        removed += delete_stale(tx, &account, &repo.id, &matched)?;
     }
     let per_scenario = scenarios
         .iter()
@@ -718,8 +729,6 @@ fn classify_for_account(
         .map(|(scenario, count)| (scenario.slug.clone(), count))
         .collect();
     let repositories = repos.len();
-    tx.commit()
-        .map_err(|error| format!("归类提交失败：{error}"))?;
     Ok(ClassifyStats {
         repositories,
         assigned,

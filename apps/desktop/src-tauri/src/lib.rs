@@ -11,6 +11,7 @@ mod db;
 mod dev_guard;
 mod discover;
 mod discover_feeds;
+mod durable_followups;
 mod embedding;
 mod embedding_state;
 mod github;
@@ -27,6 +28,7 @@ mod ranking_query;
 mod rankings_live;
 mod readme_follow;
 mod repo_facts;
+mod repository_snapshot;
 mod scenarios;
 mod solve;
 mod solve_rerank;
@@ -1568,7 +1570,7 @@ fn start_auto_backup(app_handle: tauri::AppHandle) {
 
 fn apply_pending_restore_at_startup(
     app: &tauri::AppHandle,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<bool, Box<dyn std::error::Error>> {
     let data_dir = app.path().app_data_dir().map_err(|error| {
         format!("应用数据目录解析失败，已停止启动，避免在恢复前误开数据库：{error}")
     })?;
@@ -1586,9 +1588,11 @@ fn apply_pending_restore_at_startup(
     })? {
         if let Some(error) = &report.error {
             eprintln!("启动恢复没有完成：{error}");
+            return Ok(false);
         }
+        return Ok(report.ok);
     }
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]
@@ -4043,7 +4047,7 @@ async fn sync_github_stars(
 struct ReadmeRefresh {
     refreshed: usize,
     listed: bool,
-    /// 这一步实际发出过抓取的仓库（不论成败）。同步第二步抓过的，第四步不再抓。
+    /// 本轮旧仓刷新应跳过的仓库。包括新收藏待办和已确认没有 README 且尚无新推送的仓库。
     attempted: Vec<String>,
 }
 
@@ -4381,13 +4385,11 @@ fn record_manual_readme_follow(storage: &AppStorage, refreshed: usize) {
     }
 }
 
-/// 同步完成之后的几步（「同步完成」事件已经先发出去了，界面不用等）。**顺序就是目的**：
-/// ① 「同步完成」→ ② 先抓这次新收藏、还没有 README 的 README（数量小；它们的理解卡能带着 README 生成，
-/// 不会先出一张「只有简介」的卡、README 抓到后又被当成「以前没有、现在有了」再排一次白花钱；时限只有 30 秒，抓不完的先排队）
-/// → ③ 新收藏排队、规则归类（失败只记日志）→ ④ 再刷新其余老 README（总时限 120 秒、连续失败熔断，抓不完留给下一次）→ ⑤ 收尾（对比哈希、给明显改动的排队、记 `lastReadmeCheck`）。
-/// 抓 README 要联网：慢、会断网、用户还可能中途关掉应用。新收藏的 id（`created_ids`）只在内存里，
-/// 排队必须在这些之前做完，不然关一下应用它们就永远排不上队（下次同步时它们已经不算「新」了）。
+/// 完整快照已提交。生产入口按持久记录处理每仓的三步；注入的步骤仍可单独验证顺序和故障。
 trait PostSyncSteps {
+    fn resume_pending(&mut self) -> Option<ReadmeRefresh> {
+        None
+    }
     /// ② 抓新收藏里还没有 README 的。
     fn fetch_new_star_readmes(&mut self, created_ids: &[String]) -> ReadmeRefresh;
     /// ③ 给新收藏排队。
@@ -4401,6 +4403,16 @@ trait PostSyncSteps {
 }
 
 fn run_post_sync_steps(steps: &mut dyn PostSyncSteps, created_ids: &[String]) {
+    if let Some(refresh) = steps.resume_pending() {
+        if !refresh.listed {
+            steps.finish(refresh);
+            return;
+        }
+        let skip = refresh.attempted.iter().cloned().collect();
+        let others = steps.refresh_other_readmes(&skip);
+        steps.finish(refresh.then(others));
+        return;
+    }
     // ② 抓新收藏的 README。哪怕这一步出了意外（panic）也要接着排队：排队不能依赖它
     let new_stars = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         steps.fetch_new_star_readmes(created_ids)
@@ -4420,6 +4432,9 @@ fn run_post_sync_steps(steps: &mut dyn PostSyncSteps, created_ids: &[String]) {
 }
 
 impl PostSyncSteps for PostSyncFlow<'_> {
+    fn resume_pending(&mut self) -> Option<ReadmeRefresh> {
+        Some(durable_followups::after_commit(self))
+    }
     fn fetch_new_star_readmes(&mut self, created_ids: &[String]) -> ReadmeRefresh {
         self.refresh_stale_readmes(ReadmeScope::NewStars(created_ids))
     }
@@ -4496,7 +4511,6 @@ fn sync_github_stars_worker(
     let user = verify_github_token_for_required_action(&storage, &token)?;
     let account_id = user.id.to_string();
     storage.upsert_github_account(&user)?;
-    let existing_states = storage.list_repository_sync_states(&account_id)?;
     emit_task_progress(
         &app_handle,
         TaskProgressEvent::running(
@@ -4533,71 +4547,32 @@ fn sync_github_stars_worker(
         );
         Ok(page_items)
     })?;
-    storage.upsert_repositories(&repositories)?;
-
-    let incoming_ids = repositories
-        .iter()
-        .map(|repository| repository.id.as_str())
-        .collect::<HashSet<_>>();
-    let created_ids = incoming_ids
-        .iter()
-        .filter(|repository_id| !existing_states.contains_key(**repository_id))
-        .map(|repository_id| (*repository_id).to_owned())
-        .collect::<Vec<_>>();
-    let created_count = created_ids.len();
-    let updated_count = incoming_ids.len().saturating_sub(created_count);
-    let removed_ids = compute_removed_repository_ids(&existing_states, &incoming_ids);
-    storage.mark_repositories_removed(&account_id, &removed_ids)?;
-    let removed_count = removed_ids.len();
-    let active_count = storage.count_active_repositories_for_account(&account_id)?;
-    // 账号取自实际写入的快照。请求序号仅用于窗口内去重，旧调用方可以省略。
-    let mut completed = TaskProgressEvent::succeeded(
-        "sync-stars",
-        "sync",
-        incoming_ids.len(),
-        incoming_ids.len(),
-        sync_complete_message(active_count, created_count, removed_count),
-    );
-    completed.sync_commit = request_id.map(|request_id| StarSyncCommit {
+    repository_snapshot::finish(
+        &storage,
+        account_id.clone(),
+        user.login,
         request_id,
-        account_id: account_id.clone(),
-        created_count,
-    });
-    let commit = completed.sync_commit.clone();
-    emit_task_progress(&app_handle, completed);
-    let mut scenarios_changed = false;
-    // 后面这些都联网、都慢：顺序见 `run_post_sync_steps`（新收藏先抓 README、先排队，老 README 的批量刷新放最后）。
-    // 失败只记日志，同步结果照常返回。
-    run_post_sync_steps(
-        &mut PostSyncFlow {
-            // 归类事务已提交，先更新页面，不等待其余 README。返回值只用来补漏。
-            on_scenarios_changed: &mut || {
-                scenarios_changed = true;
-                if let Some(commit) = &commit {
-                    let _ = app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT, commit);
-                }
-            },
-            storage: &storage,
-            account_id: &account_id,
-            emit: &|event| emit_task_progress(&app_handle, event),
-            fetch: &|repo_id, full_name| github::fetch_readme(&token, repo_id, full_name),
-            now: &std::time::Instant::now,
-            new_star_limits: readme_follow::FetchLimits::for_new_stars(),
-            limits: readme_follow::FetchLimits::for_sync(),
+        &repositories,
+        |completed| emit_task_progress(&app_handle, completed),
+        |created_ids, on_scenarios_changed| {
+            run_post_sync_steps(
+                &mut PostSyncFlow {
+                    on_scenarios_changed,
+                    storage: &storage,
+                    account_id: &account_id,
+                    emit: &|event| emit_task_progress(&app_handle, event),
+                    fetch: &|repo_id, full_name| github::fetch_readme(&token, repo_id, full_name),
+                    now: &std::time::Instant::now,
+                    new_star_limits: readme_follow::FetchLimits::for_new_stars(),
+                    limits: readme_follow::FetchLimits::for_sync(),
+                },
+                created_ids,
+            );
         },
-        &created_ids,
-    );
-
-    Ok(StarSyncSummary {
-        account_id,
-        scenarios_changed,
-        account_login: user.login,
-        active_count,
-        created_count,
-        updated_count,
-        removed_count,
-        scanned_count: incoming_ids.len(),
-    })
+        |commit| {
+            let _ = app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT, commit);
+        },
+    )
 }
 
 fn collect_authoritative_star_pages<T, FetchPage>(
@@ -4624,22 +4599,6 @@ where
             .checked_add(1)
             .ok_or_else(|| "GitHub Stars 分页数量超出支持范围".to_owned())?;
     }
-}
-
-fn compute_removed_repository_ids(
-    existing_states: &HashMap<String, String>,
-    incoming_ids: &HashSet<&str>,
-) -> Vec<String> {
-    existing_states
-        .iter()
-        .filter_map(|(repository_id, sync_status)| {
-            if sync_status == "active" && !incoming_ids.contains(repository_id.as_str()) {
-                Some(repository_id.to_owned())
-            } else {
-                None
-            }
-        })
-        .collect()
 }
 
 #[tauri::command]
@@ -7780,7 +7739,7 @@ pub fn run() {
         .setup(|app| {
             enforce_dev_data_isolation(app.handle())?;
             // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
-            apply_pending_restore_at_startup(app.handle())?;
+            let restore_ready = apply_pending_restore_at_startup(app.handle())?;
             if dev_guard::is_dev_identifier(&app.config().identifier) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_title("Fox Stars Lab Dev");
@@ -7804,6 +7763,9 @@ pub fn run() {
                 }));
                 let worker = jobs::start_worker(&database_path, vec![Arc::new(handler)]);
                 app.manage(worker);
+                if restore_ready {
+                    durable_followups::start(storage);
+                }
                 // 场景：补种子，库里还没有规则归类时给全部有效仓库做一次（不联网、不读钥匙串、不花钱）。
                 // 放在后台线程里，失败只记日志，不挡启动。
                 let scenarios_db = database_path.clone();
@@ -7967,6 +7929,11 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("Tauri 应用运行失败");
 }
+
+#[cfg(test)]
+mod repository_snapshot_tests;
+#[cfg(test)]
+mod sync_contract_tests;
 
 #[cfg(test)]
 mod tests {
@@ -9317,7 +9284,8 @@ mod tests {
             ("account:3", "removed"),
         ]);
         let incoming_ids = HashSet::from(["account:1"]);
-        let mut removed_ids = compute_removed_repository_ids(&existing_states, &incoming_ids);
+        let mut removed_ids =
+            repository_snapshot::compute_removed_repository_ids(&existing_states, &incoming_ids);
         removed_ids.sort();
 
         assert_eq!(removed_ids, vec!["account:2".to_owned()]);

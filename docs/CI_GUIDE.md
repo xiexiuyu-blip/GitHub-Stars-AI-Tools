@@ -64,7 +64,7 @@
 
 ## 3. 推送前在本地跑全套检查
 
-本地运行 `tools/cards/run.sh verify all`，覆盖下方各项、Node 脚本和 135 条日常浏览器旅程（01–130、UI-01 至 UI-05）。CI 的 `UI Browser Acceptance` 同样跑这 135 条，要求进程成功、编号完整且唯一、结果全部通过。五项升级验收在日常中各执行一次。`verify all` 从本轮日常结果单列五项，`verify upgrade` 可独立构建并只运行五项。见[测试计划](TEST_PLAN.md)。
+本地运行 `tools/cards/run.sh verify all`，覆盖下方各项、Node 脚本和 141 条日常浏览器旅程（01–136、UI-01 至 UI-05）。CI 的 `UI Browser Acceptance` 同样跑这 141 条，要求进程成功、编号完整且唯一、结果全部通过。五项升级验收在日常中各执行一次。`verify all` 从本轮日常结果单列五项，`verify upgrade` 可独立构建并只运行五项。见[测试计划](TEST_PLAN.md)。[同步域](SYNC_COMMANDS.md#access)的权限反例由 Python 脚本测试检查，Rust 与前端共用一份样本。macOS 的 `sync-native` 是独立专项，常规 CI 和 `verify all` 不启动原生窗口。
 
 准备好 Node.js `>= 24`、pnpm `>= 11` 与 Rust 稳定版工具链后，在仓库根目录**统一使用 `tools/cards/run.sh`**（内置离线 `COREPACK_HOME="$PWD/.corepack"` 与防误连网配置，详见 [HANDOFF.md](HANDOFF.md)）：
 

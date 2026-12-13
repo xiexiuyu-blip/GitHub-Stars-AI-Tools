@@ -1,5 +1,5 @@
 use crate::auth::GitHubUser;
-use crate::github::{GitHubRepositoryRecommendation, ReadmeDocument, StarredRepository};
+use crate::github::{GitHubRepositoryRecommendation, ReadmeDocument};
 use crate::ranking_query::personal_ranking_order_clause;
 use rusqlite::{params, params_from_iter, types::ValueRef, Connection};
 use serde::{Deserialize, Serialize};
@@ -278,7 +278,7 @@ pub struct AnnotationSnapshotTag {
     pub color: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotationSnapshotRepository {
     pub repository_id: String,
@@ -288,9 +288,12 @@ pub struct AnnotationSnapshotRepository {
     pub tag_names: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryLibrarySnapshotRepository {
+    /// 可选十进制字符串，旧版 v1 不含该字段。导入时使用本机账号重新构造主键。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_repository_id: Option<String>,
     pub full_name: String,
     pub owner: String,
     pub name: String,
@@ -320,6 +323,7 @@ pub struct RepositoryLibraryImportSummary {
     pub updated_repository_count: usize,
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
 struct RepositorySyncStateRow {
     id: String,
@@ -552,6 +556,7 @@ struct AnnotationSnapshotRepositoryRow {
 
 #[derive(Deserialize)]
 struct RepositoryLibrarySnapshotRepositoryRow {
+    id: String,
     full_name: String,
     owner: String,
     name: String,
@@ -810,101 +815,6 @@ LIMIT 1;
             avatar_url: row.avatar_url,
             html_url: format!("https://github.com/{}", row.login),
         }))
-    }
-
-    pub fn upsert_repositories(&self, repositories: &[StarredRepository]) -> Result<(), String> {
-        if repositories.is_empty() {
-            return Ok(());
-        }
-
-        let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
-
-        for repository in repositories {
-            sql.push_str(&format!(
-                r#"
-INSERT INTO repositories (
-  id,
-  account_id,
-  owner,
-  name,
-  full_name,
-  description,
-  language,
-  topics_json,
-  html_url,
-  stars_count,
-  forks_count,
-  starred_at,
-  pushed_at,
-  license_spdx,
-  license_name,
-  archived,
-  sync_status,
-  updated_at
-)
-VALUES ({id}, {account_id}, {owner}, {name}, {full_name}, {description}, {language}, {topics_json}, {html_url}, {stars_count}, {forks_count}, {starred_at}, {pushed_at}, {license_spdx}, {license_name}, {archived}, 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(id) DO UPDATE SET
-  account_id = excluded.account_id,
-  owner = excluded.owner,
-  name = excluded.name,
-  full_name = excluded.full_name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  license_spdx = excluded.license_spdx,
-  license_name = excluded.license_name,
-  archived = COALESCE(excluded.archived, repositories.archived),
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-ON CONFLICT(account_id, full_name) DO UPDATE SET
-  owner = excluded.owner,
-  name = excluded.name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  license_spdx = excluded.license_spdx,
-  license_name = excluded.license_name,
-  archived = COALESCE(excluded.archived, repositories.archived),
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-INSERT OR IGNORE INTO annotations (repo_id, account_id)
-SELECT id, account_id
-FROM repositories
-WHERE account_id = {account_id}
-  AND full_name = {full_name};
-"#,
-                id = sql_text(&repository.id),
-                account_id = sql_text(&repository.account_id),
-                owner = sql_text(&repository.owner),
-                name = sql_text(&repository.name),
-                full_name = sql_text(&repository.full_name),
-                description = sql_optional_text(repository.description.as_deref()),
-                language = sql_optional_text(repository.language.as_deref()),
-                topics_json = sql_text(&repository.topics_json),
-                html_url = sql_text(&repository.html_url),
-                stars_count = repository.stars_count,
-                forks_count = repository.forks_count,
-                starred_at = sql_text(&repository.starred_at),
-                pushed_at = sql_optional_text(repository.pushed_at.as_deref()),
-                license_spdx = sql_optional_text(repository.license_spdx.as_deref()),
-                license_name = sql_optional_text(repository.license_name.as_deref()),
-                archived = sql_optional_bool(repository.archived),
-            ));
-        }
-
-        sql.push_str("COMMIT;\n");
-        self.execute_sql(&sql)
     }
 
     pub fn list_active_repositories(
@@ -2432,96 +2342,7 @@ ORDER BY r.full_name COLLATE NOCASE ASC;
         account_id: &str,
         snapshot: &AnnotationSnapshot,
     ) -> Result<AnnotationImportSummary, String> {
-        if snapshot.schema_version != 1 {
-            return Err("不支持的注解快照版本".to_owned());
-        }
-
-        let local_repository_ids = self.list_repository_ids(account_id)?;
-        let local_repository_ids_by_full_name =
-            self.list_repository_ids_by_full_name(account_id)?;
-        let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
-        let mut imported_repository_count = 0_usize;
-        let mut skipped_repository_count = 0_usize;
-
-        for tag in &snapshot.tags {
-            let normalized_name = normalize_required_text(&tag.name, "标签名称不能为空")?;
-            let tag_id = next_local_id("tag")?;
-            sql.push_str(&format!(
-                r#"
-INSERT INTO tags (id, account_id, name, color, updated_at)
-VALUES ({tag_id}, {account_id}, {name}, {color}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(account_id, name) DO UPDATE SET
-  color = excluded.color,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-"#,
-                tag_id = sql_text(&tag_id),
-                account_id = sql_text(account_id),
-                name = sql_text(&normalized_name),
-                color = sql_optional_text(tag.color.as_deref()),
-            ));
-        }
-
-        for repository in &snapshot.repositories {
-            let local_repository_id = match local_repository_ids
-                .contains(repository.repository_id.as_str())
-                .then_some(repository.repository_id.as_str())
-                .or_else(|| {
-                    local_repository_ids_by_full_name
-                        .get(repository.full_name.as_str())
-                        .map(String::as_str)
-                }) {
-                Some(repository_id) => repository_id,
-                None => {
-                    skipped_repository_count += 1;
-                    continue;
-                }
-            };
-
-            let read_status = normalize_reading_status(&repository.read_status)?;
-            imported_repository_count += 1;
-            sql.push_str(&format!(
-                r#"
-INSERT INTO annotations (repo_id, account_id, note_md, read_status, updated_at)
-VALUES ({repository_id}, {account_id}, {note_markdown}, {read_status}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(repo_id) DO UPDATE SET
-  note_md = excluded.note_md,
-  read_status = excluded.read_status,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-DELETE FROM repo_tags
-WHERE repo_id = {repository_id};
-"#,
-                repository_id = sql_text(local_repository_id),
-                account_id = sql_text(account_id),
-                note_markdown = sql_text(&repository.note_markdown),
-                read_status = sql_text(read_status),
-            ));
-
-            for tag_name in &repository.tag_names {
-                let normalized_tag_name = normalize_required_text(tag_name, "标签名称不能为空")?;
-                sql.push_str(&format!(
-                    r#"
-INSERT OR IGNORE INTO repo_tags (repo_id, tag_id)
-SELECT {repository_id}, t.id
-FROM tags t
-WHERE t.account_id = {account_id}
-  AND t.name = {tag_name};
-"#,
-                    repository_id = sql_text(local_repository_id),
-                    account_id = sql_text(account_id),
-                    tag_name = sql_text(&normalized_tag_name),
-                ));
-            }
-        }
-
-        sql.push_str("COMMIT;\n");
-        self.execute_sql(&sql)?;
-
-        Ok(AnnotationImportSummary {
-            tag_count: snapshot.tags.len(),
-            repository_count: imported_repository_count,
-            skipped_repository_count,
-        })
+        crate::repository_snapshot::import::annotations(self.database_path(), account_id, snapshot)
     }
 
     pub fn export_repository_library_snapshot(
@@ -2540,6 +2361,7 @@ WHERE t.account_id = {account_id}
             r#"
 .mode json
 SELECT
+  r.id,
   r.full_name,
   r.owner,
   r.name,
@@ -2587,6 +2409,10 @@ ORDER BY r.starred_at DESC, r.full_name COLLATE NOCASE ASC;
             .into_iter()
             .map(|row| {
                 Ok(RepositoryLibrarySnapshotRepository {
+                    github_repository_id: crate::repository_snapshot::github_id(
+                        account_id, &row.id,
+                    )
+                    .map(str::to_string),
                     full_name: row.full_name,
                     owner: row.owner,
                     name: row.name,
@@ -2625,155 +2451,7 @@ ORDER BY r.starred_at DESC, r.full_name COLLATE NOCASE ASC;
         account_id: &str,
         snapshot: &RepositoryLibrarySnapshot,
     ) -> Result<RepositoryLibraryImportSummary, String> {
-        if snapshot.schema_version != 1 {
-            return Err("不支持的仓库快照版本".to_owned());
-        }
-
-        let repository_ids_by_full_name = self.list_repository_ids_by_full_name(account_id)?;
-        let mut seen_repository_keys = HashSet::new();
-        let mut sql = String::from("PRAGMA foreign_keys = ON;\nBEGIN;\n");
-        let mut created_repository_count = 0_usize;
-        let mut updated_repository_count = 0_usize;
-
-        for tag in &snapshot.tags {
-            let normalized_name = normalize_required_text(&tag.name, "标签名称不能为空")?;
-            let tag_id = next_local_id("tag")?;
-            sql.push_str(&format!(
-                r#"
-INSERT INTO tags (id, account_id, name, color, updated_at)
-VALUES ({tag_id}, {account_id}, {name}, {color}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(account_id, name) DO UPDATE SET
-  color = excluded.color,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-"#,
-                tag_id = sql_text(&tag_id),
-                account_id = sql_text(account_id),
-                name = sql_text(&normalized_name),
-                color = sql_optional_text(tag.color.as_deref()),
-            ));
-        }
-
-        for repository in &snapshot.repositories {
-            let (owner, name, full_name) = normalize_repository_library_identity(repository)?;
-            let repository_key = normalize_repository_full_name_lookup_key(&full_name);
-            if !seen_repository_keys.insert(repository_key.clone()) {
-                continue;
-            }
-
-            let existing_repository_id = repository_ids_by_full_name.get(&repository_key);
-            let repository_id = existing_repository_id
-                .cloned()
-                .unwrap_or_else(|| format!("imported:{account_id}:{repository_key}"));
-            let topics_json = serde_json::to_string(&repository.topics)
-                .map_err(|error| format!("仓库 Topics 序列化失败：{error}"))?;
-            let read_status = normalize_reading_status(&repository.read_status)?;
-            let starred_at = match normalize_optional_text(Some(&repository.starred_at)) {
-                Some(value) => value.to_owned(),
-                None => self.current_database_timestamp()?,
-            };
-
-            if existing_repository_id.is_some() {
-                updated_repository_count += 1;
-            } else {
-                created_repository_count += 1;
-            }
-
-            sql.push_str(&format!(
-                r#"
-INSERT INTO repositories (
-  id,
-  account_id,
-  owner,
-  name,
-  full_name,
-  description,
-  language,
-  topics_json,
-  html_url,
-  stars_count,
-  forks_count,
-  starred_at,
-  pushed_at,
-  sync_status,
-  updated_at
-)
-VALUES ({repository_id}, {account_id}, {owner}, {name}, {full_name}, {description}, {language}, {topics_json}, {html_url}, {stars_count}, {forks_count}, {starred_at}, {pushed_at}, 'active', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(account_id, full_name) DO UPDATE SET
-  owner = excluded.owner,
-  name = excluded.name,
-  description = excluded.description,
-  language = excluded.language,
-  topics_json = excluded.topics_json,
-  html_url = excluded.html_url,
-  stars_count = excluded.stars_count,
-  forks_count = excluded.forks_count,
-  starred_at = excluded.starred_at,
-  pushed_at = excluded.pushed_at,
-  sync_status = 'active',
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-INSERT INTO annotations (repo_id, account_id, note_md, read_status, updated_at)
-VALUES ({repository_id}, {account_id}, {note_markdown}, {read_status}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-ON CONFLICT(repo_id) DO UPDATE SET
-  note_md = excluded.note_md,
-  read_status = excluded.read_status,
-  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-
-DELETE FROM repo_tags
-WHERE repo_id = {repository_id};
-"#,
-                repository_id = sql_text(&repository_id),
-                account_id = sql_text(account_id),
-                owner = sql_text(&owner),
-                name = sql_text(&name),
-                full_name = sql_text(&full_name),
-                description = sql_optional_text(repository.description.as_deref()),
-                language = sql_optional_text(repository.language.as_deref()),
-                topics_json = sql_text(&topics_json),
-                html_url = sql_text(&repository.html_url),
-                stars_count = repository.stars_count,
-                forks_count = repository.forks_count,
-                starred_at = sql_text(&starred_at),
-                pushed_at = sql_optional_text(repository.pushed_at.as_deref()),
-                note_markdown = sql_text(&repository.note_markdown),
-                read_status = sql_text(read_status),
-            ));
-
-            for tag_name in &repository.tag_names {
-                let normalized_tag_name = normalize_required_text(tag_name, "标签名称不能为空")?;
-                sql.push_str(&format!(
-                    r#"
-INSERT OR IGNORE INTO repo_tags (repo_id, tag_id)
-SELECT {repository_id}, t.id
-FROM tags t
-WHERE t.account_id = {account_id}
-  AND t.name = {tag_name};
-"#,
-                    repository_id = sql_text(&repository_id),
-                    account_id = sql_text(account_id),
-                    tag_name = sql_text(&normalized_tag_name),
-                ));
-            }
-        }
-
-        sql.push_str("COMMIT;\n");
-        self.execute_sql(&sql)?;
-
-        Ok(RepositoryLibraryImportSummary {
-            tag_count: snapshot.tags.len(),
-            repository_count: created_repository_count + updated_repository_count,
-            created_repository_count,
-            updated_repository_count,
-        })
-    }
-
-    fn list_repository_ids(&self, account_id: &str) -> Result<HashSet<String>, String> {
-        let states = self.list_repository_sync_states(account_id)?;
-
-        Ok(states
-            .into_iter()
-            .filter_map(|(id, status)| (status == "active").then_some(id))
-            .collect())
+        crate::repository_snapshot::import::library(self.database_path(), account_id, snapshot)
     }
 
     fn list_repository_ids_by_full_name(
@@ -2822,6 +2500,7 @@ SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
         }
     }
 
+    #[cfg(test)]
     pub fn list_repository_sync_states(
         &self,
         account_id: &str,
@@ -2851,36 +2530,6 @@ WHERE account_id = {account_id};
             "r.sync_status = 'active' AND r.account_id = {}",
             sql_text(account_id)
         ))
-    }
-
-    pub fn mark_repositories_removed(
-        &self,
-        account_id: &str,
-        repository_ids: &[String],
-    ) -> Result<(), String> {
-        if repository_ids.is_empty() {
-            return Ok(());
-        }
-
-        let repository_id_list = repository_ids
-            .iter()
-            .map(|repository_id| sql_text(repository_id))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!(
-            r#"
-UPDATE repositories
-SET sync_status = 'removed',
-    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-WHERE account_id = {account_id}
-  AND sync_status = 'active'
-  AND id IN ({repository_id_list});
-"#,
-            account_id = sql_text(account_id),
-            repository_id_list = repository_id_list,
-        );
-
-        self.execute_sql(&sql)
     }
 
     fn get_tag(&self, account_id: &str, tag_id: &str) -> Result<TagItem, String> {
@@ -4108,7 +3757,7 @@ fn sqlite_database_files(database_path: &Path) -> Vec<PathBuf> {
     paths
 }
 
-fn normalize_repository_full_name_lookup_key(value: &str) -> String {
+pub(crate) fn normalize_repository_full_name_lookup_key(value: &str) -> String {
     let trimmed = value.trim().trim_matches(|character: char| {
         character.is_whitespace() || character == '`' || character == '"' || character == '\''
     });
@@ -4129,28 +3778,6 @@ fn normalize_repository_full_name_lookup_key(value: &str) -> String {
     } else {
         without_suffix.to_ascii_lowercase()
     }
-}
-
-fn normalize_repository_library_identity(
-    repository: &RepositoryLibrarySnapshotRepository,
-) -> Result<(String, String, String), String> {
-    let snapshot_full_name = normalize_optional_text(Some(&repository.full_name))
-        .map(str::to_owned)
-        .or_else(|| {
-            let owner = normalize_optional_text(Some(&repository.owner))?;
-            let name = normalize_optional_text(Some(&repository.name))?;
-            Some(format!("{owner}/{name}"))
-        })
-        .ok_or_else(|| "仓库快照缺少 owner/repo 名称".to_owned())?;
-    let full_name_key = normalize_repository_full_name_lookup_key(&snapshot_full_name);
-    let Some((owner, name)) = full_name_key.split_once('/') else {
-        return Err("仓库快照中的 fullName 必须是 owner/repo 格式".to_owned());
-    };
-    if owner.is_empty() || name.is_empty() {
-        return Err("仓库快照中的 fullName 必须是 owner/repo 格式".to_owned());
-    }
-
-    Ok((owner.to_owned(), name.to_owned(), full_name_key))
 }
 
 // === 聚合统计返回类型 ===
@@ -5103,7 +4730,7 @@ fn normalize_optional_text(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-fn normalize_required_text(value: &str, error_message: &str) -> Result<String, String> {
+pub(crate) fn normalize_required_text(value: &str, error_message: &str) -> Result<String, String> {
     let normalized = value.trim();
 
     if normalized.is_empty() {
@@ -5113,7 +4740,7 @@ fn normalize_required_text(value: &str, error_message: &str) -> Result<String, S
     }
 }
 
-fn normalize_reading_status(value: &str) -> Result<&'static str, String> {
+pub(crate) fn normalize_reading_status(value: &str) -> Result<&'static str, String> {
     match value {
         "unread" => Ok("unread"),
         "read" => Ok("read"),
@@ -5225,18 +4852,17 @@ fn sql_optional_text(value: Option<&str>) -> String {
     value.map(sql_text).unwrap_or_else(|| "NULL".to_owned())
 }
 
-/// `Some(true)` → 1，`Some(false)` → 0，`None` → NULL。不拼 true / false 字面量。
-fn sql_optional_bool(value: Option<bool>) -> String {
-    match value {
-        Some(true) => "1".to_owned(),
-        Some(false) => "0".to_owned(),
-        None => "NULL".to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::github::StarredRepository;
+
+    // 同一套提交逻辑覆盖许可证、归档、改名和 Gist 恢复，不再保留按名称覆盖的旧写入器。
+    impl AppStorage {
+        fn sync_fixture(&self, rows: &[StarredRepository]) -> Result<(), String> {
+            crate::repository_snapshot::commit_snapshot(self, "1001", rows).map(|_| ())
+        }
+    }
 
     fn temp_storage(name: &str) -> (AppStorage, PathBuf) {
         let database_path = std::env::temp_dir().join(format!(
@@ -5496,9 +5122,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             license_name: None,
             archived: None,
         };
-        storage
-            .upsert_repositories(&[repository])
-            .expect("首次写入仓库");
+        storage.sync_fixture(&[repository]).expect("首次写入仓库");
 
         let renamed_repository = StarredRepository {
             id: "1001:42".to_owned(),
@@ -5519,7 +5143,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             archived: None,
         };
         storage
-            .upsert_repositories(&[renamed_repository])
+            .sync_fixture(&[renamed_repository])
             .expect("仓库改名后应可更新");
 
         let repositories = storage
@@ -5591,9 +5215,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
         let mut repository = starred_for_license("1001:1", "owner/one");
         repository.license_spdx = Some("MIT".to_owned());
         repository.license_name = Some("MIT License".to_owned());
-        storage
-            .upsert_repositories(&[repository])
-            .expect("应能写入许可证");
+        storage.sync_fixture(&[repository]).expect("应能写入许可证");
         assert_eq!(license_cell(&storage, "1001:1"), "MIT,MIT License");
         let _ = remove_sqlite_database_files(&database_path);
     }
@@ -5604,13 +5226,13 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
         let mut first = starred_for_license("1001:1", "owner/one");
         first.license_spdx = Some("MIT".to_owned());
         first.license_name = Some("MIT License".to_owned());
-        storage.upsert_repositories(&[first]).expect("应能首次写入");
+        storage.sync_fixture(&[first]).expect("应能首次写入");
 
         let mut same_id = starred_for_license("1001:1", "owner/one");
         same_id.license_spdx = Some("Apache-2.0".to_owned());
         same_id.license_name = Some("Apache License 2.0".to_owned());
         storage
-            .upsert_repositories(&[same_id])
+            .sync_fixture(&[same_id])
             .expect("同 id 冲突应更新许可证");
         assert_eq!(
             license_cell(&storage, "1001:1"),
@@ -5620,17 +5242,16 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
         let mut other_name = starred_for_license("1001:2", "owner/two");
         other_name.license_spdx = Some("MIT".to_owned());
         other_name.license_name = Some("MIT License".to_owned());
-        storage
-            .upsert_repositories(&[other_name])
-            .expect("应能写入第二条");
+        storage.sync_fixture(&[other_name]).expect("应能写入第二条");
         let mut renamed_id = starred_for_license("1001:9", "owner/two");
         renamed_id.license_spdx = Some("GPL-3.0".to_owned());
         renamed_id.license_name = Some("GNU General Public License v3.0".to_owned());
         storage
-            .upsert_repositories(&[renamed_id])
+            .sync_fixture(&[renamed_id])
             .expect("同 full_name 冲突应更新许可证");
+        assert_eq!(license_cell(&storage, "1001:2"), "MIT,MIT License");
         assert_eq!(
-            license_cell(&storage, "1001:2"),
+            license_cell(&storage, "1001:9"),
             "GPL-3.0,GNU General Public License v3.0"
         );
         let count = storage
@@ -5651,24 +5272,26 @@ SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'own
         let mut first = starred_for_license("1001:1", "owner/one");
         first.license_spdx = Some("MIT".to_owned());
         first.license_name = Some("MIT License".to_owned());
-        storage.upsert_repositories(&[first]).expect("应能写入");
+        storage.sync_fixture(&[first]).expect("应能写入");
         let cleared = starred_for_license("1001:1", "owner/one");
         storage
-            .upsert_repositories(&[cleared])
+            .sync_fixture(&[cleared])
             .expect("同 id 返回空许可证应清空");
         assert_eq!(license_cell(&storage, "1001:1"), "<null>,<null>");
 
         let mut other = starred_for_license("1001:2", "owner/two");
         other.license_spdx = Some("AGPL-3.0".to_owned());
         other.license_name = Some("GNU Affero General Public License v3.0".to_owned());
-        storage
-            .upsert_repositories(&[other])
-            .expect("应能写入第二条");
+        storage.sync_fixture(&[other]).expect("应能写入第二条");
         let cleared_other = starred_for_license("1001:8", "owner/two");
         storage
-            .upsert_repositories(&[cleared_other])
+            .sync_fixture(&[cleared_other])
             .expect("同 full_name 返回空许可证应清空");
-        assert_eq!(license_cell(&storage, "1001:2"), "<null>,<null>");
+        assert_eq!(
+            license_cell(&storage, "1001:2"),
+            "AGPL-3.0,GNU Affero General Public License v3.0"
+        );
+        assert_eq!(license_cell(&storage, "1001:8"), "<null>,<null>");
         let _ = remove_sqlite_database_files(&database_path);
     }
 
@@ -5696,7 +5319,7 @@ WHERE id = '{id}';
         no.archived = Some(false);
         let unknown = starred_for_license("1001:3", "owner/unknown");
         storage
-            .upsert_repositories(&[yes, no, unknown])
+            .sync_fixture(&[yes, no, unknown])
             .expect("应能写入归档标记");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
         assert_eq!(archived_cell(&storage, "1001:2"), "0");
@@ -5709,20 +5332,20 @@ WHERE id = '{id}';
         let (storage, database_path) = prepare_license_storage("archived-same-id");
         let mut first = starred_for_license("1001:1", "owner/one");
         first.archived = Some(false);
-        storage.upsert_repositories(&[first]).expect("应能首次写入");
+        storage.sync_fixture(&[first]).expect("应能首次写入");
         assert_eq!(archived_cell(&storage, "1001:1"), "0");
 
         let mut archived = starred_for_license("1001:1", "owner/one");
         archived.archived = Some(true);
         storage
-            .upsert_repositories(&[archived])
+            .sync_fixture(&[archived])
             .expect("同 id 新归档应覆盖");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
 
         let mut cleared = starred_for_license("1001:1", "owner/one");
         cleared.archived = Some(false);
         storage
-            .upsert_repositories(&[cleared])
+            .sync_fixture(&[cleared])
             .expect("同 id 取消归档应覆盖");
         assert_eq!(archived_cell(&storage, "1001:1"), "0");
         let _ = remove_sqlite_database_files(&database_path);
@@ -5735,12 +5358,12 @@ WHERE id = '{id}';
         yes.archived = Some(true);
         let mut no = starred_for_license("1001:2", "owner/no");
         no.archived = Some(false);
-        storage.upsert_repositories(&[yes, no]).expect("应能写入");
+        storage.sync_fixture(&[yes, no]).expect("应能写入");
 
         let again_yes = starred_for_license("1001:1", "owner/yes");
         let again_no = starred_for_license("1001:2", "owner/no");
         storage
-            .upsert_repositories(&[again_yes, again_no])
+            .sync_fixture(&[again_yes, again_no])
             .expect("不知道时应保留旧值");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
         assert_eq!(archived_cell(&storage, "1001:2"), "0");
@@ -5754,16 +5377,15 @@ WHERE id = '{id}';
         yes.archived = Some(true);
         let mut no = starred_for_license("1001:3", "owner/three");
         no.archived = Some(false);
-        storage
-            .upsert_repositories(&[yes, no])
-            .expect("应能首次写入");
+        storage.sync_fixture(&[yes, no]).expect("应能首次写入");
 
         let mut renamed_yes = starred_for_license("1001:9", "owner/two");
         renamed_yes.archived = Some(false);
         storage
-            .upsert_repositories(&[renamed_yes])
+            .sync_fixture(&[renamed_yes])
             .expect("同 full_name 冲突应更新归档标记");
-        assert_eq!(archived_cell(&storage, "1001:2"), "0");
+        assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:9"), "0");
         let count = storage
             .query_sql(
                 "
@@ -5777,22 +5399,28 @@ SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'own
         let omitted_yes = starred_for_license("1001:10", "owner/two");
         let omitted_no = starred_for_license("1001:11", "owner/three");
         storage
-            .upsert_repositories(&[omitted_yes, omitted_no])
-            .expect("同 full_name 传空时应保留旧值");
-        assert_eq!(archived_cell(&storage, "1001:2"), "0");
+            .sync_fixture(&[omitted_yes, omitted_no])
+            .expect("同名异 ID 传空时，旧仓保留原值，新仓保持未知");
+        assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:9"), "0");
         assert_eq!(archived_cell(&storage, "1001:3"), "0");
 
+        assert_eq!(archived_cell(&storage, "1001:10"), "<null>");
+        assert_eq!(archived_cell(&storage, "1001:11"), "<null>");
         let mut back = starred_for_license("1001:12", "owner/two");
         back.archived = Some(true);
         storage
-            .upsert_repositories(&[back])
+            .sync_fixture(&[back])
             .expect("同 full_name 应能重新标成已归档");
         assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:12"), "1");
         let omitted_again = starred_for_license("1001:13", "owner/two");
         storage
-            .upsert_repositories(&[omitted_again])
-            .expect("已归档后再传空应保留 1");
+            .sync_fixture(&[omitted_again])
+            .expect("已归档后换新 ID 不能继承 1");
         assert_eq!(archived_cell(&storage, "1001:2"), "1");
+        assert_eq!(archived_cell(&storage, "1001:12"), "1");
+        assert_eq!(archived_cell(&storage, "1001:13"), "<null>");
         let _ = remove_sqlite_database_files(&database_path);
     }
 
@@ -5814,9 +5442,7 @@ INSERT INTO repositories (
 
         let mut synced = starred_for_license("1001:1", "owner/one");
         synced.archived = Some(true);
-        storage
-            .upsert_repositories(&[synced])
-            .expect("同步应补上归档标记");
+        storage.sync_fixture(&[synced]).expect("同步应补上归档标记");
         assert_eq!(archived_cell(&storage, "1001:1"), "1");
         let _ = remove_sqlite_database_files(&database_path);
     }
@@ -6601,6 +6227,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
                 color: Some("#3b82f6".to_owned()),
             }],
             repositories: vec![RepositoryLibrarySnapshotRepository {
+                github_repository_id: None,
                 full_name: "owner/repo".to_owned(),
                 owner: "owner".to_owned(),
                 name: "repo".to_owned(),
@@ -6664,6 +6291,7 @@ VALUES ('1001:42', '1001', 'old note', 'unread');
             account_id: "legacy".to_owned(),
             tags: Vec::new(),
             repositories: vec![RepositoryLibrarySnapshotRepository {
+                github_repository_id: None,
                 full_name: "OWNER/REPO".to_owned(),
                 owner: "OWNER".to_owned(),
                 name: "REPO".to_owned(),
@@ -6722,6 +6350,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             account_id: "legacy".to_owned(),
             tags: Vec::new(),
             repositories: vec![RepositoryLibrarySnapshotRepository {
+                github_repository_id: Some("42".into()),
                 full_name: "owner/repo".to_owned(),
                 owner: "owner".to_owned(),
                 name: "repo".to_owned(),
@@ -6742,7 +6371,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
             .import_repository_library_snapshot("1001", &snapshot)
             .expect("导入仓库快照");
         storage
-            .upsert_repositories(&[StarredRepository {
+            .sync_fixture(&[StarredRepository {
                 id: "1001:42".to_owned(),
                 account_id: "1001".to_owned(),
                 owner: "owner".to_owned(),
@@ -6760,7 +6389,7 @@ INSERT INTO github_accounts (id, login, token_ref) VALUES ('1001', 'alice', 'tes
                 license_name: None,
                 archived: None,
             }])
-            .expect("真实 GitHub 同步应按 fullName 合并导入仓库");
+            .expect("GitHub 同步应按相同稳定 ID 合并导入仓库");
 
         let rows = storage
             .query_sql(
@@ -6770,12 +6399,12 @@ SELECT
   (SELECT COUNT(*) FROM repositories WHERE account_id = '1001' AND full_name = 'owner/repo') || ',' ||
   (SELECT id FROM repositories WHERE account_id = '1001' AND full_name = 'owner/repo') || ',' ||
   (SELECT stars_count FROM repositories WHERE account_id = '1001' AND full_name = 'owner/repo') || ',' ||
-  (SELECT note_md FROM annotations WHERE repo_id = 'imported:1001:owner/repo');
+  (SELECT note_md FROM annotations WHERE repo_id = '1001:42');
 "#,
             )
             .expect("读取同步合并结果");
 
-        assert_eq!(rows.trim(), "1,imported:1001:owner/repo,100,imported note");
+        assert_eq!(rows.trim(), "1,1001:42,100,imported note");
 
         let _ = std::fs::remove_file(database_path);
     }

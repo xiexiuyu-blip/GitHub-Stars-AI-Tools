@@ -1,6 +1,6 @@
 # Fox Stars Lab 文档总目录
 
-> **准备接手**　先看[版本与开发环境](HANDOFF.md)，再打开[升级计划](ROADMAP.md)。[SYNC-01 同步后当前页更新](plans/first-cycle.md#sync-01) 已通过本地验收，待合入。[FLOW-01 交接单](plans/first-cycle.md#flow-01) 已通过本地验收，待合入。[LIB-01 资料库定位和分页](plans/first-cycle.md#lib-01) 已通过本地独立验收，待合入。
+> **准备接手**　先看[版本与开发环境](HANDOFF.md)，再打开[升级计划](ROADMAP.md)。[SYNC-01 同步后当前页更新](plans/first-cycle.md#sync-01) 已通过本地验收，待合入。[FLOW-01 交接单](plans/first-cycle.md#flow-01) 已通过本地验收，待合入。[LIB-01 资料库定位和分页](plans/first-cycle.md#lib-01) 已通过本地独立验收，待合入。[ARCH-01 同步域](plans/first-cycle.md#arch-01) 已通过本地独立验收，待合入。[SYNC-02 仓库身份和完整快照](plans/first-cycle.md#sync-02) 首段统筹本地验收通过，待合入。
 
 | 现在想做什么 | 从哪里开始 | 应留下什么 |
 |---|---|---|
@@ -20,6 +20,7 @@
 | [../README.md](../README.md) | 所有人 | 项目首页定位、五个工作台与设置速览、快速启动与许可证说明 |
 | [PRODUCT.md](PRODUCT.md) | 产品 / 研发 / 协作者 | 产品设计、用户旅程、功能细节、AI 额度闸门与边界 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 研发工程师 / AI 开发者 | Monorepo 结构、React ↔ Tauri IPC ↔ Rust ↔ SQLite 架构、命令契约与外部接口 |
+| [同步命令索引](SYNC_COMMANDS.md) | 同步、资料库和设置维护者 | 按操作查命令、参数、权限、事务、失败恢复与旧列表读量 |
 | [ROADMAP.md](ROADMAP.md) | 产品 / 研发负责人 | 版本核对、实施顺序、依赖与完成条件 |
 | [HANDOFF.md](HANDOFF.md) | 新接手同事 | Day-1 上手清单、开发运行、验证命令、发版与正式版原地升级入口 |
 | [CI_GUIDE.md](CI_GUIDE.md) | 团队协作 / CI | 草稿 PR 开发流程、4 项 GitHub Checks 解读、双远端同步与回归用例规范 |

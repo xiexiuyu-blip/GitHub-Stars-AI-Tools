@@ -18,7 +18,7 @@ pub fn starred_page_size() -> usize {
     PAGE_SIZE as usize
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StarredRepository {
     pub id: String,
     pub account_id: String,

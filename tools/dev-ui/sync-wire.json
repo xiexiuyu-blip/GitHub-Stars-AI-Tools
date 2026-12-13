@@ -1,0 +1,15 @@
+{
+  "command": "sync_github_stars",
+  "args": { "requestId": 1 },
+  "progressEvent": "task-progress",
+  "scenarioEvent": "sync-scenarios-changed",
+  "progress": {
+    "taskId": "sync-stars", "taskType": "sync", "status": "succeeded", "stage": "done",
+    "current": 5, "total": 5, "message": "完成", "repositoryName": null,
+    "syncCommit": { "requestId": 1, "accountId": "1", "createdCount": 1 }
+  },
+  "summary": {
+    "accountId": "1", "scenariosChanged": true, "accountLogin": "fixture-user",
+    "activeCount": 5, "createdCount": 1, "updatedCount": 4, "removedCount": 0, "scannedCount": 5
+  }
+}
