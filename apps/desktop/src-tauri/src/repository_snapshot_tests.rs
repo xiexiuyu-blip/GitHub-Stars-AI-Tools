@@ -323,3 +323,11 @@ fn hidden_url_never_opens_a_reassigned_name_or_api_response() {
     db.step(&[repo(9, "owner/moved"), repo(2, "owner/back")]);
     assert_eq!(url(), "https://github.com/owner/back");
 }
+
+#[test]
+fn cap_retains_explicit_local_identity_after_remote_removal() {
+    let db = Lab::new();
+    db.sql("UPDATE repositories SET retained_locally=1 WHERE id='1001:2'");
+    assert_eq!(apply(&db.0, &[]).unwrap(), (vec![], 0, 0, 1));
+    assert_eq!(db.conn().query_row("SELECT github_starred, sync_status,github_repository_id FROM repositories WHERE id='1001:2'",[],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).unwrap(),(false,"active".into(),"2".into()));
+}
