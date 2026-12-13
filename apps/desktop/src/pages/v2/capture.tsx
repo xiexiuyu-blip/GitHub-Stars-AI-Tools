@@ -182,6 +182,19 @@ export function CapturePage() {
     }
   }
 
+  /** 仅同步后端计数与总数，不替换已加载的列表页（避免超过单页 200 条上限时截断已翻页内容）。 */
+  async function refreshCountsSilently() {
+    const status = filterRef.current;
+    const gen = inboxGen.current;
+    try {
+      const page = await listInbox(status, 1, 0);
+      if (!mountedRef.current || gen !== inboxGen.current || status !== filterRef.current) return;
+      setInbox((current) => (current ? { ...current, totalCount: page.totalCount, counts: page.counts } : current));
+    } catch {
+      // 静默对账失败不打扰；本地乐观计数已按复合口径更新
+    }
+  }
+
   /** 让后台联网读还没读过的链接。一次最多 20 条，还有剩的就再来一轮（最多 5 轮）。带 id 只读这一条（读不到的重试）。 */
   async function runFetch(id?: string) {
     if (fetchingRef.current) return;
@@ -361,7 +374,7 @@ export function CapturePage() {
     try {
       await setInboxStatus(item.id, action.target);
       setInbox((current) => (current ? removeInboxItem(current, item.id, item.status, action.target) : current));
-      void refreshSilently();
+      void refreshCountsSilently();
       if (editingThis) cancelNote();
       const back = undoTarget(item.status);
       if (action.target === 'archived' && back) {
