@@ -146,13 +146,17 @@
 
 **状态**　[Draft #11](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/11) 待独立审查。仅以 merge commit 合入。
 
-## CAP-01　补本机入库时不改变远端意愿
+## CAP-01　补本机同步不改变远端收藏
 
-- **工作面**　在 [PR #7](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/7) 实际代码上复测，避免凭主线缺失的命令另写一套。已修的同名 ID 与失败状态保留原测试。未复核新提交前不按旧结论直接合入。
-- **分两步**　先让 `src-tauri/src/capture_source.rs` 与 `library_view.rs` 以确认时的仓库稳定身份和 Skill 路径挂接出处，保留原 URL。再把 `commands/capture_inbox.rs` 的“补本机同步”和“在 GitHub 上 Star”分开。前者只读远端，失败可重试。
-- **交付与撤回**　专项 CAP-01 全过。贴出替身请求计数，确认改名后两仓不串出处，补同步对远端写入为 0。旧来源无法识别时待核实。撤回入口时保留本地证据，禁止自动反向取消 Star。未经这张卡验证，收集页不接新的远端写入按钮。
+**目标**　替代 #7。显式收藏和补同步分开，已入库和归档状态受保护。
 
-<a id="arch-01"></a>
+**范围**　唯一 041，仓库 ID 由主键生成。全量与单仓共用写入事务和账号锁。旧改名回执转专表，旧 #7 异构库拒绝打开。
+
+**验收**　CAP-01.1–4、SYNC-02.4。换主、Skill 路径、两种起跑顺序、重启和远端取消覆盖。两次补同步合计 0 次 PUT。
+
+**未测与撤回**　页面待接线，未用真实 GitHub。停消费者，保全新增资料，恢复升级前 040 备份，不自动取消 Star。
+
+**状态**　[Draft #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12) 待独立审查。仅以 merge commit 合入。
 
 ## ARCH-01 → SYNC-02　保护现有入口，再解决重启漏项
 

@@ -35,6 +35,20 @@ struct ResultRow {
 }
 
 impl Runner<'_> {
+    pub(crate) fn resume_one(&self, id: &str) -> Result<(), String> {
+        let path = self.storage.database_path();
+        let name: String = open_db(path)?
+            .query_row(
+                "SELECT full_name FROM repositories WHERE id=?1 AND account_id=?2",
+                rusqlite::params![id, self.account],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let seeded = crate::scenarios::seed_for_account(path, Some(self.account)).is_ok();
+        self.one(id, &name, true, seeded)?;
+        Ok(())
+    }
+
     fn one(
         &self,
         id: &str,

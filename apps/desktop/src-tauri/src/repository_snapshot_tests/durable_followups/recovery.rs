@@ -136,11 +136,9 @@ fn old_data_and_rename_receipts_do_not_start_or_fund_work() {
     db.step(&[repo(2, "owner/moved")]);
     let receipts = || {
         db.conn()
-            .query_row(
-                "SELECT count(*) FROM jobs WHERE idempotency_key GLOB 'stars-rename:v1:*'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
+            .query_row("SELECT count(*) FROM repository_renames", [], |r| {
+                r.get::<_, i64>(0)
+            })
             .unwrap()
     };
     assert_eq!(receipts(), 1);

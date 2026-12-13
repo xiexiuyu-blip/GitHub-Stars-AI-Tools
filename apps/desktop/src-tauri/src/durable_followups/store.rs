@@ -30,7 +30,7 @@ pub(crate) struct Work {
 }
 
 impl Work {
-    pub(super) fn save(
+    pub(crate) fn save(
         &self,
         tx: &Transaction<'_>,
         account: &str,
@@ -85,27 +85,7 @@ pub(crate) fn record(
           updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
           WHERE jobs.account_id=excluded.account_id AND jobs.type='sync_stars' AND jobs.status='succeeded'",
         params![account,summary.to_string()]))?;
-    let mut add = tx
-        .prepare(
-            "INSERT INTO jobs(id,account_id,type,payload_json,status,idempotency_key)
-        VALUES(lower(hex(randomblob(16))),?1,'sync_stars',?2,'pending','stars-follow:v1:'||?3)",
-        )
-        .map_err(|e| e.to_string())?;
-    for repo in new {
-        let item = Work {
-            batch: batch.clone(),
-            repo: repo.clone(),
-            readme: Step::Pending,
-            absent_at: None,
-            queue: Step::Pending,
-            classify: Step::Pending,
-        };
-        exactly(add.execute(params![
-            account,
-            serde_json::to_string(&item).map_err(|e| e.to_string())?,
-            repo
-        ]))?;
-    }
+    record_new(tx, account, new, &batch)?;
     for repo in removed {
         if let Some(mut work) = progress(tx, account, repo)? {
             for step in [&mut work.readme, &mut work.queue, &mut work.classify] {
@@ -204,4 +184,34 @@ pub(super) fn unchanged_absences(conn: &Connection, account: &str) -> Result<Vec
         .map_err(|e| e.to_string())?;
     rows.collect::<rusqlite::Result<_>>()
         .map_err(|e| e.to_string())
+}
+
+pub(crate) fn record_new(
+    tx: &Transaction<'_>,
+    account: &str,
+    new: &[String],
+    batch: &str,
+) -> Result<(), String> {
+    let mut add = tx
+        .prepare(
+            "INSERT INTO jobs(id,account_id,type,payload_json,status,idempotency_key)
+        VALUES(lower(hex(randomblob(16))),?1,'sync_stars',?2,'pending','stars-follow:v1:'||?3)",
+        )
+        .map_err(|e| e.to_string())?;
+    for repo in new {
+        let item = Work {
+            batch: batch.to_owned(),
+            repo: repo.clone(),
+            readme: Step::Pending,
+            absent_at: None,
+            queue: Step::Pending,
+            classify: Step::Pending,
+        };
+        exactly(add.execute(params![
+            account,
+            serde_json::to_string(&item).map_err(|e| e.to_string())?,
+            repo
+        ]))?;
+    }
+    Ok(())
 }

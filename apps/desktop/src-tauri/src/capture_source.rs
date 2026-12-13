@@ -1,7 +1,7 @@
 //! 原文、候选与出处。候选确认和出处写入共用一个事务。
 use crate::capture::{
-    extract_source_links, normalized_x_post_id, source_origin_link, source_url_link, ExtractedLink,
-    MAX_SOURCE_LINKS, SOURCE_TEXT_LIMIT_BYTES,
+    extract_source_links, normalized_x_post_id, source_url_link, ExtractedLink, MAX_SOURCE_LINKS,
+    SOURCE_TEXT_LIMIT_BYTES,
 };
 use crate::inbox_view::CapturePreviewRow;
 use crate::v2_ops::{
@@ -49,6 +49,8 @@ pub struct SourceCandidate {
     #[serde(flatten)]
     pub row: CapturePreviewRow,
     pub linked: bool,
+    #[serde(rename = "needsReview")]
+    pub needs_review: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,7 +104,7 @@ pub fn save_source(
         .source_url
         .as_deref()
         .map(|url| {
-            source_origin_link(url).ok_or_else(|| {
+            source_url_link(url).ok_or_else(|| {
                 SaveSourceError::Invalid("原文链接无效，或不是公开网页地址".to_owned())
             })
         })
@@ -342,11 +344,23 @@ pub fn collect_candidates(
             insert_inbox_link(&tx, &item_id, &account, &link, "", "paste_batch", None)?;
             created += 1;
         }
+        let mut target = None;
+        let mut review = false;
+        if let Some(name) = crate::repository_snapshot::github_name(&link.normalized_url) {
+            let (id, count, historical):(Option<String>,i64,bool)=tx.query_row(
+                "SELECT min(id),count(*),EXISTS(SELECT 1 FROM repository_renames WHERE account_id=?1 AND old_name=?2)
+                 FROM repositories WHERE account_id=?1 AND full_name=?2 COLLATE NOCASE AND sync_status='active' AND github_repository_id IS NOT NULL",params![account,name],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(read_error)?;
+            if count == 1 {
+                target = id;
+            } else {
+                review = count > 1 || historical;
+            }
+        }
         linked += tx
             .execute(
-                "INSERT INTO capture_source_links(source_id, target_url) VALUES (?1, ?2)
+                "INSERT INTO capture_source_links(source_id, target_url,repository_id,needs_review) VALUES (?1, ?2,?3,?4)
              ON CONFLICT(source_id, target_url) DO NOTHING",
-                params![id, link.normalized_url],
+                params![id, link.normalized_url,target,review],
             )
             .map_err(write_error)?;
     }
@@ -392,29 +406,46 @@ impl Source {
     }
 }
 
+pub(crate) fn can_open_source(
+    normalized_url: &str,
+    item_type: &str,
+    fetch_status: &str,
+    stored: bool,
+) -> bool {
+    stored
+        || normalized_x_post_id(normalized_url).is_some()
+        || (fetch_status == "failed" && matches!(item_type, "webpage" | "video"))
+}
+
 fn load_source(conn: &Connection, account: &str, id: &str) -> Result<Source, String> {
-    let (source, stored): (Source, bool) = conn
+    let (source, can_open) = conn
         .query_row(
             "SELECT i.title, i.original_url, i.normalized_url, COALESCE(s.platform, i.source_platform),
                     COALESCE(s.body, ''), i.page_excerpt, COALESCE(s.supplied_urls, '[]'),
-                    i.page_capture_links, s.source_id IS NOT NULL
+                    i.page_capture_links, i.item_type, i.fetch_status, s.source_id IS NOT NULL
              FROM inbox_items i LEFT JOIN capture_sources s ON s.source_id = i.id
              WHERE i.id = ?1 AND i.account_id = ?2",
             params![id, account],
-            |row| Ok((Source {
-                title: row.get(0)?,
-                original_url: row.get(1)?,
-                normalized_url: row.get(2)?,
-                platform: row.get(3)?,
-                body: row.get(4)?,
-                fetched_excerpt: row.get(5)?,
-                supplied_urls: row.get(6)?,
-                fetched_urls: row.get(7)?,
-            }, row.get(8)?)),
+            |row| {
+                let normalized_url: String = row.get(2)?;
+                let item_type: String = row.get(8)?;
+                let fetch_status: String = row.get(9)?;
+                let can_open = can_open_source(&normalized_url, &item_type, &fetch_status, row.get(10)?);
+                Ok((Source {
+                    title: row.get(0)?,
+                    original_url: row.get(1)?,
+                    normalized_url,
+                    platform: row.get(3)?,
+                    body: row.get(4)?,
+                    fetched_excerpt: row.get(5)?,
+                    supplied_urls: row.get(6)?,
+                    fetched_urls: row.get(7)?,
+                }, can_open))
+            },
         )
         .optional().map_err(read_error)?
         .ok_or_else(|| "找不到这条收集".to_owned())?;
-    if !stored && normalized_x_post_id(&source.normalized_url).is_none() {
+    if !can_open {
         return Err("这条收集没有原文".to_owned());
     }
     Ok(source)
@@ -427,20 +458,25 @@ fn source_view(
     source: Source,
 ) -> Result<SourceView, String> {
     let mut statement = conn
-        .prepare("SELECT target_url FROM capture_source_links WHERE source_id = ?1")
+        .prepare("SELECT target_url,needs_review FROM capture_source_links WHERE source_id = ?1")
         .map_err(read_error)?;
     let linked = statement
-        .query_map([id], |row| row.get::<_, String>(0))
+        .query_map([id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+        })
         .map_err(read_error)?
-        .collect::<rusqlite::Result<HashSet<_>>>()
+        .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()
         .map_err(read_error)?;
     let candidates = source
         .candidates()?
         .into_iter()
         .map(|link| {
             let status = capture_link_status(conn, account, &link)?;
-            let linked = linked.contains(&link.normalized_url) && status != CaptureLinkStatus::New;
+            let needs_review = linked.get(&link.normalized_url).copied().unwrap_or(false);
+            let linked =
+                linked.contains_key(&link.normalized_url) && status != CaptureLinkStatus::New;
             Ok(SourceCandidate {
+                needs_review,
                 row: CapturePreviewRow::from_link(link, status),
                 linked,
             })
