@@ -161,8 +161,46 @@ impl Targets {
     }
 }
 
-// 仅用小写键做匹配。新库导入正常的 owner/repo 时保留导出方大小写，兼容老 URL 写法。
-pub(super) fn full_name(row: &RepositoryLibrarySnapshotRepository) -> Result<String, String> {
+pub(super) struct RepositoryName {
+    pub display: String,
+    pub owner: String,
+    pub name: String,
+    pub released_key: Option<String>,
+}
+
+// v1 没有单独的占名字段。只识别同步端生成且能用源账号、稳定 ID 和原名完整还原的占位行。
+// 目标库按自己的账号生成显示名。旧路径只用于记录名称曾经转手，不能用来选择写入目标。
+pub(super) fn repository_name(
+    row: &RepositoryLibrarySnapshotRepository,
+    source: &str,
+    account: &str,
+) -> Result<RepositoryName, String> {
+    if row.full_name.contains('／') || row.full_name.contains("（原仓库") {
+        let invalid = "仓库快照中的占位名与原仓库身份不符，未导入。";
+        let number = row.github_repository_id.as_deref().ok_or(invalid)?;
+        let source_id = format!("{source}:{number}");
+        let original = format!("{}/{}", row.owner, row.name);
+        if source.trim().is_empty()
+            || github_id(source, &source_id).is_none()
+            || !row.html_url.is_empty()
+            || [&row.owner, &row.name].iter().any(|s| {
+                s.is_empty()
+                    || !s
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+            })
+            || row.full_name != super::store::released_display_name(&original, &source_id)
+        {
+            return Err(invalid.into());
+        }
+        return Ok(RepositoryName {
+            display: super::store::released_display_name(&original, &format!("{account}:{number}")),
+            owner: row.owner.clone(),
+            name: row.name.clone(),
+            released_key: Some(original.to_ascii_lowercase()),
+        });
+    }
+    // 普通名称保留大小写，兼容旧 URL。
     let raw = row.full_name.trim();
     let full = if raw.is_empty() {
         format!("{}/{}", row.owner.trim(), row.name.trim())
@@ -175,5 +213,10 @@ pub(super) fn full_name(row: &RepositoryLibrarySnapshotRepository) -> Result<Str
     if owner.trim().is_empty() || name.trim().is_empty() || name.contains('/') {
         return Err("仓库快照的名称无效。".into());
     }
-    Ok(format!("{}/{}", owner.trim(), name.trim()))
+    Ok(RepositoryName {
+        display: format!("{}/{}", owner.trim(), name.trim()),
+        owner: owner.trim().to_owned(),
+        name: name.trim().to_owned(),
+        released_key: None,
+    })
 }

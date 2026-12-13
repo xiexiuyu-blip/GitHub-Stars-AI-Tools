@@ -88,6 +88,11 @@ fn read_states(tx: &Transaction<'_>, account: &str) -> rusqlite::Result<States> 
     Ok(result)
 }
 
+/// v1 导出时原 owner 和 name 仍在，显示名只用来让出唯一位置。
+pub(super) fn released_display_name(name: &str, id: &str) -> String {
+    format!("{}（原仓库 {id}）", name.replace('/', "／"))
+}
+
 fn release_names(
     tx: &Transaction<'_>,
     account: &str,
@@ -107,7 +112,7 @@ fn release_names(
         }
         // 名称交换时两行都先让位，本批仍在的项目随后写回新名。保留 owner/name 和原 ID。
         // 旧名称已被接管，不能把旧说明的地址指向新项目。
-        let old_name = format!("{}（原仓库 {id}）", name.replace('/', "／"));
+        let old_name = released_display_name(name, id);
         // 未在本批返回的旧 ID 没有可信网页地址。同 ID 再次出现时由 write_rows 写入 GitHub 的 html_url。
         let url = "";
         release.execute(params![account, id, old_name, url])?;
