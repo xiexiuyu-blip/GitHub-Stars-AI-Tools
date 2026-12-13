@@ -17,7 +17,7 @@ export function CommandPalette(props: {
   open: boolean;
   onClose: () => void;
   onOpenSolve: (query: string) => void;
-  onOpenLibrary: (query: string) => void;
+  onOpenLibrary: (query: string, id?: string) => void;
   onSync: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -39,11 +39,14 @@ export function CommandPalette(props: {
     inputRef.current?.focus();
     setSelected(-1);
     return () => {
-      if (previous?.isConnected) previous.focus();
+      // 定位到另一份列表时，搜索框由新页面接替。
+      const opener = previous?.isConnected ? previous : previous?.id && document.getElementById(previous.id);
+      if (opener) opener.focus({ preventScroll: true });
     };
   }, [props.open]);
 
   useEffect(() => {
+    setResult({ query: '', hits: [] });
     if (!props.open || !query.trim() || isCommand || isQuestion) return;
     let cancelled = false;
     const handle = window.setTimeout(() => {
@@ -100,9 +103,10 @@ export function CommandPalette(props: {
     setMessage('可用命令：同步我的收藏、导出成文档、暂停自动整理、继续自动整理、重试失败的整理（受每天额度限制）');
   }
 
-  function openLibrary(text: string) {
-    if (!text.trim()) return;
-    props.onOpenLibrary(text.trim());
+  function openLibrary(hit?: Hit) {
+    if (hit) props.onOpenLibrary(hit.title, hit.id);
+    else if (query.trim()) props.onOpenLibrary(query.trim());
+    else return;
     props.onClose();
   }
 
@@ -171,7 +175,7 @@ export function CommandPalette(props: {
                 const command = selected >= 0 ? COMMANDS[selected]?.label : query.slice(1).trim();
                 void runCommand(command ?? '').catch((reason: unknown) => setMessage(String(reason)));
               } else {
-                openLibrary(hits[selected]?.title ?? query);
+                openLibrary(hits[selected]);
               }
             }}
           />
@@ -208,7 +212,7 @@ export function CommandPalette(props: {
                 tabIndex={-1}
                 className={`w-full rounded-lg px-2 py-2 text-left hover:bg-surface-container ${selected === index ? 'bg-surface-container' : ''}`}
                 type="button"
-                onClick={() => openLibrary(hit.title)}
+                onClick={() => openLibrary(hit)}
               >
                 {hit.title}<span className="ml-2 text-xs text-on-surface-variant">工具 · {hit.subtitle}</span>
               </button>

@@ -5,7 +5,19 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installFixture } from './acceptance-fixture.js';
+import { runTargetChecks } from './library-target.mjs';
+import { runReceiptChecks } from './library-receipts.mjs';
+import { runReadingChecks } from './library-reading.mjs';
+import { runNavigationChecks } from './library-navigation.mjs';
+import { runFlowChecks } from './flow.mjs';
+import { runSyncChecks } from './sync.mjs';
+import { runUpgrade } from './upgrade.mjs';
 
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 1 || args[0] !== '--upgrade')) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade]');
+}
+const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.FSL_PLAYWRIGHT_PATH || 'playwright');
 const root = path.resolve(process.env.FSL_BUILD_DIR || 'apps/desktop/dist');
@@ -29,7 +41,7 @@ try {
   browser = await chromium.launch({ headless: true, ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...options });
-    await context.addInitScript(installFixture);
+    await context.addInitScript(installFixture, name);
     await context.route('**/*', (route) => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
     const page = await context.newPage();
     const errors = [];
@@ -38,9 +50,9 @@ try {
     try {
       await page.goto(url);
       await page.getByRole('heading', { name: /验收数据/ }).waitFor();
-      await test(page);
+      const evidence = await test(page);
       assert.deepEqual(errors, [], '未处理的页面异常');
-      results.push({ name, passed: true });
+      results.push({ name, passed: true, evidence });
     } catch (error) {
       results.push({ name, passed: false, error: error.message, pageErrors: errors });
       await page.screenshot({ path: path.join(output, `${name}-failed.png`), fullPage: true }).catch(() => {});
@@ -56,6 +68,17 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
+  const suite = upgrade ? runUpgrade : runBaseline;
+  await suite({ run, nav, find, copyButton });
+} finally {
+  if (browser) await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  await writeFile(path.join(output, 'results.json'), JSON.stringify({ build: root, fixtureOnly: true, results }, null, 2));
+}
+console.log(JSON.stringify(results.map(({ name, passed, error }) => ({ name, passed, error })), null, 2));
+process.exitCode = results.length > 0 && results.every((result) => result.passed) ? 0 : 1;
+
+async function runBaseline({ run, nav, find, copyButton }) {
   await run('01-today-and-library', async (page) => {
     await nav(page, '资料库');
     await page.getByText('cover', { exact: true }).first().waitFor();
@@ -96,7 +119,7 @@ try {
     await page.evaluate(() => window.__FSL_ACCEPTANCE__.resolvePacks());
     await copyButton(page).click();
     const copied = await page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard);
-    assert.equal(JSON.parse(copied).task, '制作封面');
+    assert.deepEqual(JSON.parse(copied).task, { problem: '制作封面', mode: 'use_tools' });
   });
   await run('07-pack-failure-blocks-copy', async (page) => {
     await find(page); await copyButton(page).click();
@@ -336,10 +359,11 @@ try {
     await page.getByRole('button', { name: '查看原文', exact: true }).click();
     assert.equal(await dialog.getByText('这个工作流可以留到下次试。 第二段保留原文。', { exact: true }).textContent(), text);
   });
-} finally {
-  if (browser) await browser.close();
-  await new Promise((resolve) => server.close(resolve));
-  await writeFile(path.join(output, 'results.json'), JSON.stringify({ build: root, fixtureOnly: true, results }, null, 2));
+  await runUpgrade({ run, nav, find, copyButton });
+  await runSyncChecks({ run, nav });
+  await runNavigationChecks({ run, nav });
+  await runTargetChecks({ run, nav });
+  await runReadingChecks({ run, nav });
+  await runReceiptChecks({ run, nav, find });
+  await runFlowChecks({ run, nav, find, copyButton });
 }
-console.log(JSON.stringify(results.map(({ name, passed, error }) => ({ name, passed, error })), null, 2));
-process.exitCode = results.every((result) => result.passed) ? 0 : 1;

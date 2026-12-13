@@ -114,7 +114,7 @@ describe('命令面板键盘与焦点', () => {
     expect(page.find((node) => node.type === 'input').props['aria-activedescendant']).toBe('palette-options-0');
     expect(page.options()[0].props['aria-selected']).toBe(true);
     page.key('Enter');
-    expect(page.props.onOpenLibrary).toHaveBeenCalledWith('fox/a');
+    expect(page.props.onOpenLibrary).toHaveBeenCalledWith('fox/a', 'a');
   });
 
   it('中文输入法正在确认候选时 Enter 不提交；? 问题仍交给找方案', () => {

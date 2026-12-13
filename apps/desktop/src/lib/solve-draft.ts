@@ -1,3 +1,4 @@
+import { rememberSelection, type ManualSelection } from './solve-selection';
 import type { PackFormat } from '@/lib/api';
 import type { LibraryDetail, RerankResult, SolveHit, SolveResult } from '@/lib/contracts';
 
@@ -10,8 +11,12 @@ export type SolveRerankPhase = 'idle' | 'loading' | 'done';
 export type SolveDraft = {
   query: string;
   activeQuery: string;
-  result: SolveResult;
+  /** 还没提交、搜索中或失败时，只保留编辑状态，不能恢复为可复制的结果。 */
+  result: SolveResult | null;
   picked: string[];
+  /** 人工选择也要能跨过未完成的重查。null 表示仍按推荐，旧草稿按人工处理。 */
+  manual?: ManualSelection | null;
+  selectionNotice?: string | null;
   format: PackFormat;
   /** 没勾工具、直接交给 Codex。旧草稿没传这个字段时当作 false。 */
   direct?: boolean;
@@ -21,19 +26,48 @@ export type SolveDraft = {
   rerankPhase?: SolveRerankPhase;
 };
 
-let current: SolveDraft | null = null;
+/** 每个工作区会话独有。过期回调即使保存，也写不到下一次连接。 */
+export function createSolveDraftStore() {
+  let current: SolveDraft | null = null;
 
-export function saveSolveDraft(draft: SolveDraft | null): void {
-  current = draft;
+  function saveSolveDraft(draft: SolveDraft | null) {
+    current = draft;
+  }
+
+  function loadSolveDraft(initialQuestion = '') {
+    return initialQuestion.trim() ? null : current;
+  }
+
+  function addDetailToSolveDraft(detail: LibraryDetail) {
+    return addDetail(current, detail, saveSolveDraft);
+  }
+
+  return { saveSolveDraft, loadSolveDraft, addDetailToSolveDraft };
 }
 
-/** 非空的带入问题代表新任务；父页面消费后清空它，普通返回才恢复草稿。 */
-export function loadSolveDraft(initialQuestion = ''): SolveDraft | null {
-  return initialQuestion.trim() ? null : current;
+export type SolveDraftStore = ReturnType<typeof createSolveDraftStore>;
+
+export function draftSelection(draft: SolveDraft | null): ManualSelection | null {
+  if (draft?.manual !== undefined) return draft.manual;
+  return draft?.result ? rememberSelection(draft.result.hits, draft.picked, Boolean(draft.direct)) : null;
 }
 
 /** 从工具详情一键加入「找方案」草稿：已有草稿则追加并选中，没有则新建一份单工具草稿。 */
-export function addDetailToSolveDraft(detail: LibraryDetail): { mode: 'appended' | 'already' | 'created' } {
+function addDetail(
+  current: SolveDraft | null,
+  detail: LibraryDetail,
+  saveSolveDraft: (next: SolveDraft) => void,
+): { mode: 'appended' | 'already' | 'created' } {
+  // 同题重查被切页打断时，只追加意图。等下次「找」核对候选，不复活旧结果。
+  if (current?.manual && !current.result && current.query.trim() === current.activeQuery) {
+    const { items, direct } = current.manual;
+    const included = items.some((item) => item.id === detail.id);
+    if (included && !direct) return { mode: 'already' };
+    const next = included ? items : [...items, { id: detail.id, fullName: detail.fullName }];
+    saveSolveDraft({ ...current, manual: { items: next, direct: false } });
+    return { mode: 'appended' };
+  }
+
   const why = detail.oneLiner?.trim() || detail.whatItIs?.trim() || '从详情手动加入';
   const hit: SolveHit = {
     id: detail.id,
@@ -53,8 +87,8 @@ export function addDetailToSolveDraft(detail: LibraryDetail): { mode: 'appended'
     hasCard: detail.hasCard,
   };
 
-  if (!current) {
-    const label = detail.oneLiner?.trim() || detail.fullName;
+  if (!current?.result) {
+    const label = current?.query.trim() || detail.oneLiner?.trim() || detail.fullName;
     saveSolveDraft({
       query: label,
       activeQuery: label,
@@ -71,7 +105,8 @@ export function addDetailToSolveDraft(detail: LibraryDetail): { mode: 'appended'
         pendingMatches: 0,
       },
       picked: [detail.id],
-      format: 'markdown',
+      manual: rememberSelection([hit], [detail.id], false),
+      format: current?.format ?? 'markdown',
       direct: false,
       rerank: null,
       rerankPhase: 'idle',
@@ -79,15 +114,22 @@ export function addDetailToSolveDraft(detail: LibraryDetail): { mode: 'appended'
     return { mode: 'created' };
   }
 
-  if (current.picked.includes(detail.id)) {
+  const included = current.picked.includes(detail.id);
+  if (included && !current.direct) {
+    // 即便本来就是默认推荐，点过「加入当前方案」也要按人工选择保留顺序。
+    if (!current.manual) saveSolveDraft({ ...current, manual: rememberSelection(current.result.hits, current.picked, false) });
     return { mode: 'already' };
   }
 
   const hasHit = current.result.hits.some((item) => item.id === detail.id);
+  const result = hasHit ? current.result : { ...current.result, hits: [...current.result.hits, hit] };
+  const picked = included ? current.picked : [...current.picked, detail.id];
   saveSolveDraft({
     ...current,
-    result: hasHit ? current.result : { ...current.result, hits: [...current.result.hits, hit] },
-    picked: [...current.picked, detail.id],
+    result,
+    picked,
+    manual: rememberSelection(result.hits, picked, false),
+    selectionNotice: null,
     direct: false,
   });
   return { mode: 'appended' };

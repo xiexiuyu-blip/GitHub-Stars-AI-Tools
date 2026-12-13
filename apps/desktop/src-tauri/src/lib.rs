@@ -51,6 +51,7 @@ use std::{
 use storage::AppStorage;
 use tauri::{Emitter, Manager};
 
+const SYNC_SCENARIOS_CHANGED_EVENT: &str = "sync-scenarios-changed";
 const TASK_PROGRESS_EVENT: &str = "task-progress";
 const AI_STREAM_EVENT: &str = "ai-stream";
 const APP_DISPLAY_NAME: &str = "Fox Stars Lab";
@@ -116,6 +117,8 @@ struct AppIdentity {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StarSyncSummary {
+    account_id: String,
+    scenarios_changed: bool,
     account_login: String,
     active_count: usize,
     created_count: usize,
@@ -152,7 +155,17 @@ struct FetchReadmesRequest {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+struct StarSyncCommit {
+    request_id: u32,
+    account_id: String,
+    created_count: usize,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct TaskProgressEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sync_commit: Option<StarSyncCommit>,
     task_id: &'static str,
     task_type: &'static str,
     status: &'static str,
@@ -188,6 +201,7 @@ impl TaskProgressEvent {
         repository_name: Option<String>,
     ) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "running",
@@ -207,6 +221,7 @@ impl TaskProgressEvent {
         message: impl Into<String>,
     ) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "succeeded",
@@ -226,6 +241,7 @@ impl TaskProgressEvent {
         message: impl Into<String>,
     ) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "partial",
@@ -239,6 +255,7 @@ impl TaskProgressEvent {
 
     fn failed(task_id: &'static str, task_type: &'static str, message: impl Into<String>) -> Self {
         Self {
+            sync_commit: None,
             task_id,
             task_type,
             status: "failed",
@@ -4008,14 +4025,17 @@ fn runtime_check_skipped_with_action(
 }
 
 #[tauri::command]
-async fn sync_github_stars(app_handle: tauri::AppHandle) -> Result<StarSyncSummary, String> {
+async fn sync_github_stars(
+    app_handle: tauri::AppHandle,
+    request_id: Option<u32>,
+) -> Result<StarSyncSummary, String> {
     let progress_handle = app_handle.clone();
     run_background_task_with_failure_progress(
         "Stars 同步",
         progress_handle,
         "sync-stars",
         "sync",
-        move || sync_github_stars_worker(app_handle),
+        move || sync_github_stars_worker(app_handle, request_id),
     )
     .await
 }
@@ -4139,6 +4159,7 @@ impl readme_follow::ReadmeIo for ReadmeFetchIo<'_> {
 
 /// 同步完成之后要做的事用到的东西。线上：GitHub、真的时钟、发给界面的进度事件；测试：假的。
 struct PostSyncFlow<'a> {
+    on_scenarios_changed: &'a mut dyn FnMut(),
     storage: &'a AppStorage,
     account_id: &'a str,
     emit: ProgressSink<'a>,
@@ -4414,10 +4435,14 @@ impl PostSyncSteps for PostSyncFlow<'_> {
 
     fn classify_new_stars(&mut self, created_ids: &[String]) {
         // 同样只给新增的仓库做规则归类（补种子 + 归类），失败只记日志。
-        if let Err(error) =
-            scenarios::classify_new_repositories(self.storage.database_path(), created_ids)
-        {
-            eprintln!("新收藏的场景归类失败：{error}");
+        match scenarios::classify_new_repositories(
+            self.storage.database_path(),
+            self.account_id,
+            created_ids,
+        ) {
+            Ok(stats) if stats.inserted > 0 || stats.removed > 0 => (self.on_scenarios_changed)(),
+            Ok(_) => {}
+            Err(error) => eprintln!("新收藏的场景归类失败：{error}"),
         }
     }
 
@@ -4444,7 +4469,10 @@ fn sync_complete_message(
     )
 }
 
-fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSummary, String> {
+fn sync_github_stars_worker(
+    app_handle: tauri::AppHandle,
+    request_id: Option<u32>,
+) -> Result<StarSyncSummary, String> {
     emit_task_progress(
         &app_handle,
         TaskProgressEvent::running(
@@ -4522,20 +4550,33 @@ fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSumm
     storage.mark_repositories_removed(&account_id, &removed_ids)?;
     let removed_count = removed_ids.len();
     let active_count = storage.count_active_repositories_for_account(&account_id)?;
-    emit_task_progress(
-        &app_handle,
-        TaskProgressEvent::succeeded(
-            "sync-stars",
-            "sync",
-            incoming_ids.len(),
-            incoming_ids.len(),
-            sync_complete_message(active_count, created_count, removed_count),
-        ),
+    // 账号取自实际写入的快照。请求序号仅用于窗口内去重，旧调用方可以省略。
+    let mut completed = TaskProgressEvent::succeeded(
+        "sync-stars",
+        "sync",
+        incoming_ids.len(),
+        incoming_ids.len(),
+        sync_complete_message(active_count, created_count, removed_count),
     );
+    completed.sync_commit = request_id.map(|request_id| StarSyncCommit {
+        request_id,
+        account_id: account_id.clone(),
+        created_count,
+    });
+    let commit = completed.sync_commit.clone();
+    emit_task_progress(&app_handle, completed);
+    let mut scenarios_changed = false;
     // 后面这些都联网、都慢：顺序见 `run_post_sync_steps`（新收藏先抓 README、先排队，老 README 的批量刷新放最后）。
     // 失败只记日志，同步结果照常返回。
     run_post_sync_steps(
         &mut PostSyncFlow {
+            // 归类事务已提交，先更新页面，不等待其余 README。返回值只用来补漏。
+            on_scenarios_changed: &mut || {
+                scenarios_changed = true;
+                if let Some(commit) = &commit {
+                    let _ = app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT, commit);
+                }
+            },
             storage: &storage,
             account_id: &account_id,
             emit: &|event| emit_task_progress(&app_handle, event),
@@ -4548,6 +4589,8 @@ fn sync_github_stars_worker(app_handle: tauri::AppHandle) -> Result<StarSyncSumm
     );
 
     Ok(StarSyncSummary {
+        account_id,
+        scenarios_changed,
         account_login: user.login,
         active_count,
         created_count,
@@ -7932,6 +7975,58 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn sync_commit_preserves_progress_and_identifies_the_account_even_without_new_stars() {
+        let mut event = TaskProgressEvent::succeeded("sync-stars", "sync", 4, 4, "完成");
+        assert!(serde_json::to_value(&event)
+            .unwrap()
+            .get("syncCommit")
+            .is_none());
+        event.sync_commit = Some(StarSyncCommit {
+            request_id: 7,
+            account_id: "42".to_owned(),
+            created_count: 0,
+        });
+        let value = serde_json::to_value(&event).unwrap();
+        assert_eq!(value["taskId"], "sync-stars");
+        assert_eq!(value["status"], "succeeded");
+        assert_eq!(
+            value["syncCommit"],
+            serde_json::json!({
+                "requestId": 7, "accountId": "42", "createdCount": 0
+            })
+        );
+    }
+
+    #[test]
+    fn sync_scenario_event_and_command_fallback_use_the_desktop_contract() {
+        let commit = StarSyncCommit {
+            request_id: 8,
+            account_id: "42".to_owned(),
+            created_count: 1,
+        };
+        assert_eq!(SYNC_SCENARIOS_CHANGED_EVENT, "sync-scenarios-changed");
+        assert_eq!(
+            serde_json::to_value(&commit).unwrap(),
+            serde_json::json!({"requestId": 8, "accountId": "42", "createdCount": 1})
+        );
+        for changed in [false, true] {
+            let result = StarSyncSummary {
+                account_id: commit.account_id.clone(),
+                account_login: "fixture".to_owned(),
+                scenarios_changed: changed,
+                active_count: 5,
+                created_count: commit.created_count,
+                updated_count: 4,
+                removed_count: 0,
+                scanned_count: 5,
+            };
+            let value = serde_json::to_value(result).unwrap();
+            assert_eq!(value["accountId"], "42");
+            assert_eq!(value["scenariosChanged"], changed);
+        }
+    }
+
+    #[test]
     fn the_sync_message_does_not_claim_how_many_were_updated() {
         // `updated_count` 是已有收藏的全部个数，不是信息变了的个数：这一句里不能出现「更新」
         let message = sync_complete_message(497, 14, 2);
@@ -9553,6 +9648,7 @@ mod tests {
             let fetch = |repo_id: &str, full_name: &str| self.fetch(repo_id, full_name);
             let now = || self.now();
             let mut flow = PostSyncFlow {
+                on_scenarios_changed: &mut || self.mark(SYNC_SCENARIOS_CHANGED_EVENT),
                 storage: &storage,
                 account_id: "acct",
                 emit: &emit,
@@ -9651,6 +9747,60 @@ mod tests {
             outcome
         });
         (outcome, finished)
+    }
+
+    #[test]
+    fn sync_scenario_change_is_visible_before_old_readmes_and_only_notified_on_membership_change() {
+        let harness = SyncHarness::new();
+        harness.db.repo("new", 1, "2026-10-01T00:00:00Z", None);
+        let db = harness.db.open();
+        db.execute("UPDATE repositories SET description = '小红书'", [])
+            .unwrap();
+        let (outcome, _) = run_recorded(&harness, &["new"], OldRefresh::Normal, false);
+        assert!(outcome.is_ok());
+        let count = || {
+            db.query_row(
+                "SELECT count(*) FROM entity_scenarios WHERE entity_id = 'new'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let notifications = || {
+            harness
+                .timeline()
+                .iter()
+                .filter(|line| line.as_str() == "sync-scenarios-changed")
+                .count()
+        };
+        assert_eq!(count(), 1);
+        assert_eq!(notifications(), 1);
+        let change = harness.position("sync-scenarios-changed");
+        assert!(harness.position("step3:classify") < change);
+        assert!(change < harness.position(&harness.entry_starting_with("step4:refresh-old")));
+        harness.with_flow(readme_follow::FetchLimits::for_sync(), |flow| {
+            let ids = ["new".to_owned()];
+            flow.classify_new_stars(&[]);
+            flow.classify_new_stars(&ids);
+            db.execute("UPDATE entity_scenarios SET confidence = 0.1", [])
+                .unwrap();
+            flow.classify_new_stars(&ids);
+            assert_eq!(notifications(), 1, "重复命中或只改置信度不刷新");
+            db.execute("UPDATE repositories SET description = ''", [])
+                .unwrap();
+            flow.classify_new_stars(&ids);
+            assert_eq!(count(), 0);
+            assert_eq!(notifications(), 2, "归类被移除也要刷新");
+            db.execute_batch(
+                "UPDATE repositories SET description = '小红书';
+                 CREATE TRIGGER reject_link BEFORE INSERT ON entity_scenarios
+                 BEGIN SELECT RAISE(ABORT, '测试回滚'); END;",
+            )
+            .unwrap();
+            flow.classify_new_stars(&ids);
+            assert_eq!(count(), 0);
+            assert_eq!(notifications(), 2, "事务未提交不刷新");
+        });
     }
 
     /// 两个新收藏（没有 README）、两个老仓库（一个有缓存但已过期、一个没缓存）、一个新鲜的。
@@ -10068,6 +10218,7 @@ mod tests {
         let fetch = |repo_id: &str, full_name: &str| harness.fetch(repo_id, full_name);
         let now = || harness.now();
         let flow = PostSyncFlow {
+            on_scenarios_changed: &mut || {},
             storage: &storage,
             account_id: "acct",
             emit: &emit,

@@ -192,6 +192,9 @@ SELECT r.id, r.full_name, r.html_url, r.description, r.language, r.stars_count,
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFilters {
+    /// 同步重读时检查原选择是否仍匹配，不影响列表的排序、计数和分页。
+    #[serde(default)]
+    pub selected_id: Option<String>,
     #[serde(default)]
     pub scenario: Option<String>,
     #[serde(default)]
@@ -287,6 +290,8 @@ pub struct LibraryCounts {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryPage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retained_id: Option<String>,
     pub items: Vec<LibraryItem>,
     pub total_count: i64,
     pub counts: LibraryCounts,
@@ -477,7 +482,19 @@ pub fn list_library_view_at(
         forms: form_counts(&connection, &normalized.cleared_form())?,
         maintenance: maintenance_counts(&connection, &normalized.cleared_maintenance())?,
     };
+    // 详情也能读到已取消的收藏。原选择被挤出当前页时，必须按同一组条件核实。
+    let mut retained_id = None;
+    if let Some(id) = filters
+        .selected_id
+        .as_deref()
+        .filter(|id| total_count > items.len() as i64 && !items.iter().any(|item| item.id == *id))
+    {
+        if matches_selection(&connection, &normalized, id)? {
+            retained_id = Some(id.to_owned());
+        }
+    }
     Ok(LibraryPage {
+        retained_id,
         items,
         total_count,
         counts,
@@ -1045,8 +1062,9 @@ fn open_write(path: &Path) -> Result<Connection, String> {
 }
 
 macro_rules! filter_params {
-    ($filters:expr) => {
+    ($filters:expr $(, $key:literal => $value:expr)?) => {
         named_params! {
+            $($key: $value,)?
             ":scenario": $filters.scenario,
             ":reading": $filters.reading,
             ":card": $filters.card,
@@ -1061,6 +1079,20 @@ macro_rules! filter_params {
             ":pattern3": $filters.patterns[3],
         }
     };
+}
+
+fn matches_selection(
+    connection: &Connection,
+    filters: &Normalized,
+    id: &str,
+) -> Result<bool, String> {
+    let sql =
+        format!("SELECT EXISTS(SELECT 1 {JOINS} WHERE r.id = :selected_id AND {FILTER_WHERE})");
+    connection
+        .query_row(&sql, filter_params!(filters, ":selected_id" => id), |row| {
+            row.get(0)
+        })
+        .map_err(|error| format!("选中项目查询失败：{error}"))
 }
 
 fn scalar(
@@ -2631,6 +2663,36 @@ mod tests {
     }
 
     #[test]
+    fn sync_selection_outside_page_must_be_active_and_match_the_original_filters() {
+        let lab = Lab::new("sync-selection");
+        lab.with(|conn| {
+            for id in ["a", "b", "c", "d", "e"] {
+                let mut repo = Repo::new(id);
+                if id == "d" {
+                    repo.sync_status = "removed".to_owned();
+                }
+                if id == "e" {
+                    repo.reading = Some("want_to_try".to_owned());
+                }
+                repo.save(conn);
+            }
+        });
+        for id in ["c", "d", "e", "missing"] {
+            let filters = LibraryFilters {
+                selected_id: Some(id.to_owned()),
+                reading: Some("unseen".to_owned()),
+                limit: Some(1),
+                ..LibraryFilters::default()
+            };
+            let page = list_library_view(&lab.path, &filters).unwrap();
+            assert_eq!(page.total_count, 3);
+            assert_eq!(page.items.len(), 1);
+            assert_eq!(page.items[0].id, "a");
+            assert_eq!(page.retained_id.as_deref(), (id == "c").then_some("c"));
+        }
+    }
+
+    #[test]
     fn limit_clamps_to_range_and_negative_offset_is_zero() {
         let lab = Lab::new("limit");
         lab.with(|conn| {
@@ -3791,6 +3853,7 @@ mod tests {
         );
 
         let page = LibraryPage {
+            retained_id: None,
             items: vec![item.clone()],
             total_count: 1,
             counts: counts.clone(),

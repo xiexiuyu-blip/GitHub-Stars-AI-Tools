@@ -64,6 +64,8 @@
 
 ## 3. 推送前在本地跑全套检查
 
+本地运行 `tools/cards/run.sh verify all`，覆盖下方各项、Node 脚本和 135 条日常浏览器旅程（01–130、UI-01 至 UI-05）。CI 的 `UI Browser Acceptance` 同样跑这 135 条，要求进程成功、编号完整且唯一、结果全部通过。五项升级验收在日常中各执行一次。`verify all` 从本轮日常结果单列五项，`verify upgrade` 可独立构建并只运行五项。见[测试计划](TEST_PLAN.md)。
+
 准备好 Node.js `>= 24`、pnpm `>= 11` 与 Rust 稳定版工具链后，在仓库根目录**统一使用 `tools/cards/run.sh`**（内置离线 `COREPACK_HOME="$PWD/.corepack"` 与防误连网配置，详见 [HANDOFF.md](HANDOFF.md)）：
 
 ```bash
@@ -88,7 +90,7 @@ tools/cards/run.sh script-test
 2. 用 [acceptance-fixture.js](../tools/dev-ui/acceptance-fixture.js) 中的确定性测试替身或临时 SQLite 构造先失败、再通过的回归测试：
    - **界面/状态竞态/交互流程**：补进 [acceptance.mjs](../tools/dev-ui/acceptance.mjs) 或前端 Vitest 单测；
    - **数据结构/迁移/去重/接口契约**：补进对应 Rust 模块单测或 `db/migrations.rs` 升级测试。
-3. 将测试随修复一并推送；后续每个 PR 都会在 CI 中自动执行。
+3. 修复时把回归用例加入 CI 执行的套件，核对作业日志中确实命中该用例。
 4. 需要 Codex 协助排查失败 CI 时，可在对话中附上 PR 或 Actions 运行链接及预期表现，例如：
 
 > 请查看这个 PR 的 CI 失败日志（附链接），在本地复现并补一条回归测试，修复验证后推送到原开发分支，我确认后再合并。

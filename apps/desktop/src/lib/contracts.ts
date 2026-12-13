@@ -29,6 +29,8 @@ export type ScenarioSummary = {
 
 /** 命令 `list_library_view({ filters })` → LibraryPage */
 export type LibraryFilters = {
+  /** 同步后核实选中项，不改变查询条件。 */
+  selectedId?: string;
   scenario?: string | null;
   reading?: ReadingGroup | null;
   /** done = 已有理解卡（卡片一句话非空）；pending = 还没有；all = 不筛。默认 done */
@@ -93,6 +95,8 @@ export type LibraryCounts = {
 };
 
 export type LibraryPage = {
+  /** 本页之外仍然符合当前筛选、可保留详情的选中项。 */
+  retainedId?: string;
   items: LibraryItem[];
   /** 当前筛选下的总数（用于分页） */
   totalCount: number;
@@ -188,7 +192,7 @@ export type SolveResult = {
   extras: string[];
   /** 最多 8 条，按得分从高到低 */
   hits: SolveHit[];
-  /** 本地排名 9–16 的后备候选：默认不显示，只在 AI 精选从里面点了名时才拿出来（旧后端没有这一项） */
+  /** 本地排名 9–16 的后备候选：默认不显示，AI 精选点名或同题保留人工选择时显示（旧后端没有这一项） */
   moreHits?: SolveHit[];
   /** 默认勾选：只有「所有意图都对上了」的前 3 条；没有就是空数组，不硬凑 */
   preselected: string[];

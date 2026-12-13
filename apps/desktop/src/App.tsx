@@ -5,7 +5,7 @@ import { CommandPalette } from '@/components/command-palette';
 import { SubTabs } from '@/components/sub-tabs';
 import { Icon } from '@/components/ui/icon';
 import { subTabsFor } from '@/lib/nav';
-import type { LibraryPreset } from '@/lib/library-filters';
+import { useLibraryNavigation } from '@/hooks/use-library-navigation';
 import { WelcomeFlow } from '@/components/welcome-flow';
 import { WorkspaceProvider, useWorkspace } from '@/providers/workspace-provider';
 import { SettingsProvider, useAppSettings } from '@/providers/settings-provider';
@@ -31,13 +31,10 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<AppPage>('today');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('github');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [solveQuestion, setSolveQuestion] = useState('');
+  const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
-  const [libraryKeyword, setLibraryKeyword] = useState('');
-  const [libraryPreset, setLibraryPreset] = useState<LibraryPreset | null>(null);
-  // 离开资料库就忘掉带进来的条件：下次从导航点进去是干净的
+  const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'));
   useEffect(() => {
-    if (currentPage !== 'library') setLibraryPreset(null);
     if (currentPage !== 'settings') setSettingsTab('github');
   }, [currentPage]);
   const [showWelcome, setShowWelcome] = useState(false);
@@ -237,10 +234,11 @@ function AppContent() {
   function renderTodayPage() {
     return (
       <TodayPage
-        onOpenLibrary={(preset) => {
-          setLibraryPreset(preset ?? null);
-          setCurrentPage('library');
-        }}
+        key={revision}
+        drafts={drafts}
+        starsRevision={workspace.starsRevision}
+        reading={library.reading}
+        onOpenLibrary={library.openPreset}
         onOpenCapture={() => setCurrentPage('capture')}
         onOpenSolve={() => setCurrentPage('solve')}
         onOpenToolbox={handleOpenOrganize}
@@ -258,12 +256,12 @@ function AppContent() {
       case 'library':
         return (
           <V2LibraryPage
-            initialKeyword={libraryKeyword}
-            initialPreset={libraryPreset}
-            onInitialConsumed={() => {
-              setLibraryKeyword('');
-              setLibraryPreset(null);
-            }}
+            key={library.key}
+            drafts={drafts}
+            starsRevision={workspace.starsRevision}
+            entry={library.entry}
+            reading={library.reading}
+            onReturn={library.returnToList}
             onOpenSolve={(query) => {
               setSolveQuestion(query);
               setCurrentPage('solve');
@@ -273,7 +271,18 @@ function AppContent() {
           />
         );
       case 'solve':
-        return <SolvePage initialQuestion={solveQuestion} onInitialQuestionConsumed={() => setSolveQuestion('')} onOpenDiscover={(scenarioId) => { setDiscoverScenario(scenarioId ?? null); setCurrentPage('discover'); }} onOpenToolbox={handleOpenOrganize} onOpenAiSettings={handleOpenAiSettings} />;
+        return (
+          <SolvePage
+            key={revision}
+            drafts={drafts}
+            reading={library.reading}
+            initialQuestion={solveQuestion}
+            onInitialQuestionConsumed={() => setSolveQuestion('')}
+            onOpenDiscover={(scenarioId) => { setDiscoverScenario(scenarioId ?? null); setCurrentPage('discover'); }}
+            onOpenToolbox={handleOpenOrganize}
+            onOpenAiSettings={handleOpenAiSettings}
+          />
+        );
       case 'discover':
         return <DiscoverPage key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
       case 'settings':
@@ -344,16 +353,14 @@ function AppContent() {
         </Suspense>
       )}
       <CommandPalette
+        key={revision}
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
         onOpenSolve={(query) => {
           setSolveQuestion(query || solveQuestion);
           setCurrentPage('solve');
         }}
-        onOpenLibrary={(query) => {
-          setLibraryKeyword(query);
-          setCurrentPage('library');
-        }}
+        onOpenLibrary={library.search}
         onSync={() => void workspace.handleSyncStars()}
       />
     </>

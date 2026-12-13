@@ -1,128 +1,208 @@
-# Fox Stars Lab 代码与技术架构说明
+# Fox Stars Lab 代码与技术架构
 
-> 本文档面向接手开发或贡献代码的工程师与 AI 协作者，准确描述 **`2.1.0-fox.1`** 现行代码组织、核心数据流与工程约束。
+本页以 `6eb40df` 的源码为基线。桌面版本号为 `2.1.1-fox.1`，仓库已包含迁移 `040`、收集接口 v2 和只读 MCP 原型。版本号无法区分这些提交，也不能据此确定已安装应用包含哪些代码。
 
----
+[升级路线图](ROADMAP.md) 安排交付顺序，[测试计划](TEST_PLAN.md) 定义验收，[开发与交付指南](HANDOFF.md) 说明环境与操作。下文先列基线，再说明各项改造。SYNC-01、FLOW-01、LIB-01 已记录本地实现，其余带任务编号的接口和数据结构仍是设计建议。
 
-## 一、技术栈与 Monorepo 布局
+## 一、现有运行路径
 
-- **桌面容器**：Tauri 2（Rust 后端 + 系统 WebView + macOS / 系统凭据库 + 原生打包）
-- **前端界面**：React 19 + TypeScript 6 + Vite 8 + Tailwind CSS 4 + Radix UI + Lucide / Material Symbols
-- **本地存储**：SQLite 3（`rusqlite`，版本化顺序迁移 `001–039`）
-- **包管理与构建**：Node.js >= 24 + pnpm >= 11（仓库固定 `.corepack` 与 `tools/cards/run.sh` 验证入口）
-
-```text
-fox-stars-lab/
-├── apps/
-│   └── desktop/
-│       ├── src/                    # React 19 前端应用
-│       └── src-tauri/              # Rust Tauri 2 后端与原生构建配置
-├── packages/
-│   ├── ai/                         # @gsat/ai 共享 AI 抽象边界
-│   ├── domain/                     # @gsat/domain 领域模型与前后端共享类型
-│   ├── github/                     # @gsat/github GitHub 接口边界
-│   ├── search/                     # @gsat/search 搜索 DSL 与查询结构
-│   ├── storage/                    # @gsat/storage SQLite Schema 与 fox/001..039 迁移脚本
-│   └── worker/                     # @gsat/worker 共享同步/任务辅助逻辑
-├── docs/
-│   ├── rebuild/spec/               # 编译器内嵌规格 JSON（禁止移动路径）
-│   └── ...                         # 全景文档、发版日志与历史归档
-└── tools/
-    ├── cards/run.sh                # 统一构建与全套自动化测试入口
-    ├── dev-ui/                     # Playwright 隔离端到端验收与 mock-host 调试工具
-    └── fsl.mjs                     # 本地 HTTP API 开发期辅助命令行脚本
-```
-
----
-
-## 二、总体数据流与系统边界
+应用用 Tauri 2 封装 React 19、TypeScript 6、Vite 8、Tailwind CSS 4 前端，后端是 Rust 和 SQLite。构建使用 Node.js 24 及以上版本、pnpm 11，具体版本见 [package.json](../package.json)。共享类型和辅助实现位于 `packages/{domain,ai,github,search,worker}`，数据库迁移在 `packages/storage/migrations/fox/`。排查某条实际查询时，从页面调用追到 Rust 命令及其 SQL。
 
 ```mermaid
-flowchart TD
-  UI["React 19 UI（pages/v2 · pages/settings）"] -->|"Tauri IPC invoke()"| LIB["Rust 命令入口（lib.rs）"]
-  LIB --> AUTH["auth.rs（系统钥匙串 / 凭据隔离）"]
-  LIB --> SYNC["github.rs / capture.rs / discover*.rs"]
-  LIB --> AI["card_pipeline.rs / jobs.rs / spend_guard.rs"]
-  LIB --> SOLVE["solve.rs / solve_rerank.rs / packs.rs"]
-  LIB --> DB["db/migrations.rs（001..039）+ SQLite"]
-  SYNC -->|"仅按授权域名请求"| EXT["GitHub REST & Trending / HN / 网页 oEmbed"]
-  AI -->|"过每日额度闸门后"| LLM["用户配置的 AI 服务（OpenAI / Anthropic 兼容）"]
-  LOCAL["本机外部工具 / 脚本"] -->|"127.0.0.1:39217 Bearer Token"| LAPI["local_api.rs（/v1/health · /v1/capture · /v1/search · /v1/usage）"]
-  LAPI --> DB
+flowchart LR
+  App["App 与 WorkspaceProvider"] --> Hook["useStarsWorkspace"]
+  Hook -->|"sync_github_stars"| Sync["lib.rs 同步编排"]
+  Sync --> GitHub["github.rs"]
+  Sync --> Storage["storage.rs"]
+  Storage --> DB[(SQLite)]
+  Sync --> Follow["README、归类、整理入队"]
+  Follow --> DB
+  DB --> Jobs["jobs.rs 认领整理"]
+  Jobs --> Cards["card_handler 与 card_pipeline"]
+  Cards --> DB
+  Pages["今日、资料库"] -->|"get_today_view / list_library_view"| View["library_view.rs"]
+  View --> DB
+  Solve["找方案"] --> SolveRs["solve.rs"]
+  SolveRs --> DB
+  Cmd["命令面板"] --> V2["v2_ops.rs"]
+  MCP["只读 MCP 原型"] --> HTTP["local_api.rs"]
+  HTTP -->|"GET /v1/search"| V2
+  V2 --> DB
 ```
 
-### 运行时身份彻底隔离
+上图只列同步与查询主线。同步完成后，旧工作区刷新和当前页面重读是两条独立路径。这也是排查“同步成功但画面没变”的起点。
 
-| 环境 | Product Name | Bundle ID | 凭据服务名 | 说明 |
-|---|---|---|---|---|
-| 正式版 (`tauri.conf.json`) | `Fox Stars Lab` | `com.foxwork.fox-stars-lab` | `fox-stars-lab` | 用户真实数据库所在目录；调试构建不得使用 |
-| 开发版 (`tauri.dev.conf.json`) | `Fox Stars Lab Dev` | `com.foxwork.fox-stars-lab.dev` | `fox-stars-lab-dev` | `pnpm dev:desktop` 启用；`dev_guard.rs` 在启动时强制检查防串库 |
+### 前端入口
 
----
+路径相对 [apps/desktop/src](../apps/desktop/src)。页面按需加载，顶栏和工作区状态随应用存续。
 
-## 三、前端代码地图（`apps/desktop/src/`）
-
-| 路径 | 职责说明 |
+| 用户动作 | 入口与状态归属 |
 |---|---|
-| `App.tsx` · `lib/nav.ts` | 主导航壳（5 大核心业务入口 + 设置入口）、命令面板（`⌘K` / `/`）及跨页跳转问题消费 |
-| `pages/v2/today.tsx` | 「今日」总览页：值得先看推荐、近期收藏分组、状态统计卡与快速详情联动 |
-| `pages/v2/library.tsx` | 「资料库」页：多维筛选、键盘导航、会话状态保持（切换 Tab 不丢筛选与滚动） |
-| `pages/v2/solve.tsx` | 「找方案」页：需求匹配、AI 精选切换、勾选主/备候选并生成三格式交接单 |
-| `pages/v2/discover.tsx` | 「发现」页：热门趋势 5 路榜、自由搜索、按场景补缺三大模式 |
-| `pages/v2/capture.tsx` | 「收集」页：文本抽链接预览、提交去重、网页摘要抓取与文章中 GitHub 项目提取 |
-| `pages/settings/{index,shared,*-section}.tsx` | 单层 6 页签模块化设置（`github` / `ai` / `organize` / `backup` / `connect` / `general`） |
-| `components/{kit,ui,library,solve,discover,capture,welcome}/` | 基础 UI 原子与业务展示组件（详情抽屉、候选卡、收集箱卡、首次欢迎引导等） |
-| `lib/{contracts,api}.ts` | 前后端 IPC 返回结构契约与统一 `invoke` 包装、错误翻译 |
-| `lib/{item-format,library-filters,library-session,solve-view,solve-draft,discover-view,capture-view,automation-view}.ts` | 与 React 解耦的纯视图状态、筛选规则与格式化逻辑（均配高覆盖 Vitest 单测） |
-| `lib/codex-prompts.ts` · `lib/old-terms.test.ts` | 外部 AI 助手交接提示词模板；新界面禁用旧词的静态正则测试守卫 |
-| `hooks/{use-list-keys,use-ai-automation,use-regenerate,use-repo-readme,...}.ts` | 列表键盘导航、自动整理轮询、单张重写与 README 缓存失效等复用 Hook |
+| 启动、连接、手动或自动同步 | `App.tsx`、`providers/workspace-provider.tsx`、`hooks/use-stars-workspace.ts`。欢迎页还会调用缺失 README 下载流程 |
+| 查看今日、筛选资料库 | `pages/v2/{today,library}.tsx` 各自管理请求、列表及详情。`lib/{library-filters,library-session,library-range}.ts` 管筛选、会话恢复和分页。`hooks/use-library-reading.ts` 处理两页的阅读状态回执 |
+| 快搜、找方案、生成交接单 | `components/command-palette.tsx`、`pages/v2/solve.tsx`、`lib/{solve-view,solve-draft,solve-result,solve-selection,solve-pack-state,codex-prompts}.ts` |
+| 发现和收集 | `pages/v2/{discover,capture}.tsx` 与同名组件目录，展示规则在 `lib/{discover-view,capture-view}.ts` |
+| 配置、整理和恢复 | `pages/settings/` 六个页签，`hooks/{use-settings,use-ai-automation,use-regenerate}.ts`、`lib/automation-view.ts` |
+| 追踪命令 | 先查 `lib/{api,contracts}.ts`，再查页面、组件和 Hook 里直接使用的 `invoke`、`listen`，包括 `task-progress` 和 `ai-stream` |
 
-> 说明：`apps/desktop/src/features/` 仍保留少量上游兼容组件文件；新界面逻辑统一位于 `pages/v2/`、`pages/settings/` 与 `lib/`。
+### Rust 入口
 
----
+路径相对 [apps/desktop/src-tauri/src](../apps/desktop/src-tauri/src)。
 
-## 四、Rust 后端模块地图（`apps/desktop/src-tauri/src/`）
+| 范围 | 当前代码 |
+|---|---|
+| 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
+| 存储与备份 | `db/migrations.rs`、`storage.rs`、`backup.rs`。部分查询经 `execute_sqlite` 解析 `.mode json/list` 再转换结果，其他模块直接用 `rusqlite` 绑定参数。两者都在进程内执行 |
+| 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
+| 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
+| 整理与计费 | `jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
+| 检索与交接 | `v2_ops.rs` 服务命令面板和本机检索，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |
 
-| 分组 | 模块 | 核心职责 |
+## 二、从一次故障理解拆分顺序
+
+以“新收藏出现了，中文说明一直没有”为例。现有 `sync_github_stars_worker` 拉完分页并写库，发出 `sync-stars` 成功事件，再由 `run_post_sync_steps` 抓新 README、入队、归类、刷新旧 README。新旧两段抓取的时间预算分别为 30 秒和 120 秒。前端 `handleSyncStars` 等整个命令返回后，才刷新旧工作区和顶栏时间。
+
+| 观察到的现象 | 先查哪里 | 现有恢复能力与缺口 |
 |---|---|---|
-| **应用入口与隔离** | `main.rs` · `lib.rs` · `auth.rs` · `dev_guard.rs` | Tauri 生命周期与命令注册（`tauri::generate_handler!`）、钥匙串凭据读写（含不弹窗读取 `optional_github_token()`）、正式/开发目录防混检 |
-| **数据库与备份** | `db/migrations.rs` · `db/mod.rs` · `storage.rs` · `backup.rs` | 顺序迁移 `001–039`（单事务执行 + 迁移前自动备份 + 完整性检查）、基础表读写、本机备份/安全恢复与全量导出 |
-| **同步、收集与资料库** | `github.rs` · `capture.rs` · `inbox_fetch.rs` · `inbox_view.rs` · `library_view.rs` · `repo_facts.rs` · `readme_follow.rs` · `scenarios.rs` · `v2_ops.rs` | GitHub Stars/README 同步、线性 URL 抽取与安全检查（防内网/DNS 重绑定）、网页解压转码与摘要抽取、资料库筛选与维护状态计算、业务场景规则分类 |
-| **AI 流水线与额度闸门** | `ai.rs` · `card_pipeline.rs` · `card_handler.rs` · `card_view.rs` · `jobs.rs` · `spend_guard.rs` | OpenAI / Anthropic 协议适配、README 分段截断与 `card-v3` 理解卡校验、后台队列认领、滚动 24 小时硬额度闸门与最近 50 次成功样本动态 token 估算 |
-| **找方案与交接单** | `solve.rs` · `solve_rerank.rs` · `packs.rs` · `pack_guard.rs` · `local_scan.rs` | 动态规划中文分词与同义词打分、AI 精选单飞与断路器、三格式交接单（`fox-stars-lab.handoff/2`）及本机已有 Skill/MCP 只读扫描 |
-| **发现榜单与热榜** | `discover.rs` · `discover_feeds.rs` · `rankings_live.rs` · `ranking_query.rs` · `community.rs` · `web_fetch.rs` | 场景缺口双轨检索（含近 90 天新锐保留配额）、GitHub Trending 线性无正则 HTML 解析 + Search API 兜底、7d/30d 新锐、HN Show 热门（限 GitHub 仓库）与自由搜索 |
-| **本机 API 与预留向量模块** | `local_api.rs` · `embedding.rs` · `embedding_state.rs` · `vector_index.rs` | 127.0.0.1 HTTP 服务；本地 e5/zvec 向量检索底层能力（当前未挂入 V2 设置界面，见路线图 P1） |
+| 顶栏已更新，今日或资料库仍显示旧数 | 比对 `refreshRepositoryWorkspace` 与页面的 `reloadKey`、`queryKey`、`listReloadKey` | 旧列表刷新不会直接触发当前页面重读。切页后恢复只能说明两次读取结果有别 |
+| 新收藏抓取过程中直接退出，重开后缺卡 | 查 `created_ids`、`enqueue_new_stars` 和该仓库的 `ai_jobs` | 普通抓取失败和可捕获异常仍会入队。进程在入队前退出，内存中的新增名单丢失。下一次同步可以补 README，但 `readme_follow::candidate_sql` 要求已有卡片 |
+| 点击失败重试没有效果 | 对照 `jobs::recover_running_jobs`、`v2_ops::retry_failed_jobs` 与 `card_handler::organizing_counts` | 前两者只处理已有的运行中或失败任务。缺卡计数包含从未入队的仓库。确认全量整理能补缺，但另有计费授权，不能当作自动恢复 |
+| 详情说“已经在整理队列里”，一直没有进度 | `components/library/item-detail.tsx::PendingNote` → `lib/automation-view.ts::itemPendingNote` | 读取的是全局队列数量，其他仓库在排队也会触发这句。现有 `lastReadmeCheck` 同样只有汇总信息 |
 
----
+因此先保护现有调用与状态，再修当前页面更新、持久化续做和费用边界。分域时每次迁移一条可验证的业务路径，文件行数仅帮助定位阅读成本。
 
-## 五、数据库迁移与不可变契约
+## 三、目标模块与交付边界
 
-1. **只追加、不修改历史迁移**：
-   - `packages/storage/migrations/fox/001–018_*.sql` 为 1.x 既有基线，**严禁改动**；
-   - `019–039_*.sql` 为 2.0/2.1 追加迁移。`040_capture_sources_v2.sql` 增加原文、候选出处和投递去重记录。迁移登记在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 数组中，启动时核对版本号与名称，升级前自动生成 `.pre-migration-<ts>.sqlite3` 备份并校验 `PRAGMA integrity_check`。
-2. **公共表与只读视图稳定性**：
-   - `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 等核心列保持向后兼容，不改名、不删除；`029_public_views.sql` 提供的 `v_public_*` 只读视图供外部生态只读查询。
-3. **编译期内嵌文件路径约束（`include_str!`）**：以下文件由 Rust 宏在编译期/测试期按相对路径直接嵌入，**禁止移动路径或删除**：
-   - `docs/rebuild/spec/ai_card.schema.json`（`card_pipeline.rs`）
-   - `docs/rebuild/spec/discover_queries.json`（`discover.rs`）
-   - `docs/rebuild/spec/scenarios_seed.json`（`scenarios.rs`）
-   - `docs/rebuild/spec/taxonomy_seed.json`（`v2_ops.rs`）
-   - `docs/quality/embedding-golden.json`（`embedding.rs` 测试）
+### 大文件从哪里拆
 
----
+按基线文件总行数统计，包含测试和注释。测试跟随所属业务保留，移动前核对其中对源文件文本的断言与编译期相对路径。
 
-## 六、外部接口与自动化验收体系
+| 当前文件 | 难维护的原因 | 第一处分界与验证方法 |
+|---|---|---|
+| `src-tauri/src/lib.rs` · 10,231 行 | 注册命令、同步流程、任务事件和兼容接口放在一起 | 先提取同步用例，让原命令保留签名和权限。给同步注入替身时钟、仓库源和事件接收器，独立验证中断与恢复 |
+| `src-tauri/src/storage.rs` · 8,673 行 | 账号、仓库、注解及多种查询写入共用实现 | 从同步写入所需的事务接口开始，分开读模型和有副作用的写入。用同一临时库核对每次提交的关联与数量 |
+| `src/hooks/use-stars-workspace.ts` · 1,725 行 | 同步与旧列表、详情、设置、备份共享状态，定位刷新错误要跨页追踪 | 先抽账号与同步结果，当前页拥有查询和选中项。验启动调用次数、切账号、设置计数和单仓重试 |
 
-### 1. 本机 HTTP API（`local_api.rs`，默认关闭）
+每次改造后能否独立测试一个用例、能否从错误追到对应步骤、是否仍有并行的新旧查询，比文件缩短多少更能说明效果。业务计算不应依赖窗口对象。读取与写入各有入口，禁止通过另一个页面的状态间接触发操作。
 
-- 仅监听 `127.0.0.1:39217`（拒绝任何非回环绑定、校验 `Host`、拒绝携带 `Origin` 头的浏览器请求、不返回 CORS 头、限并发与总读写超时）。
-- 控制与密钥文件存放在应用数据目录下的 `fox-stars-lab.local-api.json`（`0600` 权限），支持两把独立 256 位 Bearer 令牌：
-  - **完整令牌**：可访问 `GET /v1/health`、`GET /v1/search`、`POST /v1/capture`、`POST /v1/usage`；
-  - **收集专用令牌**：仅允许 `POST /v1/capture` 投递进收集箱，其余受保护路由返回 `403`。
+### ARCH-01　先盘点命令与副作用
 
-`POST /v1/capture` 默认使用 v1 的链接投递和计数响应。指定 `schemaVersion: 2` 时，`text` 是原文，`sourceUrl` 是可选的原文地址，`urls` 是可选的候选链接。至少提供一种内容。`sourcePlatform` 可指定 `x`、`feishu`、`douyin`、`xiaohongshu` 等，`sourceContext` 可提供来源备注。
+基线的 `tauri::generate_handler!`、`permissions/gsat-commands.toml`、`gen/schemas/acl-manifests.json` 各有 141 个不同业务命令，名称集合一致。主窗口在 `capabilities/default.json` 引用 `allow-gsat-commands`。这一核对只覆盖注册和授权。
 
-下面的投递会返回 `sourceId`、`created` 和 `duplicateSubmission`，候选可以在收集箱确认。同一账号用同一 `idempotencyKey` 重试同一投递时，返回原来的 `sourceId`。同一编号提交不同内容会返回 `409`。
+为每个准备迁移的命令记录调用页或外部调用方、输入输出及错误、读写表、网络与费用、事件、测试。区分当前页面可达、兼容入口、仅测试调用、待核实。先对照静态引用和隔离运行时实际调用，保留动态调用及旧版兼容所需入口。新命令同步更新权限、生成清单和断言，并在隔离原生窗口验证。浏览器替身只能验证前端行为。
+
+### SYNC-01　让当前页知道数据何时变了
+
+手动同步、命令面板和自动同步共用 `handleSyncStars`。窗口为命令提供可选 `requestId`。Rust 在收藏写入完成、开始抓 README 前，通过 `task-progress` 发出 `sync-stars/succeeded`，附上 `syncCommit`（`requestId`、实际写入的 `accountId`、`createdCount`）。前端立即展示新收藏。
+
+新仓规则归类在抓取新 README 之后。补种子和归类各在事务里核对同步账号。只有场景关联新增或删除并提交，才用同一份 `syncCommit` 作为 `sync-scenarios-changed` 的载荷，不等其余 README。重复命中、只改置信度或事务回滚不通知。命令返回的 `scenariosChanged` 只用于补漏。页面按账号和在途请求接收通知，入库、归类两阶段各至多更新一次，迟到事件不能让画面倒退。两次都漏收时直接读取最终状态。提示按已显示的请求号去重。
+
+顶栏和今日共用每个阶段的 `get_today_view`。资料库按原筛选和已展开范围分批重读，每次最多 160 条。场景数字取 `list_library_view` 的联动计数，「偏少」取 `list_scenarios` 按全场景返回的 `thin`，和列表、详情一起显示。读失败保留原内容，点「重试刷新」只重读本地。
+
+`use-view-selection.ts` 在请求列表前记录选择和序号。原项目被挤到下一页时至多补读一页。等列表或详情期间发生改选，新项目若在页外，以原筛选、最新 `selectedId` 和 `limit: 1` 核实。匹配首行或返回 `retainedId` 才保留，移除或不符时改选相邻项或清空。每次等待读取后检查请求和选择是否仍有效。重试相同项目不清除页外标记，加载回原行即撤掉标记。
+
+切换账号作废旧请求。现有查询仍按本地库活跃项目取数，跨账号数据隔离归 DATA-01。请求序号仅在当前窗口有效，跳过或中断的归类如何续做归 SYNC-02。今日最近 7 天列表仍限 60 条。验收与本地提交见[任务卡](plans/first-cycle.md#sync-01)。
+
+### LIB-01　定位、返回和阅读状态
+
+[命令面板](../apps/desktop/src/components/command-palette.tsx)只在明确点选或用方向键选中后提交项目 ID 和标题。普通回车按关键词查询。[导航](../apps/desktop/src/hooks/use-library-navigation.ts)按连接、账号与请求序号区分每次跳转。先保存[原列表](../apps/desktop/src/lib/library-session.ts)，临时解除筛选。按 `selectedId` 查活跃收藏，目标必须在本页或由 `retainedId` 证实。首次定位及后续同步都核对同一 ID，旧标题未命中时去掉关键词复查一次。项目消失时提示缺失，继续保留 ID，重新收藏后即使在页外也能打开。改选、改词或改筛选会取消原目标。
+
+「返回原列表」恢复筛选、排序、搜索框文字、已展开范围和选择。首读完成前保留原快照，重读中继续记录改选和滚动。跳转前读取可见行 ID 和偏移。窄屏在展开详情、列表隐藏前[保存位置](../apps/desktop/src/hooks/use-library-position.ts)，到列表重新可见时才恢复。优先按可见行对齐，锚点消失时沿用滚动距离。快照只存窗口内存，同账号重新连接也会更换会话。
+
+资料库、今日和找方案抽屉共用[阅读状态](../apps/desktop/src/hooks/use-library-reading.ts)，每个项目单独[排队](../apps/desktop/src/lib/library-reading-queue.ts)。同项依次提交。换页后只有新页面已读到上次发出的值，才可在回执到达前继续写。只认恰好写入一条的成功回执，按提交顺序排除迟到的旧结果。撤销须对应本连接该项最近一次成功操作，跨页再核对实际状态。保存期间点击上次操作的撤销，先等待保存结果。失败时重新显示原撤销，成功时只允许撤销新操作。两种情况都需用户再次点击。
+
+当前抽屉跟随同一项目的确认结果。今日在统计实际显示后才记为刷新完成，切换筛选会补齐未完成的统计。列表收到回执后作废旧读取，使用[原范围查询](../apps/desktop/src/lib/library-range.ts)和 SYNC-01 的选择逻辑，一起更新结果、计数和详情。重读按 80 条一页计算，单次最多 160 条。失败后只重读本地，保留已确认的状态。首开场景仍在等待时若同步刷新失败，结束加载提示并提供重试。实测见[任务卡](plans/first-cycle.md#lib-01)。
+
+### FLOW-01　交接单跟随当前任务
+
+[找方案](../apps/desktop/src/pages/v2/solve.tsx) 分开保存输入和已提交题目。去掉首尾空白后内容不同时，立即收起结果、详情和交接单，作废旧搜索与精选。即使改回原文也需重新提交。搜索回包核对请求序号和整道题，交接单另按搜索轮次、重试次数、格式、日期和完整请求匹配。
+
+[草稿](../apps/desktop/src/lib/solve-draft.ts) 只保存在窗口内存中。搜索中断或失败可以保留输入和人工选择，不能恢复旧稿。当前页同题「找」和失败重试按[选择规则](../apps/desktop/src/lib/solve-selection.ts)核对本次命中与后备候选。只沿用工具 ID 和主次顺序，旧名称仅用于解释缺项。人工选择为空也生效，直接模式单独记录。AI 精选可以调整列表顺序，只有用户还没选择时才能改勾选。命令面板带入或点击示例按新任务初始化。
+
+[会话](../apps/desktop/src/hooks/use-solve-session.ts)持有一份草稿和待带入的问题。今日、资料库和找方案共享这份草稿。断开、账号变更或确认清库时换成新会话，三个页面和命令面板按新会话重新挂载，旧回调只能访问旧草稿。同账号普通刷新不切换会话。详情主动加入已默认勾选的工具也记作人工选择，顺序保持不变。
+
+[工作区](../apps/desktop/src/hooks/use-stars-workspace.ts)在调用开始时记录连接代次。断开后即使连回同一 ID 也会换代。旧连接的 401、断开回执、README 下载后的自动整理和收藏后的同步都要先核对归属。当前连接确实失效时仍断开并清除草稿。各账号在数据库中能查哪些行仍归 DATA-01。
+
+今日、资料库和抽屉共用[单工具复制](../apps/desktop/src/hooks/use-item-copy.ts)，与交接单共用[复制顺序](../apps/desktop/src/hooks/use-copy.ts)。仅记录请求顺序，不缓存剪贴板文字。新复制会作废先前的等待，页面卸载、工具变更、问题变更或窄屏收起详情时也会作废。成功、出错和备用文本都在写入或提示前核对。已经交给系统的写入无法撤回。
+
+三种交接单沿用原有 Rust 渲染器和快照。完整要求见 Markdown「这次要做的事」或 JSON `task.problem`。AGENTS.md 的作用是保留文件夹工作规则，其标题用 `problem_title` 摘要。见[任务卡](plans/first-cycle.md#flow-01)和[测试方法](TEST_PLAN.md)。
+
+### SYNC-02　把后续工作与收藏一起记住
+
+沿用现有 SQLite、后台线程、事件和队列。下面是模块内部的伪代码，IPC 保留现有命令名和响应字段。
+
+```text
+fetch_all(account)                      -> CompleteSnapshot
+commit_snapshot(tx, account, snapshot)  -> { runId, revision, counts }
+resume_followups(account, runId)        -> { pending, done, failed }
+read_item_progress(account, repoId)     -> { step, state, reason, retryable }
+```
+
+1. **抓取**　在写事务外完成 GitHub 分页。途中失败时保留上次快照，禁止按半份清单推断取消收藏。
+2. **提交**　在同一事务比对并写入仓库、取消状态、同步批次及逐仓待办。按账号和 GitHub 仓库 ID 认定身份。处理旧的 `UNIQUE(account_id, full_name)` 冲突时先保留历史关联，同名新 ID 禁止继承旧笔记和已确认卡片。事务提交后即可返回收藏结果。
+3. **续做**　启动或同步结束时读取未完成步骤，沿用 `PostSyncSteps` 的抓取、时钟、事件注入点。以批次、仓库和步骤唯一标识去重，复用 `ai_jobs` 活跃目标唯一索引。入队与标记该步完成在同一事务执行。抓取失败仍可按现行策略先排队，单独记录 README 重试状态。任务认领前再次核对账号、收藏状态和授权。
+4. **展示**　事件通知页面重读，重启后按持久记录恢复进度。收藏入库、README、归类、排队、生成分别可见。只重试失败步骤，保留已确认卡片和已结算费用。既有缺卡但无待办的旧资料单列为历史补缺，防止升级触发未经确认的批量消费。
+
+### COST-01　先明确哪些请求获得了授权
+
+当前确认框按近期成功卡片的平均用量估算，缺样本时每张用 9,000 token。界面提示超过预计四倍会停止，`jobs::full_scan_ceiling` 实际取初始张数 × 9,000 × 4 与 300 万的较大值。以 10 张且无历史样本为例，界面估算 9 万，按提示应在超过 36 万时停止，用量保护实际要超过 300 万才触发。其他失败或时间限制可能更早停止。现有全量状态只记录时段和初始总数，认领和日用量排除按任务类型与时间判断，期间新增任务也可能被纳入。
+
+建议先由后端返回同一份预估、停止阈值和待整理范围，确认时核对范围并冻结批次成员。只给该批次中的任务及经检查的重试使用本轮授权。新任务默认受滚动 24 小时额度约束，保留单张确认的独立 30 分钟授权和全量最长 48 小时限制。达到停止条件后不再发起新请求，已在途的用量继续结算。
+
+计费模块统一负责授权、预留、重试前复核、结算和未结算保护。模型适配器只发送已获准的请求。新旧实现对照使用假模型和固定时钟，禁止双发真实请求。切换前先处理旧的在途授权和未结算记录，无法确定归属时暂停新增消费并提示用户。此项应在扩大后台自动化前完成。
+
+### ARCH-02　按实际调用消减旧工作区
+
+`useStarsWorkspace` 同时处理认证、进度、旧仓库分页、标注、推荐和 Gist。账号变化或同步后会刷新旧工作区，其中 `loadRepositories` 循环拉取所有页。今日和资料库又有自己的查询。先用 ARCH-01 的调用记录测量启动和同步后的命令次数、返回行数和首屏耗时。
+
+完成 SYNC-01 后，将账号、同步、进度订阅从旧 Hook 分离，保留原 Provider 作为过渡接口。旧列表、标注、推荐改成仅由确有需要的界面发起。逐项核对欢迎页、设置、备份导入导出和失败重试。每迁移一组就比较相同操作下的结果及请求量，确认最后一个调用方已经迁移，再删除对应状态、订阅和无用导入。
+
+### ARCH-03　按业务拆分命令和存储
+
+| 目标职责 | 可以做什么 | 先迁移的边界 |
+|---|---|---|
+| Tauri 命令与本机 HTTP | 解析参数、核验权限、转换响应与事件 | 保留公开命令和路由，`lib.rs` 逐步只负责装配与注册 |
+| 同步、收集、检索、整理、备份用例 | 决定事务范围、执行顺序、失败及重试策略 | 先围绕 SYNC-02 提取同步，再按调用清单迁移其他域 |
+| 存储访问 | 负责参数化 SQL、行映射和约束 | 写操作接收调用方事务，禁止内部另开连接造成半提交。读操作先迁移简单查询，比较日期、空值、排序和分页 |
+| 外部适配器 | GitHub 请求、网页抓取、模型调用、凭据和时钟 | 保留现有网络校验和凭据边界，测试可替换输入，网络等待放在事务外 |
+
+同步所需的事务接口随 SYNC-02 先行。其余旧 `.mode` 查询逐条用绑定参数及类型化行读取替换，最后再移除兼容解析。验证时可在临时库对比新旧只读结果，写入路径始终只有一个实现生效。
+
+### FIND-01　统一可查范围与证据
+
+| 现有入口 | 当前查询依据 |
+|---|---|
+| 命令面板 `palette_search` | 仓库全名、一句话，按星数排序 |
+| 本机 API `list_workspace` | 全名、简介、中文摘要，按收藏时间排序 |
+| 资料库 `list_library_view` | 全名、简介、一句话、摘要、关键词、话题，多词组合筛选 |
+| 找方案 `solve_query` | 加载活跃仓库和场景，按需扫描每份 README 前 60,000 字符，分词、同义词和证据打分，未读取个人试用状态 |
+
+建议先统一账号与来源范围、稳定 ID、可检索字段、分词和命中证据，再分别做快速跳转、筛选分页和任务排序。采用 `search(scope, query, filters, limit) → [{ id, matchedFields, evidence, score }]` 作为内部边界。命令面板、资料库和找方案保留各自的展示规则。本机 API 和 MCP 按许可字段返回，私密笔记、原始正文和本机路径默认不进入外部查询、匹配解释或导出。
+
+先给六条合成资料分别只在上述六个字段之一写入“日报”。现行 SQL 在命令面板、本机 API、资料库分别返回 2、3、6 条。统一后在相同可见范围下比较候选 ID 和命中字段，另测排序、条数上限与私密字段隔离。索引应能从原始资料重建，精确仓库名和离线查询通过后再接入可选向量召回。
+
+## 四、兼容与恢复
+
+- 正式包使用 `com.foxwork.fox-stars-lab` 与凭据服务 `fox-stars-lab`。开发包使用 `com.foxwork.fox-stars-lab.dev` 与 `fox-stars-lab-dev`。开发启动用 `COREPACK_HOME="$PWD/.corepack" pnpm dev:desktop`，自动测试使用临时库、测试替身和合成数据。不得读取正式库、真实钥匙串或令牌文件。
+- `001–040` 保持不变。`040_capture_sources_v2.sql` 已记录原文、候选出处和投递去重。新迁移按合并顺序追加到 [迁移目录](../packages/storage/migrations/fox)，登记在 [MIGRATIONS](../apps/desktop/src-tauri/src/db/migrations.rs)。现有迁移器检查版本及名称，在已有库升级前生成并核验迁移备份，每条迁移在独立事务内执行，最后检查完整性。
+- 保留 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 的公共列和 `v_public_*` 视图。场景种子现按账号查询却用全局 `scn-{slug}` 主键，新增账号会冲突。修复时保留旧 ID 对应关系，联查 `entity_scenarios` 和已保存的筛选。收集依赖已有账号，若支持独立本机资料，需显式区分本机归属和 GitHub 来源。
+- 保留 `include_str!` 引用的 `docs/rebuild/spec/{ai_card.schema,discover_queries,scenarios_seed,taxonomy_seed}.json` 和 `docs/quality/embedding-golden.json`。移动 Rust 模块时核对相对路径。
+- 纯代码调整按业务路径撤回。涉及新表和在途任务时先暂停相关写入，保留账本和待办，优先向前修复。只有在隔离库验证旧程序兼容后才允许切回旧程序。确需恢复备份时，先核对备份后的新增资料、用户标注和费用差异，按[切库清单](rebuild/切库清单.md)操作，禁止直接删除新表或覆盖账本。
+
+## 五、本机 HTTP 与外部工具
+
+`local_api.rs` 默认关闭，开启后仅监听 `127.0.0.1:39217`。校验 Host，拒绝含 Origin 的请求，不返回 CORS 头。控制文件 `fox-stars-lab.local-api.json` 保存在应用数据目录，权限为 `0600`。令牌分开轮换。
+
+| 路由 | 授权范围 |
+|---|---|
+| `GET /v1/health` | 通过来源检查后免令牌，返回能力信息 |
+| `GET /v1/search` | 完整令牌或检索专用令牌 |
+| `POST /v1/capture` | 完整令牌或收集专用令牌 |
+| `POST /v1/usage` | 仅完整令牌 |
+
+[只读 MCP 原型](../tools/mcp/fox-stars-lab-mcp-server.mjs) 通过 stdio 提供检索，先检查本机服务的 `search:read` 能力，使用显式配置的检索专用令牌。[网页剪藏原型](../tools/web-clipper/popup.js) 将当前页面链接、标题和选文复制到剪贴板，用户粘贴到收集页。
+
+收集接口默认走 v1 链接投递。v2 可提供 `text`、`sourceUrl`、`urls` 中至少一项，支持 `sourcePlatform` 和 `sourceContext`。同账号用相同 `idempotencyKey` 重放同一请求应返回相同 `sourceId`，同键不同内容返回 409。响应包含 `created` 和 `duplicateSubmission`。
 
 ```json
 {
@@ -134,9 +214,8 @@ flowchart TD
 }
 ```
 
-### 2. 多层次自动化验收（`tools/cards/run.sh`）
+## 六、诊断与验收
 
-- **Rust 格式与单元测试**：覆盖全部后端逻辑、迁移脚本与恶意结构解析夹具（1464+ 单测）。
-- **前端构建与单元测试**：覆盖纯视图逻辑、状态切换、会话保持与 UI 文案静态守卫（945+ 单测）。
-- **端到端隔离浏览器验收（`tools/dev-ui/acceptance.mjs`）**。生产构建接入确定性测试数据，覆盖窄窗口、深色模式、键盘操作、额度拦截、X 帖文补贴正文及跨来源去重等操作。
-- **发布脚本故障演练（`tools/cards/release_test.py`）**：临时替身目录验证发版与预算闸门在缺失、断链、非整数或越界时必定中止。
+建议在已有任务进度和 SQLite 记录中增加批次、步骤、开始和结束时间、处理数量、错误类别、是否可重试及数据版本。按批次关联页面刷新和后续任务。面向用户只显示已完成的部分、受影响条数和可执行的恢复动作。诊断信息不含密钥、原始输入、私人笔记或绝对路径。
+
+按[测试计划](TEST_PLAN.md)选择 `tools/cards/run.sh verify` 的验证范围。定位问题时可单独运行 `web-build`、`web-test`、`rust-fmt`、`rust-test`、`script-test`、`ui-test`。同步改造至少在提交前、提交后入队前、入队后、模型已返回但结算前模拟中断，重开临时库后核对资料、待办、费用和页面四项结果。浏览器替身、Rust 集成、原生开发版和真实服务分别记录证据。

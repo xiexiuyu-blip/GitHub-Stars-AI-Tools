@@ -34,6 +34,7 @@ export function PickCard(props: {
           ? 'border-primary shadow-[inset_0_0_0_1px_var(--color-primary),0_4px_14px_rgba(46,107,240,0.14)]'
           : 'border-border shadow-xs hover:border-input hover:shadow-md',
       )}
+      data-repo-id={props.item.id}
       onClick={props.onSelect}
       aria-current={props.selected ? 'true' : undefined}
     >

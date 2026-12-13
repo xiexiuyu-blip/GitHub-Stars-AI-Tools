@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LibraryDetail } from '@/lib/contracts';
-import { addDetailToSolveDraft, loadSolveDraft, saveSolveDraft, type SolveDraft } from '@/lib/solve-draft';
+import { createSolveDraftStore, type SolveDraft } from '@/lib/solve-draft';
 
 function detail(id: string, fullName: string): LibraryDetail {
   return {
@@ -50,9 +50,29 @@ function draft(): SolveDraft {
   };
 }
 
+const { addDetailToSolveDraft, loadSolveDraft, saveSolveDraft } = createSolveDraftStore();
 afterEach(() => saveSolveDraft(null));
 
 describe('找方案会话草稿：新任务与普通返回', () => {
+  it('换接后读取、追加和迟到保存互相隔离，即使重新连接同一个账号也从空白开始', () => {
+    const old = createSolveDraftStore();
+    const next = createSolveDraftStore();
+    old.saveSolveDraft({ ...draft(), query: '私有输入', result: null });
+    expect(next.loadSolveDraft()).toBeNull();
+    expect(next.addDetailToSolveDraft(detail('b', 'acme/b'))).toEqual({ mode: 'created' });
+    old.saveSolveDraft(draft());
+    old.addDetailToSolveDraft(detail('c', 'acme/c'));
+    expect(next.loadSolveDraft()).toMatchObject({ query: '一句话：acme/b', picked: ['b'] });
+    expect(createSolveDraftStore().loadSolveDraft()).toBeNull();
+  });
+
+  it('详情明确加入已推荐的工具也记为人工选择，避免重查改掉它', () => {
+    addDetailToSolveDraft(detail('b', 'acme/b'));
+    saveSolveDraft({ ...loadSolveDraft()!, manual: null });
+    expect(addDetailToSolveDraft(detail('b', 'acme/b'))).toEqual({ mode: 'already' });
+    expect(loadSolveDraft()?.manual).toEqual({ items: [{ id: 'b', fullName: 'acme/b' }], direct: false });
+  });
+
   it('没有待消费问题时恢复勾选顺序、格式和任务结果', () => {
     saveSolveDraft(draft());
     expect(loadSolveDraft()).toEqual(draft());
@@ -76,6 +96,26 @@ describe('找方案会话草稿：新任务与普通返回', () => {
     expect(loadSolveDraft('')).toBeNull();
   });
 
+  it('未提交的输入可恢复，但不能带回旧题的搜索结果', () => {
+    saveSolveDraft({ ...draft(), query: '剪辑视频', result: null, picked: [] });
+    expect(loadSolveDraft()).toMatchObject({ query: '剪辑视频', result: null, picked: [] });
+    expect(loadSolveDraft('剪辑视频')).toBeNull();
+  });
+
+  it('同题重查未完成时追加只改选择，改了题则不带旧工具', () => {
+    const manual = { items: [{ id: 'a', fullName: 'acme/a' }], direct: false };
+    const pending = { ...draft(), result: null, picked: [], manual };
+    const added = detail('b', 'acme/b');
+    saveSolveDraft(pending);
+    expect(addDetailToSolveDraft(added)).toEqual({ mode: 'appended' });
+    expect(addDetailToSolveDraft(added)).toEqual({ mode: 'already' });
+    expect(loadSolveDraft()).toMatchObject({ result: null, picked: [], manual: { items: [{ id: 'a' }, { id: 'b' }] } });
+
+    saveSolveDraft({ ...pending, query: '加字幕' });
+    expect(addDetailToSolveDraft(added)).toEqual({ mode: 'created' });
+    expect(loadSolveDraft()).toMatchObject({ activeQuery: '加字幕', picked: ['b'], manual: { items: [{ id: 'b' }] } });
+  });
+
   it('addDetailToSolveDraft：无草稿新建、已有追加、已选中提示重复', () => {
     const d1 = detail('r1', 'acme/first');
     const d2 = detail('r2', 'acme/second');
@@ -83,12 +123,12 @@ describe('找方案会话草稿：新任务与普通返回', () => {
     expect(addDetailToSolveDraft(d1)).toEqual({ mode: 'created' });
     const created = loadSolveDraft('');
     expect(created?.picked).toEqual(['r1']);
-    expect(created?.result.hits.map((h) => h.id)).toEqual(['r1']);
+    expect(created?.result?.hits.map((h) => h.id)).toEqual(['r1']);
 
     expect(addDetailToSolveDraft(d1)).toEqual({ mode: 'already' });
     expect(addDetailToSolveDraft(d2)).toEqual({ mode: 'appended' });
     const updated = loadSolveDraft('');
     expect(updated?.picked).toEqual(['r1', 'r2']);
-    expect(updated?.result.hits.map((h) => h.id)).toEqual(['r1', 'r2']);
+    expect(updated?.result?.hits.map((h) => h.id)).toEqual(['r1', 'r2']);
   });
 });

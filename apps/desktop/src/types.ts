@@ -77,7 +77,11 @@ export type RankingStarResult = {
   isStarred: boolean;
 };
 
+export type StarSyncCommit = { requestId: number; accountId: string; createdCount: number };
+
 export type StarSyncSummary = {
+  accountId?: string;
+  scenariosChanged?: boolean;
   accountLogin: string;
   activeCount: number;
   createdCount: number;
@@ -96,6 +100,7 @@ export type ReadmeFetchSummary = {
 };
 
 export type TaskProgressEvent = {
+  syncCommit?: StarSyncCommit;
   taskId: string;
   taskType: 'sync' | 'readme' | 'ai' | string;
   status: 'running' | 'succeeded' | 'failed' | 'partial' | string;

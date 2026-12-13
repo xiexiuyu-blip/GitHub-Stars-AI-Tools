@@ -1,14 +1,11 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import type { LibraryCounts, LibraryDetail, LibraryItem, LibraryPage as LibraryPageResult, ReadingGroup, ScenarioSummary } from '@/lib/contracts';
-import { COPY_FAILED_NOTICE, DROP_HINT_LIBRARY, codexFallbackText, copiedNotice, readingGroupLabel } from '@/lib/item-format';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { LibraryCounts, LibraryDetail, LibraryItem, ReadingGroup, ScenarioSummary } from '@/lib/contracts';
+import { DROP_HINT_LIBRARY } from '@/lib/item-format';
 import {
   confirmLibraryCard,
-  copyItemForCodex,
   describeInvokeError,
-  getLibraryDetail,
   listLibraryView,
   listScenarios,
-  setLibraryReading,
 } from '@/lib/api';
 import {
   applyOptimisticReading,
@@ -20,7 +17,6 @@ import {
   libraryEmptyNote,
   maintenanceOptions,
   nextPageOffset,
-  removeIfFilteredOut,
   shouldFallbackToAll,
   toFilters,
   toggleForm,
@@ -28,14 +24,18 @@ import {
   toggleReading,
   toggleScenario,
   visibleScenarios,
-  withInitial,
-  type LibraryPreset,
   type LibraryUiState,
 } from '@/lib/library-filters';
+import type { LibraryReading } from '@/hooks/use-library-reading';
+import { exactMatch, LIBRARY_PAGE_SIZE, readLibraryPage, readRange } from '@/lib/library-range';
 import { automationHint } from '@/lib/automation-view';
-import { loadLibrarySession, saveLibrarySession } from '@/lib/library-session';
-import { addDetailToSolveDraft } from '@/lib/solve-draft';
+import type { LibraryEntry } from '@/lib/library-session';
+import type { SolveDraftStore } from '@/lib/solve-draft';
 import { useAiAutomation } from '@/hooks/use-ai-automation';
+import type { StarsRevision } from '@/hooks/use-stars-workspace';
+import { useItemCopy } from '@/hooks/use-item-copy';
+import { useLibraryPosition } from '@/hooks/use-library-position';
+import { useViewSelection } from '@/hooks/use-view-selection';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
 import { Button, Card, EmptyState, Kbd, PageHeader, Segmented, useToast } from '@/components/kit';
@@ -44,16 +44,14 @@ import { FilterPanel } from '@/components/library/filter-panel';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 
-const LIBRARY_PAGE_SIZE = 80;
 const KEYWORD_DEBOUNCE_MS = 200;
 
 type LibraryPageProps = {
-  initialKeyword?: string;
-  /** 预留：从别处带着场景进来。现在没有调用方。 */
-  initialScenario?: string | null;
-  /** 从别处带着整理状态 / 我的状态进来 */
-  initialPreset?: LibraryPreset | null;
-  onInitialConsumed?: () => void;
+  drafts: SolveDraftStore;
+  entry: LibraryEntry;
+  reading: LibraryReading;
+  onReturn?: () => void;
+  starsRevision: StarsRevision | null;
   onOpenSolve?: (query: string) => void;
   /** 去工具箱（开启 / 调整 AI 自动整理） */
   onOpenToolbox?: () => void;
@@ -68,16 +66,12 @@ export function LibraryPage(props: LibraryPageProps) {
   const { status: automation } = useAiAutomation();
   const regenerateCard = useRegenerate(props.onOpenToolbox);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
-  const hasInitialOverride = Boolean(props.initialKeyword?.trim() || props.initialScenario?.trim() || props.initialPreset);
-  const restoredSession = useMemo(() => loadLibrarySession(hasInitialOverride), []);
-  const initialUi = useMemo(
-    () => restoredSession?.ui ?? withInitial(props.initialKeyword, props.initialScenario, props.initialPreset),
-    // 只在首次挂载求值
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-  const [ui, setUi] = useState(() => initialUi);
-  const [keywordDraft, setKeywordDraft] = useState(() => restoredSession?.keywordDraft ?? initialUi.keyword);
+  const [{ view, targetId, origin }] = useState(props.entry);
+  const [ui, setUi] = useState(view.ui);
+  const [keywordDraft, setKeywordDraft] = useState(view.keywordDraft);
+  const [missingTarget, setMissingTarget] = useState(false);
+  const opening = useRef(true);
+  const exact = useRef(targetId);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [scenarioStatus, setScenarioStatus] = useState<ScenarioStatus>('loading');
   const [scenarioError, setScenarioError] = useState<string | null>(null);
@@ -91,13 +85,9 @@ export function LibraryPage(props: LibraryPageProps) {
   const [listReloadKey, setListReloadKey] = useState(0);
   const [noMore, setNoMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(() => restoredSession?.selectedId ?? null);
-  const [detail, setDetail] = useState<LibraryDetail | null>(null);
-  const [detailPhase, setDetailPhase] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailReloadKey, setDetailReloadKey] = useState(0);
-  const [overrides, setOverrides] = useState<Record<string, ReadingGroup>>({});
-  const [cardStateTouched, setCardStateTouched] = useState(() => restoredSession?.cardStateTouched ?? false);
+  const appliedRevision = useRef(props.starsRevision);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [cardStateTouched, setCardStateTouched] = useState(view.cardStateTouched);
   const [fallbackHint, setFallbackHint] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -105,35 +95,23 @@ export function LibraryPage(props: LibraryPageProps) {
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRootRef = useRef<HTMLDivElement>(null);
   const uiRef = useRef(ui);
-  const keywordDraftRef = useRef(keywordDraft);
-  const overridesRef = useRef(overrides);
   const serverItemsRef = useRef(serverItems);
   const serverLoadedRef = useRef(serverLoaded);
   const emptyAppendPagesRef = useRef(0);
-  const detailRef = useRef(detail);
+  const detailRef = useRef<LibraryDetail | null>(null);
   const resultCountRef = useRef(resultCount);
-  const selectedIdRef = useRef(selectedId);
   const touchedRef = useRef(cardStateTouched);
   const noMoreRef = useRef(noMore);
-  const readingSeqRef = useRef<Record<string, number>>({});
-  const readingChainRef = useRef<Record<string, Promise<void>>>({});
-  const scrollTopRef = useRef(restoredSession?.scrollTop ?? 0);
-  const pendingScrollRestoreRef = useRef<number | null>(
-    restoredSession && restoredSession.scrollTop > 0 ? restoredSession.scrollTop : null,
-  );
+  const position = useLibraryPosition(listScrollRef, view);
+  const expanded = useRef(view.range);
   const loadingMoreRef = useRef(false);
   const listGeneration = useRef(0);
   const fallbackChecked = useRef(false);
   const changeReadingRef = useRef<(id: string, group: ReadingGroup) => void>(() => {});
-  const copyForCodexRef = useRef<(id: string) => void>(() => {});
   uiRef.current = ui;
-  keywordDraftRef.current = keywordDraft;
-  overridesRef.current = overrides;
   serverItemsRef.current = serverItems;
   serverLoadedRef.current = serverLoaded;
-  detailRef.current = detail;
   resultCountRef.current = resultCount;
-  selectedIdRef.current = selectedId;
   touchedRef.current = cardStateTouched;
   noMoreRef.current = noMore;
 
@@ -141,70 +119,21 @@ export function LibraryPage(props: LibraryPageProps) {
   const narrow = useMaxWidth(899);
   const layout = narrow ? 'narrow' : belowFilter ? 'medium' : 'wide';
   const queryKey = uiKey(ui);
-  const items = useMemo(() => projectItems(serverItems, overrides, ui.reading), [serverItems, overrides, ui.reading]);
-  const orderedKey = items.map((item) => item.id).join('\u0001');
+  const items = useMemo(() => ui.reading ? serverItems.filter((item) => item.readingGroup === ui.reading) : serverItems,
+    [serverItems, ui.reading]);
+  const { selectedId, selectedIdRef, select, detail, setDetail, detailError, snapshotSelection, refreshSelection, offPage, setRetainedId } =
+    useViewSelection(items, listScrollRef, !missingTarget);
+  detailRef.current = detail;
   const previousQueryKey = useRef(queryKey);
-  const scrollQueryKeyRef = useRef(queryKey);
-  // 换了筛选或搜索词：列表回到顶部，别停在上一个结果的中间（首挂恢复时不归零）
-  useEffect(() => {
-    if (scrollQueryKeyRef.current === queryKey) return;
-    scrollQueryKeyRef.current = queryKey;
-    scrollTopRef.current = 0;
-    pendingScrollRestoreRef.current = null;
-    if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
-  }, [queryKey]);
-
-  const acknowledgeInitial = useEffectEvent(() => props.onInitialConsumed?.());
-  useEffect(() => {
-    if (hasInitialOverride) acknowledgeInitial();
-    // 仅在首次消费传入的初始筛选参数后通知父级清空
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    saveLibrarySession({
-      ui,
-      keywordDraft,
-      selectedId,
-      scrollTop: scrollTopRef.current,
-      cardStateTouched,
+  // 先恢复整段列表，再写回浏览位置。首读中途离页时保留上次可用快照。
+  useLayoutEffect(() => {
+    if (opening.current || previousQueryKey.current !== queryKey) return;
+    if (selectedId && selectedId !== exact.current) exact.current = undefined;
+    return position.track({
+      ...view, ui, keywordDraft, selectedId, cardStateTouched, detailOpen, origin, targetId: exact.current,
+      range: expanded.current,
     });
-  }, [ui, keywordDraft, selectedId, cardStateTouched]);
-
-  useEffect(() => () => {
-    saveLibrarySession({
-      ui: uiRef.current,
-      keywordDraft: keywordDraftRef.current,
-      selectedId: selectedIdRef.current,
-      scrollTop: scrollTopRef.current,
-      cardStateTouched: touchedRef.current,
-    });
-  }, []);
-
-  useEffect(() => {
-    if (listPhase !== 'idle' || pendingScrollRestoreRef.current == null) return;
-    const target = pendingScrollRestoreRef.current;
-    pendingScrollRestoreRef.current = null;
-    if (listScrollRef.current && target > 0) {
-      listScrollRef.current.scrollTop = target;
-    }
-  }, [listPhase, serverItems.length]);
-  const initialStamp = `${props.initialKeyword ?? ''}\u0001${props.initialScenario ?? ''}`;
-  const seenInitial = useRef(initialStamp);
-
-  useEffect(() => {
-    if (seenInitial.current === initialStamp) return;
-    seenInitial.current = initialStamp;
-    const keyword = props.initialKeyword?.trim() ?? '';
-    const scenario = props.initialScenario?.trim() || null;
-    if (keyword) setKeywordDraft(keyword);
-    if (!keyword && !scenario) return;
-    setUi((current) => ({
-      ...current,
-      keyword: keyword || current.keyword,
-      scenario: scenario ?? current.scenario,
-    }));
-  }, [initialStamp, props.initialKeyword, props.initialScenario]);
+  }, [ui, keywordDraft, selectedId, cardStateTouched, detailOpen, listPhase, serverLoaded, view, origin, queryKey, narrow]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -214,6 +143,8 @@ export function LibraryPage(props: LibraryPageProps) {
   }, [keywordDraft]);
 
   useEffect(() => {
+    // 首次进入和手动重试单读场景。同步时取消旧读取，改由下方和列表一起更新。
+    if (props.starsRevision !== appliedRevision.current) return;
     let cancelled = false;
     setScenarioStatus('loading');
     setScenarioError(null);
@@ -230,7 +161,7 @@ export function LibraryPage(props: LibraryPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [scenarioReloadKey]);
+  }, [scenarioReloadKey, props.starsRevision]);
 
   useEffect(() => {
     const generation = ++listGeneration.current;
@@ -240,21 +171,38 @@ export function LibraryPage(props: LibraryPageProps) {
     const filterChanged = previousQueryKey.current !== queryKey;
     previousQueryKey.current = queryKey;
     if (filterChanged) {
+      exact.current = undefined;
+      opening.current = false;
+      expanded.current = 0;
+      position.reset();
+      setMissingTarget(false);
+      setRetainedId(null);
       setServerItems([]);
       serverLoadedRef.current = 0;
       setServerLoaded(0);
       setResultCount(null);
     }
-    setNoMore(false);
-    noMoreRef.current = false;
+    const revision = props.starsRevision;
+    const refreshing = revision != null && revision !== appliedRevision.current;
+    const state = uiRef.current;
+    setRefreshError(null);
     setListPhase('loading');
     setListError(null);
-    const state = uiRef.current;
     let cancelled = false;
-    void listLibraryView(toFilters(state, 0, LIBRARY_PAGE_SIZE)).then((page) => {
-      // 筛选已经变了，或这次请求已经被下一次盖掉：丢掉，避免旧结果盖住新结果。
-      if (cancelled || generation !== listGeneration.current) return;
-      const read = readLibraryPage(page);
+    const isCurrent = () => !cancelled && generation === listGeneration.current;
+
+    void (async () => {
+      const initial = opening.current;
+      const loaded = expanded.current;
+      const start = snapshotSelection();
+      const target = exact.current;
+      const lookup = target ?? (initial ? view.selectedId : filterChanged ? null : start.id);
+      const [read, summaries] = await Promise.all([
+        readRange(state, loaded, lookup, isCurrent, refreshing && !target && !filterChanged && !offPage),
+        // “偏少”由后端按全场景判断，不能拿当前筛选的局部计数推算。
+        refreshing ? listScenarios() : null,
+      ]);
+      if (!read || !isCurrent()) return;
       if (!fallbackChecked.current && read.counts) {
         fallbackChecked.current = true;
         if (shouldFallbackToAll(read.counts, state, touchedRef.current) && state.cardState === 'done') {
@@ -263,35 +211,83 @@ export function LibraryPage(props: LibraryPageProps) {
           return;
         }
       }
-      setServerItems(read.items);
-      serverLoadedRef.current = read.items.length;
-      setServerLoaded(read.items.length);
-      if (read.items.length < LIBRARY_PAGE_SIZE) {
-        noMoreRef.current = true;
-        setNoMore(true);
+      const publish = () => {
+        const length = read.items.length;
+        expanded.current = Math.max(loaded, length);
+        setServerItems(read.items);
+        serverLoadedRef.current = length;
+        setServerLoaded(length);
+        noMoreRef.current = length >= read.totalCount || length % LIBRARY_PAGE_SIZE !== 0;
+        setNoMore(noMoreRef.current);
+        resultCountRef.current = read.totalCount;
+        setResultCount(read.totalCount);
+        if (read.counts) setCounts(read.counts);
+        if (summaries) {
+          setScenarios(summaries);
+          setScenarioStatus('ready');
+          setScenarioError(null);
+        }
+        setListPhase('idle');
+        // 首轮查询可能被归类后的查询取代，按实际展示过的请求去重提示。
+        const firstDisplay = refreshing && revision.requestId !== appliedRevision.current?.requestId;
+        appliedRevision.current = revision;
+        if (firstDisplay && revision.createdCount && hasActiveFilters(state) && read.totalCount < (read.counts?.total ?? 0)) {
+          toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清除筛选可查看全部收藏。' });
+        }
+      };
+      const match = exactMatch(exact.current, selectedIdRef.current, state.keyword, read);
+      if (match === 'retry') {
+        const neutral = { ...state, keyword: '' };
+        previousQueryKey.current = uiKey(neutral);
+        setKeywordDraft('');
+        setUi(neutral);
+        return;
       }
-      resultCountRef.current = read.totalCount;
-      setResultCount(read.totalCount);
-      if (read.counts) setCounts(read.counts);
-      setListPhase('idle');
-    }).catch((reason) => {
-      if (cancelled || generation !== listGeneration.current) return;
-      setListPhase('error');
-      setListError(describeInvokeError(reason));
+      opening.current = false;
+      if (match === 'missing') {
+        select(null);
+        setMissingTarget(true);
+        setDetailOpen(false);
+        publish();
+      } else if (initial || (match && !selectedIdRef.current)) {
+        // 首开或失效的目标重新出现，不能让常规选择逻辑改选首行。
+        const visible = read.items.some((item) => item.id === lookup);
+        if (lookup && (visible || read.retainedId === lookup)) {
+          select(lookup);
+          if (!visible) setRetainedId(lookup);
+          setMissingTarget(false);
+          setDetailOpen(narrow && (Boolean(match) || view.detailOpen));
+        }
+        publish();
+      } else if (refreshing || loaded) {
+        const remaining = read.totalCount > read.items.length ? toFilters(state, 0, 1) : undefined;
+        await refreshSelection(read.items, isCurrent, publish, start, read.retainedId, remaining);
+      } else {
+        publish();
+      }
+    })().catch((reason) => {
+      if (!isCurrent()) return;
+      if (refreshing || (!opening.current && expanded.current)) {
+        if (refreshing) setScenarioStatus((status) => status === 'loading' ? 'ready' : status);
+        setRefreshError(refreshing ? '收藏已同步，列表刷新失败。请重试。' : '列表刷新失败，请重试。');
+        setListPhase('idle');
+      } else {
+        setListPhase('error');
+        setListError(describeInvokeError(reason));
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [queryKey, listReloadKey]);
+  }, [queryKey, listReloadKey, props.starsRevision]);
 
   useEffect(() => {
-    const ids = orderedKey ? orderedKey.split('\u0001') : [];
-    setSelectedId((current) => (current && ids.includes(current) ? current : ids[0] ?? null));
-  }, [orderedKey]);
-
-  useEffect(() => {
-    if (narrow) setDetailOpen(false);
+    if (narrow && !exact.current) setDetailOpen(false);
   }, [queryKey, narrow]);
+
+  useEffect(() => {
+    if (!selectedId) setDetailOpen(false);
+  }, [selectedId]);
 
   useEffect(() => {
     if (layout === 'wide') setFilterOpen(false);
@@ -308,36 +304,6 @@ export function LibraryPage(props: LibraryPageProps) {
     document.addEventListener('mousedown', onPointer);
     return () => document.removeEventListener('mousedown', onPointer);
   }, [filterOpen]);
-
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      detailRef.current = null;
-      setDetailPhase('idle');
-      setDetailError(null);
-      return;
-    }
-    let cancelled = false;
-    setDetailPhase('loading');
-    setDetailError(null);
-    void getLibraryDetail(selectedId).then((result) => {
-      if (cancelled) return;
-      const group = overridesRef.current[result.id];
-      const next = group ? { ...result, readingGroup: group } : result;
-      detailRef.current = next;
-      setDetail(next);
-      setDetailPhase('idle');
-    }).catch((reason) => {
-      if (cancelled) return;
-      detailRef.current = null;
-      setDetail(null);
-      setDetailPhase('error');
-      setDetailError(describeInvokeError(reason));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedId, detailReloadKey]);
 
   useEffect(() => {
     // use-list-keys 只处理 J/K、T、X、C。`/` 和 U 在这里补上。
@@ -367,153 +333,45 @@ export function LibraryPage(props: LibraryPageProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const hideDetail = layout === 'narrow' && !detailOpen;
+  const itemCopy = useItemCopy({ id: selectedId, detail, labelOf, hidden: hideDetail });
+
   useListKeys({
     ids: items.map((item) => item.id),
     currentId: selectedId,
-    onMove: (id) => setSelectedId(id),
+    onMove: selectManually,
     onStatus: (group) => {
       if (selectedId) void changeReading(selectedId, group);
     },
-    onCopy: () => {
-      if (selectedId) void copyForCodex(selectedId);
-    },
+    onCopy: itemCopy.onCopyCodex,
   });
 
-  function displayedGroup(id: string): ReadingGroup | null {
-    if (overridesRef.current[id]) return overridesRef.current[id];
-    const raw = serverItemsRef.current.find((item) => item.id === id);
-    if (raw) return raw.readingGroup;
-    if (detailRef.current?.id === id) return detailRef.current.readingGroup;
-    return null;
+  function findItem(id: string) {
+    return serverItemsRef.current.find((item) => item.id === id)
+      ?? (detailRef.current?.id === id ? detailRef.current : null);
   }
 
-  function serverGroup(id: string): ReadingGroup | null {
-    const raw = serverItemsRef.current.find((item) => item.id === id);
-    if (raw) return raw.readingGroup;
-    if (detailRef.current?.id === id) return detailRef.current.readingGroup;
-    return null;
+  function labelOf(id: string) {
+    return findItem(id)?.fullName ?? '';
   }
 
-  function labelOf(id: string): string {
-    const raw = serverItemsRef.current.find((item) => item.id === id);
-    if (raw) return raw.fullName;
-    if (detailRef.current?.id === id) return detailRef.current.fullName;
-    return '';
+  function changeReading(id: string, group: ReadingGroup) {
+    const item = findItem(id);
+    if (item) props.reading.write(id, item.fullName, item.readingGroup, group);
   }
 
-  function writeOverride(id: string, group: ReadingGroup | null) {
-    const next = { ...overridesRef.current };
-    if (group) next[id] = group;
-    else delete next[id];
-    overridesRef.current = next;
-    setOverrides(next);
-  }
-
-  function paintDetail(id: string, group: ReadingGroup) {
-    if (detailRef.current?.id !== id) return;
-    const next = { ...detailRef.current, readingGroup: group };
-    detailRef.current = next;
-    setDetail(next);
-  }
-
-  async function refreshCounts() {
-    const generation = listGeneration.current;
-    const page = await listLibraryView(toFilters(uiRef.current, 0, LIBRARY_PAGE_SIZE));
-    if (generation !== listGeneration.current) return;
-    const read = readLibraryPage(page);
-    if (read.counts) setCounts(read.counts);
-    resultCountRef.current = read.totalCount;
-    setResultCount(read.totalCount);
-  }
-
-  function enqueueReading(id: string, task: (opSeq: number) => Promise<void>): Promise<void> {
-    const opSeq = (readingSeqRef.current[id] ?? 0) + 1;
-    readingSeqRef.current[id] = opSeq;
-    const prev = readingChainRef.current[id] ?? Promise.resolve();
-    const next = prev.catch(() => undefined).then(() => task(opSeq));
-    readingChainRef.current[id] = next;
-    return next;
-  }
-
-  async function changeReading(id: string, group: ReadingGroup) {
-    const previous = displayedGroup(id);
-    const server = serverGroup(id);
-    if (!previous || previous === group) return;
-    const projectName = labelOf(id);
-    writeOverride(id, group);
-    paintDetail(id, group);
-    await enqueueReading(id, async (opSeq) => {
-      try {
-        await setLibraryReading([id], group);
-        toast.show({
-          title: `已标为「${readingGroupLabel(group)}」`,
-          sub: projectName || undefined,
-          actions: [{ label: '撤销', onClick: () => { void undoReading(id, previous, group); } }],
-        });
-        try {
-          await refreshCounts();
-        } catch (reason) {
-          toast.show({ title: describeInvokeError(reason), sub: '状态已经改了，数字可能还没刷新' });
-        }
-      } catch (reason) {
-        if (readingSeqRef.current[id] === opSeq && overridesRef.current[id] === group) {
-          writeOverride(id, server && previous === server ? null : previous);
-          paintDetail(id, previous);
-        }
-        toast.show({ title: describeInvokeError(reason) });
-      }
-    });
-  }
-
-  async function undoReading(id: string, previous: ReadingGroup, written: ReadingGroup) {
-    writeOverride(id, previous);
-    paintDetail(id, previous);
-    await enqueueReading(id, async (opSeq) => {
-      try {
-        await setLibraryReading([id], previous);
-        try {
-          await refreshCounts();
-        } catch (reason) {
-          toast.show({ title: describeInvokeError(reason), sub: '已撤销，数字可能还没刷新' });
-        }
-      } catch (reason) {
-        if (readingSeqRef.current[id] === opSeq && overridesRef.current[id] === previous) {
-          writeOverride(id, written);
-          paintDetail(id, written);
-        }
-        toast.show({ title: describeInvokeError(reason) });
-      }
-    });
-  }
-
-  async function writeClipboard(text: string): Promise<boolean> {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard');
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      toast.show({ title: COPY_FAILED_NOTICE });
-      return false;
-    }
-  }
-
-  async function copyForCodex(id: string) {
-    const projectName = labelOf(id);
-    let text = '';
-    try {
-      text = await copyItemForCodex(id);
-    } catch (reason) {
-      const message = describeInvokeError(reason);
-      if (message.includes('这个功能还没接上') && detailRef.current?.id === id) {
-        text = codexFallbackText(detailRef.current);
-      } else {
-        toast.show({ title: message });
-        return;
+  // 收到实际写入回执才改画面。使在途分页和旧刷新失效，按当前筛选重读全部已展开页。
+  useLayoutEffect(() => props.reading.subscribe((id, group) => {
+    listGeneration.current++;
+    if (group) {
+      setServerItems((current) => applyOptimisticReading(current, id, group));
+      setDetail((current) => current?.id === id ? { ...current, readingGroup: group } : current);
+      if (selectedIdRef.current === id && uiRef.current.reading && uiRef.current.reading !== group) {
+        setRetainedId(null);
       }
     }
-    const copied = await writeClipboard(text);
-    if (copied) toast.show({ title: copiedNotice('install'), sub: projectName || undefined });
-  }
+    setListReloadKey((key) => key + 1);
+  }), [props.reading]);
 
   async function confirmCard(id: string) {
     try {
@@ -530,10 +388,9 @@ export function LibraryPage(props: LibraryPageProps) {
 
 
   changeReadingRef.current = (id, group) => { void changeReading(id, group); };
-  copyForCodexRef.current = (id) => { void copyForCodex(id); };
 
   async function loadMore() {
-    if (loadingMoreRef.current || noMoreRef.current) return;
+    if (loadingMoreRef.current || noMoreRef.current || listPhase === 'loading' || Boolean(refreshError)) return;
     const offset = nextPageOffset(serverLoadedRef.current, resultCountRef.current ?? 0, LIBRARY_PAGE_SIZE);
     if (offset == null) return;
     const generation = listGeneration.current;
@@ -545,6 +402,7 @@ export function LibraryPage(props: LibraryPageProps) {
       if (generation !== listGeneration.current) return;
       const read = readLibraryPage(page);
       const nextLoaded = serverLoadedRef.current + read.items.length;
+      expanded.current = nextLoaded;
       serverLoadedRef.current = nextLoaded;
       setServerLoaded(nextLoaded);
       const seen = new Set(serverItemsRef.current.map((item) => item.id));
@@ -587,18 +445,39 @@ export function LibraryPage(props: LibraryPageProps) {
     setUi((current) => (current.cardState === value ? current : { ...current, cardState: value }));
   }
 
+  function editKeyword(value: string) {
+    // 定位和同步重查期间，手动改词都立即取代旧目标。
+    if (exact.current && value !== ui.keyword) {
+      exact.current = undefined;
+      listGeneration.current++;
+      setUi({ ...ui, keyword: value });
+    }
+    setKeywordDraft(value);
+  }
+
   function clearAll() {
     setKeywordDraft('');
     setUi((current) => clearFilters(current));
   }
 
+  function selectManually(id: string) {
+    if (exact.current && id !== exact.current) {
+      exact.current = undefined;
+      setMissingTarget(false);
+    }
+    select(id);
+  }
+
   function pickRow(id: string) {
-    setSelectedId(id);
-    if (narrow) setDetailOpen(true);
+    selectManually(id);
+    if (narrow) {
+      position.beforeHide();
+      setDetailOpen(true);
+    }
   }
 
   function addCurrentToSolve(target: LibraryDetail) {
-    const { mode } = addDetailToSolveDraft(target);
+    const { mode } = props.drafts.addDetailToSolveDraft(target);
     toast.show({
       title: mode === 'already' ? '已在当前方案里' : mode === 'appended' ? '已加入当前方案' : '已新建方案并加入',
       sub: target.fullName,
@@ -628,13 +507,12 @@ export function LibraryPage(props: LibraryPageProps) {
   const hint = narrowedDown ? null : automationHint(automation, counts?.cardState?.pending ?? 0);
   const moreOffset = nextPageOffset(serverLoaded, resultCount ?? 0, LIBRARY_PAGE_SIZE);
   const hasMore = moreOffset != null && !noMore;
-  const matchedDetail = detail && detail.id === selectedId ? detail : null;
-  const shownDetail = matchedDetail
-    ? { ...matchedDetail, readingGroup: overrides[matchedDetail.id] ?? matchedDetail.readingGroup }
+  // 详情可能比写回和列表重读更晚返回，行内已确定的状态优先。
+  const shownDetail = detail && detail.id === selectedId
+    ? { ...detail, readingGroup: findItem(detail.id)?.readingGroup ?? detail.readingGroup }
     : null;
-  const detailLoading = Boolean(selectedId) && !shownDetail && detailPhase !== 'error';
+  const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = layout === 'narrow' && detailOpen;
-  const hideDetail = layout === 'narrow' && !detailOpen;
   // 详情栏要比列表宽或一样宽：封面、标签页、项目说明都在这里，太窄会被裁
   const gridClass = layout === 'wide'
     ? 'grid-cols-[200px_minmax(320px,1fr)_minmax(440px,560px)]'
@@ -651,9 +529,10 @@ export function LibraryPage(props: LibraryPageProps) {
           <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant" />
           <input
             ref={searchRef}
+            id="library-search"
             type="text"
             value={keywordDraft}
-            onChange={(event) => setKeywordDraft(event.target.value)}
+            onChange={(event) => editKeyword(event.target.value)}
             placeholder="搜工具、说明、关键词"
             aria-label="搜索资料库"
             autoComplete="off"
@@ -666,7 +545,7 @@ export function LibraryPage(props: LibraryPageProps) {
               aria-label="清除搜索词"
               title="清除"
               onClick={() => {
-                setKeywordDraft('');
+                editKeyword('');
                 searchRef.current?.focus();
               }}
             >
@@ -695,10 +574,18 @@ export function LibraryPage(props: LibraryPageProps) {
             ) : null}
           </div>
         ) : null}
+        {props.onReturn && <Button variant="default" onClick={props.onReturn}>返回原列表</Button>}
         <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
         {filtersActive ? <Button variant="text" onClick={clearAll}>清除筛选</Button> : null}
         <span className="ml-auto text-xs font-medium text-on-surface-variant">{isRelevanceSort(ui) ? '按相关度排序 · ' : null}{resultCount == null ? '…' : resultCount} 个</span>
       </div>
+      {missingTarget && !selectedId && <p role="status" className="text-sm text-on-surface-variant">这个项目已不在资料库中，请重新搜索。</p>}
+      {refreshError && (
+        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+          {refreshError}
+          <Button variant="text" onClick={() => setListReloadKey((key) => key + 1)}>重试刷新</Button>
+        </div>
+      )}
       <AutomationBanner hint={hint} onAction={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
       <div className={cn('grid min-h-[420px] flex-1 gap-3', gridClass)}>
         {layout === 'wide' ? (
@@ -714,13 +601,12 @@ export function LibraryPage(props: LibraryPageProps) {
           ) : null}
           <div
             ref={listScrollRef}
-            onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop; }}
             className="min-h-0 flex-1 overflow-auto"
           >
             {renderListBody()}
             {hasMore ? (
               <div className="flex justify-center px-4 py-3">
-                <Button variant="default" loading={loadingMore} onClick={() => { void loadMore(); }}>加载更多</Button>
+                <Button variant="default" loading={loadingMore} disabled={listPhase === 'loading' || Boolean(refreshError)} onClick={() => { void loadMore(); }}>加载更多</Button>
               </div>
             ) : null}
           </div>
@@ -734,30 +620,21 @@ export function LibraryPage(props: LibraryPageProps) {
           </div>
         </Card>
         <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideDetail && 'hidden')}>
+          {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
           <ItemDetail
             detail={shownDetail}
             loading={detailLoading}
-            error={detailPhase === 'error' ? detailError : null}
+            error={detailError}
             scenarios={scenarios}
             onBack={layout === 'narrow' ? () => setDetailOpen(false) : undefined}
-            onRetry={() => setDetailReloadKey((key) => key + 1)}
+            onRetry={() => select(selectedId)}
             onReadingChange={(group) => { if (selectedId) void changeReading(selectedId, group); }}
             onConfirm={() => { if (selectedId) void confirmCard(selectedId); }}
             onRegenerate={() => { if (selectedId) void regenerateCard(selectedId); }}
             onOpenToolbox={props.onOpenToolbox}
             onOpenAiSettings={props.onOpenAiSettings}
-            onCopyCodex={() => { if (selectedId) void copyForCodex(selectedId); }}
+            {...itemCopy}
             onAddToSolve={shownDetail ? () => addCurrentToSolve(shownDetail) : undefined}
-            onCopyHow={(text) => {
-              void writeClipboard(text).then((copied) => {
-                if (copied) toast.show({ title: '已复制' });
-              });
-            }}
-            onCopyPrompt={(text, kind) => {
-              void writeClipboard(text).then((copied) => {
-                if (copied) toast.show({ title: copiedNotice(kind) });
-              });
-            }}
           />
         </Card>
       </div>
@@ -770,7 +647,7 @@ export function LibraryPage(props: LibraryPageProps) {
         scenarios={scenarioRows}
         scenarioStatus={scenarioStatus}
         scenarioError={scenarioError}
-        onRetryScenarios={() => setScenarioReloadKey((key) => key + 1)}
+        onRetryScenarios={() => refreshError ? setListReloadKey((key) => key + 1) : setScenarioReloadKey((key) => key + 1)}
         readingCounts={readingCounts}
         forms={formRows}
         maintenance={maintenanceRows}
@@ -830,37 +707,6 @@ export function LibraryPage(props: LibraryPageProps) {
       </>
     );
   }
-}
-
-/** 列表上看到的条目：先套上还没落库的状态，再按当前状态筛选拿掉对不上的。 */
-function projectItems(
-  items: readonly LibraryItem[],
-  overrides: Readonly<Record<string, ReadingGroup>>,
-  reading: ReadingGroup | null,
-): LibraryItem[] {
-  let next = items.slice();
-  for (const id of Object.keys(overrides)) {
-    const group = overrides[id];
-    if (group) next = applyOptimisticReading(next, id, group);
-  }
-  if (!reading) return next;
-  for (const item of [...next]) {
-    next = removeIfFilteredOut(next, item.id, reading);
-  }
-  return next;
-}
-
-function readLibraryPage(page: Partial<LibraryPageResult> | null | undefined): {
-  items: LibraryItem[];
-  totalCount: number;
-  counts: LibraryCounts | null;
-} {
-  const items = Array.isArray(page?.items) ? page.items : [];
-  const totalCount = typeof page?.totalCount === 'number' && Number.isFinite(page.totalCount)
-    ? page.totalCount
-    : items.length;
-  const counts = page?.counts && typeof page.counts === 'object' ? page.counts : null;
-  return { items, totalCount, counts };
 }
 
 function readingCountsOf(counts: LibraryCounts | null): Record<ReadingGroup, number> {

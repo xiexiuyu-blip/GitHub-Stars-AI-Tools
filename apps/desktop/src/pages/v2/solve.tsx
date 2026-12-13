@@ -14,7 +14,6 @@ import {
   emptyResultHint,
   formatOptions,
   gapNote,
-  initialPicks,
   makeMain,
   missingToolsNote,
   noIntentNote,
@@ -33,13 +32,16 @@ import {
   todayLocalDate,
   togglePick,
 } from '@/lib/solve-view';
-import { loadSolveDraft, saveSolveDraft, type SolveRerankPhase } from '@/lib/solve-draft';
+import { readSolveResult } from '@/lib/solve-result';
+import { reconcileSelection, rememberSelection, type ManualSelection } from '@/lib/solve-selection';
+import { draftSelection, type SolveDraft, type SolveDraftStore, type SolveRerankPhase } from '@/lib/solve-draft';
 import { currentSolvePack, generateSolvePack, solvePackInput, type SolvePackState } from '@/lib/solve-pack-state';
 import { useCopy } from '@/hooks/use-copy';
 import { Button, Card, CardHeader, EmptyState, PageHeader, Spinner } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { FormatPicker } from '@/components/solve/format-picker';
+import type { LibraryReading } from '@/hooks/use-library-reading';
 import { HitDrawer } from '@/components/solve/hit-drawer';
 import { SolveHitRow } from '@/components/solve/solve-hit-row';
 
@@ -83,7 +85,7 @@ function readRerank(value: RerankResult | null | undefined): RerankResult {
   return value;
 }
 
-function restoredRerank(draft: ReturnType<typeof loadSolveDraft>): { rerank: RerankResult | null; phase: SolveRerankPhase } {
+function restoredRerank(draft: SolveDraft | null): { rerank: RerankResult | null; phase: SolveRerankPhase } {
   if (!draft || draft.rerankPhase === 'loading' || draft.rerankPhase !== 'done') {
     return { rerank: null, phase: 'idle' };
   }
@@ -97,6 +99,8 @@ function isFit(value: string): value is RerankFit {
 const PREVIEW_CLASS = 'm-0 min-h-[180px] flex-1 overflow-auto bg-background px-4 py-3.5 font-mono text-xs leading-[1.7] break-words whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] max-[899px]:max-h-[70vh] min-[900px]:max-h-none';
 
 export function SolvePage(props: {
+  reading: LibraryReading;
+  drafts: SolveDraftStore;
   initialQuestion?: string;
   /** 接收一次后由父页面清空带入问题；之后切回来才是恢复草稿。 */
   onInitialQuestionConsumed?: () => void;
@@ -105,6 +109,7 @@ export function SolvePage(props: {
   onOpenToolbox?: () => void;
   onOpenAiSettings?: () => void;
 }) {
+  const { loadSolveDraft, saveSolveDraft } = props.drafts;
   const copy = useCopy();
   const searchSeq = useRef(0);
   const rerankSeq = useRef(0);
@@ -112,17 +117,20 @@ export function SolvePage(props: {
   // 切到别的页面再回来：接着上次的问题、结果和勾选，不要白做一遍
   const [draft] = useState(() => loadSolveDraft(openingQuery));
   const restored = restoredRerank(draft);
-  // 用户自己改过勾选：AI 精选之后不再替他重勾。ref 给异步回调读最新值，state 给列表顶部那一行用（见 pickListNote）。
-  // 从草稿恢复的，分不清是默认的还是改过的，当作改过（只说「已勾 N 个」，不会说错成「替你勾」）。
-  const picksTouched = useRef(draft !== null);
-  const [picksEdited, setPicksEdited] = useState(draft !== null);
+  // 即使重查尚未完成或失败，人工选择仍属于上次提交的题目。精选回调也读这一份。
+  const restoredSelection = draftSelection(draft);
+  const manualRef = useRef(restoredSelection);
+  const [picksEdited, setPicksEdited] = useState(restoredSelection !== null);
+  const [selectionNotice, setSelectionNotice] = useState(draft?.selectionNotice ?? null);
   const aiEnabledRef = useRef(readAiEnabled());
   const rerankUsefulRef = useRef(restored.phase === 'done' && (restored.rerank?.status === 'ok' || restored.rerank?.status === 'cached'));
   const [query, setQuery] = useState(props.initialQuestion || draft?.query || '');
   const [activeQuery, setActiveQuery] = useState(draft?.activeQuery ?? '');
-  const [phase, setPhase] = useState<'idle' | 'loading' | 'error' | 'ready'>(openingQuery ? 'loading' : draft ? 'ready' : 'idle');
+  const [phase, setPhase] = useState<'idle' | 'loading' | 'error' | 'ready'>(openingQuery ? 'loading' : draft?.result ? 'ready' : 'idle');
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<SolveResult | null>(draft?.result ?? null);
+  const [searchResult, setResult] = useState<SolveResult | null>(draft?.result ?? null);
+  // 新任务可能从命令面板带入。在消费它的 effect 之前就收起上一个任务。
+  const result = !openingQuery && phase === 'ready' && query.trim() === activeQuery ? searchResult : null;
   const [picked, setPicked] = useState<string[]>(draft?.picked ?? []);
   const [direct, setDirect] = useState(draft?.direct ?? false);
   const [aiEnabled, setAiEnabled] = useState(aiEnabledRef.current);
@@ -159,7 +167,7 @@ export function SolvePage(props: {
       }
       setRerank(parsed);
       setRerankPhase('done');
-      if (!picksTouched.current) {
+      if (!manualRef.current) {
         const picks = rerankPicks(parsed, [...ready.hits, ...extras]);
         if (picks !== null) setPicked(picks);
       }
@@ -171,16 +179,20 @@ export function SolvePage(props: {
     });
   }, []);
 
-  const runSearch = useCallback((raw: string) => {
+  const runSearch = useCallback((raw: string, manual: ManualSelection | null = null) => {
     const text = raw.trim();
     if (!text) return;
     const seq = ++searchSeq.current;
     setSearchVersion(seq);
-    // 新任务取代旧任务；尚未找完就离开，也不能恢复上一个问题的勾选。
+    setOpenedId(null);
+    setPackState(null);
+    setCopiedKey(null);
+    // 搜索中只保留本题输入和人工选择，旧结果不能再交接。
     saveSolveDraft(null);
     rerankSeq.current += 1;
-    picksTouched.current = false;
-    setPicksEdited(false);
+    manualRef.current = manual;
+    if (!manual) setPicksEdited(false);
+    setSelectionNotice(null);
     rerankUsefulRef.current = false;
     setActiveQuery(text);
     setPhase('loading');
@@ -192,17 +204,20 @@ export function SolvePage(props: {
     setRerankPhase('idle');
     void solveV2(text).then((next) => {
       if (seq !== searchSeq.current) return;
-      const ready = readSolveResult(next);
-      setResult(ready);
-      setPicked(initialPicks(ready));
+      const { result, picked, direct, notice } = reconcileSelection(readSolveResult(next, text), manual);
+      if (manual) manualRef.current = rememberSelection(result.hits, picked, direct);
+      setResult(result);
+      setPicked(picked);
+      setDirect(direct);
+      setSelectionNotice(notice);
       setPhase('ready');
-      requestRerank(ready, text, seq);
+      requestRerank(result, text, seq);
     }).catch((reason) => {
       if (seq !== searchSeq.current) return;
       setError(describeInvokeError(reason));
       setPhase('error');
     });
-  }, [requestRerank]);
+  }, [requestRerank, saveSolveDraft]);
 
   useEffect(() => {
     return () => {
@@ -243,8 +258,12 @@ export function SolvePage(props: {
   }, []);
 
   useEffect(() => {
-    if (result) saveSolveDraft({ query, activeQuery, result, picked, format, direct, rerank, rerankPhase });
-  }, [query, activeQuery, result, picked, format, direct, rerank, rerankPhase]);
+    if (openingQuery) return;
+    saveSolveDraft({
+      query, activeQuery, result, picked, format, direct, rerank, rerankPhase,
+      manual: manualRef.current, selectionNotice,
+    });
+  }, [saveSolveDraft, openingQuery, query, activeQuery, result, picked, format, direct, rerank, rerankPhase, selectionNotice]);
 
   const selectedHits = result ? orderedPicks(result.hits, picked) : [];
   const packInput = useMemo(() => {
@@ -252,7 +271,7 @@ export function SolvePage(props: {
     const hits = direct ? [] : orderedPicks(result.hits, picked);
     if (!direct && hits.length === 0) return null;
     const request = buildPackRequest(
-      result.query.trim() || activeQuery,
+      activeQuery,
       hits,
       pickLocalCapabilities(localCapabilities, hits, result.intents),
       direct,
@@ -287,9 +306,33 @@ export function SolvePage(props: {
     return () => window.clearTimeout(timer);
   }, [copiedKey]);
 
+  function editQuestion(value: string) {
+    setQuery(value);
+    if (value.trim() === activeQuery) return;
+    // 改回原文也必须重新提交。迟到的搜索、精选和交接单都不能重新开放复制。
+    searchSeq.current++;
+    rerankSeq.current++;
+    setResult(null);
+    setPhase('idle');
+    setSelectionNotice(null);
+    setError(null);
+    setRerank(null);
+    setRerankPhase('idle');
+    setOpenedId(null);
+    setDirect(false);
+    setPicked([]);
+    setPackState(null);
+    setCopiedKey(null);
+  }
+
+  function searchCurrent() {
+    // 仅表单重查与失败重试沿用选择。命令面板或示例显式开新任务。
+    runSearch(query, query.trim() === activeQuery ? manualRef.current : null);
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    runSearch(query);
+    searchCurrent();
   }
 
   function openDiscover(scenarioId: string | null) {
@@ -305,11 +348,17 @@ export function SolvePage(props: {
     if (await copy(pack.content, COPY_FOR_CODEX_TOAST, detail)) setCopiedKey(key);
   }
 
-  function updatePicked(update: (current: string[]) => string[]) {
-    picksTouched.current = true;
+  function choose(next: string[], asDirect: boolean) {
+    if (!result) return;
+    manualRef.current = rememberSelection(result.hits, next, asDirect);
     setPicksEdited(true);
-    setDirect(false);
-    setPicked(update);
+    setSelectionNotice(null);
+    setDirect(asDirect);
+    setPicked(next);
+  }
+
+  function updatePicked(update: (current: string[]) => string[]) {
+    choose(update(picked), false);
   }
 
   function toggleAi() {
@@ -370,7 +419,7 @@ export function SolvePage(props: {
               aria-label="你想解决什么"
               autoComplete="off"
               autoFocus={!openingQuery}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => editQuestion(event.target.value)}
             />
           </div>
           {findButton}
@@ -421,7 +470,7 @@ export function SolvePage(props: {
           {showNoneFit ? (
             <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-muted px-4 py-2.5 text-sm text-foreground">
               {rerank?.note ? <span className="min-w-0 flex-1">{rerank.note}</span> : <span className="flex-1" />}
-              <Button variant="text" onClick={() => setDirect(true)}>{DIRECT_LABEL}</Button>
+              <Button variant="text" onClick={() => choose(picked, true)}>{DIRECT_LABEL}</Button>
             </div>
           ) : null}
           <div className="min-h-0 flex-1 overflow-auto">
@@ -435,7 +484,7 @@ export function SolvePage(props: {
               onToggle={(id) => updatePicked((current) => togglePick(current, id))}
               onOpen={(id) => setOpenedId(id)}
               onMakeMain={(id) => updatePicked((current) => makeMain(current, id))}
-              onRetry={() => runSearch(query)}
+              onRetry={searchCurrent}
               onOpenDiscover={openDiscover}
             />
           </div>
@@ -457,16 +506,22 @@ export function SolvePage(props: {
               </Button>
             ) : null}
             {direct ? (
-              <Button variant="text" size="sm" onClick={() => setDirect(false)}>{BACK_TO_PICK_LABEL}</Button>
+              <Button variant="text" size="sm" onClick={() => choose(picked, false)}>{BACK_TO_PICK_LABEL}</Button>
             ) : null}
           </div>
           <FormatPicker options={formatOptions} value={format} onChange={setFormat} />
+          {format === 'agents' && result ? (
+            <p className="m-0 px-4 pt-2 text-xs text-on-surface-variant">长期规则只概括题目。需要保留完整要求时，请选「文档」或「程序用」。</p>
+          ) : null}
           {pack && pack.warnings.length > 0 ? (
             <div className="shrink-0 space-y-1 px-4 pt-2.5">
               {pack.warnings.map((warning, index) => (
                 <p key={`${index}-${warning}`} className="m-0 text-xs text-on-surface-variant">{warning}</p>
               ))}
             </div>
+          ) : null}
+          {result && selectionNotice ? (
+            <p role="status" className="m-0 shrink-0 px-4 pt-2.5 text-xs text-on-surface-variant">{selectionNotice}</p>
           ) : null}
           {missingNote ? (
             <p className="m-0 shrink-0 px-4 pt-2.5 text-xs text-on-surface-variant">{missingNote}</p>
@@ -477,11 +532,11 @@ export function SolvePage(props: {
                 <pre className="m-0 font-mono text-xs leading-[1.7] break-words whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{packPlaceholder(format)}</pre>
                 {emptyNote ? <p className="m-0 pt-2 text-xs leading-[1.7] text-on-surface-variant">{emptyNote}</p> : null}
                 <div className="pt-2">
-                  <Button variant="text" onClick={() => setDirect(true)}>{DIRECT_LABEL}</Button>
+                  <Button variant="text" onClick={() => choose(picked, true)}>{DIRECT_LABEL}</Button>
                 </div>
               </div>
             ) : (
-              <pre className={PREVIEW_CLASS}>{packPlaceholder(format)}</pre>
+              <pre className={PREVIEW_CLASS}>{phase === 'idle' && query.trim() ? '点「找」后，按当前问题生成交接单。' : packPlaceholder(format)}</pre>
             )
           ) : packView?.error ? (
             <div className="flex flex-1 flex-col items-start justify-center gap-2 px-4 py-6">
@@ -497,7 +552,7 @@ export function SolvePage(props: {
           )}
           <div className="flex shrink-0 items-center gap-2 border-t border-muted px-4 py-3">
             {!direct && selectedHits.length > 0 ? (
-              <Button variant="text" size="sm" onClick={() => setDirect(true)}>{DIRECT_FROM_PICKS_LABEL}</Button>
+              <Button variant="text" size="sm" onClick={() => choose(picked, true)}>{DIRECT_FROM_PICKS_LABEL}</Button>
             ) : null}
             <span className="flex-1" />
             {copyButton}
@@ -509,8 +564,10 @@ export function SolvePage(props: {
         if (!hit) return null;
         return (
           <HitDrawer
+            key={hit.id}
+            reading={props.reading}
             hit={hit}
-            problem={result.query}
+            problem={activeQuery}
             scenarios={scenarios}
             picked={picked.includes(hit.id)}
             isMain={picked[0] === hit.id}
@@ -667,35 +724,3 @@ function ResultBody(props: {
     </>
   );
 }
-
-function readSolveResult(value: SolveResult): SolveResult {
-  if (!value || !Array.isArray(value.hits) || !Array.isArray(value.intents) || !Array.isArray(value.preselected)) {
-    throw new Error('找方案的结果不完整');
-  }
-  return {
-    ...value,
-    extras: Array.isArray(value.extras) ? value.extras : [],
-    fullMatchCount: Number.isFinite(value.fullMatchCount) ? value.fullMatchCount : 0,
-    gapIntents: Array.isArray(value.gapIntents) ? value.gapIntents : [],
-    suggestedScenarioId: value.suggestedScenarioId ?? null,
-    suggestedScenarioCount: typeof value.suggestedScenarioCount === 'number' ? value.suggestedScenarioCount : null,
-    pendingMatches: Number.isFinite(value.pendingMatches) ? value.pendingMatches : 0,
-    hits: readHits(value.hits),
-    // 旧后端没有这一项：当作没有后备候选
-    moreHits: readHits(Array.isArray(value.moreHits) ? value.moreHits : []),
-  };
-}
-
-function readHits(hits: SolveResult['hits']): SolveResult['hits'] {
-  return hits.filter((hit) => hit && typeof hit.id === 'string' && hit.id).map((hit) => ({
-    ...hit,
-    matched: Array.isArray(hit.matched) ? hit.matched : [],
-    missing: Array.isArray(hit.missing) ? hit.missing : [],
-    why: hit.why ?? '',
-    fullName: hit.fullName ?? hit.id,
-    htmlUrl: hit.htmlUrl ?? '',
-    starsCount: Number.isFinite(hit.starsCount) ? hit.starsCount : 0,
-    fullMatch: Boolean(hit.fullMatch),
-  }));
-}
-
