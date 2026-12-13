@@ -324,8 +324,10 @@ export function CapturePage() {
     try {
       const page = await listInbox(status, INBOX_PAGE_SIZE, offset);
       if (gen !== inboxGen.current) return;
+      const nextCount = (inboxRef.current?.items.length ?? 0) + page.items.length;
       countsGen.current += 1;
       setInbox((current) => (current ? appendInboxItems(current, page) : page));
+      if (pendingListRefresh.current) void refreshSilently(nextCount);
     } catch (reason: unknown) {
       if (gen !== inboxGen.current) return;
       toast.show({ title: describeInvokeError(reason) });
