@@ -577,14 +577,22 @@ export function formatSyncComplete(summary: SyncCounts): string {
   return `同步完成：你现在共收藏 ${active} 个，新增 ${created} 个，有 ${removed} 个是你在 GitHub 上取消收藏的（已从资料库隐藏）。`;
 }
 
-/** 一次性全部整理的确认框，固定三句。estimate 是已经取整的 token 文字，例如「250 万」。 */
-export function fullScanConfirmLines(pending: number, estimate: string): [string, string, string] {
+/** 一次性全部整理的确认框，固定三句。estimate 是已经取整的 token 文字，例如「250 万」；有后端 stopTokens 时一并展示实际停止上限。 */
+export function fullScanConfirmLines(
+  pending: number,
+  estimate: string,
+  stopTokens?: number | null,
+): [string, string, string] {
   const count = finiteCount(pending);
   const tokens = estimate.trim() || '0';
+  const hasStop = stopTokens != null && Number.isFinite(stopTokens) && stopTokens > 0;
+  const stopLine = hasStop
+    ? `服务商拒绝请求、失败太多，或花费超过预计的 4 倍（上限约 ${formatTokens(stopTokens)} token）时会自动停下。`
+    : '服务商拒绝请求、失败太多，或花费超过预计的 4 倍时会自动停下。';
   return [
     `需要整理 ${count} 个，预计约 ${tokens} token（具体花多少钱以你服务商的账单为准）。`,
     '点确认后，应用在后台一直整理，不受每天额度限制，最多跑 48 小时，你随时可以点「停止」。',
-    '服务商拒绝请求、失败太多，或花费超过预计的 4 倍时会自动停下。',
+    stopLine,
   ];
 }
 

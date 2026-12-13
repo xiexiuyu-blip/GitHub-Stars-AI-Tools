@@ -23,9 +23,12 @@ import {
   parseDailyBudget,
   readmeCheckText,
   recentUsageMetric,
+  roundedEstimate,
+  scanConfirmation,
   type AutomationStatus,
   type FullScanPanel,
 } from '@/lib/automation-view';
+import type { SpendPreview } from '@/lib/contracts';
 import { getAiAutomationWithRecent } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { errorText, Metric, Section } from './shared';
@@ -34,6 +37,7 @@ import { errorText, Metric, Section } from './shared';
 export function FullScanPanelView(props: {
   panel: FullScanPanel;
   confirming: boolean;
+  confirmPreview?: SpendPreview | null;
   startPrimary: boolean;
   starting: boolean;
   stopping: boolean;
@@ -87,17 +91,22 @@ export function FullScanPanelView(props: {
         <>
           <p className="m-0 text-sm leading-[1.7] text-foreground">{panel.body}</p>
           {panel.last ? <p className="mt-2 mb-0 text-xs leading-[1.6] text-subtle">{panel.last}</p> : null}
-          {props.confirming ? (
-            <div ref={confirmationRef} className="mt-3 rounded-lg border border-primary/40 bg-accent p-4 text-sm leading-[1.7] text-foreground">
-              {fullScanConfirmLines(panel.pending, panel.estimate).map((line) => (
-                <p key={line} className="mt-2 mb-0 first:mt-0">{line}</p>
-              ))}
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button data-confirm-full-scan variant="primary" loading={props.starting} onClick={props.onStart}>确认开始</Button>
-                <Button disabled={props.starting} onClick={props.onCancel}>取消</Button>
+          {props.confirming ? (() => {
+            const activePreview = props.confirmPreview ?? panel.preview ?? null;
+            const confirmPending = activePreview ? activePreview.count : panel.pending;
+            const confirmEstimate = activePreview ? roundedEstimate(activePreview.estimateTokens) : panel.estimate;
+            return (
+              <div ref={confirmationRef} className="mt-3 rounded-lg border border-primary/40 bg-accent p-4 text-sm leading-[1.7] text-foreground">
+                {fullScanConfirmLines(confirmPending, confirmEstimate, activePreview?.stopTokens).map((line) => (
+                  <p key={line} className="mt-2 mb-0 first:mt-0">{line}</p>
+                ))}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button data-confirm-full-scan variant="primary" loading={props.starting} onClick={props.onStart}>确认开始</Button>
+                  <Button disabled={props.starting} onClick={props.onCancel}>取消</Button>
+                </div>
               </div>
-            </div>
-          ) : (
+            );
+          })() : (
             <div className="mt-3">
               <Button variant={props.startPrimary ? 'primary' : 'default'} onClick={props.onAsk}>{panel.buttonLabel}</Button>
             </div>
@@ -146,6 +155,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
   const [budgetLoaded, setBudgetLoaded] = useState(false);
   const [pendingBudget, setPendingBudget] = useState<number | null>(null);
   const [pendingFullScan, setPendingFullScan] = useState(false);
+  const [pinnedPreview, setPinnedPreview] = useState<SpendPreview | null>(null);
   const [fullScanBusy, setFullScanBusy] = useState<'start' | 'stop' | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const budgetTouched = useRef(false);
@@ -175,7 +185,10 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
   }, []);
 
   useEffect(() => {
-    if (fullScanPanel(automation).kind !== 'ready') setPendingFullScan(false);
+    if (fullScanPanel(automation).kind !== 'ready') {
+      setPendingFullScan(false);
+      setPinnedPreview(null);
+    }
   }, [automation]);
 
   const scanning = automation?.unlimited === true;
@@ -199,6 +212,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
 
   function chooseBudget(tokens: number) {
     setPendingFullScan(false);
+    setPinnedPreview(null);
     const current = automation?.dailyBudgetTokens ?? 0;
     if (tokens === current) {
       setPendingBudget(null);
@@ -222,20 +236,36 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
 
   function askFullScan() {
     setPendingBudget(null);
+    setPinnedPreview(scanPanel.kind === 'ready' ? (scanPanel.preview ?? null) : null);
     setPendingFullScan(true);
   }
 
   function startFullScan() {
     if (fullScanLock.current) return;
+    const preview = pinnedPreview ?? (scanPanel.kind === 'ready' ? (scanPanel.preview ?? null) : null);
+    const confirmation = preview ? scanConfirmation(preview) : null;
+    if (!confirmation) {
+      setPendingFullScan(false);
+      setPinnedPreview(null);
+      say(preview ? '确认已过期，已刷新最新范围，请重新确认。' : '整理范围尚未就绪，已刷新最新状态，请重新确认。');
+      void refreshAutomation().catch(() => undefined);
+      return;
+    }
     fullScanLock.current = true;
     setFullScanBusy('start');
-    void invoke<AutomationStatus>('start_full_scan', { confirmed: true })
+    void invoke<AutomationStatus>('start_full_scan', confirmation)
       .then((next) => {
         applyAutomation(next);
         setPendingFullScan(false);
+        setPinnedPreview(null);
         say(FULL_SCAN_STARTED);
       })
-      .catch((reason: unknown) => say(errorText(reason)))
+      .catch((reason: unknown) => {
+        say(errorText(reason));
+        setPendingFullScan(false);
+        setPinnedPreview(null);
+        void refreshAutomation().catch(() => undefined);
+      })
       .finally(() => {
         fullScanLock.current = false;
         setFullScanBusy((current) => (current === 'start' ? null : current));
@@ -318,11 +348,15 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       <FullScanPanelView
         panel={scanPanel}
         confirming={confirmingFullScan}
+        confirmPreview={pinnedPreview}
         startPrimary={pendingBudget === null}
         starting={fullScanBusy === 'start'}
         stopping={fullScanBusy === 'stop'}
         onAsk={askFullScan}
-        onCancel={() => setPendingFullScan(false)}
+        onCancel={() => {
+          setPendingFullScan(false);
+          setPinnedPreview(null);
+        }}
         onStart={startFullScan}
         onStop={stopFullScan}
       />

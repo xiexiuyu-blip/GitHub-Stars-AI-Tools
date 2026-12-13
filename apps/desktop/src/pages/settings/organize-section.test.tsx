@@ -4,11 +4,15 @@ import SOURCE from '@/pages/settings/organize-section.tsx?raw';
 describe('自动整理页：确认入口和纯函数接线', () => {
   const panelSource = SOURCE.slice(SOURCE.indexOf('export function FullScanPanelView('), SOURCE.indexOf('export function OrganizeSection('));
 
-  it('首次点击只展开确认，确认开始才调用原命令并带 confirmed: true', () => {
+  it('首次点击只展开确认并固定预览，确认开始才经 scanConfirmation 调用原命令', () => {
     const askSource = SOURCE.slice(SOURCE.indexOf('function askFullScan()'), SOURCE.indexOf('function startFullScan()'));
+    const startSource = SOURCE.slice(SOURCE.indexOf('function startFullScan()'), SOURCE.indexOf('function stopFullScan()'));
+    expect(askSource).toContain('setPinnedPreview(');
     expect(askSource).toContain('setPendingFullScan(true)');
     expect(askSource).not.toContain('invoke');
-    expect(SOURCE).toContain("invoke<AutomationStatus>('start_full_scan', { confirmed: true })");
+    expect(startSource).toContain('scanConfirmation(preview)');
+    expect(startSource).toContain("invoke<AutomationStatus>('start_full_scan', confirmation)");
+    expect(panelSource).toContain('fullScanConfirmLines(confirmPending, confirmEstimate, activePreview?.stopTokens)');
     expect(panelSource).toContain('onClick={props.onAsk}');
     expect(panelSource).toContain('onClick={props.onStart}>确认开始</Button>');
     expect(panelSource).toContain('onClick={props.onCancel}>取消</Button>');
