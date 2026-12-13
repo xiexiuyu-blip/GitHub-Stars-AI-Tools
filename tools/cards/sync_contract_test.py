@@ -16,6 +16,8 @@ PROBE = "arch_sync_forbidden_probe"
 # 即使同时删除注册和两份授权，下列旧入口也不能静默消失。
 KEEP = set("""
 sync_github_stars get_github_auth_state save_github_token clear_github_token
+get_local_api_search_token rotate_local_api_search_token
+get_local_api_capture_token rotate_local_api_capture_token
 get_app_settings save_app_settings clear_app_settings check_runtime_readiness
 fetch_repository_readmes fetch_repository_readme get_repository_detail
 list_repositories list_repository_languages get_repository_filter_counts list_tags

@@ -19,6 +19,15 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
     result.ready = (await invoke('get_backend_status')).backend;
     result.denied = await rejection('arch_sync_forbidden_probe', {});
+    // 隔离 HOME 内只比较测试值，窗口回执只传布尔结果。
+    const read = await invoke('get_local_api_search_token');
+    const capture = await invoke('get_local_api_capture_token');
+    const newRead = await invoke('rotate_local_api_search_token');
+    const sameCapture = capture === await invoke('get_local_api_capture_token');
+    const newCapture = await invoke('rotate_local_api_capture_token');
+    result.localScopes = sameCapture && new Set([read, capture, newRead, newCapture]).size === 4
+      && newRead === await invoke('get_local_api_search_token')
+      && newCapture === await invoke('get_local_api_capture_token');
     result.invalid = await rejection('sync_github_stars', { requestId: -1 });
     const preview = (await invoke('get_ai_automation')).spendPreview;
     const request = {accountId:'42', itemId:'local'};
