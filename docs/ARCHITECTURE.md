@@ -167,7 +167,7 @@ flowchart LR
 | 现有入口 | 当前查询依据 |
 |---|---|
 | 命令面板 `palette_search` | 仓库全名、一句话，按星数排序 |
-| 本机 API `list_workspace` | 全名、简介、中文摘要，按收藏时间排序 |
+| 本机 API `local_api::readonly` | 当前账号的全名、简介、中文摘要，按收藏时间和稳定 ID 排序 |
 | 资料库 `list_library_view` | 全名、简介、一句话、摘要、关键词、话题，多词组合筛选 |
 | 找方案 `solve_query` | 加载活跃仓库和场景，按需扫描每份 README 前 60,000 字符，分词、同义词和证据打分，未读取个人试用状态 |
 
@@ -209,6 +209,8 @@ flowchart LR
 | `GET /v1/search` | 完整令牌或检索专用令牌 |
 | `POST /v1/capture` | 完整令牌或收集专用令牌 |
 | `POST /v1/usage` | 仅完整令牌 |
+
+API-01 只读接口按当前已连接账号返回最多 20 条。最近更新时间相同无法确定账号，或当前账号已断开时，返回空集。`matchedFields` 只列 `fullName`、`description`、`summaryZh` 中实际命中的字段。先排除带本机路径特征的字段，再计数和分页。保留原有阅读分组和一句话映射。个人笔记、README、收集原文及出处不参与查询。MCP 的 `query` 是调用者输入的回显，结果仍按原字段白名单输出。
 
 [只读 MCP 原型](../tools/mcp/fox-stars-lab-mcp-server.mjs) 通过 stdio 提供检索，先检查本机服务的 `search:read` 能力，使用显式配置的检索专用令牌。[网页剪藏原型](../tools/web-clipper/popup.js) 将当前页面链接、标题和选文复制到剪贴板，用户粘贴到收集页。
 
