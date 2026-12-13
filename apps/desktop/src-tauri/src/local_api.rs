@@ -824,6 +824,7 @@ fn write_raw(mut stream: &TcpStream, status: u16, body: &str) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
+    mod readonly;
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
