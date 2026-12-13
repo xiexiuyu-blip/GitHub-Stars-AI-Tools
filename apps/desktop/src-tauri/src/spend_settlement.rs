@@ -23,8 +23,8 @@ pub fn save(
     let data = json!({"id":j.id,"attempt":j.attempts,"reserved":j.reserved,"keep":keep,"spent":spent,"at":now});
     let key = format!("spend-due:v1:{}", j.id);
     c.execute("INSERT INTO jobs(id,account_id,type,payload_json,status,idempotency_key)
- SELECT lower(hex(randomblob(16))),account_id,'summarize',?2,'pending',?3 FROM ai_jobs WHERE id=?1 AND status IN ('running','cancelled')
- ON CONFLICT(idempotency_key) DO NOTHING",params![j.id,data.to_string(),key]).map_err(|e|e.to_string())?;
+ SELECT lower(hex(randomblob(16))),account_id,'summarize',?2,'pending',?3 FROM ai_jobs WHERE id=?1 AND attempts=?4 AND status IN ('running','cancelled')
+ ON CONFLICT(idempotency_key) DO NOTHING",params![j.id,data.to_string(),key,j.attempts]).map_err(|e|e.to_string())?;
     Ok(())
 }
 pub fn clear(c: &Connection, id: &str) -> rusqlite::Result<usize> {
