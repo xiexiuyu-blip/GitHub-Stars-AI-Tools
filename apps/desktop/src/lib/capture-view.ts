@@ -244,6 +244,8 @@ export function canOpenUrl(url: string): boolean {
   return /^https?:\/\//i.test(url.trim());
 }
 
+export const INBOX_FETCH_CAP = 200;
+
 export function appendInboxItems(current: InboxPage, next: InboxPage): InboxPage {
   const seen = new Set(current.items.map((item) => item.id));
   const items = current.items.slice();
@@ -257,6 +259,26 @@ export function appendInboxItems(current: InboxPage, next: InboxPage): InboxPage
     totalCount: next.totalCount,
     counts: next.counts,
   };
+}
+
+/** 按后端单次 200 条上限分段拉取至 targetCount，保持顺序并按 id 去重；中途失效时返回 null。 */
+export async function fetchInboxWindow(
+  fetchPage: (limit: number, offset: number) => Promise<InboxPage>,
+  targetCount: number,
+  isCurrent?: () => boolean,
+): Promise<InboxPage | null> {
+  const goal = Math.max(1, Math.floor(targetCount));
+  let offset = 0;
+  let merged: InboxPage | null = null;
+  while (offset < goal) {
+    const limit = Math.min(INBOX_FETCH_CAP, goal - offset);
+    const page = await fetchPage(limit, offset);
+    if (isCurrent && !isCurrent()) return null;
+    merged = merged ? appendInboxItems(merged, page) : page;
+    if (page.items.length < limit || merged.items.length >= page.totalCount) break;
+    offset += page.items.length;
+  }
+  return merged;
 }
 
 type InboxCountItem = Pick<InboxItem, 'fetchStatus' | 'starImportState' | 'repositoryId'>;

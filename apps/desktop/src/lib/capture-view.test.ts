@@ -11,6 +11,7 @@ import {
   describeCommit,
   detectSourceXPost,
   emptyInboxCopy,
+  fetchInboxWindow,
   fetchLine,
   hasUnfetched,
   inboxByline,
@@ -449,6 +450,35 @@ describe('收集箱条目文案和列表拼接', () => {
       processingFailed: 0,
       imported: 0,
     });
+  });
+
+  it('超过单次 200 条上限时分段拉齐已加载范围，保持顺序、去重且可被新操作取消', async () => {
+    const all = Array.from({ length: 215 }, (_, index) => item({ id: `in-${index + 1}` }));
+    const calls: Array<[number, number]> = [];
+    const merged = await fetchInboxWindow(async (limit, offset) => {
+      calls.push([limit, offset]);
+      return {
+        items: all.slice(offset, offset + limit),
+        totalCount: 215,
+        counts: { pending: 215, ready: 0, failed: 3, archived: 0 },
+      };
+    }, 215);
+    expect(calls).toEqual([[200, 0], [15, 200]]);
+    expect(merged?.items).toHaveLength(215);
+    expect(merged?.items[0]?.id).toBe('in-1');
+    expect(merged?.items[214]?.id).toBe('in-215');
+    expect(new Set(merged?.items.map((entry) => entry.id)).size).toBe(215);
+
+    let current = true;
+    const stale = await fetchInboxWindow(async (limit, offset) => {
+      if (offset > 0) current = false;
+      return {
+        items: all.slice(offset, offset + limit),
+        totalCount: 215,
+        counts: { pending: 215, ready: 0, failed: 3, archived: 0 },
+      };
+    }, 215, () => current);
+    expect(stale).toBeNull();
   });
 
   it('只打开 http 链接', () => {

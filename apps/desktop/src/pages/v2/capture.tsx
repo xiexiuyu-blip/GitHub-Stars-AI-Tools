@@ -19,6 +19,7 @@ import {
   type CaptureSource,
   describeCommit,
   detectSourceXPost,
+  fetchInboxWindow,
   hasUnfetched,
   inboxHeading,
   mentionSummary,
@@ -77,6 +78,7 @@ export function CapturePage() {
 
   const previewGen = useRef(0);
   const inboxGen = useRef(0);
+  const countsGen = useRef(0);
   const submittingRef = useRef(false);
   const loadingMoreRef = useRef(false);
   const savingNoteRef = useRef(false);
@@ -144,6 +146,7 @@ export function CapturePage() {
 
   useEffect(() => {
     const gen = ++inboxGen.current;
+    countsGen.current += 1;
     let active = true;
     setInboxPhase('loading');
     setInboxError(null);
@@ -168,27 +171,41 @@ export function CapturePage() {
     };
   }, [filter, reloadKey]);
 
-  /** 不清空列表地换一份新数据，用在后台读完一轮之后（正常刷新会先清空再转圈，会闪）。 */
-  async function refreshSilently() {
+  /** 不清空列表地按当前已加载范围分段重读，保留翻页位置且不因单次 200 条上限截断。 */
+  async function refreshSilently(minCount = 0): Promise<'applied' | 'stale' | 'error'> {
     const status = filterRef.current;
     const gen = inboxGen.current;
-    const size = Math.max(INBOX_PAGE_SIZE, inboxRef.current?.items.length ?? 0);
+    const ticket = ++countsGen.current;
+    const size = Math.max(INBOX_PAGE_SIZE, minCount, inboxRef.current?.items.length ?? 0);
+    const isCurrent = () =>
+      mountedRef.current
+      && gen === inboxGen.current
+      && ticket === countsGen.current
+      && status === filterRef.current;
     try {
-      const page = await listInbox(status, size, 0);
-      if (!mountedRef.current || gen !== inboxGen.current || status !== filterRef.current) return;
+      const page = await fetchInboxWindow((limit, offset) => listInbox(status, limit, offset), size, isCurrent);
+      if (!page || !isCurrent()) return 'stale';
       setInbox(page);
+      return 'applied';
     } catch {
-      // 静默刷新失败不打扰；下次正常刷新会再读
+      // 静默刷新失败不打扰；调用方可按需降级重读
+      return 'error';
     }
   }
 
-  /** 仅同步后端计数与总数，不替换已加载的列表页（避免超过单页 200 条上限时截断已翻页内容）。 */
+  /** 仅同步后端计数与总数，按序号丢弃过期响应，不替换已加载的列表页。 */
   async function refreshCountsSilently() {
     const status = filterRef.current;
     const gen = inboxGen.current;
+    const ticket = ++countsGen.current;
     try {
       const page = await listInbox(status, 1, 0);
-      if (!mountedRef.current || gen !== inboxGen.current || status !== filterRef.current) return;
+      if (
+        !mountedRef.current
+        || gen !== inboxGen.current
+        || ticket !== countsGen.current
+        || status !== filterRef.current
+      ) return;
       setInbox((current) => (current ? { ...current, totalCount: page.totalCount, counts: page.counts } : current));
     } catch {
       // 静默对账失败不打扰；本地乐观计数已按复合口径更新
@@ -304,6 +321,7 @@ export function CapturePage() {
     try {
       const page = await listInbox(status, INBOX_PAGE_SIZE, offset);
       if (gen !== inboxGen.current) return;
+      countsGen.current += 1;
       setInbox((current) => (current ? appendInboxItems(current, page) : page));
     } catch (reason: unknown) {
       if (gen !== inboxGen.current) return;
@@ -401,9 +419,16 @@ export function CapturePage() {
   }
 
   async function undoStatus(id: string, status: 'pending' | 'ready' | 'archived') {
+    const targetCount = Math.max(INBOX_PAGE_SIZE, (inboxRef.current?.items.length ?? 0) + 1);
+    const gen = inboxGen.current;
+    const activeFilter = filterRef.current;
     try {
       await setInboxStatus(id, status);
-      setReloadKey((key) => key + 1);
+      if (!mountedRef.current || gen !== inboxGen.current || activeFilter !== filterRef.current) return;
+      const outcome = await refreshSilently(targetCount);
+      if (outcome === 'error' && mountedRef.current && gen === inboxGen.current && activeFilter === filterRef.current) {
+        setReloadKey((key) => key + 1);
+      }
     } catch (reason: unknown) {
       toast.show({ title: describeInvokeError(reason) });
     }
