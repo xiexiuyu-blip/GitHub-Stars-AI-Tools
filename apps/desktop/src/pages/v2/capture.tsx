@@ -79,6 +79,7 @@ export function CapturePage() {
   const previewGen = useRef(0);
   const inboxGen = useRef(0);
   const countsGen = useRef(0);
+  const pendingListRefresh = useRef(false);
   const submittingRef = useRef(false);
   const loadingMoreRef = useRef(false);
   const savingNoteRef = useRef(false);
@@ -147,6 +148,7 @@ export function CapturePage() {
   useEffect(() => {
     const gen = ++inboxGen.current;
     countsGen.current += 1;
+    pendingListRefresh.current = false;
     let active = true;
     setInboxPhase('loading');
     setInboxError(null);
@@ -185,6 +187,7 @@ export function CapturePage() {
     try {
       const page = await fetchInboxWindow((limit, offset) => listInbox(status, limit, offset), size, isCurrent);
       if (!page || !isCurrent()) return 'stale';
+      pendingListRefresh.current = false;
       setInbox(page);
       return 'applied';
     } catch {
@@ -392,7 +395,11 @@ export function CapturePage() {
     try {
       await setInboxStatus(item.id, action.target);
       setInbox((current) => (current ? removeInboxItem(current, item.id, item.status, action.target) : current));
-      void refreshCountsSilently();
+      if (pendingListRefresh.current) {
+        void refreshSilently();
+      } else {
+        void refreshCountsSilently();
+      }
       if (editingThis) cancelNote();
       const back = undoTarget(item.status);
       if (action.target === 'archived' && back) {
@@ -425,8 +432,10 @@ export function CapturePage() {
     try {
       await setInboxStatus(id, status);
       if (!mountedRef.current || gen !== inboxGen.current || activeFilter !== filterRef.current) return;
+      pendingListRefresh.current = true;
       const outcome = await refreshSilently(targetCount);
       if (outcome === 'error' && mountedRef.current && gen === inboxGen.current && activeFilter === filterRef.current) {
+        pendingListRefresh.current = false;
         setReloadKey((key) => key + 1);
       }
     } catch (reason: unknown) {
