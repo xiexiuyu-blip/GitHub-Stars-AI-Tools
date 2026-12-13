@@ -95,9 +95,10 @@ pub fn freeze(tx: &Transaction<'_>, p: &Preview, now: &str) -> Result<(), String
     }
     Ok(())
 }
-/// 查不到收据的旧时段只沿用旧记录的统计口径。
+/// 查不到收据的旧时段只沿用旧记录的统计口径。撤销后返回负上限，让零用量也无法继续，
+/// 避免返回 None 后被认作没有收据的旧窗口。原始停止线仍保存在历史回执中。
 pub fn limit(c: &Connection, start: &str) -> Result<Option<i64>, String> {
-    c.query_row("SELECT json_extract(payload_json,'$.preview.stopTokens') FROM jobs WHERE idempotency_key='spend-batch:v1:'||?1 AND type='summarize'",[start],|r|r.get(0)).optional().map_err(|_|"无法核对本轮用量上限".into())
+    c.query_row("SELECT CASE WHEN json_extract(payload_json,'$.revokedByRestore')=1 THEN -1 ELSE json_extract(payload_json,'$.preview.stopTokens') END FROM jobs WHERE idempotency_key='spend-batch:v1:'||?1 AND type='summarize'",[start],|r|r.get(0)).optional().map_err(|_|"无法核对本轮用量上限".into())
 }
 pub fn fits(c: &Connection, start: &str, additional: i64) -> Result<bool, String> {
     let Some(limit) = limit(c, start)? else {

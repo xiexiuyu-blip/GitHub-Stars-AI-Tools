@@ -301,6 +301,8 @@ pub fn apply_pending_restore(
             if file_hash(&partial)? != expected {
                 return Err("恢复临时文件校验失败，已停止启动".to_owned());
             }
+            // 可能是在旧应用的替换前中断。即使文件哈希一致也要重新核对当前应用支持的结构。
+            validate_backup_file(&partial, pending.app_max_schema_version)?;
             replace_database_file(data_dir, &partial)?;
         } else if file_hash(&data_dir.join(DATABASE_FILE_NAME))? != expected {
             return Err("无法确认资料库是否已替换，已停止启动".to_owned());
@@ -326,28 +328,47 @@ pub fn apply_pending_restore(
     Ok(Some(report))
 }
 
-/// 已恢复的单张授权不能继承：旧版本可能还没有任务表或授权列。
+/// 仅保留消费历史。单张和全量授权一起撤销、回读，失败时保留待恢复标记。
 fn clear_restored_job_authorizations(db_path: &Path) -> Result<(), String> {
     let failure = |error| format!("清除恢复资料中的单张额度授权失败，已停止启动：{error}");
     let mut conn =
         Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(failure)?;
     let tx = conn.transaction().map_err(failure)?;
-    let has_table: bool = tx
+    let has_single:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('ai_jobs') WHERE name='spend_authorized_until')",[],|r|r.get(0)).map_err(failure)?;
+    if has_single {
+        tx.execute("UPDATE ai_jobs SET spend_authorized_until = NULL WHERE spend_authorized_until IS NOT NULL", []).map_err(failure)?;
+    }
+    // 保留原批次、成员和费用证据，撤销消费资格。旧版本可能没有通用任务表。
+    let has_jobs: bool = tx
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_jobs')",
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs')",
             [],
-            |row| row.get(0),
+            |r| r.get(0),
         )
         .map_err(failure)?;
-    if has_table {
-        let has_column: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('ai_jobs') WHERE name = 'spend_authorized_until')",
-            [], |row| row.get(0),
-        ).map_err(failure)?;
-        if has_column {
-            tx.execute("UPDATE ai_jobs SET spend_authorized_until = NULL WHERE spend_authorized_until IS NOT NULL", [])
-                .map_err(failure)?;
-        }
+    if has_jobs {
+        tx.execute(
+            "UPDATE jobs SET payload_json=json_set(payload_json,'$.revokedByRestore',1)
+          WHERE type='summarize' AND idempotency_key GLOB 'spend-batch:v1:*'
+          AND json_extract(payload_json,'$.revokedByRestore') IS NOT 1",
+            [],
+        )
+        .map_err(|e| format!("恢复后撤销全量授权失败，已停止启动：{e}"))?;
+    }
+    let single = has_single
+        && tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE spend_authorized_until IS NOT NULL)",
+                [],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(failure)?;
+    let batch=has_jobs && tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM jobs WHERE type='summarize' AND idempotency_key GLOB 'spend-batch:v1:*'
+            AND json_extract(payload_json,'$.revokedByRestore') IS NOT 1)",
+        [],|r|r.get::<_,bool>(0)).map_err(failure)?;
+    if single || batch {
+        return Err("恢复后仍有消费授权，已停止启动。".into());
     }
     tx.commit().map_err(failure)?;
     Ok(())
@@ -604,7 +625,9 @@ fn validate_backup_file(path: &Path, app_max_schema_version: u32) -> Result<(), 
             "这份备份来自更新的版本（备份是 {version}，本应用只到 {app_max_schema_version:03}），已拒绝恢复"
         ));
     }
-    Ok(())
+    let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| e.to_string())?;
+    crate::db::migrations::validate_restore(&c)
 }
 
 fn integrity_is_ok(path: &Path) -> Result<(), String> {
@@ -1067,7 +1090,7 @@ mod tests {
             .execute_batch(&format!(
                 "
                 CREATE TABLE schema_migrations(version TEXT, name TEXT);
-                INSERT INTO schema_migrations(version, name) VALUES ('{version}', 'test');
+                INSERT INTO schema_migrations(version, name) VALUES ('{version}', 'public_views');
                 CREATE TABLE repositories(id TEXT, sync_status TEXT);
                 CREATE TABLE marker(v TEXT);
                 INSERT INTO marker(v) VALUES ('{marker}');
@@ -1107,7 +1130,7 @@ mod tests {
                 PRAGMA journal_mode = WAL;
                 PRAGMA wal_autocheckpoint = 0;
                 CREATE TABLE schema_migrations(version TEXT, name TEXT);
-                INSERT INTO schema_migrations(version, name) VALUES ('029', 'test');
+                INSERT INTO schema_migrations(version, name) VALUES ('029', 'public_views');
                 CREATE TABLE marker(v TEXT);
                 INSERT INTO marker(v) VALUES ('{marker}');
                 "
@@ -1702,6 +1725,38 @@ mod tests {
         );
         assert_eq!(marker_of(&db), "after");
         assert!(!data.join(PENDING_RESTORE_FILE).exists());
+    }
+
+    #[test]
+    fn restart_before_replace_rechecks_file_and_preserves_committed_wal() {
+        let dir = TempDir::new("before-replace");
+        let data = dir.0.join("data");
+        let backups = data.join("backups");
+        let db = data.join(DATABASE_FILE_NAME);
+        let name = "manual-20261003-120000.sqlite3";
+        write_wal_db(&db, "committed");
+        write_sample_db(&backups.join(name), "029", "after", 0);
+        write_pending(&data, name, 29);
+        let snapshot = snapshot_current_database(&data, &backups, time::OffsetDateTime::now_utc())
+            .unwrap()
+            .unwrap();
+        let partial = restore_partial(&data);
+        fs::copy(backups.join(name), &partial).unwrap();
+        let mut pending: PendingRestore = read_json(&data.join(PENDING_RESTORE_FILE)).unwrap();
+        pending.phase = RestorePhase::Switching;
+        pending.pre_restore_file_name = Some(snapshot.clone());
+        pending.replacement_hash = Some(file_hash(&partial).unwrap());
+        write_json(&data.join(PENDING_RESTORE_FILE), &pending).unwrap();
+        fs::write(&partial, b"interrupted").unwrap();
+        assert!(apply_pending_restore(&data, &backups, || panic!("校验失败不得继续")).is_err());
+        assert_eq!(marker_of(&db), "committed");
+        fs::copy(backups.join(name), &partial).unwrap();
+        let report = apply_pending_restore(&data, &backups, || Ok(()))
+            .unwrap()
+            .unwrap();
+        assert!(report.ok);
+        assert_eq!(marker_of(&db), "after");
+        assert_eq!(marker_of(&backups.join(snapshot)), "committed");
     }
 
     #[test]
