@@ -465,6 +465,16 @@ pub fn claim_next(
     if spend_blocked_by_unsettled(&tx)? {
         return Ok(None);
     }
+    // 认领和预留共用写事务。批内余额不足时成员不能改走每天额度。
+    if let Some(period) = budget_gate
+        .full_scan_periods
+        .last()
+        .filter(|p| budget_gate.unlimited && p.finished_at == now)
+    {
+        if !crate::spend_contract::fits(&tx, &period.started_at, CLAIM_RESERVE_TOKENS)? {
+            return Ok(None);
+        }
+    }
     // 在跑任务的预留已经写在它们自己的行里，算在 used 里；再加上这一条自己的预留也放得下才认领。
     let used = daily_tokens_excluding(&tx, &budget_gate.full_scan_periods, now)?;
     let spending_open = budget_gate.daily_budget_tokens > 0
@@ -1297,7 +1307,7 @@ fn daily_tokens_excluding(
 
 /// 队列里某个状态的任务数。旧功能（`spend_guard`）的账本行不算：它们不是队列任务，
 /// 数进去，一次 AI 搜索在途时界面就会说「正在后台整理」「进行中 1」。用量（`tokens_used_since`）照旧含它们。
-/// 全量整理的刹车线：用量超过它就自动结束。按开始时要整理的个数 × `FULL_SCAN_TOKENS_PER_CARD` × 4，至少 300 万。
+/// 仅供没有批次收据的旧时段兼容。全量整理的刹车线：用量超过它就自动结束。按开始时要整理的个数 × `FULL_SCAN_TOKENS_PER_CARD` × 4，至少 300 万。
 pub(crate) fn full_scan_ceiling(total: i64) -> i64 {
     total
         .max(0)
@@ -1350,7 +1360,11 @@ pub(crate) fn full_scan_open(conn: &Connection, control: &QueueControl, now: &st
         return false;
     };
     match authorization::scan_tokens(conn, &scan.started_at) {
-        Ok(used) => used <= full_scan_ceiling(scan.total),
+        Ok(used) => match crate::spend_contract::limit(conn, &scan.started_at) {
+            Ok(Some(limit)) => used <= limit,
+            Ok(None) => used <= full_scan_ceiling(scan.total),
+            Err(_) => false,
+        },
         Err(_) => false,
     }
 }
@@ -1376,7 +1390,14 @@ pub(crate) fn settle_full_scan(
         Ok(deadline) => now >= deadline.as_str(),
         Err(_) => true,
     };
-    let reason = if used > full_scan_ceiling(scan.total) {
+    let capped = if let Some(limit) = crate::spend_contract::limit(conn, &scan.started_at)? {
+        let inflight:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE status='running' AND job_type='repo_card' AND id NOT GLOB 'card-retry-reserve:*')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+        used > limit
+            || (remaining > 0 && !inflight && used.saturating_add(CLAIM_RESERVE_TOKENS) > limit)
+    } else {
+        used > full_scan_ceiling(scan.total)
+    };
+    let reason = if capped {
         "ceiling"
     } else if remaining == 0 {
         "completed"
@@ -1572,6 +1593,15 @@ pub(crate) fn reserve_card_retry(
     let authorized = authorization::running_grant(&tx, id, &control, &now, None)?;
     let target = i64::try_from(spent.saturating_add(estimate)).unwrap_or(i64::MAX);
     let additional = target.saturating_sub(initial).saturating_sub(extra).max(0);
+    if authorized {
+        if let Some(scan) = &control.full_scan {
+            if authorization::in_batch(&tx, id, &scan.started_at)?
+                && !crate::spend_contract::fits(&tx, &scan.started_at, additional)?
+            {
+                return Err("AI 额度：本轮剩余额度不足，无法继续请求".into());
+            }
+        }
+    }
     let used = daily_tokens_used(&tx, &control, &now)?;
     if !authorized
         && (control.daily_budget_tokens == 0

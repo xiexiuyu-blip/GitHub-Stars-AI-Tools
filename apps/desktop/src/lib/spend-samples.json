@@ -1,0 +1,6 @@
+[
+  {"count":10,"sample":0,"estimateTokens":90000,"stopTokens":360000},
+  {"count":10,"sample":6000,"estimateTokens":60000,"stopTokens":240000},
+  {"count":1,"sample":2499,"estimateTokens":2499,"stopTokens":9996},
+  {"count":3,"sample":8333,"estimateTokens":24999,"stopTokens":99996}
+]

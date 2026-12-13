@@ -32,6 +32,7 @@ mod repository_snapshot;
 mod scenarios;
 mod solve;
 mod solve_rerank;
+mod spend_contract;
 mod spend_guard;
 mod storage;
 mod v2_ops;
@@ -1134,12 +1135,18 @@ fn enqueue_cards_now(app_handle: tauri::AppHandle, scope: String) -> Result<usiz
 /// 花钱的决定只能由 Fox 本人做：界面先弹确认，确认后带 `confirmed = true` 调用，没带就拒绝。
 #[tauri::command]
 fn start_full_scan(
+    preview_id: Option<String>,
     app_handle: tauri::AppHandle,
     confirmed: bool,
 ) -> Result<card_handler::AutomationStatus, String> {
     let storage = AppStorage::from_app_handle(&app_handle)?;
     let settings = read_app_settings_value(&app_handle)?;
-    card_handler::start_full_scan(storage.database_path(), &settings, confirmed)
+    card_handler::confirm_scan(
+        storage.database_path(),
+        &settings,
+        confirmed,
+        preview_id.as_deref(),
+    )
 }
 
 #[tauri::command]

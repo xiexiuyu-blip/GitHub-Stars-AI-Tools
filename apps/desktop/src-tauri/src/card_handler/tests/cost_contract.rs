@@ -48,3 +48,136 @@ fn cost_contract_cancelled_rerank_reconciles_same_request() {
         .unwrap();
     assert_eq!(result, (1, "cancelled".into(), 1000));
 }
+fn launch(db: &TempDb) -> crate::spend_contract::Preview {
+    let p = automation_status(db.path(), &fs_settings())
+        .unwrap()
+        .spend_preview
+        .unwrap();
+    confirm_scan(db.path(), &fs_settings(), true, Some(&p.preview_id)).unwrap();
+    p
+}
+fn claim(db: &TempDb) -> Option<JobRecord> {
+    let ctl = jobs::read_control(&jobs::queue_control_path(db.path()));
+    let now = jobs::now_db_time();
+    let gate = jobs::BudgetGate {
+        paused: ctl.paused,
+        unlimited: ctl.full_scan_active(&now),
+        daily_budget_tokens: ctl.daily_budget_tokens,
+        full_scan_periods: ctl
+            .full_scan
+            .map(|s| jobs::FullScanPeriod {
+                started_at: s.started_at,
+                finished_at: now.clone(),
+            })
+            .into_iter()
+            .collect(),
+    };
+    jobs::claim_next(
+        &mut db.open(),
+        &now,
+        &[jobs::ClaimCandidate {
+            job_type: "repo_card".into(),
+            spends_tokens: true,
+        }],
+        &gate,
+    )
+    .unwrap()
+}
+#[test]
+fn shared_samples_preview_and_execution_match() {
+    let samples: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../src/lib/spend-samples.json")).unwrap();
+    for v in samples {
+        let db = TempDb::new("samples");
+        let c = db.open();
+        for n in 0..v["count"].as_i64().unwrap() {
+            insert_repo(&c, &format!("acct:{n}"), "active");
+        }
+        let unit = v["sample"].as_i64().unwrap();
+        if unit > 0 {
+            for n in 0..50 {
+                c.execute("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,input_tokens) VALUES(?1,'acct','repo_card','repository',?1,'succeeded',?2)",params![format!("s{n}"),unit]).unwrap();
+            }
+        }
+        let p = launch(&db);
+        assert_eq!(p.estimate_tokens, v["estimateTokens"].as_i64().unwrap());
+        let ctl = jobs::read_control(&jobs::queue_control_path(db.path()));
+        let started = ctl.full_scan.map(|v| v.started_at).unwrap_or_else(|| {
+            let last = ctl.last_full_scan.unwrap();
+            assert_eq!(last.reason, "ceiling");
+            last.started_at
+        });
+        assert_eq!(
+            crate::spend_contract::limit(&c, &started).unwrap(),
+            v["stopTokens"].as_i64()
+        );
+        assert_eq!(claim(&db).is_some(), p.stop_tokens >= 12000);
+    }
+}
+#[test]
+fn same_count_different_ids_expiry_and_replay_are_refused() {
+    let db = TempDb::new("stale");
+    let c = db.open();
+    insert_repo(&c, "acct:1", "active");
+    let preview = |at: &str| {
+        crate::spend_contract::preview(&c, at)
+            .unwrap()
+            .unwrap()
+            .preview_id
+    };
+    let send = |v: &str| confirm_scan(db.path(), &fs_settings(), true, Some(v));
+    let now = jobs::now_db_time();
+    assert!(send(&preview(&jobs::shift_db_time(&now, -301).unwrap())).is_err());
+    let before = preview(&now);
+    c.execute("UPDATE repositories SET sync_status='removed'", [])
+        .unwrap();
+    insert_repo(&c, "acct:2", "active");
+    assert!(send(&before).is_err());
+    assert_eq!(open_jobs(&db), 0);
+    let p = launch(&db);
+    let start = send(&p.preview_id).unwrap().full_scan.unwrap().started_at;
+    let control = jobs::queue_control_path(db.path());
+    assert_eq!(
+        jobs::read_control(&control).full_scan.unwrap().started_at,
+        start
+    );
+    jobs::stop_full_scan(&c, &control, &jobs::now_db_time()).unwrap();
+    assert!(send(&p.preview_id).is_err());
+    assert!(claim(&db).is_none());
+}
+#[test]
+fn batch_freezes_job_ids_and_atomic_last_slot() {
+    let db = TempDb::new("slot");
+    let c = db.open();
+    for n in 1..=3 {
+        insert_repo(&c, &format!("acct:{n}"), "active");
+    }
+    let p = launch(&db);
+    c.execute("UPDATE ai_jobs SET status='failed',finished_at=updated_at,input_tokens=?1 WHERE target_id='acct:1'",[p.stop_tokens-12000]).unwrap();
+    insert_repo(&c, "acct:4", "active");
+    c.execute("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,priority,created_at) VALUES('late','acct','repo_card','repository','acct:4','queued',0,'2001')",[]).unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let run = || {
+        barrier.wait();
+        claim(&db)
+    };
+    let mut claimed = thread::scope(|s| {
+        let a = s.spawn(run);
+        let b = run();
+        [a.join().unwrap(), b]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(claimed.len(), 1);
+    let j = claimed.remove(0);
+    assert_ne!(j.id, "late");
+    assert!(authorization::before_request(db.path(), &j).is_ok());
+    assert!(jobs::reserve_card_retry(db.path(), &j.id, j.attempts, 12000, 0, 700, 12000).is_err());
+    c.execute(
+        "UPDATE repositories SET sync_status='removed' WHERE id=?1",
+        [&j.target_id],
+    )
+    .unwrap();
+    assert!(authorization::before_request(db.path(), &j).is_err());
+}

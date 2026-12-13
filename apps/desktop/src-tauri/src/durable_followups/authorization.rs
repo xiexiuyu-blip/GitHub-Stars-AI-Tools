@@ -26,10 +26,12 @@ fn active() -> String {
 // 已排队的任务只接受之后的全量确认。点击全量整理时同批新建的补缺行单独绑定本次确认。
 // 参数只能是本模块固定的 SQL 占位符，时间一律绑定。
 fn member(start: &str) -> String {
-    format!(
-        "(NOT {SCOPED} OR ai_jobs.created_at < {start}
-       OR instr(ai_jobs.id,'scan-card:v1:'||{start}||':')=1)"
-    )
+    format!("(CASE WHEN EXISTS(SELECT 1 FROM jobs WHERE idempotency_key='spend-batch:v1:'||{start})
+       THEN ai_jobs.spend_authorized_until IS NULL AND EXISTS(SELECT 1 FROM jobs m WHERE
+       m.idempotency_key='spend-member:v1:'||{start}||':'||ai_jobs.id AND m.account_id=ai_jobs.account_id
+       AND json_extract(m.payload_json,'$.repo')=ai_jobs.target_id)
+       ELSE NOT {SCOPED} OR ai_jobs.created_at < {start}
+       OR instr(ai_jobs.id,'scan-card:v1:'||{start}||':')=1 END)")
 }
 
 pub(crate) fn append_claim_filter(
@@ -39,7 +41,7 @@ pub(crate) fn append_claim_filter(
     spending_open: bool,
     now: &str,
 ) {
-    sql.push_str(&format!(" AND (NOT {SCOPED} OR ({}", active()));
+    sql.push_str(&format!(" AND (NOT {SCOPED} OR {})", active()));
     if !spending_open {
         let start = gate
             .full_scan_periods
@@ -49,12 +51,11 @@ pub(crate) fn append_claim_filter(
             .unwrap_or_default();
         let slot = format!("?{}", bound.len() + 1);
         sql.push_str(&format!(
-            " AND ({} OR ai_jobs.spend_authorized_until >= ?)",
+            " AND (ai_jobs.job_type<>'repo_card' OR {} OR ai_jobs.spend_authorized_until >= ?)",
             member(&slot)
         ));
         bound.extend([start, now.to_owned()]);
     }
-    sql.push_str("))");
 }
 
 /// 每一次模型请求和追加预留均检查运行状态及归属，单行授权也不能越过账号和收藏状态。
@@ -95,11 +96,18 @@ pub(crate) fn running_grant(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(|_| "AI 额度：任务、账号或收藏状态已变化")?;
+    if !single
+        && eligible
+        && crate::spend_contract::limit(conn, start)?.is_some()
+        && !jobs::full_scan_open(conn, control, now)
+    {
+        return Err("整理批次已停止".into());
+    }
     Ok(single || (eligible && jobs::full_scan_open(conn, control, now)))
 }
 
 pub(crate) fn before_request(path: &Path, job: &JobRecord) -> Result<(), String> {
-    if !job.id.starts_with("stars-card:v1:") && !job.target_id.contains(':') {
+    if !job.id.starts_with("stars-card:v1:") && !job.target_id.contains(':') && job.reserved == 0 {
         return Ok(());
     }
     let control = jobs::read_control(&jobs::queue_control_path(path));
@@ -174,4 +182,13 @@ pub(crate) fn completed(conn: &Connection, start: &str, status: &str) -> Result<
     );
     conn.query_row(&sql, params![start, status], |r| r.get(0))
         .map_err(|e| format!("全量整理计数失败：{e}"))
+}
+
+pub(crate) fn in_batch(c: &Connection, id: &str, start: &str) -> Result<bool, String> {
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE id=?1 AND {})",
+        member("?2")
+    );
+    c.query_row(&sql, params![id, start], |r| r.get(0))
+        .map_err(|e| e.to_string())
 }
