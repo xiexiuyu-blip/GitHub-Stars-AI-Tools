@@ -319,3 +319,5 @@ fn one_off_repeated_confirm_does_not_extend_or_cover_neighbor() {
         );
     }
 }
+
+mod ownership;
