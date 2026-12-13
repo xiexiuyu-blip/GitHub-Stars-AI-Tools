@@ -466,3 +466,14 @@ export type RepoCommunity = {
   items: CommunityItem[];
   errors: Array<{ source: 'hn' | 'github_issue'; message: string }>;
 };
+
+/** 只允许把打开确认时的 previewId 原样交还，不按显示值反算。 */
+export type SpendPreview = {
+  previewId: string;
+  accountId: string;
+  count: number;
+  estimateTokens: number;
+  stopTokens: number;
+  expiresAt: string;
+  durationSeconds: number;
+};

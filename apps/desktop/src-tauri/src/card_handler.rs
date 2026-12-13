@@ -25,7 +25,7 @@ const REGENERATE_PRIORITY: i64 = 2;
 const ONE_OFF_AUTHORIZATION_SECS: i64 = 1800;
 /// 空串和坏 JSON 上直接 `json_extract` 会让整句失败。`CASE` 只在合法 JSON 上取值。
 /// 「说明过期」：有卡，但结构还是第 2 版之前的，或者是旧版提示词写的（提示词升版后，旧说明的文风、场景标签口径都变了）。
-fn outdated_sql() -> String {
+pub(crate) fn outdated_sql() -> String {
     format!(
         "IFNULL(trim(repo_ai_documents.card_json), '') <> '' AND (IFNULL(repo_ai_documents.card_schema_version, 0) < 2 OR IFNULL(repo_ai_documents.prompt_version, '') <> '{}')",
         card_pipeline::PROMPT_VERSION
@@ -452,6 +452,11 @@ pub fn request_regenerate(
     let Some(account_id) = account_id else {
         return Err("找不到这个仓库".to_owned());
     };
+    let existing:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE job_type='repo_card' AND target_type='repository'
+      AND status='queued' AND target_id=?1 AND account_id=?2 AND spend_authorized_until>=?3)",params![repo_id,account_id,now],|r|r.get(0)).map_err(|e|e.to_string())?;
+    if existing {
+        return Ok(());
+    }
     let card_json = read_card_json(&tx, repo_id)?;
     let updated = rewrite_review_status(card_json.as_deref(), "suggested")?;
     let running: i64 = tx
@@ -541,6 +546,7 @@ pub struct FullScanView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutomationStatus {
+    pub spend_preview: Option<crate::spend_contract::Preview>,
     /// 日常额度开着、或全量整理在进行，并且没有暂停。
     pub enabled: bool,
     pub daily_budget_tokens: u64,
@@ -573,7 +579,7 @@ pub struct AutomationStatus {
     pub avg_tokens_per_card: Option<i64>,
 }
 
-fn recent_avg_tokens_per_card(conn: &Connection) -> Result<Option<i64>, String> {
+pub(crate) fn recent_avg_tokens_per_card(conn: &Connection) -> Result<Option<i64>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) AS total_tokens
@@ -661,6 +667,11 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
         organizing_counts(&conn)?;
     let avg_tokens_per_card = recent_avg_tokens_per_card(&conn)?;
     Ok(AutomationStatus {
+        spend_preview: if unlimited {
+            None
+        } else {
+            crate::spend_contract::preview(&conn, &now)?
+        },
         enabled: (control.daily_budget_tokens > 0 || unlimited) && !control.paused,
         daily_budget_tokens: control.daily_budget_tokens,
         paused: control.paused,
@@ -689,11 +700,27 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
 /// 开始「全量整理」：这一轮不受每天额度限制，一直整理到全部完成（最长 48 小时），然后自动回到每天额度。
 /// 花钱的决定只能由 Fox 本人做：界面必须先弹确认，调用时带 `confirmed = true`，没带就拒绝。
 /// 开始时把没有理解卡的、说明过期的都排进队列（已经排着的不重复），并恢复暂停。已经在进行就原样返回。
+#[cfg(test)]
 pub fn start_full_scan(
     db_path: &Path,
     settings: &Value,
     confirmed: bool,
 ) -> Result<AutomationStatus, String> {
+    let p = crate::spend_contract::preview(&open_db(db_path)?, &jobs::now_db_time())?;
+    confirm_scan(
+        db_path,
+        settings,
+        confirmed,
+        p.as_ref().map(|v| v.preview_id.as_str()),
+    )
+}
+pub fn confirm_scan(
+    db_path: &Path,
+    settings: &Value,
+    confirmed: bool,
+    preview_id: Option<&str>,
+) -> Result<AutomationStatus, String> {
+    use crate::spend_contract as contract;
     if !confirmed {
         return Err("「现在整理」会花钱，需要你确认之后才能开始。".to_owned());
     }
@@ -711,18 +738,20 @@ pub fn start_full_scan(
     if jobs::read_control(&control_path).full_scan_active(&now) {
         return automation_status(db_path, settings);
     }
+    if contract::preview(&conn, &now)?.is_none() {
+        return Err("没有需要整理的仓库了。".into());
+    }
+    let token = preview_id.ok_or(contract::STALE)?;
     let tx = conn
-        .transaction()
-        .map_err(|e| format!("全量整理入队失败：{e}"))?;
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let p = contract::validate(&tx, &now, token)?;
     for scope in [CardEnqueueScope::Missing, CardEnqueueScope::Outdated] {
         insert_scoped(&tx, scope, BACKFILL_PRIORITY, Some(&now))?;
     }
-    tx.commit().map_err(|e| format!("全量整理入队失败：{e}"))?;
-    let total = authorization::remaining(&conn, &now)?;
-    if total == 0 {
-        return Err("没有需要整理的仓库了。".to_owned());
-    }
-    jobs::begin_full_scan(&control_path, &now, total)?;
+    contract::freeze(&tx, &p, &now)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    jobs::begin_full_scan(&control_path, &now, p.count)?;
     automation_status(db_path, settings)
 }
 
@@ -983,6 +1012,7 @@ fn now_stamp() -> String {
 
 #[cfg(test)]
 mod tests {
+    mod cost_contract;
     use super::*;
 
     #[test]
@@ -2756,6 +2786,7 @@ mod tests {
     fn expected_status_keys() -> BTreeSet<String> {
         [
             "enabled",
+            "spendPreview",
             "dailyBudgetTokens",
             "paused",
             "pauseReason",
@@ -2784,7 +2815,7 @@ mod tests {
     }
 
     #[test]
-    fn recent_avg_tokens_per_card_requires_three_samples_and_clamps_bounds() {
+    pub(crate) fn recent_avg_tokens_per_card_requires_three_samples_and_clamps_bounds() {
         let db = TempDb::new("avg-tokens");
         let now = now_stamp();
         let conn = db.open();
@@ -3411,6 +3442,7 @@ mod tests {
             ("scenario", "entity_scenarios"),
         ] {
             let db = TempDb::new(name);
+            jobs::set_daily_budget(&jobs::queue_control_path(db.path()), 50000).unwrap();
             prepare_runnable(&db);
             let conn = db.open();
             conn.execute("INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, attempts, input_tokens) VALUES ('job-1', 'acct', 'repo_card', 'repository', 'r1', 'running', 1, 12000)", []).unwrap();
@@ -3475,6 +3507,7 @@ mod tests {
             ("charge-scenario", "entity_scenarios"),
         ] {
             let db = TempDb::new(name);
+            jobs::set_daily_budget(&jobs::queue_control_path(db.path()), 50000).unwrap();
             prepare_runnable(&db);
             let conn = db.open();
             conn.execute("INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, attempts, input_tokens) VALUES ('job-1', 'acct', 'repo_card', 'repository', 'r1', 'running', 1, 12500)", []).unwrap();

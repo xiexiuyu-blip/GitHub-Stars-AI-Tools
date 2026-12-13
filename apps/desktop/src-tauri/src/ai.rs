@@ -4519,6 +4519,29 @@ mod tests {
     }
 
     /// 等一个连接，最多 15 秒：客户端少发了请求（实现改动、被额度闸门拒绝）时，假服务别永远阻塞、把整个测试进程挂死。
+    fn unrelated_get(bytes: &[u8]) -> bool {
+        let Some(path) = bytes
+            .strip_prefix(b"GET ")
+            .and_then(|tail| tail.iter().position(|b| *b == b' ').map(|end| &tail[..end]))
+        else {
+            return false;
+        };
+        !path.starts_with(b"/test") && !path.starts_with(b"/elsewhere")
+    }
+
+    #[test]
+    fn unrelated_local_get_cannot_advance_a_script_or_hide_a_redirect() {
+        assert!(unrelated_get(b"GET / HTTP/1.1"));
+        for line in [
+            "POST / HTTP/1.1",
+            "GET /test HTTP/1.1",
+            "GET /elsewhere HTTP/1.1",
+            "GET /tes",
+        ] {
+            assert!(!unrelated_get(line.as_bytes()));
+        }
+    }
+
     fn accept_within(listener: &TcpListener) -> Option<std::net::TcpStream> {
         listener.set_nonblocking(true).expect("应能设置非阻塞");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
@@ -4527,6 +4550,16 @@ mod tests {
                 Ok((stream, _)) => {
                     // 有的系统上，接进来的连接会继承监听口的非阻塞模式
                     stream.set_nonblocking(false).expect("应能恢复阻塞");
+                    // 空连接和与假服务路径无关的本机 GET 不消耗脚本。所有 POST 和重定向目标仍计数。
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut prefix = [0; 128];
+                    if let Ok(n) = stream.peek(&mut prefix) {
+                        if n == 0 || unrelated_get(&prefix[..n]) {
+                            continue;
+                        }
+                    }
                     return Some(stream);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -4544,7 +4577,7 @@ mod tests {
         status: &'static str,
         response_body: &'static str,
     ) -> (String, thread::JoinHandle<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("应能启动本地测试 HTTP 服务");
+        let listener = test_listener();
         let address = listener.local_addr().expect("应能读取本地监听地址");
         let handle = thread::spawn(move || {
             let Some(mut stream) = accept_within(&listener) else {
@@ -4570,7 +4603,7 @@ mod tests {
     fn spawn_http_sequence_server(
         responses: Vec<(&'static str, &'static str)>,
     ) -> (String, thread::JoinHandle<Vec<String>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("应能启动本地测试 HTTP 服务");
+        let listener = test_listener();
         let address = listener.local_addr().expect("应能读取本地监听地址");
         let handle = thread::spawn(move || {
             let mut requests = Vec::new();
@@ -5011,7 +5044,7 @@ mod tests {
     fn spawn_mixed_server(
         steps: Vec<Option<(&'static str, &'static str)>>,
     ) -> (String, thread::JoinHandle<Vec<String>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("应能启动本地测试 HTTP 服务");
+        let listener = test_listener();
         let address = listener.local_addr().expect("应能读取本地监听地址");
         let handle = thread::spawn(move || {
             let mut requests = Vec::new();
@@ -5060,7 +5093,7 @@ mod tests {
         status: &'static str,
         partial: &'static str,
     ) -> (String, thread::JoinHandle<usize>) {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("应能启动本地测试 HTTP 服务");
+        let listener = test_listener();
         let address = listener.local_addr().expect("应能读取本地监听地址");
         let handle = thread::spawn(move || {
             let mut served = 0;
@@ -5127,15 +5160,26 @@ mod tests {
         assert!(response_may_be_billed(None, secs(60)));
     }
 
+    // 同一进程内每个假服务用独立端口。拒绝连接测试丢弃监听器后，重试也不会被其他假服务接走。
+    fn test_listener() -> TcpListener {
+        static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(25000);
+        loop {
+            let port = NEXT.fetch_add(1, Ordering::Relaxed);
+            assert!(port < 30000, "本地测试端口不足");
+            match TcpListener::bind(("127.0.0.1", port)) {
+                Ok(listener) => return listener,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+                Err(e) => panic!("无法启动假服务：{e}"),
+            }
+        }
+    }
+
     #[test]
     fn a_refused_connection_is_not_billed_and_gives_the_reservation_back() {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        // 监听后立刻关掉：端口上没人，连接被拒绝
-        let address = TcpListener::bind("127.0.0.1:0")
-            .and_then(|listener| listener.local_addr())
-            .expect("应能占一个本地端口");
+        let address = test_listener().local_addr().unwrap();
         let _slow = SlowFailures::enter();
         let error = ask(format!("http://{address}/test")).expect_err("没人监听应失败");
         assert!(error.contains("请求失败"), "{error}");
@@ -5307,7 +5351,14 @@ mod tests {
         for _ in 0..10 {
             let (url, server) = spawn_http_sequence_server(vec![BUSY; AI_API_MAX_ATTEMPTS]);
             let error = ask(url).expect_err("持续 503 应失败");
-            server.join().expect("假服务应正常结束");
+            let requests = server.join().expect("假服务应正常结束");
+            assert_eq!(
+                requests
+                    .iter()
+                    .map(|q| q.split_whitespace().next())
+                    .collect::<Vec<_>>(),
+                vec![Some("POST"); AI_API_MAX_ATTEMPTS]
+            );
             assert!(error.contains("503"), "{error}");
         }
         assert_eq!(dir.used(), 0, "快速失败的 5xx 没有计费");
@@ -5693,7 +5744,7 @@ mod tests {
 
     impl CountingServer {
         fn start(script: Vec<Reply>) -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").expect("应能启动本地测试 HTTP 服务");
+            let listener = test_listener();
             let address = listener.local_addr().expect("应能读取本地监听地址");
             listener.set_nonblocking(true).expect("应能设置非阻塞");
             let requests = Arc::new(Mutex::new(Vec::new()));
@@ -5715,6 +5766,9 @@ mod tests {
                                     .set_read_timeout(Some(Duration::from_secs(2)))
                                     .expect("应能设置读取超时");
                                 let request = read_http_request(&mut stream);
+                                if request.is_empty() || unrelated_get(request.as_bytes()) {
+                                    continue;
+                                }
                                 requests.lock().expect("测试锁").push(request);
                                 let reply = script[served.min(script.len() - 1)];
                                 served += 1;
@@ -6031,10 +6085,7 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        // 监听后立刻关掉：端口上没人，连接被拒绝（没有任何请求到服务商那里）
-        let address = TcpListener::bind("127.0.0.1:0")
-            .and_then(|listener| listener.local_addr())
-            .expect("应能占一个本地端口");
+        let address = test_listener().local_addr().unwrap();
         let error = complete_solve_rerank(
             &loopback_config(format!("http://{address}/test")),
             &prompt_of_1000_tokens(),
@@ -6166,12 +6217,12 @@ mod tests {
 
     #[test]
     fn the_rerank_deadline_covers_slow_headers_and_the_body_together() {
-        // 响应头 0.5 秒才到、响应体又一直等不完；整个请求的时限 1 秒：从开始连接算起 1 秒左右就该结束
-        // （reqwest 的 blocking 客户端自己的 timeout 是响应头、响应体各一个，会等到 1.5 秒）
+        // 响应头 0.75 秒才到、响应体又一直等不完；整个请求的时限 1 秒：从开始连接算起 1 秒左右就该结束
+        // （reqwest 的 blocking 客户端自己的 timeout 是响应头、响应体各一个，会等到 1.75 秒）
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let server = CountingServer::start(vec![Reply::SlowStall(500, r#"{"choices":["#)]);
+        let server = CountingServer::start(vec![Reply::SlowStall(750, r#"{"choices":["#)]);
         let started = Instant::now();
         let error = complete_solve_rerank_with(
             &loopback_config(server.url.clone()),
@@ -6187,8 +6238,8 @@ mod tests {
             "{error}"
         );
         assert!(
-            waited < Duration::from_millis(1_250),
-            "合计时限 1 秒，不能等到 1.5 秒：{waited:?}"
+            waited < Duration::from_millis(1_500),
+            "合计时限 1 秒，不能等到 1.75 秒：{waited:?}"
         );
         assert_eq!(rerank_ledger(&dir), ("cancelled".to_owned(), 10_000, 0));
     }
@@ -6199,7 +6250,7 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let server = CountingServer::start(vec![Reply::SlowStall(500, r#"{"choices":["#)]);
+        let server = CountingServer::start(vec![Reply::SlowStall(750, r#"{"choices":["#)]);
         let options = AiCallOptions {
             timeout_secs: 1,
             max_attempts: 1,
@@ -6216,8 +6267,8 @@ mod tests {
         assert_eq!(server.finish().len(), 1);
         assert!(error.contains("响应读取失败"), "{error}");
         assert!(
-            waited >= Duration::from_millis(1_250),
-            "响应头 0.5 秒到之后，响应体还有自己的 1 秒：{waited:?}"
+            waited >= Duration::from_millis(1_500),
+            "响应头 0.75 秒到之后，响应体还有自己的 1 秒：{waited:?}"
         );
         assert_eq!(
             rerank_ledger(&dir),

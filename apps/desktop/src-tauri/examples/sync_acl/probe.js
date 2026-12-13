@@ -20,6 +20,13 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.ready = (await invoke('get_backend_status')).backend;
     result.denied = await rejection('arch_sync_forbidden_probe', {});
     result.invalid = await rejection('sync_github_stars', { requestId: -1 });
+    const preview = (await invoke('get_ai_automation')).spendPreview;
+    result.oldConfirm = await rejection('start_full_scan', {confirmed:true});
+    const args = {confirmed:true, previewId:preview.previewId};
+    const scan = (await invoke('start_full_scan',args)).fullScan;
+    const stopped = (await invoke('stop_full_scan')).lastFullScan;
+    result.spend = [preview.estimateTokens,preview.stopTokens,scan.total,stopped.reason];
+    result.replay = await rejection('start_full_scan',args);
     result.current = await rejection('sync_github_stars', { requestId: 7 });
     result.legacy = await rejection('sync_github_stars', {});
     // 同步命令回执与最后一条事件可乱序抵达。

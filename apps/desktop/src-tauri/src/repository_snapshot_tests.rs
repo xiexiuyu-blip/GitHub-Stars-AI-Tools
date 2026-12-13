@@ -303,3 +303,23 @@ mod durable_followups;
 mod effects;
 mod history;
 mod restore;
+
+#[test]
+fn hidden_url_never_opens_a_reassigned_name_or_api_response() {
+    let db = Lab::new();
+    let url = || {
+        db.conn()
+            .query_row(
+                "SELECT html_url FROM repositories WHERE id='1001:2'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    db.step(&[repo(2, "owner/moved"), repo(9, NAME)]);
+    assert_eq!(url(), "https://github.com/owner/moved");
+    db.step(&[repo(9, "owner/moved")]);
+    assert_eq!(url(), "");
+    db.step(&[repo(9, "owner/moved"), repo(2, "owner/back")]);
+    assert_eq!(url(), "https://github.com/owner/back");
+}

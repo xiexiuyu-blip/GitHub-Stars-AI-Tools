@@ -25,6 +25,9 @@ fn passed(result: &Value, status: &str, hits: usize) -> bool {
         && invalid.contains("invalid")
         && result["stages"] == json!(["queue", "auth", "error", "queue", "auth", "error"])
         && status == "disconnected"
+        && result["spend"] == json!([9000, 36000, 1, "stopped"])
+        && result["oldConfirm"] == spend_contract::STALE
+        && result["replay"] == spend_contract::STALE
         && hits == 0
 }
 
@@ -56,7 +59,7 @@ pub(super) fn start() {
     assert_eq!(context.config().identifier, ID);
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            get_backend_status,
+            get_backend_status, get_ai_automation, start_full_scan, stop_full_scan,
             sync_github_stars,
             arch_sync_forbidden_probe
         ])
@@ -70,6 +73,11 @@ pub(super) fn start() {
                  VALUES('42','fixture','none','connected')",
                 [],
             )?;
+            let settings=app_settings_path(app.handle())?;
+            assert!(settings.starts_with(&home));
+            std::fs::create_dir_all(settings.parent().expect("隔离设置目录"))?;
+            std::fs::write(settings, r#"{"ai":{"provider":"openai","model":"fixture"}}"#)?;
+            db.execute("INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at) VALUES('42:7','42','fixture','proj','fixture/proj','https://example.invalid/proj','2026-10-01')",[])?;
             observe(app, storage.database_path().to_owned());
             tauri::WebviewWindowBuilder::new(
                 app,

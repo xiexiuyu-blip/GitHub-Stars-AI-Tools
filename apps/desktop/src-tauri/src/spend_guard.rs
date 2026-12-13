@@ -23,8 +23,8 @@
 //!
 //! 「找方案」的 AI 精选（用户一搜就自动调一次模型，约 4k token）用 `solve_rerank` 包起来：它在同一个账本里记账
 //! （`prompt_version = 'solve-rerank'`），但**有自己的每日额度**，不被后台整理（尤其是全量整理）用掉的额度挡住；
-//! 这份额度跟着每天额度走（`rerank_cap`）：最多 `SOLVE_RERANK_DAILY_TOKENS`，并且不超过每天额度的一半（全量整理进行时按上限）；
-//! 前提是 Fox 开过 AI 额度（每天额度大于 0，或全量整理在进行）、队列没有暂停。
+//! 这份额度跟着每天额度走（`rerank_cap`）：最多 `SOLVE_RERANK_DAILY_TOKENS`，并且不超过每天额度的一半；
+//! 前提是 Fox 开过 AI 额度（每天额度大于 0）、队列没有暂停。
 //! AI 精选一次搜索只发一个请求（`ai::AiCallOptions`，不重试）；等了很久才失败、没拿到可用回复的那一次（最终超时等，
 //! 见 `account_slow_failure`），账本里至少记 `jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE`。
 
@@ -581,8 +581,8 @@ fn reserve_with(
     let used = jobs::daily_tokens_used(&transaction, &control, now)
         .map_err(refuse)?
         .max(0) as u64;
-    // 全量整理进行中（Fox 亲手确认过、没超时、用量没超过刹车线）：这一轮不看每天额度。预留照常写，用量照常记账
-    let unlimited = jobs::full_scan_open(&transaction, &control, now);
+    // 旧请求与精选按各自日额度预留。
+    let unlimited = false; // 整理批次永不授权其他模型请求。
     match policy {
         Policy::Legacy | Policy::Embedding => refusal_for(&control, used, estimated, unlimited)?,
         Policy::SolveRerank => {
@@ -632,9 +632,9 @@ fn settle_reservation(
     let changed = connection
         .execute(
             "UPDATE ai_jobs
-             SET status = 'succeeded', provider = ?1, model = ?2, input_tokens = ?3, output_tokens = ?4,
+             SET status = CASE WHEN status='cancelled' THEN status ELSE 'succeeded' END, provider = ?1, model = ?2, input_tokens = ?3, output_tokens = ?4,
                  finished_at = ?5, updated_at = ?5
-             WHERE id = ?6 AND status = 'running'",
+             WHERE id = ?6 AND status IN ('running','cancelled')",
             params![provider, model, input, output, now, reservation.id],
         )
         .map_err(|error| format!("用量记账失败：{error}"))?;
@@ -1667,9 +1667,10 @@ mod tests {
         dir.control(r#"{"dailyBudgetTokens":100000,"paused":true}"#);
         let error = rerank_begin(&dir, "提示词").err().expect("暂停应拒绝");
         assert!(error.contains("暂停"), "{error}");
-        // 全量整理进行中（Fox 亲手开的）：每天额度是 0 也放行
+        // 全量整理不再为 AI 精选开启例外
         dir.control(&control_with_full_scan(0, false, &now, 300));
-        assert!(rerank_begin(&dir, "提示词").is_ok());
+        assert!(rerank_begin(&dir, "提示词").is_err());
+        assert_eq!(dir.used(), 0);
         // 全量整理 + 暂停：照样拦
         dir.control(&control_with_full_scan(0, true, &now, 300));
         assert!(rerank_begin(&dir, "提示词").is_err());
@@ -1718,12 +1719,13 @@ mod tests {
         let rows: i64 = Connection::open(dir.path())
             .unwrap()
             .query_row(
-                "SELECT COUNT(*) FROM ai_jobs WHERE prompt_version = 'solve-rerank' AND status = 'succeeded' AND input_tokens = 1000",
+                "SELECT COUNT(*) FROM ai_jobs WHERE prompt_version = 'solve-rerank' AND status = 'cancelled' AND input_tokens = 1000 AND output_tokens=200",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(rows, 1, "另记的那一行也要标成 AI 精选");
+        assert_eq!(rows, 1, "取消后保留标记，原行替换用量");
+        assert_eq!(dir.used(), 1200);
         drop(permit);
     }
 
@@ -1912,16 +1914,14 @@ mod tests {
     fn a_full_scan_lifts_rerank_to_the_ceiling_even_with_a_small_daily_budget() {
         let dir = Dir::new();
         let now = jobs::now_db_time();
-        // 每天额度只有 10 万（平时 AI 精选只有 5 万），但全量整理在进行：上限 30 万
+        // COST-01 取消原先 30 万例外，保留原样本并核对更严格的边界。
         dir.control(&control_with_full_scan(100_000, false, &now, 300));
-        record_at_tagged(dir.path(), &now, "p", "m", 250_000, 0, SOLVE_RERANK_TAG).unwrap();
         assert!(reserve_with(dir.path(), &now, 50_000, Policy::SolveRerank).is_ok());
-        let error = reserve_with(dir.path(), &now, 1, Policy::SolveRerank)
-            .expect_err("30 万用满了，再多 1 个也拒绝");
-        assert!(
-            error.contains("会超过它每天 30.0 万 token 的额度"),
-            "{error}"
-        );
+        assert!(reserve_with(dir.path(), &now, 1, Policy::SolveRerank).is_err());
+        record_at_tagged(dir.path(), &now, "p", "m", 250_000, 0, SOLVE_RERANK_TAG).unwrap();
+        assert!(reserve_with(dir.path(), &now, 50_000, Policy::SolveRerank).is_err());
+        let error = reserve_with(dir.path(), &now, 1, Policy::SolveRerank).unwrap_err();
+        assert!(error.contains("5.0 万 token"), "{error}");
     }
 
     #[test]

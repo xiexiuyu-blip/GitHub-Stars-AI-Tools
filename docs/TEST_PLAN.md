@@ -29,7 +29,7 @@ tools/cards/run.sh verify all
 | ID | 已有自动化入口 | 本卡通过条件及需补证据 |
 |---|---|---|
 | SYNC-01 | UI-01、原 10、23、[26–43](../tools/dev-ui/sync.mjs)、`use-view-selection.test.ts`、Rust `sync_commit`、`sync_scenario`、`sync_selection`、`list_summary_sorts_counts_thin` | 今日和资料库按本账号成功提交更新。保留筛选、滚动和有效详情。测零新增、同秒连续、漏事件、切账号、跨页改选与重试、归类迟到、全场景标签与局部计数。原生 IPC 与焦点单验 |
-| COST-01 | Rust `full_scan`、`spend_guard`，原 02、20 | 专项 COST-01。补同批授权、并发预留、过期与计费后本地失败。比较确认数、请求数、账本，不真实扣费 |
+| COST-01 | Rust `cost_contract`、`jobs`、`spend_guard`、`card_handler` 与 `spend-contract.test.ts` | COST-01.1–5 共用估算样本，`sync-native` 验证旧调用、回传预览、停止和重放，模型只用替身 |
 | CAP-01 | 原 24，PR 分支的单仓测试 | 专项 CAP-01。在 PR 最新头部先复现，核对 ID、路径、出处和 HTTP 写入次数 |
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
