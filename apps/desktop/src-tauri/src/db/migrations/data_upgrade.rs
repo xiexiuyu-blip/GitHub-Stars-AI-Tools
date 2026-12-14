@@ -24,7 +24,7 @@ impl Lab {
     fn storage(&self) -> AppStorage {
         AppStorage::for_test(self.path())
     }
-    fn old(version: &str) -> Self {
+    fn empty() -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
             "fsl-data-{}-{}-{}",
@@ -36,7 +36,10 @@ impl Lab {
                 .as_nanos()
         ));
         fs::create_dir(&root).unwrap();
-        let lab = Self(root);
+        Self(root)
+    }
+    fn old(version: &str) -> Self {
+        let lab = Self::empty();
         let mut c = lab.conn();
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
             .unwrap();
@@ -397,3 +400,5 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
         assert!(!crate::spend_contract::fits(&c, "2026-01-01", 1).unwrap());
     }
 }
+
+mod rehearsal;

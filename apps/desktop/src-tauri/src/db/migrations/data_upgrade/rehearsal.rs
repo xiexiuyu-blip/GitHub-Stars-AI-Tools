@@ -1,0 +1,167 @@
+//! 只生成合成演练数据。配套旧代码在独立目录运行，绝不把 041 传给旧版。
+use super::*;
+
+fn export_copy(path: &Path, version: &str, label: &str) {
+    let Some(dest) = std::env::var_os("FSL_SYNTHETIC_REHEARSAL") else {
+        return;
+    };
+    let dir = PathBuf::from(dest).canonicalize().unwrap();
+    assert_eq!(
+        dir.parent(),
+        Some(std::env::temp_dir().canonicalize().unwrap().as_path())
+    );
+    assert!(dir
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("fsl-rollback-"));
+    let mut source = fs::File::open(path).unwrap();
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(dir.join(format!("{version}-{label}.db")))
+        .unwrap();
+    std::io::copy(&mut source, &mut file).unwrap();
+    file.sync_all().unwrap();
+}
+
+#[test]
+fn clean_install_and_reopen() {
+    let lab = Lab::empty();
+    let report = migrate_database(&lab.path()).unwrap();
+    assert_eq!(report.applied.len(), MIGRATIONS.len());
+    assert!(report.backup_path.is_none());
+    assert!(migrate_database(&lab.path()).unwrap().applied.is_empty());
+    assert_eq!(
+        text(&lab.conn(), "SELECT max(version) FROM schema_migrations"),
+        "041"
+    );
+    assert_eq!(int(&lab.conn(), "SELECT count(*) FROM repositories"), 0);
+}
+
+#[test]
+fn paired_preimage_and_preserved_writes() {
+    for version in ["039", "040"] {
+        let lab = Lab::old(version);
+        lab.seed(version);
+        let has_source = version == "040";
+        lab.conn().execute_batch("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type,repository_id,user_note)
+            VALUES ('mine','acct','https://github.com/fox/new','https://github.com/fox/new','fox/new','github_repository','acct:42','个人标记')").unwrap();
+
+        // 在最后一个迁移中断，先用原结构校验，再重新启动完成迁移。
+        lab.conn().execute_batch("CREATE TRIGGER interrupt BEFORE INSERT ON schema_migrations WHEN NEW.version='041' BEGIN SELECT RAISE(ABORT,'模拟中断'); END").unwrap();
+        assert!(migrate_database(&lab.path()).is_err());
+        verify_fields(&lab.conn(), has_source, false);
+        assert_eq!(
+            text(&lab.conn(), "SELECT max(version) FROM schema_migrations"),
+            version
+        );
+        lab.conn().execute_batch("DROP TRIGGER interrupt").unwrap();
+        let pre = migrate_database(&lab.path()).unwrap().backup_path.unwrap();
+        let before =
+            Connection::open_with_flags(&pre, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        verify_fields(&before, has_source, false);
+        assert_eq!(
+            text(&before, "SELECT max(version) FROM schema_migrations"),
+            version
+        );
+        drop(before);
+        export_copy(&pre, version, "before");
+        assert!(migrate_database(&lab.path()).unwrap().applied.is_empty());
+        verify_fields(&lab.conn(), has_source, true);
+        assert_eq!(
+            text(
+                &lab.conn(),
+                "SELECT github_repository_id FROM repositories WHERE id='acct:42'"
+            ),
+            "42"
+        );
+        let detail = crate::library_view::get_library_detail(&lab.path(), "acct:42").unwrap();
+        assert_eq!(detail.capture_sources.len(), 1 + usize::from(has_source));
+        assert!(detail
+            .capture_sources
+            .iter()
+            .any(|s| s.user_note == "个人标记"));
+
+        let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
+        export_copy(&lab.backups().join(&saved.file_name), version, "upgraded");
+        lab.conn().execute_batch("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type,user_note)
+            VALUES ('later','acct','https://example.invalid/new','https://example.invalid/new','新增','webpage','升级后新增');
+            UPDATE annotations SET note_md='升级后修改' WHERE repo_id='acct:42';
+            INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,input_tokens,output_tokens)
+            VALUES ('later-used','acct','repo_card','repository','acct:42','succeeded',17,3);").unwrap();
+        let control = jobs::queue_control_path(&lab.path());
+        jobs::set_daily_budget(&control, 90000).unwrap();
+        jobs::begin_full_scan(&control, &jobs::now_db_time(), 1).unwrap();
+        fs::write(lab.backups().join("damaged.sqlite3"), b"broken").unwrap();
+        assert!(
+            backup::request_restore(&lab.0, &lab.backups(), "damaged.sqlite3", 41)
+                .unwrap_err()
+                .contains("损坏")
+        );
+        assert!(!lab.0.join("pending-restore.json").exists());
+        backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 41).unwrap();
+        let result = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
+            jobs::reset_spending_authorization(&control)?;
+            backup::sync_authorization_file(&control)
+        })
+        .unwrap()
+        .unwrap();
+        assert!(result.ok);
+        let preserved = lab.backups().join(result.pre_restore_file_name.unwrap());
+        let recovery =
+            Connection::open_with_flags(&preserved, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        assert_eq!(text(&recovery, "PRAGMA integrity_check"), "ok");
+        assert_eq!(
+            int(&recovery, "SELECT count(*) FROM pragma_foreign_key_check"),
+            0
+        );
+        assert_eq!(
+            text(
+                &recovery,
+                "SELECT user_note FROM inbox_items WHERE id='later'"
+            ),
+            "升级后新增"
+        );
+        assert_eq!(
+            text(
+                &recovery,
+                "SELECT note_md FROM annotations WHERE repo_id='acct:42'"
+            ),
+            "升级后修改"
+        );
+        assert_eq!(
+            int(
+                &recovery,
+                "SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='succeeded'"
+            ),
+            1020
+        );
+        drop(recovery);
+        export_copy(&preserved, version, "preserved");
+        verify_fields(&lab.conn(), has_source, true);
+        let ctl = jobs::read_control(&control);
+        assert!(ctl.full_scan.is_none() && ctl.daily_budget_tokens == 0);
+        assert_eq!(
+            int(
+                &lab.conn(),
+                "SELECT count(*) FROM ai_jobs WHERE spend_authorized_until IS NOT NULL"
+            ),
+            0
+        );
+        assert_eq!(
+            int(
+                &lab.conn(),
+                "SELECT json_extract(payload_json,'$.revokedByRestore') FROM jobs WHERE id='batch'"
+            ),
+            1
+        );
+        assert!(migrate_database(&lab.path()).unwrap().applied.is_empty());
+        assert!(
+            backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("不得重复恢复"))
+                .unwrap()
+                .is_none()
+        );
+    }
+}
