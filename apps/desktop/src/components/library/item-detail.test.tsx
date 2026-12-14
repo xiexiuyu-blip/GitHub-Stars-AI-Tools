@@ -500,12 +500,47 @@ describe('详情：概览里「怎么试」没有现成命令时', () => {
   });
 });
 
-describe('详情：来自收集箱的推荐出处', () => {
-  it('有 captureSources 时展示标题和中文平台标签，没有时不画多余卡片', () => {
+describe('详情：来自收集箱的推荐出处与收集备注', () => {
+  it('无来源和仅空备注时不画多余卡片', () => {
     const empty = textOf(render(make({ captureSources: [] })));
     expect(empty).not.toContain('推荐出处');
+    expect(empty).not.toContain('收集备注');
 
-    const withSources = render(make({
+    const blankNote = textOf(render(make({
+      captureSources: [{
+        id: 'note-empty',
+        title: 'fixture/pending',
+        originalUrl: 'https://github.com/fixture/pending',
+        platform: 'github',
+        createdAt: '2026-10-03T18:17:00Z',
+        kind: 'capture_note',
+        userNote: '   ',
+      }],
+    })));
+    expect(blankNote).not.toContain('推荐出处');
+    expect(blankNote).not.toContain('收集备注');
+  });
+
+  it('仅有个人收集备注时只显示收集备注正文，不画推荐出处也不指向仓库自身', () => {
+    const html = render(make({
+      captureSources: [{
+        id: 'note-1',
+        title: 'fixture/pending',
+        originalUrl: 'https://github.com/fixture/pending',
+        platform: 'github',
+        createdAt: '2026-10-03T18:17:00Z',
+        kind: 'capture_note',
+        userNote: '个人标记甲',
+      }],
+    }));
+    expect(textOf(html)).toContain('收集备注');
+    expect(textOf(html)).toContain('个人标记甲');
+    expect(textOf(html)).not.toContain('推荐出处');
+    expect(html).not.toContain('href="https://github.com/fixture/pending"');
+  });
+
+  it('仅有推荐出处及旧数据缺 kind 时保留原链接与平台标签', () => {
+    const legacyHtml = render(make({
       captureSources: [{
         id: 'src-1',
         title: '@fox · 一条 X 推荐帖',
@@ -514,8 +549,42 @@ describe('详情：来自收集箱的推荐出处', () => {
         createdAt: '2026-10-03T18:17:00Z',
       }],
     }));
-    expect(textOf(withSources)).toContain('推荐出处');
-    expect(textOf(withSources)).toContain('@fox · 一条 X 推荐帖');
-    expect(withSources).toContain('href="https://x.com/fox/status/42"');
+    expect(textOf(legacyHtml)).toContain('推荐出处');
+    expect(textOf(legacyHtml)).not.toContain('收集备注');
+    expect(textOf(legacyHtml)).toContain('@fox · 一条 X 推荐帖');
+    expect(legacyHtml).toContain('href="https://x.com/fox/status/42"');
+  });
+
+  it('收集备注与推荐出处共存时分开展示，不互相混淆', () => {
+    const mixed = render(make({
+      captureSources: [
+        {
+          id: 'note-1',
+          title: 'fixture/pending',
+          originalUrl: 'https://github.com/fixture/pending',
+          platform: 'github',
+          createdAt: '2026-10-03T18:17:00Z',
+          kind: 'capture_note',
+          userNote: '个人标记甲',
+        },
+        {
+          id: 'rec-1',
+          title: 'fixture/awesome-list',
+          originalUrl: 'https://github.com/fixture/awesome-list',
+          platform: 'github',
+          createdAt: '2026-10-03T18:16:00Z',
+          kind: 'recommendation',
+          userNote: '工具合集里提到的',
+        },
+      ],
+    }));
+    const text = textOf(mixed);
+    expect(text).toContain('收集备注');
+    expect(text).toContain('个人标记甲');
+    expect(text).toContain('推荐出处');
+    expect(text).toContain('fixture/awesome-list');
+    expect(text).toContain('工具合集里提到的');
+    expect(mixed).toContain('href="https://github.com/fixture/awesome-list"');
+    expect(mixed).not.toContain('href="https://github.com/fixture/pending"');
   });
 });
