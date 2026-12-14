@@ -15,7 +15,7 @@ RUN = "tools/cards/run.sh"
 UI = "ui-test"
 UPGRADE = "ui-upgrade"
 UPGRADE_IDS = {f"UI-{i:02}" for i in range(1, 6)}
-EXPECTED = {UI: {f"{i:02}" for i in range(1, 152)} | UPGRADE_IDS, UPGRADE: UPGRADE_IDS}
+EXPECTED = {UI: {f"{i:02}" for i in range(1, 160)} | UPGRADE_IDS, UPGRADE: UPGRADE_IDS}
 NODE_SUITES = {
     "updater": "apps/desktop/scripts/normalize-updater-manifest.test.mjs",
     "mcp": "tools/mcp/fox-stars-lab-mcp-server.test.mjs",

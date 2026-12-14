@@ -22,7 +22,7 @@ function prepare() {
     const gate = state.holds[key];
     if (gate) delete state.holds[key];
     state.calls.push({key,offset,limit,status,id});
-    if (gate?.fail) throw Error('模拟失败');
+    if (gate?.fail === true) throw Error('模拟失败');
     let reply;
     if (id) rows.find(r=>r.id===id).status = status;
     else {
@@ -33,7 +33,8 @@ function prepare() {
       reply = structuredClone({items:items.slice(offset,offset+limit),totalCount:items.length,
         counts:{pending:pending.length,ready:pending.filter(r=>r.status==='ready').length,archived:archived.length,failed:failed.length}});
     }
-    if (gate) await new Promise(resolve=>{state[key]=resolve});
+    if (gate) await new Promise(resolve=>{state[gate.label]=resolve});
+    if (gate?.fail === 'late') throw Error('旧首屏晚到的错误');
     return reply;
   };
 }
@@ -41,7 +42,9 @@ function prepare() {
 const button = (p,name)=>p.getByRole('button',{name,exact:true}).first();
 const more = p=>button(p,'加载更多');
 const row = (p,n)=>p.getByTitle('分页项目-'+n,{exact:true});
-const hold = (p,key,fail=false)=>p.evaluate(([k,fail])=>{window.inboxTest.holds[k]={fail}},[key,fail]);
+const hold = (p,key,fail=false,label=key)=>p.evaluate(([k,fail,label])=>{
+  window.inboxTest.holds[k]={fail,label};
+},[key,fail,label]);
 const held = (p,key)=>p.waitForFunction(k=>!!window.inboxTest[k],key);
 async function release(p,key) {
   await held(p,key);
@@ -133,4 +136,104 @@ export async function runInboxPagination({run,nav}) {
     await p.waitForFunction(()=>!window.inboxTest.holds.next);
     await check(p,99,[116]);await more(p).click();await check(p,199,[116]);
   });
+
+  // 先冻结旧页签首屏快照，再控制新的撤销回读。两次读取的参数可能完全相同。
+  for (const [id,order] of [[152,'control'],[153,'late'],[154,'error'],[155,'early'],[156,'retry'],[157,'failed']]) {
+    await test(id+'-inbox-tab-undo-'+order,async p=>{
+      await archive(p,214);
+      await check(p,99,[214]);
+      await hold(p,'first',order==='error' ? 'late' : false,'old');
+      const failed = order==='failed';
+      await p.getByText(failed?'失败 2':'已归档 1',{exact:true}).click();
+      await held(p,'old');
+      if (order==='control') {
+        await release(p,'old');
+        await row(p,214).waitFor();
+      }
+      await hold(p,'first',order==='retry' ? 'late' : false,'fresh');
+      await button(p,'撤销').click();
+      await held(p,'fresh');
+      if (order==='early') await release(p,'old');
+      if (order==='control'||order==='early') {
+        // 写入已经成功，新列表仍在路上。此时也不能再把 ready 改成 pending。
+        await tryObsoleteRestore(p);
+        await verifyWrites(p);
+      }
+      await release(p,'fresh');
+      if (order==='retry') {
+        await p.waitForFunction(()=>window.inboxTest.calls.filter(c=>c.status==='archived'&&!c.id).length===3);
+      }
+      await p.getByText('待处理 215',{exact:true}).waitFor();
+      const loading = await p.getByText('正在读取收集箱…',{exact:true}).count();
+      if (order!=='control' && order!=='early') await release(p,'old');
+      await tryObsoleteRestore(p);
+      await verifyWrites(p);
+      assert.equal(loading,0,'新结果必须能独立结束加载');
+      assert.equal(await button(p,'恢复').count(),0);
+      assert.equal(await p.getByRole('button',{name:'重试',exact:true}).count(),failed?3:0,'失败页只有逐项重试，首屏没有错误提示');
+      assert.equal(await p.getByText('正在读取收集箱…',{exact:true}).count(),0);
+      const rows = await p.locator('b[title^="分页项目-"]').allInnerTexts();
+      assert.deepEqual(rows,failed?[214,3,1].map(n=>'分页项目-'+n):[]);
+      if (!failed) await p.getByText('还没有归档的链接。',{exact:true}).waitFor();
+      for (const label of ['待处理 215','失败 3','已归档 0']) {
+        assert.equal(await p.getByText(label,{exact:true}).count(),1);
+      }
+      assert.equal(await more(p).count(),0);
+      await p.getByText('待处理 215',{exact:true}).click();
+      await check(p,100);
+      await verifyWrites(p);
+    });
+  }
+  await test('158-inbox-undo-restore-pending',async p=>{
+    await archive(p,214);
+    await check(p,99,[214]);
+    await p.getByText('已归档 1',{exact:true}).click();
+    await row(p,214).hover();
+    await row(p,214).locator('xpath=../..').getByRole('button',{name:'恢复',exact:true}).click();
+    await p.getByText('还没有归档的链接。',{exact:true}).waitFor();
+    await hold(p,'first',false,'old');
+    await p.getByText('待处理 215',{exact:true}).click();
+    await held(p,'old');
+    // 归档和恢复的提示可能同时在场，只撤销刚刚的恢复。
+    await p.getByRole('status').filter({hasText:'已恢复'}).getByRole('button',{name:'撤销'}).click();
+    await check(p,100,[214]);
+    await release(p,'old');
+    await check(p,100,[214]);
+    assert.deepEqual(await p.evaluate(()=>window.inboxTest.calls.filter(c=>c.id).map(c=>[c.id,c.status])),
+      [['214','archived'],['214','pending'],['214','archived']]);
+    assert.equal(await p.evaluate(()=>window.inboxTest.rows.find(r=>r.id==='214').status),'archived');
+  });
+  await test('159-inbox-tab-undo-write-error',async p=>{
+    await archive(p,214);
+    await check(p,99,[214]);
+    await hold(p,'first');
+    await p.getByText('已归档 1',{exact:true}).click();
+    await held(p,'first');
+    await hold(p,'write',true);
+    await button(p,'撤销').click();
+    await p.waitForFunction(()=>!window.inboxTest.holds.write);
+    await release(p,'first');
+    await row(p,214).waitFor();
+    assert.equal(await button(p,'恢复').count(),1);
+    assert.equal(await p.evaluate(()=>window.inboxTest.rows.find(r=>r.id==='214').status),'archived');
+    for (const label of ['待处理 214','失败 2','已归档 1']) {
+      assert.equal(await p.getByText(label,{exact:true}).count(),1);
+    }
+  });
+}
+
+async function tryObsoleteRestore(p) {
+  const restore = row(p,214).locator('xpath=../..').getByRole('button',{name:'恢复',exact:true});
+  if (await restore.count() && await restore.isEnabled()) {
+    await row(p,214).hover();
+    await restore.click();
+  }
+}
+
+async function verifyWrites(p) {
+  const actual = await p.evaluate(()=>({
+    status:window.inboxTest.rows.find(r=>r.id==='214').status,
+    writes:window.inboxTest.calls.filter(c=>c.id).map(c=>[c.id,c.status]),
+  }));
+  assert.deepEqual(actual,{status:'ready',writes:[['214','archived'],['214','ready']]});
 }

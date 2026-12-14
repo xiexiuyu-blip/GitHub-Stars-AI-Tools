@@ -23,6 +23,7 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
   const [reloadKey, setReloadKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const inboxGen = useRef(0);
+  const firstPending = useRef(true);
   const countsGen = useRef(0);
   // 撤销读回前页面还少一行。期间再次归档，按待恢复的窗口减一。
   const restoreSize = useRef(0);
@@ -42,31 +43,16 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
     return () => { mountedRef.current = false; };
   }, []);
   useEffect(() => {
-    const gen = ++inboxGen.current;
-    countsGen.current += 1;
+    inboxGen.current++;
+    firstPending.current = true;
     restoreSize.current = 0;
-    let active = true;
     setInboxPhase('loading');
     setInboxError(null);
     setLoadingMore(false);
     loadingMoreRef.current = false;
     setInbox((current) => (current ? { ...current, items: [], totalCount: 0 } : current));
-    writes.settled().then(() => active ? listInbox(filter, INBOX_PAGE_SIZE, 0) : null)
-      .then((page) => {
-        if (!active || !page || gen !== inboxGen.current) return;
-        setInbox(page);
-        setInboxPhase('ready');
-        // 放进收集箱的链接（X、公众号、视频、网页）只有网址：后台去读公开的标题和摘要，读完静默刷新
-        if (hasUnfetched(page.items)) void runFetchRef.current();
-      })
-      .catch((reason: unknown) => {
-        if (!active || gen !== inboxGen.current) return;
-        setInboxPhase('error');
-        setInboxError(describeInvokeError(reason));
-      });
-    return () => {
-      active = false;
-    };
+    // 首屏和撤销后的回读可能发生在同一页签，必须共用读取序号和完成加载的逻辑。
+    void refreshSilently();
   }, [filter, reloadKey]);
 
   /** 不清空列表地按当前已加载范围分段重读，保留翻页位置且不因单次 200 条上限截断。 */
@@ -80,16 +66,34 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
       && gen === inboxGen.current
       && ticket === countsGen.current
       && status === filterRef.current;
-    try {
-      const page = await fetchInboxWindow((limit, offset) => listInbox(status, limit, offset), size, isCurrent);
-      if (!page || !isCurrent()) return 'stale';
-      restoreSize.current = 0;
-      setInbox(page);
-      return 'applied';
-    } catch {
-      // 静默刷新失败不打扰；调用方可按需降级重读
-      return 'error';
+    while (isCurrent()) {
+      await writes.settled();
+      if (!isCurrent()) break;
+      const revision = writes.revision;
+      const valid = () => isCurrent() && revision === writes.revision;
+      try {
+        const page = await fetchInboxWindow((limit, offset) => listInbox(status, limit, offset), size, valid);
+        // 成功的写入将发起新读取。写入失败时无人接手，仍由本次请求补读。
+        if (!page || !valid()) continue;
+        restoreSize.current = 0;
+        setInbox(page);
+        const first = firstPending.current;
+        firstPending.current = false;
+        setInboxError(null);
+        setInboxPhase('ready');
+        if (first && hasUnfetched(page.items)) void runFetchRef.current();
+        return 'applied';
+      } catch (reason: unknown) {
+        if (!valid()) continue;
+        if (firstPending.current) {
+          firstPending.current = false;
+          setInboxPhase('error');
+          setInboxError(describeInvokeError(reason));
+        }
+        return 'error';
+      }
     }
+    return 'stale';
   }
 
   /** 仅同步后端计数与总数，按序号丢弃过期响应，不替换已加载的列表页。 */
@@ -167,10 +171,11 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
   }
 
   async function archive(item: InboxItem, onSaved: () => void) {
-    if (busyRef.current) return;
+    if (busyRef.current || writes.isWriting(item.id)) return;
+    if (!inboxRef.current?.items.some(row => row.id === item.id && row.status === item.status)) return;
     const action = archiveAction(item.status);
     const gen = inboxGen.current;
-    const finish = writes.begin();
+    const finish = writes.begin(item.id);
     const itemName = inboxHeading(item.title, item.normalizedUrl);
     busyRef.current = item.id;
     setBusyId(item.id);
@@ -214,7 +219,7 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
     const targetCount = Math.max(INBOX_PAGE_SIZE, Math.max(restoreSize.current, inboxRef.current?.items.length ?? 0) + 1);
     const gen = inboxGen.current;
     const activeFilter = filterRef.current;
-    const finish = writes.begin();
+    const finish = writes.begin(id);
     try {
       try {
         await setInboxStatus(id, status);
@@ -222,6 +227,11 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
         finish();
       }
       if (!mountedRef.current || gen !== inboxGen.current || activeFilter !== filterRef.current) return;
+      // 跨页签时，撤销可能让当前行退出列表。不要等慢查询回来后才移除失效的操作。
+      const row = inboxRef.current?.items.find(item => item.id === id);
+      if (row && row.status !== status) {
+        setInbox(current => current ? removeInboxItem(current, id, row.status, status) : null);
+      }
       restoreSize.current = targetCount;
       const outcome = await refreshSilently(targetCount);
       if (outcome === 'error' && mountedRef.current && gen === inboxGen.current && activeFilter === filterRef.current) {
