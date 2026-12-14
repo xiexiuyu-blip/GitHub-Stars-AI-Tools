@@ -156,3 +156,7 @@ python3 tools/dev-ui/mock-host/serve.py 38415 http://127.0.0.1:1422 http://127.0
    cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib review_dump::review_pipeline_rehearsal -- --ignored --nocapture --test-threads=1
    ```
 
+
+### 收集箱翻页 143–151
+
+先运行 `tools/cards/run.sh web-build`，再用 `tools/cards/run.sh ui-test --inbox` 单验。日常浏览器套件也执行这九项。215 条合成记录按 ID 降序，写入与页面收到回执可独立放行。143–145 核对两种操作顺序的完整分页和计数，146–147 核对前页、末页撤销及阅读位置，148–149 核对撤销期间翻页和再次归档，150–151 核对切页签与失败后重试。
