@@ -43,6 +43,10 @@ def versions():
     return values
 
 
+def check_version(candidate):
+    require(versions() == {candidate}, "候选版本与仓库声明不一致")
+
+
 def migration(source):
     rows = re.findall(r'\bversion: "(\d{3})",\s+name: "(\w+)",', source)
     require(rows and [v for v, _ in rows] == [f"{i+1:03}" for i in range(len(rows))],
@@ -90,7 +94,7 @@ def package_stamp(path, expected):
 def inspect(args):
     require(args.commit == git("rev-parse", "HEAD") and not git("status", "--porcelain"),
             "候选提交不一致或有未提交改动")
-    require(versions() == {args.version}, "候选版本与仓库声明不一致")
+    check_version(args.version)
     check_updates(read(TAURI / "tauri.conf.json")["plugins"]["updater"]["endpoints"],
                   (APP / "src/lib/api.ts").read_text())
     registry = REGISTRY.read_text()

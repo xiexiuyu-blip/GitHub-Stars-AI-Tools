@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import release_readiness as rel
 import verify
@@ -62,10 +63,40 @@ class ReadinessTests(unittest.TestCase):
             rel.package_stamp(self.js, digest)
 
     def test_version_migration_and_update_switches(self):
-        self.assertEqual(rel.versions(), {"2.1.1-fox.1"})
+        candidate = rel.read(rel.ROOT / "package.json")["version"]
+        self.assertTrue(candidate)
+        rel.check_version(candidate)
         self.assertEqual(rel.migration(rel.REGISTRY.read_text()), ("041", "capture_reconcile_v2"))
         rel.check_updates([], "export const IN_APP_UPDATES_ENABLED: boolean = false;")
         for urls, source in [(["enabled"], "export const IN_APP_UPDATES_ENABLED: boolean = false;"),
                              ([], "export const IN_APP_UPDATES_ENABLED: boolean = true;"), ([], "")]:
             with self.assertRaises(ValueError):
                 rel.check_updates(urls, source)
+
+    def test_upgrade_all_five_versions_and_reject_each_mismatch(self):
+        # 只写临时目录，使用真实声明格式，包含 Cargo.lock 中的其他依赖版本。
+        app = self.root / "apps/desktop"
+        tauri = app / "src-tauri"
+        tauri.mkdir(parents=True)
+        files = (self.root / "package.json", app / "package.json", tauri / "tauri.conf.json",
+                 tauri / "Cargo.toml", tauri / "Cargo.lock")
+        current = rel.read(rel.ROOT / "package.json")["version"]
+        candidate = f"{int(current.split('.')[0]) + 1}.0.0-fox.1"
+        for path in files:
+            source = (rel.ROOT / path.relative_to(self.root)).read_text(encoding="utf-8")
+            self.assertIn(current, source)
+            path.write_text(source.replace(current, candidate), encoding="utf-8")
+
+        with patch.multiple(rel, ROOT=self.root, APP=app, TAURI=tauri):
+            rel.check_version(candidate)
+            with self.assertRaisesRegex(ValueError, "候选版本"):
+                rel.check_version(current)
+            for path in files:
+                with self.subTest(declaration=path.relative_to(self.root)):
+                    upgraded = path.read_text(encoding="utf-8")
+                    path.write_text(upgraded.replace(candidate, current), encoding="utf-8")
+                    try:
+                        with self.assertRaisesRegex(ValueError, "候选版本"):
+                            rel.check_version(candidate)
+                    finally:
+                        path.write_text(upgraded, encoding="utf-8")
