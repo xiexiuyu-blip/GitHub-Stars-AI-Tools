@@ -49,6 +49,11 @@ export function repositoryError(reason: unknown, fallback = '操作没有完成�
   return /^[\p{Script=Han} ，。；：、！？（）「」〈〉…]+$/u.test(prose) ? message : fallback;
 }
 
+function candidateLabel(id: unknown) {
+  if (typeof id !== 'string' || !/^[1-9][0-9]{0,19}$/.test(id) || (id.length === 20 && id > '18446744073709551615')) return null;
+  return `本机匹配到同名项目（GitHub ID ${id}）`;
+}
+
 function projected(item: InboxItem, fullName: string): RepositoryView {
   const state = item.starImportState;
   const base = { fullName, error: item.starImportError ? repositoryError(item.starImportError) : null };
@@ -63,17 +68,15 @@ function projected(item: InboxItem, fullName: string): RepositoryView {
   if (state === 'follow_up' || state === 'starred_pending_sync') {
     return { ...base, state: 'partial', operation: 'reconcile', repositoryId: null, message: '已在 GitHub 收藏，本机还没同步。' };
   }
+  if (!state && item.candidateGithubId !== undefined) {
+    const label = candidateLabel(item.candidateGithubId);
+    return { ...base, state: 'known', operation: label ? 'reconcile' : null, repositoryId: null,
+      message: label ? `${label}。请确认是要关联的项目，再补本机同步；不会再次 Star。` : '本机身份无法核实，请先刷新。' };
+  }
   if (state === 'pending' || (item.repositoryId && !item.githubStarred)) {
     return { ...base, state: 'pending', operation: 'reconcile', repositoryId: null, message: '上次收藏结果待核对，不会再次 Star。' };
   }
   if (item.githubStarred) {
-    if (item.candidateGithubId !== undefined) {
-      const id = item.candidateGithubId;
-      if (!/^[1-9][0-9]{0,19}$/.test(id) || id.length === 20 && id > '18446744073709551615')
-        return { ...base, state: 'known', operation: null, repositoryId: null, message: '本机身份无法核实，请先刷新。' };
-      return { ...base, state: 'known', operation: 'reconcile', repositoryId: null,
-        message: `本机匹配到同名项目（GitHub ID ${id}）。请确认是要关联的项目，再补本机同步；不会再次 Star。` };
-    }
     return { ...base, state: 'known', operation: 'reconcile', repositoryId: null, message: '已在 GitHub 收藏，可以补本机同步。' };
   }
   return { ...base, state: 'fresh', operation: 'star', repositoryId: null, message: '点 Star 会加入此账号的 GitHub 收藏。' };
@@ -84,7 +87,8 @@ export function repositoryView(item: InboxItem, receipt?: RepositoryReceipt): Re
   if (!name) return null;
   const view = receipt?.id === item.id ? receipt.view : projected(item, name);
   if (item.status !== 'archived') return view;
-  return { ...view, operation: null, message: '已归档。' };
+  const label = view.state === 'known' ? candidateLabel(item.candidateGithubId) : null;
+  return { ...view, operation: null, message: label ? `已归档。${label}，尚未关联。` : '已归档。' };
 }
 
 /** 命令拒绝不是成功；结果内带错误时也只保留已经确认的事实。 */

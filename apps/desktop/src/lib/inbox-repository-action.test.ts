@@ -55,6 +55,22 @@ describe('CAP-01.5 收集条目的操作资格', () => {
     expect(repositoryView({ ...candidate, starImportState: 'imported' })?.message).not.toContain('同名');
   });
 
+  it.each([true, false])('未绑定候选保留字符串身份，归档只读，不取决于本机收藏标志 %s', githubStarred => {
+    const candidate = { ...row, candidateGithubId: '9007199254740993', repositoryId: id, githubStarred };
+    expect(repositoryView(candidate)).toMatchObject({ operation: 'reconcile', repositoryId: null,
+      message: expect.stringContaining('GitHub ID 9007199254740993') });
+    const archived = repositoryView({ ...candidate, status: 'archived' });
+    expect(archived).toMatchObject({ operation: null, repositoryId: null,
+      message: expect.stringContaining('GitHub ID 9007199254740993') });
+    expect(archived?.message).not.toMatch(/请确认|再补本机同步/);
+  });
+
+  it('不把数值类型的候选 ID 转为可确认的字符串', () => {
+    const item = { ...row, repositoryId: id, githubStarred: true, candidateGithubId: 42 as unknown as string };
+    expect(repositoryView(item)).toMatchObject({ operation: null, repositoryId: null });
+    expect(repositoryView(item)?.message).not.toContain('42');
+  });
+
   it('候选 ID 无效时不回显也不提交，只有可读的固定身份才能确认', () => {
     const view = repositoryView({ ...row, githubStarred: true, candidateGithubId: 'invalid-private-value' });
     expect(view).toMatchObject({ operation: null, repositoryId: null });

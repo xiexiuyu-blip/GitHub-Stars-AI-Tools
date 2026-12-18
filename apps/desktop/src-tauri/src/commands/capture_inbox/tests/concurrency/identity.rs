@@ -69,6 +69,63 @@ fn assert_unbound(db: &TestDb, item: &str) {
 }
 
 #[test]
+fn displayed_candidate_is_rechecked_after_the_name_changes_hands() {
+    for refreshed in [false, true] {
+        let db = TestDb::new();
+        let item = db.capture(CANONICAL_URL);
+        inbox_view::set_inbox_note(&db.path, &item, "甲的备注").unwrap();
+        let post = recommendation(&db, "https://example.org/old-post");
+        snapshot(&db, &[repository(REPO_ID, "fox/canonical")]);
+        let displayed = inbox_view::list_inbox(&db.path, Some("pending"), None, None).unwrap();
+        let row = displayed.items.iter().find(|r| r.id == item).unwrap();
+        assert_eq!(row.candidate_github_id.as_deref(), Some("42"));
+        assert_eq!(row.repository_id.as_deref(), Some(REPO_ID));
+        assert!(row.bound_full_name.is_none());
+        assert_unbound(&db, &item);
+
+        let remote = Local::new();
+        remote.reassign_original_name(true);
+        if refreshed {
+            // 全量只看到了接手者，不依赖旧仓仍在收藏列表。
+            snapshot(&db, &[repository("acct:43", "fox/canonical")]);
+            let current = inbox_view::list_inbox(&db.path, Some("pending"), None, None).unwrap();
+            assert_eq!(
+                current
+                    .items
+                    .iter()
+                    .find(|r| r.id == item)
+                    .unwrap()
+                    .candidate_github_id
+                    .as_deref(),
+                Some("43")
+            );
+        }
+        let source_binding = || {
+            db.connection().query_row(
+            "SELECT repository_id FROM capture_source_links WHERE source_id=?1 AND target_url=?2",
+            params![post, CANONICAL_URL], |r| r.get::<_, Option<String>>(0)
+        ).unwrap()
+        };
+        let old_source = source_binding();
+        assert_ne!(old_source.as_deref(), Some("acct:43"));
+        let jobs = db.query::<i64>("SELECT count(*) FROM ai_jobs");
+        let before = remote.state.calls.load(SeqCst);
+        assert_refused(resume(&db, &item, &remote));
+        let http = remote.received_since(before);
+        if refreshed {
+            assert!(http.is_empty(), "本机已有让名记录，不能尝试绑定新主");
+        } else {
+            assert_eq!(http, [(BY_NAME.to_owned(), 200)]);
+        }
+        assert_eq!(remote.state.writes.load(SeqCst), 0);
+        assert_unbound(&db, &item);
+        assert_eq!(source_binding(), old_source);
+        assert_eq!(db.query::<i64>("SELECT count(*) FROM ai_jobs"), jobs);
+        eprintln!("displayed_candidate=42 successor=43 refreshed={refreshed} http={http:?} PUT=0 bindings=0 sources_unchanged=true jobs_unchanged=true");
+    }
+}
+
+#[test]
 fn failed_identity_or_star_reads_never_bind_the_item_or_its_sources() {
     let db = TestDb::new();
     let item = db.capture(CANONICAL_URL);

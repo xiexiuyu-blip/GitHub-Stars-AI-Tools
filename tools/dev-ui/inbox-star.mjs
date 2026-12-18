@@ -120,6 +120,24 @@ export async function runInboxStar({run:baseRun,nav,output}) {
     assert.equal(await button(row(p),starLabel).count(),0);
     await key(p,action,'Enter'); await countTab(p,'已入库 1').waitFor();
     assert.deepEqual(writes(h),[req(STAR),req(CHECK),req(CHECK)]);
+
+    const candidate=repo({id:'cap015-name-hint',repositoryId:RID,candidateGithubId:'65001',githubStarred:true});
+    h.accounts[A].push(candidate);
+    await countTab(p,'已入库 1').click(); await countTab(p,'待处理 2').click();
+    const hint=row(p,candidate.id);
+    await hint.getByText(/GitHub ID 65001/).waitFor(); assert.equal(await view(p,candidate.id).count(),0);
+    await photo(p,'displayed-candidate');
+    const before=writes(h).length, reason='没有可唯一核实的本机仓库身份，原有资料未改动。';
+    Object.assign(candidate,{repositoryId:A+':65002',candidateGithubId:'65002'});
+    h.action=(cmd,r)=>{ assert.equal(cmd,CHECK); assert.equal(r.candidateGithubId,'65002'); throw Error(reason); };
+    await hint.getByText(/GitHub ID 65001/).waitFor();
+    await button(hint,checkLabel).click();
+    await hint.getByRole('alert').filter({hasText:reason}).waitFor();
+    await hint.getByText(/GitHub ID 65002/).waitFor();
+    assert.deepEqual(writes(h).slice(before),[req(CHECK,candidate.id)]);
+    assert.equal(await view(p,candidate.id).count(),0);
+    assert.equal(await button(hint,starLabel).count(),0);
+    await photo(p,'changed-before-confirm');
     return clean(h);
   },opts(narrow,'dark'));
 
@@ -185,8 +203,15 @@ export async function runInboxStar({run:baseRun,nav,output}) {
     assert.deepEqual(calls(h,'commit_capture_batch').map(e=>e.args),
       [{text:'https://github.com/cap015-lab/paper',sourceContext:'来自文章：'+sources[0].title}]);
     const title=p.getByTitle('cap015-lab/paper',{exact:true});
+    const paper=h.accounts[A].find(r=>r.id==='cap015-paper');
+    Object.assign(paper,{repositoryId:A+':65003',candidateGithubId:'65003',githubStarred:true});
     await title.hover(); await button(p,'归档').first().click();
     await countTab(p,'已归档 1').click(); await title.waitFor(); await noRemote();
+    const archived=row(p,paper.id);
+    await archived.getByText(/GitHub ID 65003/).waitFor();
+    assert.equal(await view(p,paper.id).count(),0);
+    assert.doesNotMatch(await archived.innerText(),/请确认是要关联的项目/);
+    await photo(p,'archived-candidate');
     await title.hover(); await button(p,'恢复').click(); await countTab(p,'待处理 5').click(); await title.waitFor();
     assert.deepEqual(calls(h,'set_inbox_status').map(e=>e.args),
       [{id:'cap015-paper',status:'archived'},{id:'cap015-paper',status:'pending'}]);
