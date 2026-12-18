@@ -118,3 +118,11 @@ on:
 - 如后续团队想减少重复运行、改为仅开 PR 后跑一次，可删去 `'feat/**'` 与 `'fix/**'` 仅保留 `main` 即可。
 
 同时，[AGENTS.md](../AGENTS.md) 第三节「PR 自动代码审查必查规则」会在 Codex 自动审查 PR 或 `@codex review` 时生效（包括新 Tauri 命令权限同步、SSRF/凭据边界、AI 额度闸门、跨平台兼容与文案守卫）。
+
+### 新增内容的隐私检查
+
+提交前执行 `python3 -B tools/cards/privacy_check.py --staged` 检查暂存区。CI 对基线与本次提交的差异执行同一套检查，覆盖新增文本中的用户目录、非示例邮箱、常见凭据形态和本机网络标识。输出只有规则、文件和行号。示例请使用保留域、`$HOME` 或合成用户 `fixture-user`，公开署名保留在许可文件或标明版权的行内。
+
+图片新增或替换会收到 `review-image` 提示。提交前用原尺寸人工复看并检查缩略图和元数据。有个人内容时，在本机用不透明像素覆盖或换取合成截图，再用离线 OCR 复核。提交仍使用同一份已复核文件。
+
+项目维护者按 [GitHub 提交邮箱说明](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address) 配置本仓的 GitHub noreply 邮箱。提交前后均应核对作者、提交者和共同作者，特别留意本地环境变量和 GitHub 网页提交各自采用的设置。

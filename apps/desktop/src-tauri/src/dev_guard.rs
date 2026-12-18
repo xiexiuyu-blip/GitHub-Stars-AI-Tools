@@ -52,11 +52,13 @@ mod tests {
     use std::path::PathBuf;
 
     fn production_dir() -> PathBuf {
-        PathBuf::from("/Users/fox/Library/Application Support/com.foxwork.fox-stars-lab")
+        PathBuf::from("/Users/fixture-user/Library/Application Support/com.foxwork.fox-stars-lab")
     }
 
     fn dev_dir() -> PathBuf {
-        PathBuf::from("/Users/fox/Library/Application Support/com.foxwork.fox-stars-lab.dev")
+        PathBuf::from(
+            "/Users/fixture-user/Library/Application Support/com.foxwork.fox-stars-lab.dev",
+        )
     }
 
     #[test]

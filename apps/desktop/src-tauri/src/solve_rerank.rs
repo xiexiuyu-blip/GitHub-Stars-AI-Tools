@@ -3611,7 +3611,7 @@ mod tests {
             "hxxps://evil.example/a",
             "ftp://files.example/a.zip",
             "a.b.co.uk 上有",
-            "联系 someone@mail.me",
+            "联系 contact@example.com",
             "好用 `evil`.`com` 真的",
             "和 ev*il.xy*z 一样",
         ] {
