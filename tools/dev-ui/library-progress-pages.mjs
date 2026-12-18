@@ -196,6 +196,10 @@ export async function runLibraryProgressPages({run,nav}) {
         await heading(page,'paged-60');
         return end(page,ids(2,82),'改选不能吃掉原项目的完成通知');
       },
+      'mixed · 2 开始、3 完成，第二页先回':() => batchOrder(page,nav,'mixed'),
+      'mixedReverse · 3 完成、2 开始，第二页先回':() => batchOrder(page,nav,'mixedReverse'),
+      'bothDone · 2 和 3 都完成，第二页先回':() => batchOrder(page,nav,'bothDone'),
+      'mixedWait · 先刷新首屏，再加载更多':() => batchOrder(page,nav,'mixedWait'),
     });
   },{prepare});
 
@@ -328,6 +332,174 @@ export async function runLibraryProgressPages({run,nav}) {
         await heading(page,'second');
         return end(page,['second:1'],'新账号不接收旧分页重读',true);
       },
+      '展开重读失败 · 保留原列表和改选项，只读重试':() => batchRecovery(page,nav,false),
+      '展开重读迟到 · 新筛选和新选择不回滚':() => batchRecovery(page,nav,true),
     });
   },{prepare});
+}
+
+// 闸门只属于当前子场景（matrix 重载页面即销毁）。读数和分页都走原 fixture；
+// 先拍真实查询快照，再按 offset/limit 扣住一次回执，不用命令级 failNext 猜哪次读会失败。
+async function stageBatch(page, {reverse = false, bothDone = false, holdRange = false} = {}) {
+  return page.evaluate(({reverse,bothDone,holdRange,list}) => {
+    const f = window.__FSL_ACCEPTANCE__;
+    const order = reverse ? [3,2] : [2,3];
+    for (const n of order) {
+      const item = f.items[n-1], done = bothDone || n === 3;
+      if (done) f.items[n-1] = {...item,oneLiner:'中文说明 ' + n,hasCard:true,cardReview:'suggested'};
+      (f.progress ??= {})[item.id] = {hasCard:done,card:{state:done ? 'done' : 'running'}};
+    }
+    const batch = f.lib02Batch = {held:{}, returned:[], second:null,
+      notify:() => order.forEach(n => f.emit('item-progress-changed','paged:' + n))};
+    const once = new Set(['80/80','0/1',...(holdRange ? ['0/160'] : [])]);
+    const host = window.__TAURI_INTERNALS__, invoke = host.invoke;
+    host.invoke = async (command,args) => {
+      if (command !== list || args.filters.cardState !== 'pending') return invoke(command,args);
+      const {offset,limit} = args.filters, key = offset + '/' + limit;
+      const snapshot = structuredClone(await invoke(command,args));
+      if (once.delete(key)) {
+        const failed = await new Promise(resolve => { batch.held[key] = resolve; });
+        delete batch.held[key];
+        if (failed) {
+          batch.returned.push(key + ':failed');
+          throw new Error('隔离验收：展开重读失败');
+        }
+      }
+      if (key === '80/80') batch.second = {total:snapshot.totalCount,ids:snapshot.items.map(item => item.id)};
+      batch.returned.push(key);
+      return snapshot;
+    };
+    return f.calls.length;
+  }, {reverse,bothDone,holdRange,list});
+}
+
+const heldBatch = (page,key) => page.waitForFunction(key => !!window.__FSL_ACCEPTANCE__.lib02Batch.held[key],key);
+const sendBatch = page => page.evaluate(() => window.__FSL_ACCEPTANCE__.lib02Batch.notify());
+async function returnBatch(page, key, {notify = false, fail = false} = {}) {
+  await heldBatch(page,key);
+  await page.evaluate(({key,notify,fail}) => {
+    const batch = window.__FSL_ACCEPTANCE__.lib02Batch;
+    // 同一 JS 任务发完两条通知、解锁追加页。批核对另有独立闸门，不能抢先返回。
+    if (notify) batch.notify();
+    batch.held[key](fail);
+  }, {key,notify,fail});
+  await settle(page);
+}
+
+const listRead = (offset,limit,selectedId,cardState = 'pending') => ({
+  filters:{cardState,sort:'starred',offset,limit,...(selectedId ? {selectedId} : {})},
+});
+async function batchLog(page, from) {
+  return page.evaluate(from => {
+    const f = window.__FSL_ACCEPTANCE__, delta = f.calls.slice(from);
+    const args = key => delta.filter(c => c.command === key).map(c => c.args);
+    const {second,returned} = f.lib02Batch;
+    return {lists:args('list_library_view'),detail:args('get_library_detail'),progress:args('get_item_progress'),second,returned};
+  },from);
+}
+
+async function selectedRow(page, n) {
+  await heading(page,'paged-' + n);
+  const current = await page.locator('[data-repo-id][aria-current="true"]').evaluateAll(rows => rows.map(r => r.dataset.repoId));
+  assert.deepEqual(current,['paged:' + n],'选中行必须唯一且与详情相符');
+}
+
+async function finishBatch(page, from, expected, label, {ranges, details, progress = [], selected = 1, all = false, refreshFirst = false, bothDone = false}) {
+  await row(page,82).waitFor();
+  await selectedRow(page,selected);
+  await activeFilter(page,all ? '全部' : '待 AI 整理',expected.length).waitFor();
+  const log = await batchLog(page,from);
+  const commands = await noWrites(page);
+  const actual = await visible(page);
+  console.log(JSON.stringify({case:label,...log,writes:commands,missing:expected.filter(id => !actual.includes(id)),unexpected:actual.filter(id => !expected.includes(id))}));
+  const result = await end(page,expected,label);
+  assert.equal(await button(page,'重试刷新').count(),0);
+  assert.deepEqual(log.second,{total:bothDone ? 80 : 81, ids:bothDone ? [] : ['paged:82']},'偏移 80 读取的是变化后的集合');
+  assert.deepEqual(log.returned.filter(key => key === '80/80' || key === '0/1'),
+    refreshFirst ? ['0/1','80/80'] : ['80/80','0/1'],'按实际 IPC 回执而非发起顺序对账');
+  const probes = log.lists.filter(({filters}) => filters.limit === 1);
+  assert.equal(probes.length,1,'两条非选中通知只作一次成员核对');
+  const id = probes[0].filters.selectedId;
+  assert(['paged:2','paged:3'].includes(id),'只能抽查本批通知的 ID');
+  assert.deepEqual(probes[0],listRead(0,1,id));
+  assert.deepEqual(log.lists.filter(({filters}) => filters.limit !== 1),ranges,'每次展开、重读和翻页的筛选、范围及次数');
+  assert.deepEqual(log.detail,details.map(n => ({id:'paged:' + n})));
+  assert.deepEqual(log.progress,progress.map(n => ({accountId:'1',repoId:'paged:' + n})));
+  return {...result,selected:'paged:' + selected,readDelta:log};
+}
+
+async function batchOrder(page, nav, mode) {
+  const bothDone = mode === 'bothDone', refreshFirst = mode === 'mixedWait';
+  await open(page,nav);
+  await selectedRow(page,1);
+  const from = await stageBatch(page,{bothDone,reverse:mode === 'mixedReverse'});
+  const expected = [...ids(1,bothDone ? 1 : 2),...ids(4,82)];
+  if (refreshFirst) {
+    await sendBatch(page);
+    await returnBatch(page,'0/1');
+    await row(page,81).waitFor();
+    assert.deepEqual(await visible(page),expected.slice(0,80),'首屏补到 81，末项仍可翻到');
+    await activeFilter(page,'待 AI 整理',81).waitFor();
+    await selectedRow(page,1);
+    await more(page);
+    await returnBatch(page,'80/80');
+  } else {
+    await more(page);
+    await returnBatch(page,'80/80',{notify:true});
+    await returnBatch(page,'0/1');
+  }
+  const append = listRead(80,80);
+  return finishBatch(page,from,expected,mode,{bothDone,refreshFirst,details:[1],
+    ranges:refreshFirst ? [listRead(0,80,'paged:1'),append] : [append,listRead(0,160,'paged:1')]});
+}
+
+async function batchRecovery(page, nav, switchFilter) {
+  await open(page,nav);
+  const selected = switchFilter ? 1 : 60;
+  if (!switchFilter) await row(page,selected).click();
+  await selectedRow(page,selected);
+  await page.getByRole('region',{name:'整理进度'}).getByText('已入库 · 没有待办',{exact:true}).waitFor();
+  const from = await stageBatch(page,{holdRange:true});
+  await more(page);
+  await heldBatch(page,'80/80');
+  await sendBatch(page);
+  // 这两例让核对持有旧基线；等它真正挂起才放行第二页。失败不能被旧核对悄悄补好。
+  await heldBatch(page,'0/1');
+  await returnBatch(page,'80/80');
+  await heldBatch(page,'0/160');
+  const range = listRead(0,160,'paged:' + selected), ranges = [listRead(80,80),range];
+  if (switchFilter) {
+    await filter(page,'全部',82).click();
+    await activeFilter(page,'全部',82).waitFor();
+    await heading(page,'paged-1');
+    await more(page);
+    await row(page,82).waitFor();
+    await row(page,3).click();
+    await selectedRow(page,3);
+    await page.getByRole('region',{name:'整理进度'}).getByText('已入库 · 中文说明已生成',{exact:true}).waitFor();
+    const fresh = await batchLog(page,from);
+    await returnBatch(page,'0/1');
+    await returnBatch(page,'0/160');
+    const late = await batchLog(page,from);
+    for (const key of ['lists','detail','progress']) assert.deepEqual(late[key],fresh[key],'旧回执不得触发新读取：' + key);
+    return finishBatch(page,from,ids(1,82),'旧待整理回执晚于全部筛选',{all:true,selected:3,details:[1,3],progress:[1,3],
+      ranges:[...ranges,listRead(0,80,null,'all'),listRead(80,80,null,'all')]});
+  }
+  await returnBatch(page,'0/160',{fail:true});
+  const retry = button(page,'重试刷新');
+  await retry.waitFor();
+  await returnBatch(page,'0/1');
+  assert(await retry.isEnabled());
+  assert.equal(await button(page,'加载更多').isEnabled(),false);
+  assert.deepEqual(await visible(page),ids(1,80),'失败保留整段旧首屏，不能混入 82');
+  await activeFilter(page,'待 AI 整理',82).waitFor();
+  await count(page,82).waitFor();
+  await selectedRow(page,selected);
+  const failed = await batchLog(page,from);
+  assert.deepEqual(failed.returned,['80/80','0/160:failed','0/1']);
+  assert.deepEqual(failed.detail,[]);
+  assert.deepEqual(failed.progress,[]);
+  await noWrites(page);
+  await retry.click();
+  return finishBatch(page,from,[...ids(1,2),...ids(4,82)],'展开重读失败后只读重试',{selected,details:[selected],ranges:[...ranges,range]});
 }

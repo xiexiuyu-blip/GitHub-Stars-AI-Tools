@@ -15,12 +15,14 @@ export function useLibraryMembership(ui: LibraryUiState, key: string, pages: Lib
     let timer: number | undefined;
     let sequence = 0;
     let ids = new Set<string>();
+    // 刷新中或刷新失败时，屏幕上的旧行不是核对基线；保留提示到新快照发布。
+    const ready = () => latest.current.owner === key && latest.current.phase === 'idle' && !latest.current.refreshError;
     const flush = () => {
-      if (!active || !dependent || !ids.size || timer !== undefined || latest.current.owner !== key) return;
+      if (!active || !dependent || !ids.size || timer !== undefined || !ready()) return;
       timer = window.setTimeout(async () => {
         timer = undefined;
         const baseline = latest.current;
-        if (!active || !ids.size || baseline.owner !== key) return;
+        if (!active || !ids.size || !ready()) return;
         const batch = ids;
         ids = new Set();
         const id = baseline.items.find(row => batch.has(row.id))?.id ?? batch.values().next().value!;
