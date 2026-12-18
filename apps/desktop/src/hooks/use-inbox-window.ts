@@ -1,20 +1,27 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { describeInvokeError, listInbox } from '@/lib/api';
 import type { InboxItem, InboxPage } from '@/lib/contracts';
 import {
   appendInboxItems, fetchInboxWindow, hasUnfetched, removeInboxItem, type InboxFilter,
 } from '@/lib/capture-view';
 import type { InboxReceipt, InboxStatusSession } from '@/lib/inbox-status-session';
+import { repositoryError, repositoryView, type RepositoryOperation, type RepositoryReceipt } from '@/lib/inbox-repository-action';
 import { useToast } from '@/components/kit';
 
 const INBOX_PAGE_SIZE = 100;
 
-export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, session: InboxStatusSession) {
+export function useInboxWindow(
+  runFetchRef: RefObject<() => Promise<void>>, session: InboxStatusSession,
+  onOpenRepository?: (repositoryId: string, itemId: string) => void,
+) {
   const toast = useToast();
   const { writes } = session;
   const mountedRef = useRef(true);
   const loadingMoreRef = useRef(false);
-  const [filter, setFilter] = useState<InboxFilter>('pending');
+  const [filter, renderFilter] = useState<InboxFilter>('pending');
+  const receipts = useSyncExternalStore(session.watchReceipts, session.getReceipts, session.getReceipts);
+  const listOwner = useRef(session);
+  const [repositoryReadError, setRepositoryReadError] = useState(false);
   const [inbox, renderInbox] = useState<InboxPage | null>(null);
   const [inboxPhase, setInboxPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [inboxError, setInboxError] = useState<string | null>(null);
@@ -29,7 +36,10 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
   const restoreSize = useRef(0);
   const busyRef = useRef<string | null>(null);
   const filterRef = useRef(filter);
-  filterRef.current = filter;
+  function setFilter(next: InboxFilter) {
+    filterRef.current = next;
+    renderFilter(next);
+  }
   const inboxRef = useRef(inbox);
   // 状态回执可能在下一帧前唤醒排队的翻页，先同步更新可读快照。
   function setInbox(next: InboxPage | ((page: InboxPage | null) => InboxPage | null)) {
@@ -55,7 +65,10 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
     setInboxError(null);
     setLoadingMore(false);
     loadingMoreRef.current = false;
-    setInbox((current) => (current ? { ...current, items: [], totalCount: 0 } : current));
+    setRepositoryReadError(false);
+    const sameOwner = listOwner.current === session;
+    listOwner.current = session;
+    setInbox((current) => (sameOwner && current ? { ...current, items: [], totalCount: 0 } : null));
     // 首屏和撤销后的回读可能发生在同一页签，必须共用读取序号和完成加载的逻辑。
     void refreshSilently();
   }, [filter, reloadKey, session]);
@@ -84,8 +97,10 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
         // 成功的写入将发起新读取。写入失败时无人接手，仍由本次请求补读。
         if (!page || !valid()) continue;
         restoreSize.current = 0;
+        const first = firstPending.current && !session.repositoryWindowDirty;
+        session.observeRows(page.items);
         setInbox(page);
-        const first = firstPending.current;
+        setRepositoryReadError(false);
         firstPending.current = false;
         setInboxError(null);
         setInboxPhase('ready');
@@ -98,7 +113,12 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
         if (firstPending.current || minCount || restoreSize.current) {
           restoreSize.current = size;
           setInboxPhase('error');
-          setInboxError(describeInvokeError(reason));
+          const repositoryRetry = session.repositoryWindowDirty;
+          setRepositoryReadError(repositoryRetry);
+          setInboxError(repositoryRetry
+            ? (session.lastRepositoryOutcome?.view.state === 'imported' ? '已进资料库，收集箱还没刷新。' : '收集箱还没刷新。') +
+              repositoryError(reason, '没有读到本机记录，请重试刷新。')
+            : describeInvokeError(reason));
         }
         return 'error';
       }
@@ -141,19 +161,21 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
     if (loadingMoreRef.current) return;
     const gen = inboxGen.current;
     const status = filterRef.current;
+    const before = session.repositoryRevision;
     const current = () => mountedRef.current && gen === inboxGen.current && status === filterRef.current;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
       await writes.settled();
       const first = inboxRef.current;
-      if (!current() || !first || first.items.length >= first.totalCount) return;
+      if (!current() || !first || before !== session.repositoryRevision || session.repositoryWindowDirty || first.items.length >= first.totalCount) return;
       const offset = first.items.length;
       const revision = writes.revision;
       const ticket = countsGen.current;
       const page = await listInbox(status, INBOX_PAGE_SIZE, offset);
       await writes.settled();
-      if (!current()) return;
+      // 单仓回执已接管当前窗口。旧追加页不能抹掉失败提示，也不能替用户发起重试。
+      if (!current() || before !== session.repositoryRevision) return;
       const latest = inboxRef.current;
       if (!latest) return;
       if (ticket === countsGen.current && writes.canAppend(
@@ -164,6 +186,7 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
         if (merged.items.length === offset + page.items.length &&
             merged.items.length === Math.min(offset + INBOX_PAGE_SIZE, page.totalCount)) {
           countsGen.current++;
+          session.observeRows(page.items);
           setInbox(merged);
           return;
         }
@@ -176,7 +199,7 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
         if (!current() || await refreshSilently(target) !== 'stale') return;
       }
     } catch (reason: unknown) {
-      if (current()) toast.show({ title: describeInvokeError(reason) });
+      if (current() && before === session.repositoryRevision) toast.show({ title: describeInvokeError(reason) });
     } finally {
       if (current()) {
         loadingMoreRef.current = false;
@@ -186,9 +209,16 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
   }
 
   // 以回执时的窗口为准。先收回不再属于本列表的行及按钮，再放行异步重读。
-  function receive({ id, status, undo }: InboxReceipt) {
+  function receive(receipt: InboxReceipt) {
     const page = inboxRef.current;
     const size = Math.max(restoreSize.current, page?.items.length ?? 0);
+    if ('repository' in receipt) {
+      firstPending.current = false;
+      restoreSize.current = Math.max(INBOX_PAGE_SIZE, size);
+      void refreshSilently(restoreSize.current);
+      return;
+    }
+    const { id, status, undo } = receipt;
     const row = page?.items.find(entry => entry.id === id);
     const removed = row && row.status !== status;
     if (page && removed) setInbox(removeInboxItem(page, id, row.status, status));
@@ -215,7 +245,28 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, sess
     }
   }
 
+  const performRepository = useCallback((item: InboxItem, operation: RepositoryOperation, expected?: RepositoryReceipt) => {
+    if (!mountedRef.current || filter !== filterRef.current || !inboxRef.current?.items.includes(item) ||
+        expected !== session.getReceipts().get(item.id)) return;
+    void session.repository(item, operation, filter, expected);
+  }, [session, filter]);
+
+  const openRepository = useCallback((repositoryId: string, itemId: string) => {
+    if (!mountedRef.current || !session.connected || !session.accountId || filter !== filterRef.current) return;
+    const row = inboxRef.current?.items.find(item => item.id === itemId);
+    const receipt = session.getReceipts().get(itemId);
+    const view = row ? repositoryView(row, receipt) : receipt?.filter === filter ? receipt.view : null;
+    if (repositoryId && repositoryId === view?.repositoryId) onOpenRepository?.(repositoryId, itemId);
+  }, [session, filter, onOpenRepository]);
+
+  function retryRepositoryRead() {
+    firstPending.current = false;
+    restoreSize.current = Math.max(INBOX_PAGE_SIZE, restoreSize.current, inboxRef.current?.items.length ?? 0);
+    void retryRead();
+  }
+
   return {
+    receipts, performRepository, openRepository, repositoryReadError, retryRepositoryRead,
     filter, setFilter, inbox, inboxPhase, inboxError, setInbox, setReloadKey,
     loadingMore, busyId, loadMore, archive, refreshSilently, retryRead,
   };

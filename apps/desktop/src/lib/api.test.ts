@@ -28,6 +28,8 @@ import {
   searchDiscoverGithub,
   setInboxNote,
   setInboxStatus,
+  starInboxRepository,
+  reconcileInboxRepository,
   setInvokeForTests,
   setLibraryReading,
   solveV2,
@@ -173,6 +175,19 @@ describe('api 命令名和参数', () => {
       command: 'list_inbox',
       args: { status: 'pending', limit: 20, offset: 0 },
     }]);
+  });
+
+  it('CAP-01.5 单仓动作只带当前账号和条目，已入库读取仍用原分页契约', async () => {
+    const calls = installInvoke();
+    const request = { accountId: '15001', itemId: 'synthetic-item' };
+    await starInboxRepository(request);
+    await reconcileInboxRepository(request);
+    await listInbox('imported', 100, 200);
+    expect(calls).toEqual([
+      { command: 'star_inbox_repository', args: { request } },
+      { command: 'reconcile_inbox_repository', args: { request } },
+      { command: 'list_inbox', args: { status: 'imported', limit: 100, offset: 200 } },
+    ]);
   });
 
   it('listInbox 不传可选项时参数是空对象', async () => {

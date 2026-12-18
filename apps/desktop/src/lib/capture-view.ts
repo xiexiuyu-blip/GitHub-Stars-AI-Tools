@@ -15,7 +15,7 @@ export const TEXT_LIMIT_BYTES = 64 * 1024;
 export const PREVIEW_MIN_CHARS = 8;
 export const TOO_LONG_MESSAGE = '这段文字太长，请分几次粘贴';
 
-export type InboxFilter = 'pending' | 'ready' | 'failed' | 'archived';
+export type InboxFilter = 'pending' | 'ready' | 'failed' | 'archived' | 'imported';
 export type PreviewDecision = 'too-long' | 'skip' | 'fetch';
 export type StatusTone = 'blue' | 'gray' | 'red';
 
@@ -116,12 +116,15 @@ export function kindIcon(kind: string): string {
   return 'link';
 }
 
-export function inboxFilterOptions(counts: InboxPage['counts']): { value: InboxFilter; label: string }[] {
-  return [
-    { value: 'pending', label: `待处理 ${counts.pending}` },
-    { value: 'failed', label: `失败 ${counts.failed}` },
-    { value: 'archived', label: `已归档 ${counts.archived}` },
+export function inboxFilterOptions(counts?: InboxPage['counts']): { value: InboxFilter; label: string }[] {
+  const options: { value: InboxFilter; label: string }[] = [
+    { value: 'pending', label: `待处理 ${counts?.pending ?? '—'}` },
+    { value: 'failed', label: `失败 ${counts?.failed ?? '—'}` },
+    { value: 'archived', label: `已归档 ${counts?.archived ?? '—'}` },
   ];
+  // 旧后台可能只有三项；有 041 计数时始终保留入口，包括 0 条。
+  if (!counts || counts.imported !== undefined) options.push({ value: 'imported', label: `已入库 ${counts?.imported ?? '—'}` });
+  return options;
 }
 
 export function inboxStatusTag(status: InboxItem['status']): InboxStatusTag {
@@ -232,6 +235,7 @@ export function inboxMeta(context: string, relativeTime: string): string {
  * 说「没有待处理的链接」而不是「收集箱是空的」：已归档、失败的里面可能还有，收集箱不一定是空的。
  */
 export function emptyInboxCopy(filter: InboxFilter): { title: string; description?: string } {
+  if (filter === 'imported') return { title: '还没有已入库的工具。' };
   if (filter === 'failed') return { title: '没有失败的链接。' };
   if (filter === 'archived') return { title: '还没有归档的链接。' };
   return {

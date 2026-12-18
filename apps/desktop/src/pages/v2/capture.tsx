@@ -44,7 +44,11 @@ function matchesAddress(value: string, url: string): boolean {
   return value === url || value === url.replace(/^https:\/\//i, '');
 }
 
-export function CapturePage({ session }: { session: InboxStatusSession }) {
+export function CapturePage({ session, accountLogin, onOpenRepository }: {
+  session: InboxStatusSession;
+  accountLogin?: string;
+  onOpenRepository?: (repositoryId: string, itemId?: string) => void;
+}) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [source, setSource] = useState<CaptureSource>('微信群');
@@ -61,7 +65,7 @@ export function CapturePage({ session }: { session: InboxStatusSession }) {
   const [savingNote, setSavingNote] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [collectingId, setCollectingId] = useState<string | null>(null);
-  const [openSource, setOpenSource] = useState<{ id: string; editOnOpen: boolean } | null>(null);
+  const [openSource, setOpenSource] = useState<{ id: string; editOnOpen: boolean; trigger?: HTMLElement } | null>(null);
 
   const previewGen = useRef(0);
   const submittingRef = useRef(false);
@@ -73,7 +77,8 @@ export function CapturePage({ session }: { session: InboxStatusSession }) {
   const {
     filter, setFilter, inbox, inboxPhase, inboxError, setInbox, setReloadKey,
     loadingMore, busyId, loadMore, archive, refreshSilently, retryRead,
-  } = useInboxWindow(runFetchRef, session);
+    receipts, performRepository, openRepository, repositoryReadError, retryRepositoryRead,
+  } = useInboxWindow(runFetchRef, session, onOpenRepository);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -300,6 +305,13 @@ export function CapturePage({ session }: { session: InboxStatusSession }) {
         onRetry={() => setPreviewRetry((value) => value + 1)}
       />
       <InboxCard
+        accountLogin={session.accountId ? accountLogin?.trim() : undefined}
+        receipts={receipts}
+        writes={session.writes}
+        onRepositoryAction={performRepository}
+        onOpenRepository={onOpenRepository && openRepository}
+        repositoryReadError={repositoryReadError}
+        onRefreshRepository={retryRepositoryRead}
         filter={filter}
         page={inbox}
         phase={inboxPhase}
@@ -322,7 +334,7 @@ export function CapturePage({ session }: { session: InboxStatusSession }) {
         onCancelNote={cancelNote}
         onArchive={(item) => { void archive(item, () => { if (editingId === item.id) cancelNote(); }); }}
         onRetryFetch={(item) => { void runFetch(item.id); }}
-        onOpenSource={(id, editOnOpen) => setOpenSource({ id, editOnOpen })}
+        onOpenSource={(id, editOnOpen, trigger) => setOpenSource({ id, editOnOpen, trigger })}
       />
       {openSource ? (
         <Suspense fallback={null}>
@@ -330,6 +342,7 @@ export function CapturePage({ session }: { session: InboxStatusSession }) {
             key={openSource.id}
             id={openSource.id}
             editOnOpen={openSource.editOnOpen}
+            trigger={openSource.trigger}
             onClose={() => setOpenSource(null)}
             onChanged={(created) => {
               void refreshSilently();
