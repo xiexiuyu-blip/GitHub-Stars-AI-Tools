@@ -55,6 +55,13 @@ window.addEventListener('DOMContentLoaded', async () => {
     for (let i = 0; i < 100 && result.stages.length < 6; i++) {
       await new Promise((done) => setTimeout(done, 20));
     }
+    result.noticeConfig = await invoke('macos_update_notice', { mode: 'config' });
+    // 仅默认构建能进入 check；即使误传了发布配置，探针也不访问线上清单。
+    if (result.noticeConfig.status === 'unconfigured') {
+      result.noticeCheck = await invoke('macos_update_notice', { mode: 'check' });
+    }
+    result.noticeInvalid = await rejection('macos_update_notice', { mode: 'install' });
+    result.noticeExtra = await rejection('macos_update_notice', { mode: 'config', url: 'not-a-source' });
   } catch (error) { result.error = String(error); }
   await invoke('plugin:event|emit', { event: 'sync-probe-result', payload: result });
 });

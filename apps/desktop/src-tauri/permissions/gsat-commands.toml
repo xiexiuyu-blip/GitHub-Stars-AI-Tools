@@ -4,6 +4,7 @@ description = "允许主窗口调用 GSAT 本地业务命令。"
 commands.allow = [
   "get_backend_status",
   "get_app_identity",
+  "macos_update_notice",
   "get_github_auth_state",
   "save_github_token",
   "clear_github_token",

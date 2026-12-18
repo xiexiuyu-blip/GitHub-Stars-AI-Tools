@@ -176,5 +176,8 @@ class SyncWiring(unittest.TestCase):
         self.assert_ordered(rust.split("impl PostSyncSteps for PostSyncFlow", 1)[1].split("\n}", 1)[0],
                             "fnresume_pending(", "Some(durable_followups::after_commit(self))")
 
+    def test_macos_notice_is_a_local_main_window_command(self):
+        self.assertIn("macos_update_notice", check(**source()))
+
     def test_project_wiring(self):
         check(**source())
