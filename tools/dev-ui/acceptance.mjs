@@ -16,11 +16,13 @@ import { runSyncReads } from './sync-reads.mjs';
 import { runSyncEntries } from './sync-entries.mjs';
 import { runSyncContract } from './sync-contract.mjs';
 import { runSyncChecks } from './sync.mjs';
+import { runNativeNotice } from './macos-notice-wire.mjs';
+import { runMacosNotice } from './macos-notice.mjs';
 import { runUpgrade } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox]');
+if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox', '--macos-notice', '--macos-notice-wire'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--macos-notice|--macos-notice-wire]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -45,12 +47,13 @@ const results = [];
 try {
   browser = await chromium.launch({ headless: true, ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
-    const { prepare, welcome, ...contextOptions } = options;
+    const { prepare, prepareData, welcome, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions });
     if (prepare) {
       // 两个独立 init script 在页面中的执行顺序未定义。只串接仓内固定的夹具函数。
       const id = JSON.stringify(name);
-      await context.addInitScript({ content: `(${installFixture})(${id});(${prepare})(${id});` });
+      const extra = prepareData === undefined ? '' : ',' + JSON.stringify(prepareData);
+      await context.addInitScript({ content: `(${installFixture})(${id});(${prepare})(${id}${extra});` });
     } else await context.addInitScript(installFixture, name);
     await context.route('**/*', (route) => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
     const page = await context.newPage();
@@ -80,6 +83,8 @@ try {
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
   if (args[0] === '--inbox') await runInboxChecks({run,nav});
+  else if (args[0] === '--macos-notice-wire') await runNativeNotice({run,output});
+  else if (args[0] === '--macos-notice') await runMacosNotice({run,nav,output});
   else if (args[0] === '--item-progress') await runItemProgress({run, nav, output});
   else if (args[0] === '--sync-reads') {
     for (let i = 1; i <= 5; i++) await runSyncReads({ run, nav }, `136-sync-reads-${i}`);
@@ -376,6 +381,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.getByRole('button', { name: '查看原文', exact: true }).click();
     assert.equal(await dialog.getByText('这个工作流可以留到下次试。 第二段保留原文。', { exact: true }).textContent(), text);
   });
+  await runMacosNotice({run,nav,output});
   await runUpgrade({ run, nav, find, copyButton });
   await runSyncChecks({ run, nav });
   await runSyncContract({ run, nav });
