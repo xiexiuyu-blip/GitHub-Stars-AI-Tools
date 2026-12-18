@@ -5,6 +5,7 @@ import { CommandPalette } from '@/components/command-palette';
 import { SubTabs } from '@/components/sub-tabs';
 import { Icon } from '@/components/ui/icon';
 import { subTabsFor } from '@/lib/nav';
+import { useInboxSession } from '@/hooks/use-inbox-session';
 import { useLibraryNavigation } from '@/hooks/use-library-navigation';
 import { WelcomeFlow } from '@/components/welcome-flow';
 import { WorkspaceProvider, useWorkspace } from '@/providers/workspace-provider';
@@ -33,6 +34,7 @@ function AppContent() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
+  const inboxSession = useInboxSession(revision, workspace.authState.user?.id);
   const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'));
   useEffect(() => {
     if (currentPage !== 'settings') setSettingsTab('github');
@@ -252,7 +254,7 @@ function AppContent() {
       case 'today':
         return renderTodayPage();
       case 'capture':
-        return <CapturePage />;
+        return <CapturePage key={revision} session={inboxSession} />;
       case 'library':
         return (
           <V2LibraryPage

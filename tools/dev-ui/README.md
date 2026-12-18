@@ -13,7 +13,7 @@ FSL_ACCEPTANCE_OUT=<output-dir> \
 tools/cards/run.sh ui-test
 ```
 
-可设置 `FSL_BUILD_DIR` 指向另一份已构建的 `apps/desktop/dist` 来作原版对照。默认查找现有 `playwright` 包与浏览器。输出 `results.json` 以及截图，任一操作失败返回非零退出码。默认执行 141 条。原 01–25 涵盖主流程和失败恢复。UI-01 至 UI-05 直接调用整组升级验收。[26–43](sync.mjs) 检查同步期间的交互，[44–59](flow.mjs) 检查交接单，[60–83](flow-session.mjs) 检查账号与复制顺序，[84–92](library-navigation.mjs) 检查资料库跳转，[93–113](library-reading.mjs) 检查阅读状态和分页，[114–120、128](library-target.mjs) 检查同步定位与返回，[121–127、129–130](library-receipts.mjs) 检查跨页写入和撤销。UI-01 的 `evidence.reads` 记录列表与详情，26 另记今日读取。43 单独检查 `list_scenarios`，按后端的全场景标记显示「偏少」。
+可设置 `FSL_BUILD_DIR` 指向另一份已构建的 `apps/desktop/dist` 来作原版对照。默认查找现有 `playwright` 包与浏览器。输出 `results.json` 以及截图，任一操作失败返回非零退出码。默认执行全部日常旅程，编号以当前提交的 [verify.py](../cards/verify.py) 为准。原 01–25 涵盖主流程和失败恢复。UI-01 至 UI-05 直接调用整组升级验收。[26–43](sync.mjs) 检查同步期间的交互，[44–59](flow.mjs) 检查交接单，[60–83](flow-session.mjs) 检查账号与复制顺序，[84–92](library-navigation.mjs) 检查资料库跳转，[93–113](library-reading.mjs) 检查阅读状态和分页，[114–120、128](library-target.mjs) 检查同步定位与返回，[121–127、129–130](library-receipts.mjs) 检查跨页写入和撤销。UI-01 的 `evidence.reads` 记录列表与详情，26 另记今日读取。43 单独检查 `list_scenarios`，按后端的全场景标记显示「偏少」。
 
 | 日常编号 | 保护的行为 |
 | --- | --- |
@@ -156,3 +156,9 @@ python3 tools/dev-ui/mock-host/serve.py 38415 http://127.0.0.1:1422 http://127.0
    cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib review_dump::review_pipeline_rehearsal -- --ignored --nocapture --test-threads=1
    ```
 
+
+### 收集箱翻页和跨页签撤销 143–159
+
+先运行 `tools/cards/run.sh web-build`，再用 `tools/cards/run.sh ui-test --inbox` 单验。日常浏览器套件也执行这 17 项。215 条合成记录按 ID 降序，写入与页面收到回执可独立放行。143–145 核对两种操作顺序的完整分页和计数，146–147 核对前页、末页撤销及阅读位置，148–149 核对撤销期间翻页和再次归档，150–151 核对切页签与失败后重试。
+
+152–159 冻结页签首屏与撤销回读，分别放行成功和失败结果。核对三个计数、列表顺序、空状态和读写失败恢复。若旧操作仍可用，实际点击并核对写入序列，防止把已恢复的 ready 条目改成 pending。另验失败页和撤销「恢复」后的待处理页。

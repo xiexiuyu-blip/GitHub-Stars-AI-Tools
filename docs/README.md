@@ -38,6 +38,7 @@
 | [quality/embedding-golden.json](quality/embedding-golden.json) | `embedding.rs` 单测内嵌的检索黄金评测集，**禁止移动路径** |
 | [quality/local-vector-search-acceptance.md](quality/local-vector-search-acceptance.md) | 上游历史参考，内含旧版真实库路径。当前自动测试只用合成库 |
 | [前端评审与同类工具参考](reviews/2026-11-29-frontend-and-references.md) | 2026 年 11 月 29 日实测问题、截图、竞品对照与待评估的版本建议 |
+| [Starcat 产品与工程对标](reviews/2026-12-18-starcat-engineering-benchmark.md) | Starcat 的选型与回归测试，以及 Zotero、SQLite、VS Code 可借鉴的资料管理和交付方法；不替代路线图 |
 | [licenses/embedding-runtime.md](licenses/embedding-runtime.md) | 本地 Embedding 运行时依赖的许可证与来源说明 |
 | [rebuild/切库清单.md](rebuild/切库清单.md) | 正式版 **D2 原地升级 SOP**（备份 → 迁移演练 → 构建 → 替换 → 只读核验 → 回滚）及历史升级实录 |
 | [rebuild/文案审读.md](rebuild/文案审读.md) | 全应用统一中文用词表与多轮界面文案审读台账 |

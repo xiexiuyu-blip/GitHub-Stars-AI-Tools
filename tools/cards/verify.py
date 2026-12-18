@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from datetime import datetime, timezone
 import json
 import os
+import platform
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,7 +17,7 @@ RUN = "tools/cards/run.sh"
 UI = "ui-test"
 UPGRADE = "ui-upgrade"
 UPGRADE_IDS = {f"UI-{i:02}" for i in range(1, 6)}
-EXPECTED = {UI: {f"{i:02}" for i in range(1, 143)} | {"162", "163"} | UPGRADE_IDS, UPGRADE: UPGRADE_IDS}
+EXPECTED = {UI: {f"{i:02}" for i in range(1, 164)} | UPGRADE_IDS, UPGRADE: UPGRADE_IDS}
 NODE_SUITES = {
     "updater": "apps/desktop/scripts/normalize-updater-manifest.test.mjs",
     "mcp": "tools/mcp/fox-stars-lab-mcp-server.test.mjs",
@@ -79,6 +81,33 @@ def extract_upgrade(folder, daily):
     return dict(step, status="PASS" if all(step["cases"].values()) else "FAIL")
 
 
+def file_stamp(path):
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return {"bytes": size, "sha256": digest.hexdigest()}
+
+
+def web_artifact(folder):
+    """以相对文件名、长度和内容摘要绑定本轮构建，拒绝混入外部文件。"""
+    if folder.is_symlink() or not (folder / "index.html").is_file():
+        raise ValueError("缺少独立页面")
+    manifest = {}
+    for item in sorted(folder.rglob("*")):
+        if item.is_symlink() or not (item.is_dir() or item.is_file()):
+            raise ValueError("构建中存在链接或特殊文件")
+        if item.is_file():
+            manifest[item.relative_to(folder).as_posix()] = file_stamp(item)
+    if not manifest["index.html"]["bytes"]:
+        raise ValueError("入口为空")
+    data = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    return {"files": len(manifest), "bytes": sum(f["bytes"] for f in manifest.values()),
+            "sha256": hashlib.sha256(data).hexdigest()}
+
+
 def run_step(name, argv, folder, built):
     result = {"name": name, "command": argv, "status": "BLOCKED"}
     env = os.environ.copy()
@@ -97,6 +126,11 @@ def run_step(name, argv, folder, built):
             log.write(str(e))
             return dict(result, reason="无法启动命令")
     result.update(exitCode=code, seconds=round(time.monotonic() - start, 2))
+    if name == "web-build" and code == 0:
+        try:
+            result["artifact"] = web_artifact(ROOT / "apps/desktop/dist")
+        except (ValueError, OSError):
+            return dict(result, reason="本轮页面产物不完整或无法核对")
     if name in EXPECTED:
         try:
             result["cases"] = browser_evidence(name, folder / name)
@@ -113,6 +147,7 @@ def verify(profile, folder):
 
     report = {
         "profile": profile, "commit": git("rev-parse", "HEAD"),
+        "host": [platform.system(), platform.release(), platform.machine()],
         "dirty": bool(git("status", "--porcelain")),
         "startedUtc": datetime.now(timezone.utc).isoformat(),
         "status": "INCOMPLETE", "steps": [],

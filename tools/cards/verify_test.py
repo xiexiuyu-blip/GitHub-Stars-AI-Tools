@@ -15,6 +15,10 @@ class VerificationTests(unittest.TestCase):
         output = tempfile.TemporaryDirectory()
         self.addCleanup(output.cleanup)
         self.folder = Path(output.name)
+        # 这些用例替换了构建子进程，同步隔离真实 dist。
+        artifact = patch("verify.web_artifact", return_value={"sha256": "mock"})
+        artifact.start()
+        self.addCleanup(artifact.stop)
 
     def test_profiles_do_not_overlap_or_omit_commands(self):
         baseline = list(verify.commands("baseline"))
@@ -60,7 +64,7 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual("FAIL", status(rows))
 
     def test_daily_keeps_all_five_upgrade_ids(self):
-        daily = [{"name": f"{i:02}-journey", "passed": True} for i in (*range(1, 143), 162, 163)]
+        daily = [{"name": f"{i:02}-journey", "passed": True} for i in range(1, 164)]
 
         def check(rows):
             (self.folder / "results.json").write_text(json.dumps({"fixtureOnly": True, "results": rows}))
@@ -88,7 +92,7 @@ class VerificationTests(unittest.TestCase):
             check(daily)
         daily.append({"name": "UI-04", "passed": True})
         self.assertFalse(check(daily)["UI-01"])
-        for key in ("01", "99", "100", "113", "120", "127", "128", "129", "130", "131", "132", "133", "134", "135", "136", "137", "138", "139", "140", "141", "142", "162", "163", *verify.UPGRADE_IDS):
+        for key in (*(f"{i:02}" for i in range(1, 164)), *verify.UPGRADE_IDS):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check([r for r in daily if r["name"] != key and not r["name"].startswith(key + "-")])
         for malformed in ({"passed": 1}, {"pageErrors": ["异常"]}, {"error": "异常"}):
