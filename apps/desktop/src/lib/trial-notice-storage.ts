@@ -1,9 +1,9 @@
 import type { NoticeRelease, NoticeReply } from './trial-notice';
 
-export type NoticeStorage = Pick<Storage, 'getItem' | 'setItem'>;
+export type NoticeStorage = Pick<Storage, 'getItem' | 'setItem' | 'length' | 'key'>;
 type Identity = Pick<NoticeReply, 'sourceKey' | 'architecture' | 'currentVersion'>;
 type Choice = 'seen' | 'later' | 'skipped';
-type Cache = { auto: boolean; lastCheckedAt: number | null; snoozedAt: number | null; release: NoticeRelease | null };
+type Cache = { lastCheckedAt: number | null; snoozedAt: number | null; release: NoticeRelease | null };
 
 export const NOTICE_DAY = 86_400_000;
 const RECORD_LIMIT = 2048;
@@ -81,26 +81,59 @@ function reviewRelease(value: unknown, identity: Identity): NoticeRelease | null
   return { version, date, summary };
 }
 
-function load(raw: string | null | undefined, key: string, identity: Identity, now: number): Cache {
-  // 首次打开默认开启；记录损坏或存储不可读时，不猜用户是否同意自动检查。
-  const fallback = { auto: raw === null, lastCheckedAt: null, snoozedAt: null, release: null };
-  if (!raw || raw.length > RECORD_LIMIT) return fallback;
+const CACHE_FIELDS = ['scope', 'lastCheckedAt', 'snoozedAt', 'release'];
+
+function parseRecord(raw: string | null | undefined, key: string) {
+  if (!raw || raw.length > RECORD_LIMIT) return null;
   try {
     const record: unknown = JSON.parse(raw);
-    if (!object(record) || typeof record.auto !== 'boolean'
-      || (Object.hasOwn(record, 'scope') && record.scope !== key)) return fallback;
-    const time = (v: unknown) => timestamp(v) ? Math.min(v, now) : null;
-    // 旧格式仍可读取选择和节流时间。回看要求载荷本身也绑定本机作用域，不能只信存储键。
-    const canReview = record.scope === key && exactFields(record, ['scope', 'auto', 'lastCheckedAt', 'snoozedAt', 'release'])
-      && freshNoticeTime(record.lastCheckedAt, now)
-      && (record.snoozedAt === null || (timestamp(record.snoozedAt) && record.snoozedAt <= now));
-    return { auto: record.auto, lastCheckedAt: time(record.lastCheckedAt), snoozedAt: time(record.snoozedAt),
-      release: canReview ? reviewRelease(record.release, identity) : null };
-  } catch { return fallback; }
+    if (!object(record) || (Object.hasOwn(record, 'scope') && record.scope !== key)) return null;
+    if (typeof record.auto === 'boolean') return record;
+    return record.scope === key && exactFields(record, CACHE_FIELDS) ? record : null;
+  } catch { return null; }
+}
+
+function history(record: Record<string, unknown> | null, key: string, identity: Identity, now: number): Cache {
+  const time = (v: unknown) => timestamp(v) ? Math.min(v, now) : null;
+  const fields = typeof record?.auto === 'boolean' ? [...CACHE_FIELDS, 'auto'] : CACHE_FIELDS;
+  const canReview = record?.scope === key && exactFields(record, fields) && freshNoticeTime(record.lastCheckedAt, now)
+    && (record.snoozedAt === null || (timestamp(record.snoozedAt) && record.snoozedAt <= now));
+  return { lastCheckedAt: time(record?.lastCheckedAt), snoozedAt: time(record?.snoozedAt),
+    release: canReview ? reviewRelease(record.release, identity) : null };
+}
+
+// 旧版没有独立开关键。只读同源、同架构的版本记录；多份旧记录有分歧时尊重关闭。
+function legacyAllowsAuto(storage: NoticeStorage, scope: string, currentKey: string) {
+  const prefix = 'fsl.trial-notice.v1:' + scope.slice(0, -1) + ',"';
+  try {
+    const count = storage.length;
+    if (count > 4096) return false;
+    for (let i = 0; i < count; i++) {
+      const key = storage.key(i);
+      if (!key || key === currentKey || !key.startsWith(prefix) || !key.endsWith('"]') ||
+        !versionParts(key.slice(prefix.length, -2))) continue;
+      const prior = parseRecord(get(storage, key), key);
+      if (!prior || prior.auto === false) return false;
+    }
+    return true;
+  } catch { return false; }
 }
 
 export function openNoticeStorage(storage: NoticeStorage, key: string, identity: Identity, now: number) {
-  let prefs = load(get(storage, key), key, identity, now);
+  const raw = get(storage, key), record = parseRecord(raw, key);
+  let prefs = history(record, key, identity, now);
+  const scope = JSON.stringify([identity.sourceKey, identity.architecture]);
+  const autoKey = 'fsl.trial-notice.auto.v1:' + scope;
+  const savedAuto = get(storage, autoKey);
+  let auto = (raw === null || record !== null) && (savedAuto === 'on' ||
+    (savedAuto === null && record?.auto !== false && legacyAllowsAuto(storage, scope, key)));
+  let unsavedAuto = false;
+  function saveAuto(value: boolean) {
+    auto = value;
+    unsavedAuto = !put(storage, autoKey, value ? 'on' : 'off');
+    return !unsavedAuto;
+  }
+  if (savedAuto === null) saveAuto(auto);
   const choices = new Map<string, Choice>();
   const versionKey = (version: string) => key + ':' + JSON.stringify(version);
 
@@ -108,7 +141,7 @@ export function openNoticeStorage(storage: NoticeStorage, key: string, identity:
   function commit(patch: Partial<Cache>, requirePersistence = false) {
     const next = { ...prefs, ...patch };
     const raw = JSON.stringify({ scope: key, ...next });
-    const saved = raw.length <= RECORD_LIMIT && put(storage, key, raw);
+    const saved = raw.length <= RECORD_LIMIT && (!unsavedAuto || saveAuto(auto)) && put(storage, key, raw);
     if (saved || !requirePersistence) {
       prefs = next;
       unsaved = !saved;
@@ -118,9 +151,11 @@ export function openNoticeStorage(storage: NoticeStorage, key: string, identity:
 
   return {
     key,
-    get prefs() { return prefs; },
-    flush() { return !unsaved || commit({}); },
-    save(patch: Partial<Pick<Cache, 'auto' | 'snoozedAt'>>) { return commit(patch); },
+    get prefs() { return { ...prefs, auto }; },
+    flush() { return (!unsavedAuto || saveAuto(auto)) && (!unsaved || commit({})); },
+    save(patch: { auto: boolean } | { snoozedAt: number }) {
+      return 'auto' in patch ? saveAuto(patch.auto) : commit(patch);
+    },
     beginCheck(at: number, requirePersistence: boolean) {
       // 同一条记录原子替换；即使下一次检查与上次同毫秒或中途退出，旧说明也不能冒充本次结果。
       return commit({ lastCheckedAt: at, release: null }, requirePersistence);

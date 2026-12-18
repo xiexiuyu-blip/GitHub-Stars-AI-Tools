@@ -16,7 +16,12 @@ export function TrialNoticeProvider({ children }: { children: ReactNode }) {
   const [controller] = useState(() => createTrialNotice({
     read: mode => invoke<NoticeReply>('macos_update_notice', { mode }),
     now: () => Date.now(),
-    storage: { getItem: key => window.localStorage.getItem(key), setItem: (key, value) => window.localStorage.setItem(key, value) },
+    storage: {
+      get length() { return window.localStorage.length; },
+      key: i => window.localStorage.key(i),
+      getItem: key => window.localStorage.getItem(key),
+      setItem: (key, value) => window.localStorage.setItem(key, value),
+    },
   }));
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [visit, setVisit] = useState(0);
