@@ -83,7 +83,14 @@ export async function runMacosNotice({ run, nav, output }) {
   await test('171-macos-notice-unconfigured', 'light', wide, async t => {
     const p = t.page;
     await openPanel(p);
+    await p.waitForFunction(() => window.__REL02_HOST__.pending.length === 1);
+    assert.equal(await p.getByText(/这个版本不会自动检查更新|由开发者重新安装/).count(), 0);
+    assert(await check(p).isDisabled());
+    await panel(p).getByText('正在读取更新设置…', { exact: true }).waitFor();
+    await releaseOne(p);
     await p.getByText('暂未配置更新来源', { exact: false }).waitFor();
+    assert(await auto(p).isDisabled());
+    assert.equal(await auto(p).isChecked(), false);
     assert.match(await panel(p).innerText(), /当前版本[：:\s]*2\.2\.0-fox\.9/);
     assert.doesNotMatch(await panel(p).innerText(), /已是最新|已经是最新/);
     await quiet(p);
@@ -155,16 +162,28 @@ export async function runMacosNotice({ run, nav, output }) {
     await setTime(p, clickedAt);
     await button(p, '稍后提醒').click();
     await quiet(p);
-    // 已到普通自动周期，但从用户点击稍后算仍差一分钟；只靠“今天查过”挡不住这个反例。
+    await setTime(p, first.at + DAY - 60_000);
+    p = await reopen(t);
+    await openPanel(p);
+    await details(p);
+    const history = await panel(p).getByRole('status').innerText();
+    assert.match(history, /上次检查记录，尚未重新核实/);
+    assert.match(history, /已暂缓自动提醒/);
+    await quiet(p);
+    await checks(p, 0);
+    await snapshot(t, 'history-before-manual');
+
+    // 历史已过期，但从点击稍后起仍差一分钟，不能恢复提示或过期说明。
     await setTime(p, clickedAt + DAY - 60_000);
     p = await reopen(t);
     await openPanel(p);
     await quiet(p);
     await foreground(p);
     await quiet(p);
-    const before = (await hostCheck(p)).length;
+    await checks(p, 0);
+    assert.equal(await panel(p).getByText('请通过原试用渠道获取新版').count(), 0);
     await check(p).click();
-    await checks(p, before + 1);
+    await checks(p, 1);
     await details(p);
     await quiet(p);
     await snapshot(t, 'manual-during-snooze');

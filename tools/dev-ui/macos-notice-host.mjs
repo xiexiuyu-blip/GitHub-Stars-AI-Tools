@@ -33,6 +33,10 @@ function prepare(name) {
       call.outcome = 'invalid';
       throw new Error('提醒命令只接受检查模式。');
     }
+    if (id === '171' && args.mode === 'config' && !host.configRead) {
+      host.configRead = true;
+      await new Promise(resolve => host.pending.push(resolve));
+    }
     const status = !info.sourceKey ? 'unconfigured' : args.mode === 'config' ? 'configured' : host.status;
     const reply = { ...info, status, release: status === 'available' ? { ...host.release } : null };
     if (args.mode === 'check' && info.sourceKey) {

@@ -18,13 +18,13 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
         <div className="flex gap-1"><dt>最近检查：</dt><dd>{state.lastCheckedAt == null ? '尚未检查' : new Date(state.lastCheckedAt).toLocaleString('zh-CN')}</dd></div>
       </dl>
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" loading={state.busy} onClick={onCheck} aria-label="检查新版">检查新版</Button>
+        <Button size="sm" disabled={!state.ready} loading={state.busy} onClick={onCheck} aria-label="检查新版">检查新版</Button>
         <label className="inline-flex min-h-8 items-center gap-2">
           <input type="checkbox" disabled={!state.configured} checked={state.configured && state.auto} onChange={e => onAuto(e.currentTarget.checked)} />
           自动检查新版
         </label>
       </div>
-      <p role="status" className="text-on-surface-variant">{state.message || (!state.configured ? '暂未配置更新来源' : '每天最多自动检查一次，也可以手动检查。')}</p>
+      <p role="status" className="text-on-surface-variant">{!state.ready ? '正在读取更新设置…' : state.message || (!state.configured ? '暂未配置更新来源' : '每天最多自动检查一次，也可以手动检查。')}</p>
       {release && (
         <article className="space-y-2 rounded-lg border border-outline-variant/35 bg-surface p-3">
           <h5 className="font-semibold">新版本 {release.version}</h5>
