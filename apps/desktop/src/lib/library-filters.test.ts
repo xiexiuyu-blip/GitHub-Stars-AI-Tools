@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReadingGroup } from '@/lib/contracts';
 // 页面源码原文：守住「空状态说什么由 libraryEmptyNote 决定」（Vite 的 ?raw，不用 node 的类型）
 import librarySource from '../pages/v2/library.tsx?raw';
+import querySource from '../hooks/use-library-query.ts?raw';
 import {
   applyOptimisticReading,
   cardStateOptions,
@@ -540,10 +541,10 @@ describe('维护状态筛选', () => {
   });
 
   it('页面重新取数的键带上维护状态，漏了切换筛选不会重新取数', () => {
-    const start = librarySource.indexOf('function uiKey(');
+    const start = querySource.indexOf('function uiKey(');
     expect(start).toBeGreaterThanOrEqual(0);
-    const end = librarySource.indexOf('\nfunction ', start + 1);
-    const body = librarySource.slice(start, end === -1 ? undefined : end);
+    const end = querySource.indexOf('\nfunction ', start + 1);
+    const body = querySource.slice(start, end === -1 ? undefined : end);
     expect(body).toContain('state.maintenance');
   });
 });

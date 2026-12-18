@@ -10,10 +10,13 @@ import type { StarsRevision } from './use-stars-workspace';
 type State = { data: ItemProgress | null; busy: ItemStep | null; message: string };
 const initial: State = { data: null, busy: null, message: '' };
 
-/** 只订阅可见详情。事件是重读提示，进度和按钮一律取自同一次后端快照。 */
+type QueryScope = { queryKey: string; onOtherItem?: (id: string) => void };
+
+/** 只为可见详情读进度。其他 ID 仅交给当前查询按需核对成员，不把通知当作状态。 */
 export function useItemProgress(account: string | null, detail: LibraryDetail | null, revision: StarsRevision | null,
-  apply: (value: LibraryDetail) => void) {
+  apply: (value: LibraryDetail) => void, scope?: QueryScope) {
   const id = detail?.id;
+  const onOtherItem = scope?.onOtherItem;
   const readmes = useRef(new Map<string, string | null>());
   const latest = useRef({ detail, apply });
   const [state, set] = useState<State>(initial);
@@ -22,8 +25,20 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
 
   useLayoutEffect(() => {
     set(initial);
-    if (!account || !id) return;
+    if (!account) return;
     let disposed = false;
+    if (!id) {
+      if (!onOtherItem) return;
+      const unlisten = listen<string>('item-progress-changed', ({ payload }) => {
+        if (!disposed) onOtherItem(payload);
+      }).catch(() => undefined);
+      return () => {
+        disposed = true;
+        void unlisten.then(stop => stop?.()).catch(() => {});
+      };
+    }
+    let hinted = 0;
+    let handled = 0;
     let seq = 0;
     let busy: ItemStep | null = null;
     let snapshot: ItemProgress | null = null;
@@ -34,6 +49,7 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
     const refresh = async (message = '') => {
       if (disposed) return;
       const ticket = ++seq;
+      const covers = hinted;
       try {
         const p = await getItemProgress(account, id);
         if (!current(ticket)) return;
@@ -51,6 +67,7 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
           pendingDetail = false;
           latest.current.apply(fresh);
         }
+        handled = covers;
       } catch (error) {
         if (!current(ticket)) return;
         seen = null;
@@ -77,7 +94,10 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
       timer = window.setTimeout(() => void refresh(), 60);
     };
     const unlisten = listen<string>('item-progress-changed', event => {
-      if (event.payload === id) schedule();
+      if (disposed) return;
+      if (event.payload !== id) { onOtherItem?.(event.payload); return; }
+      hinted++;
+      schedule();
     }).catch(() => undefined);
     const finish = listen<TaskProgressEvent>('task-progress', ({payload}) => {
       if (['sync-stars', 'readme-follow', 'fetch-readmes', 'fetch-repository-readme'].includes(payload.taskId)
@@ -93,6 +113,8 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
     return () => {
       disposed = true;
       actions.current = null;
+      // 同筛选改选时，尚未核实的通知仍属于这份列表。切号/换筛选则原观察器已作废。
+      if (hinted !== handled) onOtherItem?.(id);
       window.clearTimeout(timer);
       checks.forEach(window.clearTimeout);
       void finish.then(stop => stop?.()).catch(() => {});
@@ -100,7 +122,7 @@ export function useItemProgress(account: string | null, detail: LibraryDetail | 
       window.removeEventListener('focus', schedule);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [account, id]);
+  }, [account, id, scope?.queryKey, onOtherItem]);
   const previous = useRef(revision);
   useLayoutEffect(() => {
     if (previous.current !== revision) actions.current?.refresh();
