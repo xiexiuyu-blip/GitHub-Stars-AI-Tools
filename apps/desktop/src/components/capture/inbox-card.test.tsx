@@ -34,13 +34,14 @@ function render(options: {
   filter?: InboxFilter;
   page: InboxPage | null;
   phase?: 'loading' | 'ready' | 'error';
+  error?: string;
 }): string {
   return renderToStaticMarkup(
     <InboxCard
       filter={options.filter ?? 'pending'}
       page={options.page}
       phase={options.phase ?? 'ready'}
-      error={null}
+      error={options.error ?? null}
       loadingMore={false}
       busyId={null}
       editingId={null}
@@ -113,6 +114,15 @@ describe('收集箱：空状态按页签说', () => {
     for (const filter of ['pending', 'failed', 'archived'] as const) {
       expect(textOf(render({ filter, page: empty })), filter).not.toContain('这里没有内容');
     }
+  });
+
+  it('INBOX-01.2a 重读失败保留可用行，并有明确的重读入口', () => {
+    const page = { items: [item('保留项')], totalCount: 1, counts: COUNTS };
+    const text = textOf(render({ page, phase: 'error', error: '列表读取失败' }));
+    expect(text).toContain('标题 保留项');
+    expect(text).toContain('列表读取失败');
+    expect(text).toContain('重试');
+    expect(text).not.toContain('正在读取收集箱');
   });
 
   it('有内容时不显示空状态', () => {

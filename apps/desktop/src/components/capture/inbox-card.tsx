@@ -77,6 +77,12 @@ export function InboxCard(props: {
           <p className="m-0">文章 / 帖子：里面提到的 GitHub 项目会列出来，可以一键放进收集箱；没用的点「归档」。</p>
         </div>
       ) : null}
+      {props.phase === 'error' ? (
+        <div role="alert" className="flex flex-col items-center gap-2 px-4 py-3 text-center">
+          <p className="text-sm text-error">{props.error ?? '收集箱没有读出来。'}</p>
+          <Button onClick={props.onRetry}>重试</Button>
+        </div>
+      ) : null}
       {renderBody()}
       {hasMore ? (
         <div className="flex justify-center border-t border-muted px-4 py-3">
@@ -87,14 +93,7 @@ export function InboxCard(props: {
   );
 
   function renderBody() {
-    if (props.phase === 'error' && (!props.page || props.page.items.length === 0)) {
-      return (
-        <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-          <p className="text-sm text-error">{props.error ?? '收集箱没有读出来。'}</p>
-          <Button onClick={props.onRetry}>重试</Button>
-        </div>
-      );
-    }
+    if (props.phase === 'error' && !props.page?.items.length) return null;
     if (props.phase === 'loading' && (!props.page || props.page.items.length === 0)) {
       return (
         <div className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-on-surface-variant">
