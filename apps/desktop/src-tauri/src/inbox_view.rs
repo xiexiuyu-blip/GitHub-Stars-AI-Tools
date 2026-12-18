@@ -68,6 +68,10 @@ pub struct InboxItem {
     pub user_note: String,
     pub status: String,
     pub repository_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_full_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_github_id: Option<String>,
     #[serde(default)]
     pub github_starred: bool,
     #[serde(default)]
@@ -348,7 +352,9 @@ fn load_items(
                 CASE WHEN op.state = 'follow_up' THEN 'starred_pending_sync'
                      WHEN op.state = 'imported' AND i.repository_id IS NULL THEN 'pending'
                      ELSE op.state END,
-                i.star_import_error
+                i.star_import_error, CASE WHEN r.github_repository_id = i.star_github_repository_id
+                     OR (i.star_github_repository_id IS NULL AND r.github_repository_id IS NOT NULL AND r.id = i.repository_id) THEN r.full_name END,
+                CASE WHEN i.star_github_repository_id IS NULL AND i.repository_id IS NULL THEN r.github_repository_id END
          {INBOX_JOIN}
          LEFT JOIN capture_sources s ON s.source_id = i.id
          LEFT JOIN repositories r ON r.account_id = i.account_id AND r.id = COALESCE(
@@ -409,6 +415,8 @@ fn read_inbox_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<(InboxItem, Vec<
             user_note: row.get(7)?,
             status: row.get(8)?,
             repository_id: row.get(9)?,
+            bound_full_name: row.get(23)?,
+            candidate_github_id: row.get(24)?,
             github_starred: row.get(19)?,
             retained_locally: row.get(20)?,
             star_import_state: row.get(21)?,
@@ -1714,6 +1722,8 @@ https://github.com/someone/else";
             user_note: "先放着".to_owned(),
             status: "pending".to_owned(),
             repository_id: None,
+            bound_full_name: None,
+            candidate_github_id: None,
             github_starred: false,
             retained_locally: false,
             star_import_state: None,

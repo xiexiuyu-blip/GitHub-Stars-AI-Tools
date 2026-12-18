@@ -297,6 +297,8 @@ export type InboxStarResult = {
 };
 
 export type InboxItem = {
+  boundFullName?: string;
+  candidateGithubId?: string;
   githubStarred?: boolean;
   retainedLocally?: boolean;
   starImportState?: 'pending' | 'starred_pending_sync' | 'follow_up' | 'imported' | 'unstarred' | null;

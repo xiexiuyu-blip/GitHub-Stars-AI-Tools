@@ -160,6 +160,8 @@ impl StarRemote for GitHubStarRemote<'_> {
 }
 
 struct InboxStarTarget {
+    bound_name: Option<String>,
+    original_url: String,
     normalized_url: String,
     github_id: Option<String>,
     import_state: Option<String>,
@@ -176,14 +178,17 @@ fn load_star_target(
     connection
         .query_row(
             "SELECT i.normalized_url, COALESCE(i.star_github_repository_id,r.github_repository_id), op.state, r.id,
-                    COALESCE(r.retained_locally, 0), COALESCE(r.github_starred, 0)
+                    COALESCE(r.retained_locally, 0), COALESCE(r.github_starred, 0), i.original_url, r.full_name
              FROM inbox_items i
              LEFT JOIN capture_star_imports op
                ON op.account_id = i.account_id AND op.github_repository_id = i.star_github_repository_id
-             LEFT JOIN repositories r ON r.id = i.repository_id AND r.account_id = i.account_id
+             LEFT JOIN repositories r ON r.account_id = i.account_id AND (r.id = i.repository_id OR
+                 (i.repository_id IS NULL AND r.github_repository_id = i.star_github_repository_id))
              WHERE i.account_id = ?1 AND i.id = ?2 AND i.item_type = 'github_repository'",
             params![account, item],
             |row| Ok(InboxStarTarget {
+                original_url: row.get(6)?,
+                bound_name: row.get(7)?,
                 normalized_url: row.get(0)?,
                 github_id: row.get(1)?,
                 import_state: row.get(2)?,
@@ -196,6 +201,8 @@ fn load_star_target(
         .map_err(|error| format!("收集箱仓库读取失败：{error}"))?
         .ok_or_else(|| "当前收集箱中没有这条 GitHub 仓库。".to_owned())
 }
+
+mod identity;
 
 #[cfg(test)]
 fn import_inbox_repository(
@@ -225,16 +232,29 @@ fn reconcile(
         return Err("收集箱账号已切换，请刷新后重试。".to_owned());
     }
     let target = load_star_target(&connection, account, item)?;
-    if action == Action::Reconcile && target.github_id.is_none() {
-        return Err("还没有已确认的仓库 ID，无法补同步。".into());
-    }
     let link = capture::source_url_link(&target.normalized_url)
         .filter(|link| link.kind == "github_repo")
         .ok_or_else(|| "请选择 GitHub 仓库首页。".to_owned())?;
+    if !capture::source_url_link(&target.original_url).is_some_and(|original| {
+        original.kind == "github_repo"
+            && original
+                .normalized_url
+                .eq_ignore_ascii_case(&link.normalized_url)
+    }) {
+        return Err("原始链接不是该 GitHub 仓库的首页。".into());
+    }
     let name = link
         .normalized_url
         .strip_prefix("https://github.com/")
         .ok_or_else(|| "GitHub 仓库地址无效。".to_owned())?;
+    let inferred = if action == Action::Reconcile && target.github_id.is_none() {
+        if target.repository_id.is_some() {
+            return Err("本机条目缺少稳定的 GitHub 仓库 ID。".into());
+        }
+        Some(identity::candidate(&connection, account, name)?)
+    } else {
+        None
+    };
     let lookup = match &target.github_id {
         Some(id) => RepositoryLookup::Id(
             id.parse()
@@ -270,31 +290,55 @@ fn reconcile(
                     && target
                         .github_id
                         .as_deref()
+                        .or(inferred.as_deref())
                         .map_or(true, |stored| stored == *id)
+                    && (inferred.is_none() || repository.full_name.eq_ignore_ascii_case(name))
             })
             .ok_or_else(|| "GitHub 返回的仓库 ID 与要收藏的仓库不一致。".to_owned())?
             .to_owned();
         result.github_repository_id = Some(github_id.clone());
         result.full_name = Some(repository.full_name.clone());
-        remember_import_target(&mut connection, account, item, &github_id)?;
+        if action == Action::Star {
+            remember_import_target(&mut connection, account, item, &github_id, None)?;
+        }
 
         let already_starred = remote.is_starred(&repository.full_name)?;
         if v2_ops::account_id(&connection)? != account {
             return Err("账号已切换".into());
         }
-        if !already_starred && action == Action::Reconcile {
-            let tx = write_transaction(&mut connection)?;
-            tx.execute("UPDATE capture_star_imports SET state='unstarred' WHERE account_id=?1 AND github_repository_id=?2",params![account,github_id]).map_err(|e|e.to_string())?;
-            tx.execute("UPDATE repositories SET github_starred=0,sync_status=CASE WHEN retained_locally=1 THEN 'active' ELSE 'removed' END WHERE account_id=?1 AND github_repository_id=?2",params![account,github_id]).map_err(|e|e.to_string())?;
-            tx.execute("UPDATE inbox_items SET star_import_error='' WHERE account_id=?1 AND star_github_repository_id=?2",params![account,github_id]).map_err(|e|e.to_string())?;
-            tx.commit().map_err(|e| e.to_string())?;
-            result.status = ImportStatus::Unstarred;
-            result.github_starred = false;
-            return Ok(());
+        if action == Action::Reconcile {
+            repository =
+                identity::confirm_after_read(remote, account, &github_id, &repository.full_name)?;
+            remember_import_target(
+                &mut connection,
+                account,
+                item,
+                &github_id,
+                inferred.as_ref().map(|_| name),
+            )?;
+            if !already_starred {
+                result.repository_id =
+                    identity::record_unstarred(&mut connection, account, &github_id)?;
+                result.retained_locally = result.repository_id.is_some();
+                result.status = ImportStatus::Unstarred;
+                result.github_starred = false;
+                return Ok(());
+            }
         }
         if !already_starred {
             result.github_starred = false;
             result.status = ImportStatus::Failed;
+            if target.github_id.is_some()
+                && matches!(
+                    target.import_state.as_deref(),
+                    Some("unstarred" | "imported")
+                )
+                && !repository
+                    .full_name
+                    .eq_ignore_ascii_case(target.bound_name.as_deref().unwrap_or(name))
+            {
+                return Err("仓库名称已变更，未执行收藏。请核对新的仓库首页。".into());
+            }
             remote.star(&repository.full_name)?;
         }
         result.github_starred = true;
@@ -363,15 +407,21 @@ fn remember_import_target(
     account: &str,
     item: &str,
     github_id: &str,
+    inferred_name: Option<&str>,
 ) -> Result<(), String> {
     let tx = write_transaction(connection)?;
+    if let Some(name) = inferred_name {
+        if identity::candidate(&tx, account, name)? != github_id {
+            return Err("本机仓库身份已变更，请重新核对。".into());
+        }
+    }
     if v2_ops::account_id(&tx)? != account {
         return Err("账号已切换".into());
     }
     let changed = tx
         .execute(
             "UPDATE inbox_items SET star_github_repository_id = ?1
-         WHERE account_id = ?2 AND id = ?3
+         WHERE account_id = ?2 AND id = ?3 AND status <> 'archived'
            AND (star_github_repository_id IS NULL OR star_github_repository_id = ?1)",
             params![github_id, account, item],
         )
