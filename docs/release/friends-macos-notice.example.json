@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "product": "fox-stars-lab",
+  "channel": "friends-macos",
+  "version": "0.0.0-fox.1",
+  "date": "2000-01-01",
+  "summary": "仅供离线测试，本示例没有可领取的版本。",
+  "published": false,
+  "packages": [
+    {
+      "platform": "macos",
+      "arch": "aarch64",
+      "available": false
+    },
+    {
+      "platform": "macos",
+      "arch": "x86_64",
+      "available": false
+    }
+  ]
+}
