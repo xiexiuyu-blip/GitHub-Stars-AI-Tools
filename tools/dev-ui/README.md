@@ -157,6 +157,10 @@ python3 tools/dev-ui/mock-host/serve.py 38415 http://127.0.0.1:1422 http://127.0
    ```
 
 
+### 收集箱单仓操作 164–170
+
+构建后用 `tools/cards/run.sh ui-test --inbox-star` 单跑；`--inbox` 同时覆盖既有分页和撤销。浏览器断言的是发往宿主的命令与参数，不把它当作 GitHub 请求。真实 HTTP 方法、次数和数据库提交另在 `tools/cards/run.sh rust-test capture_inbox` 的回环服务与临时库中验证。
+
 ### 收集箱翻页和跨页签撤销 143–159
 
 先运行 `tools/cards/run.sh web-build`，再用 `tools/cards/run.sh ui-test --inbox` 单验。日常浏览器套件也执行这 17 项。215 条合成记录按 ID 降序，写入与页面收到回执可独立放行。143–145 核对两种操作顺序的完整分页和计数，146–147 核对前页、末页撤销及阅读位置，148–149 核对撤销期间翻页和再次归档，150–151 核对切页签与失败后重试。

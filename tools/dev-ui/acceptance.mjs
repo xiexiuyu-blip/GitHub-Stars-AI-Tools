@@ -10,6 +10,7 @@ import { runReceiptChecks } from './library-receipts.mjs';
 import { runReadingChecks } from './library-reading.mjs';
 import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
+import { runInboxStar } from './inbox-star.mjs';
 import { runInboxChecks } from './inbox-navigation.mjs';
 import { runItemProgress } from './item-progress.mjs';
 import { runSyncReads } from './sync-reads.mjs';
@@ -19,8 +20,8 @@ import { runSyncChecks } from './sync.mjs';
 import { runUpgrade } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox]');
+if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox', '--inbox-star'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -79,7 +80,11 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
-  if (args[0] === '--inbox') await runInboxChecks({run,nav});
+  if (args[0] === '--inbox-star') await runInboxStar({run,nav,output});
+  else if (args[0] === '--inbox') {
+    await runInboxChecks({run,nav});
+    await runInboxStar({run,nav,output});
+  }
   else if (args[0] === '--item-progress') await runItemProgress({run, nav, output});
   else if (args[0] === '--sync-reads') {
     for (let i = 1; i <= 5; i++) await runSyncReads({ run, nav }, `136-sync-reads-${i}`);
@@ -383,6 +388,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runSyncReads({ run, nav });
   await runItemProgress({run,nav,output});
   await runInboxChecks({run,nav});
+  await runInboxStar({run,nav,output});
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });

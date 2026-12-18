@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AI 开发者唯一的构建/测试入口：固定命令、固定参数，不联网安装任何东西。
-# 用法：tools/cards/run.sh <web-build|web-test [过滤词]|rust-fmt|rust-fmt-fix|rust-check|rust-test [过滤词]|script-test|sync-native|ui-test [--upgrade|--sync-reads|--item-progress|--inbox]|verify [baseline|upgrade|all]>
+# 用法：tools/cards/run.sh <web-build|web-test [过滤词]|rust-fmt|rust-fmt-fix|rust-check|rust-test [过滤词]|script-test|sync-native|ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star]|verify [baseline|upgrade|all]>
 unset BASH_ENV ENV CDPATH
 set -euo pipefail
 
@@ -56,7 +56,7 @@ case "$cmd" in
     exec cargo test --manifest-path "$MANIFEST" --lib -- --test-threads=8 --skip "$SKIP"
     ;;
   *)
-    echo "用法：tools/cards/run.sh <web-build|web-test [过滤词]|rust-fmt|rust-fmt-fix|rust-check|rust-test [过滤词]|script-test|sync-native|ui-test [--upgrade|--sync-reads|--item-progress|--inbox]|verify [baseline|upgrade|all]>" >&2
+    echo "用法：tools/cards/run.sh <web-build|web-test [过滤词]|rust-fmt|rust-fmt-fix|rust-check|rust-test [过滤词]|script-test|sync-native|ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star]|verify [baseline|upgrade|all]>" >&2
     exit 2
     ;;
 esac
