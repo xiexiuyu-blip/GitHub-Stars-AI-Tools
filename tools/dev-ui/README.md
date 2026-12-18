@@ -13,7 +13,7 @@ FSL_ACCEPTANCE_OUT=<output-dir> \
 tools/cards/run.sh ui-test
 ```
 
-可设置 `FSL_BUILD_DIR` 指向另一份已构建的 `apps/desktop/dist` 来作原版对照。默认查找现有 `playwright` 包与浏览器。输出 `results.json` 以及截图，任一操作失败返回非零退出码。默认执行 141 条。原 01–25 涵盖主流程和失败恢复。UI-01 至 UI-05 直接调用整组升级验收。[26–43](sync.mjs) 检查同步期间的交互，[44–59](flow.mjs) 检查交接单，[60–83](flow-session.mjs) 检查账号与复制顺序，[84–92](library-navigation.mjs) 检查资料库跳转，[93–113](library-reading.mjs) 检查阅读状态和分页，[114–120、128](library-target.mjs) 检查同步定位与返回，[121–127、129–130](library-receipts.mjs) 检查跨页写入和撤销。UI-01 的 `evidence.reads` 记录列表与详情，26 另记今日读取。43 单独检查 `list_scenarios`，按后端的全场景标记显示「偏少」。
+可设置 `FSL_BUILD_DIR` 指向另一份已构建的 `apps/desktop/dist` 来作原版对照。默认查找现有 `playwright` 包与浏览器。输出 `results.json` 以及截图，任一操作失败返回非零退出码。默认执行全部日常旅程，编号以当前提交的 [verify.py](../cards/verify.py) 为准。原 01–25 涵盖主流程和失败恢复。UI-01 至 UI-05 直接调用整组升级验收。[26–43](sync.mjs) 检查同步期间的交互，[44–59](flow.mjs) 检查交接单，[60–83](flow-session.mjs) 检查账号与复制顺序，[84–92](library-navigation.mjs) 检查资料库跳转，[93–113](library-reading.mjs) 检查阅读状态和分页，[114–120、128](library-target.mjs) 检查同步定位与返回，[121–127、129–130](library-receipts.mjs) 检查跨页写入和撤销。UI-01 的 `evidence.reads` 记录列表与详情，26 另记今日读取。43 单独检查 `list_scenarios`，按后端的全场景标记显示「偏少」。
 
 | 日常编号 | 保护的行为 |
 | --- | --- |
