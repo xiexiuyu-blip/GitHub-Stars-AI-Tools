@@ -249,10 +249,13 @@ impl StarRemote for Local {
         }
     }
 
-    fn star(&self, full_name: &str) -> Result<(), String> {
+    fn star(&self, full_name: &str) -> Result<(), auth::PutError> {
         match self.request("PUT /star", Some(full_name)).0 {
             204 => Ok(()),
-            code => Err(format!("收藏请求失败：{code}")),
+            403 => Err(auth::PutError::Rejected("GitHub 拒绝收藏".into())),
+            code => Err(auth::PutError::Unconfirmed(format!(
+                "收藏结果未确认：{code}"
+            ))),
         }
     }
 }

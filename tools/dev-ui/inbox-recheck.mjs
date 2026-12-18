@@ -35,7 +35,8 @@ async function databaseSamples(output) {
   return byName;
 }
 
-function prepare(_name, sample) {
+function prepare(_name, {sample, sibling}) {
+  if (sibling && new URLSearchParams(location.search).has('retained-sibling')) sample = sibling;
   const api = window.__TAURI_INTERNALS__, raw = api.invoke;
   window.__reviewCalls = [];
   api.invoke = async (command, args = {}) => {
@@ -103,7 +104,32 @@ export async function runInboxRecheck({run, nav, output}) {
         if (id === 184) assert.doesNotMatch(message, /GitHub 上未收藏/);
         if (id >= 185) assert.match(message, /GitHub 上未收藏/);
       }
+      if (id === 184) {
+        const sibling = samples.get('external-restar-retained-sibling');
+        assert.equal(sibling.row.retainedLocally, true);
+        assert.equal(sibling.row.repositoryId, null);
+        const other = await page.context().newPage();
+        try {
+          const url = new URL(page.url());
+          url.searchParams.set('retained-sibling', '1');
+          await other.goto(url.href);
+          await nav(other, '收集');
+          const entry = other.locator('[data-inbox-item-id="' + sibling.row.id + '"]');
+          const reconcile = entry.getByRole('button', {name:'补本机同步', exact:true});
+          await reconcile.waitFor();
+          assert.equal(await entry.getByRole('button', {name:'查看资料库', exact:true}).count(), 0);
+          assert.equal(await entry.getByRole('button', {name:'在 GitHub 上 Star', exact:true}).count(), 0);
+          const screenshot = '184-retained-sibling.png';
+          await other.screenshot({path:join(output, screenshot)});
+          assert.deepEqual(await other.evaluate(() => window.__reviewCalls), []);
+          await reconcile.click();
+          await other.waitForFunction(() => window.__reviewCalls.length > 0);
+          const calls = await other.evaluate(() => window.__reviewCalls);
+          assert.deepEqual(calls, [{command:'reconcile_inbox_repository', args:{request:{accountId:'1',itemId:sibling.row.id}}}]);
+          evidence.retainedSibling = {row:sibling.row, calls, screenshot};
+        } finally { await other.close(); }
+      }
       return evidence;
-    }, {prepare, prepareData:sample, viewport:{width:860,height:660}});
+    }, {prepare, prepareData:{sample, sibling:id === 184 ? samples.get('external-restar-retained-sibling') : null}, viewport:{width:860,height:660}});
   }
 }

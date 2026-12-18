@@ -93,6 +93,26 @@ impl Case {
         self.reopen();
     }
 
+    pub(super) fn prepare_retained_sibling(&self) -> String {
+        self.prepare(Initial::Unstarred);
+        self.remote.reassign_original_name(false);
+        let alias = self.db.capture("https://github.com/fox/renamed");
+        inbox_view::set_inbox_note(&self.db.path, &alias, "改名后收集的链接").unwrap();
+        self.original_sync();
+        assert_eq!(
+            resume(&self.db, &alias, &self.remote).unwrap().status,
+            ImportStatus::Imported
+        );
+        self.remote.state.starred.store(false, SeqCst);
+        assert_eq!(
+            resume(&self.db, &alias, &self.remote).unwrap().status,
+            ImportStatus::Unstarred
+        );
+        self.original_sync();
+        self.reopen();
+        alias
+    }
+
     pub(super) fn prepare(&self, initial: Initial) {
         if initial == Initial::First {
             return;
@@ -222,6 +242,9 @@ fn browser_rows_for_inbox_rework() {
         c.reopen();
         rows.push(c.sample(&format!("external-restar-kept-{kept}")));
     }
+    let c = Case::new();
+    c.prepare_retained_sibling();
+    rows.push(c.sample("external-restar-retained-sibling"));
     if let Some(path) = std::env::var_os("FSL_INBOX_REWORK_ROWS") {
         let file = std::fs::OpenOptions::new()
             .write(true)

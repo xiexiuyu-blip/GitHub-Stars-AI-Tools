@@ -55,7 +55,7 @@ impl StarRemote for ObservedPut<'_> {
         self.c.remote.is_starred(full_name)
     }
 
-    fn star(&self, full_name: &str) -> Result<(), String> {
+    fn star(&self, full_name: &str) -> Result<(), auth::PutError> {
         self.seen
             .borrow_mut()
             .push((op(self.c), intact_controls(self.c)));
@@ -179,6 +179,38 @@ fn check(initial: Initial) {
             vec![Some("pending".to_owned()); 5],
             "写前、重开和读取失败后都必须持久待核对"
         );
+    }
+}
+
+#[test]
+fn uncertain_put_reopens_read_only_even_for_a_stale_star_command() {
+    for starred in [false, true] {
+        let c = Case::new();
+        c.prepare(Initial::UnstarredKept);
+        let start = c.remote.state.calls.load(SeqCst);
+        c.remote.reply_once("PUT /star", 503, "");
+        let first = import_inbox_repository(&c.db.path, "acct", &c.item, &c.remote, |_| Ok(()));
+        assert!(first.map_or(true, |r| r.error.is_some()));
+        c.reopen();
+        let (bucket, row) = c.listed();
+        c.remote.state.starred.store(starred, SeqCst);
+        let recovered = c.db.run(&c.item, &c.remote);
+        let second = c.review();
+        let requests = c.remote.received_since(start);
+        eprintln!("uncertain PUT starred={starred} bucket={bucket} http={requests:?}");
+        assert_eq!(requests.iter().filter(|r| r.0 == "PUT /star").count(), 1);
+        assert_eq!(bucket, "pending");
+        assert_eq!(row.star_import_state.as_deref(), Some("pending"));
+        assert_eq!(
+            recovered.status,
+            if starred {
+                ImportStatus::Imported
+            } else {
+                ImportStatus::Unstarred
+            }
+        );
+        assert_eq!(second.status, recovered.status);
+        c.assert_settled(starred, true);
     }
 }
 

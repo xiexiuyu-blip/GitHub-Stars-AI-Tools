@@ -138,11 +138,13 @@ impl StarRemote for MockGitHub {
         Ok(self.starred.load(SeqCst))
     }
 
-    fn star(&self, full_name: &str) -> Result<(), String> {
+    fn star(&self, full_name: &str) -> Result<(), auth::PutError> {
         assert!(matches!(full_name, "fox/canonical" | "fox/renamed"));
         self.put_count.fetch_add(1, SeqCst);
         if self.deny_star.load(SeqCst) {
-            return Err("GitHub 缺少 Starring 写权限".to_owned());
+            return Err(auth::PutError::Rejected(
+                "GitHub 缺少 Starring 写权限".to_owned(),
+            ));
         }
         self.starred.store(true, SeqCst);
         Ok(())

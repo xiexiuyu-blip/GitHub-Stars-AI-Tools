@@ -22,6 +22,7 @@ pub(super) fn record_unstarred(
     connection: &mut Connection,
     account: &str,
     github_id: &str,
+    item: &str,
 ) -> Result<Option<String>, String> {
     let tx = write_transaction(connection)?;
     if crate::v2_ops::account_id(&tx)? != account {
@@ -33,7 +34,7 @@ pub(super) fn record_unstarred(
         "SELECT id FROM repositories WHERE account_id=?1 AND github_repository_id=?2 AND retained_locally=1",
         params![account,github_id], |row| row.get(0)
     ).optional().map_err(|e|e.to_string())?;
-    tx.execute("UPDATE inbox_items SET star_import_error='',repository_id=?3 WHERE account_id=?1 AND star_github_repository_id=?2",params![account,github_id,retained]).map_err(|e|e.to_string())?;
+    tx.execute("UPDATE inbox_items SET star_import_error='',repository_id=?3 WHERE account_id=?1 AND star_github_repository_id=?2 AND id=?4",params![account,github_id,retained,item]).map_err(|e|e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(retained)
 }

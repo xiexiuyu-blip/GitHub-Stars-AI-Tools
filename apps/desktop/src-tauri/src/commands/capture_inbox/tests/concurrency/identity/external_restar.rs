@@ -2,6 +2,22 @@ use super::review_rows::{Case, Initial};
 use super::*;
 
 #[test]
+fn external_restar_does_not_attach_a_siblings_inbox_entry() {
+    let c = Case::new();
+    let alias = c.prepare_retained_sibling();
+    let (bucket, row) = c.listed();
+    let detail = library_view::get_library_detail(&c.db.path, REPO_ID).unwrap();
+    assert!(row.github_starred && row.retained_locally);
+    assert_eq!(row.star_import_state.as_deref(), Some("unstarred"));
+    assert_eq!((bucket, row.repository_id), ("pending", None));
+    assert!(detail.capture_sources.iter().any(|s| s.id == alias));
+    assert!(!detail.capture_sources.iter().any(|s| s.id == c.item));
+    assert_eq!(c.review().status, ImportStatus::Imported);
+    c.assert_settled(true, true);
+    assert_eq!(c.remote.state.writes.load(SeqCst), 0);
+}
+
+#[test]
 fn external_restar_full_sync_and_real_cancellation_by_stable_id() {
     for (initial, kept) in [(Initial::Unstarred, false), (Initial::UnstarredKept, true)] {
         let c = Case::new();

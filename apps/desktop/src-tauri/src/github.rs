@@ -388,10 +388,10 @@ pub fn search_repository_page(
     })
 }
 
-pub fn star_repository(token: &str, full_name: &str) -> Result<(), String> {
+pub(crate) fn star_repository(token: &str, full_name: &str) -> Result<(), crate::auth::PutError> {
     github_api_put_empty(
         token,
-        &repository_url(STAR_REPOSITORY_API, full_name)?,
+        &repository_url(STAR_REPOSITORY_API, full_name).map_err(crate::auth::PutError::Rejected)?,
         README_ACCEPT,
     )
 }

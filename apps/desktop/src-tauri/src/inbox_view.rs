@@ -353,7 +353,7 @@ fn load_items(
     let sql = format!(
         "SELECT i.id, i.original_url, i.normalized_url, i.title, i.item_type,
                 COALESCE(s.platform, i.source_platform), i.source_context, i.user_note, i.status,
-                CASE WHEN i.import_state='unstarred' AND r.github_starred=1 THEN i.repository_id ELSE r.id END,
+                CASE WHEN i.import_state='unstarred' THEN i.repository_id ELSE r.id END,
                 i.created_at, i.fetch_status, i.fetch_error, i.page_author,
                 i.page_excerpt, substr(COALESCE(NULLIF(s.body, ''), i.raw_excerpt), 1, 201),
                 i.page_repos, s.source_id IS NOT NULL, COALESCE(s.body <> '', 0),
