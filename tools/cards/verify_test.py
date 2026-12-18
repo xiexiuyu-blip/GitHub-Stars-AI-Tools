@@ -62,6 +62,8 @@ class VerificationTests(unittest.TestCase):
     def test_daily_keeps_all_five_upgrade_ids(self):
         daily = [{"name": f"{i:02}-journey", "passed": True} for i in range(1, 160)]
 
+        daily.extend({"name": key + "-inbox", "passed": True} for key in ("160", "161"))
+
         def check(rows):
             (self.folder / "results.json").write_text(json.dumps({"fixtureOnly": True, "results": rows}))
             return verify.browser_evidence(verify.UI, self.folder)
@@ -88,7 +90,7 @@ class VerificationTests(unittest.TestCase):
             check(daily)
         daily.append({"name": "UI-04", "passed": True})
         self.assertFalse(check(daily)["UI-01"])
-        for key in ("01", "99", "100", "113", "120", "127", "128", "129", "130", "131", "132", "133", "134", "135", "136", "137", "138", "139", "140", "141", "142", *[str(i) for i in range(143, 160)], *verify.UPGRADE_IDS):
+        for key in ("01", "99", "100", "113", "120", "127", "128", "129", "130", "131", "132", "133", "134", "135", "136", "137", "138", "139", "140", "141", "142", *[str(i) for i in range(143, 160)], "160", "161", *verify.UPGRADE_IDS):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 check([r for r in daily if r["name"] != key and not r["name"].startswith(key + "-")])
         for malformed in ({"passed": 1}, {"pageErrors": ["异常"]}, {"error": "异常"}):

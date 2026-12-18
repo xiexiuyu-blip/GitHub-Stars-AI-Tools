@@ -1,18 +1,17 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { describeInvokeError, listInbox, setInboxStatus } from '@/lib/api';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { describeInvokeError, listInbox } from '@/lib/api';
 import type { InboxItem, InboxPage } from '@/lib/contracts';
 import {
-  appendInboxItems, archiveAction, fetchInboxWindow, hasUnfetched,
-  inboxHeading, removeInboxItem, undoTarget, type InboxFilter,
+  appendInboxItems, fetchInboxWindow, hasUnfetched, removeInboxItem, type InboxFilter,
 } from '@/lib/capture-view';
-import { InboxWrites } from '@/lib/inbox-window';
+import type { InboxReceipt, InboxStatusSession } from '@/lib/inbox-status-session';
 import { useToast } from '@/components/kit';
 
 const INBOX_PAGE_SIZE = 100;
 
-export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
+export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>, session: InboxStatusSession) {
   const toast = useToast();
-  const [writes] = useState(() => new InboxWrites());
+  const { writes } = session;
   const mountedRef = useRef(true);
   const loadingMoreRef = useRef(false);
   const [filter, setFilter] = useState<InboxFilter>('pending');
@@ -23,6 +22,7 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
   const [reloadKey, setReloadKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const inboxGen = useRef(0);
+  const retryGen = useRef<number | null>(null);
   const firstPending = useRef(true);
   const countsGen = useRef(0);
   // 撤销读回前页面还少一行。期间再次归档，按待恢复的窗口减一。
@@ -38,11 +38,16 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
     renderInbox(page);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-  useEffect(() => {
+    const unsubscribe = session.subscribe(receive);
+    return () => {
+      mountedRef.current = false;
+      unsubscribe();
+    };
+  }, [session]);
+
+  useLayoutEffect(() => {
     inboxGen.current++;
     firstPending.current = true;
     restoreSize.current = 0;
@@ -53,14 +58,17 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
     setInbox((current) => (current ? { ...current, items: [], totalCount: 0 } : current));
     // 首屏和撤销后的回读可能发生在同一页签，必须共用读取序号和完成加载的逻辑。
     void refreshSilently();
-  }, [filter, reloadKey]);
+  }, [filter, reloadKey, session]);
 
   /** 不清空列表地按当前已加载范围分段重读，保留翻页位置且不因单次 200 条上限截断。 */
-  async function refreshSilently(minCount = 0): Promise<'applied' | 'stale' | 'error'> {
+  async function refreshSilently(minCount = 0, recoverFirst = false): Promise<'applied' | 'stale' | 'error'> {
     const status = filterRef.current;
     const gen = inboxGen.current;
     const ticket = ++countsGen.current;
     const size = Math.max(INBOX_PAGE_SIZE, minCount, restoreSize.current, inboxRef.current?.items.length ?? 0);
+    let retryFirst = recoverFirst && firstPending.current;
+    // 写回执接管首屏后，自动补读和手动重试都只对账，不再启动首屏的原文抓取。
+    if (retryFirst) firstPending.current = false;
     const isCurrent = () =>
       mountedRef.current
       && gen === inboxGen.current
@@ -85,8 +93,10 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
         return 'applied';
       } catch (reason: unknown) {
         if (!valid()) continue;
-        if (firstPending.current) {
-          firstPending.current = false;
+        // 撤销接管尚未完成的首屏时，保留一次自动补读；失败后重试同一窗口，不再写入。
+        if (retryFirst) { retryFirst = false; continue; }
+        if (firstPending.current || minCount || restoreSize.current) {
+          restoreSize.current = size;
           setInboxPhase('error');
           setInboxError(describeInvokeError(reason));
         }
@@ -94,6 +104,18 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
       }
     }
     return 'stale';
+  }
+
+  async function retryRead() {
+    const gen = inboxGen.current;
+    if (retryGen.current === gen) return;
+    retryGen.current = gen;
+    setInboxPhase('loading');
+    try {
+      await refreshSilently();
+    } finally {
+      if (retryGen.current === gen) retryGen.current = null;
+    }
   }
 
   /** 仅同步后端计数与总数，按序号丢弃过期响应，不替换已加载的列表页。 */
@@ -148,17 +170,10 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
       }
 
       // 起点、写入版本或刷新范围已变化。丢弃整页（含计数），按现在的窗口补齐一次。
-      // 若重读中又有更新，只跟随更新后的窗口，不叠加第二次翻页。
       const target = latest.items.length + INBOX_PAGE_SIZE;
       while (current()) {
         await writes.settled();
-        if (!current()) return;
-        const result = await refreshSilently(target);
-        if (result === 'applied') return;
-        if (result === 'error') {
-          if (current()) setReloadKey(key => key + 1);
-          return;
-        }
+        if (!current() || await refreshSilently(target) !== 'stale') return;
       }
     } catch (reason: unknown) {
       if (current()) toast.show({ title: describeInvokeError(reason) });
@@ -170,81 +185,38 @@ export function useInboxWindow(runFetchRef: RefObject<() => Promise<void>>) {
     }
   }
 
-  async function archive(item: InboxItem, onSaved: () => void) {
-    if (busyRef.current || writes.isWriting(item.id)) return;
-    if (!inboxRef.current?.items.some(row => row.id === item.id && row.status === item.status)) return;
-    const action = archiveAction(item.status);
-    const gen = inboxGen.current;
-    const finish = writes.begin(item.id);
-    const itemName = inboxHeading(item.title, item.normalizedUrl);
-    busyRef.current = item.id;
-    setBusyId(item.id);
-    try {
-      await setInboxStatus(item.id, action.target);
-      if (!mountedRef.current || gen !== inboxGen.current) return;
-      setInbox((current) => (current ? removeInboxItem(current, item.id, item.status, action.target) : current));
-      if (restoreSize.current) {
-        restoreSize.current--;
-        void refreshSilently(restoreSize.current);
-      } else {
-        void refreshCountsSilently();
-      }
-      onSaved();
-      const back = undoTarget(item.status);
-      if (action.target === 'archived' && back) {
-        toast.show({
-          title: '已归档',
-          sub: itemName,
-          actions: [{ label: '撤销', onClick: () => { void undoStatus(item.id, back); } }],
-        });
-      } else if (action.target === 'archived') {
-        toast.show({ title: '已归档', sub: itemName });
-      } else {
-        toast.show({
-          title: '已恢复',
-          sub: itemName,
-          actions: [{ label: '撤销', onClick: () => { void undoStatus(item.id, 'archived'); } }],
-        });
-      }
-    } catch (reason: unknown) {
-      toast.show({ title: describeInvokeError(reason) });
-    } finally {
-      finish();
-      busyRef.current = null;
-      setBusyId(null);
+  // 以回执时的窗口为准。先收回不再属于本列表的行及按钮，再放行异步重读。
+  function receive({ id, status, undo }: InboxReceipt) {
+    const page = inboxRef.current;
+    const size = Math.max(restoreSize.current, page?.items.length ?? 0);
+    const row = page?.items.find(entry => entry.id === id);
+    const removed = row && row.status !== status;
+    if (page && removed) setInbox(removeInboxItem(page, id, row.status, status));
+    if (removed && !undo && !firstPending.current && !restoreSize.current) {
+      void refreshCountsSilently();
+    } else {
+      restoreSize.current = Math.max(INBOX_PAGE_SIZE, size + (removed ? -1 : undo ? 1 : 0));
+      void refreshSilently(restoreSize.current, true);
     }
   }
 
-  async function undoStatus(id: string, status: 'pending' | 'ready' | 'archived') {
-    const targetCount = Math.max(INBOX_PAGE_SIZE, Math.max(restoreSize.current, inboxRef.current?.items.length ?? 0) + 1);
+  async function archive(item: InboxItem, onSaved: () => void) {
+    if (!mountedRef.current || busyRef.current || writes.isWriting(item.id)) return;
+    if (filter !== filterRef.current || !inboxRef.current?.items.includes(item)) return;
     const gen = inboxGen.current;
-    const activeFilter = filterRef.current;
-    const finish = writes.begin(id);
+    busyRef.current = item.id;
+    setBusyId(item.id);
     try {
-      try {
-        await setInboxStatus(id, status);
-      } finally {
-        finish();
-      }
-      if (!mountedRef.current || gen !== inboxGen.current || activeFilter !== filterRef.current) return;
-      // 跨页签时，撤销可能让当前行退出列表。不要等慢查询回来后才移除失效的操作。
-      const row = inboxRef.current?.items.find(item => item.id === id);
-      if (row && row.status !== status) {
-        setInbox(current => current ? removeInboxItem(current, id, row.status, status) : null);
-      }
-      restoreSize.current = targetCount;
-      const outcome = await refreshSilently(targetCount);
-      if (outcome === 'error' && mountedRef.current && gen === inboxGen.current && activeFilter === filterRef.current) {
-        restoreSize.current = 0;
-        setReloadKey((key) => key + 1);
-      }
-    } catch (reason: unknown) {
-      toast.show({ title: describeInvokeError(reason) });
+      const saved = await session.change(item);
+      if (saved && mountedRef.current && gen === inboxGen.current) onSaved();
+    } finally {
+      busyRef.current = null;
+      if (mountedRef.current) setBusyId(null);
     }
   }
 
   return {
     filter, setFilter, inbox, inboxPhase, inboxError, setInbox, setReloadKey,
-    loadingMore, busyId, loadMore, archive, refreshSilently,
+    loadingMore, busyId, loadMore, archive, refreshSilently, retryRead,
   };
 }

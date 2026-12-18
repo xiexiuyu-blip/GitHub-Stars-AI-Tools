@@ -1,33 +1,51 @@
 import assert from 'node:assert/strict';
 
 // 写数据库和把响应交给页面是两个时刻。冻结结果后再放行，复现已经提交但页面还没收到通知的窗口。
-function prepare() {
-  const rows = Array.from({length:215}, (_, i) => {
-    const n = 215 - i;
+function prepare(name) {
+  // 主导航对照只用一条未绑定的 ready 记录；原分页样本保持 215 条。
+  const single = ['160', '161'].includes(name.split('-')[0]);
+  const rows = Array.from({length:single ? 1 : 215}, (_, i) => {
+    const n = single ? 214 : 215 - i;
     return {
       id:String(n), title:'分页项目-' + n, itemType:'webpage', platform:'web',
       originalUrl:'https://example.invalid/'+n, normalizedUrl:'https://example.invalid/'+n,
       status:[3,214].includes(n) ? 'ready' : 'pending',
-      fetchStatus:[1,3,214].includes(n) ? 'failed' : 'skipped', repositoryId:null,
+      fetchStatus:!single && [1,3,214].includes(n) ? 'failed' : 'skipped', repositoryId:null,
       userNote:'', sourceContext:'', createdAt:'2026-01-01T00:00:00Z',
     };
   });
   const api = window.__TAURI_INTERNALS__;
   const raw = api.invoke;
-  const state = window.inboxTest = { rows, holds:{}, calls:[] };
+  const second = name.startsWith('160-')
+    ? [{...rows[0], status:'archived', fetchStatus:'pending'}]
+    : [{...rows[0], status:'pending'}, {...rows[0], id:'314', title:'分页项目-314'}];
+  const state = window.inboxTest = { rows, account:1, holds:{}, calls:[], commits:[], fetches:0 };
   api.invoke = async (cmd, args) => {
+    if (single && cmd === 'fetch_inbox_pending') {
+      state.fetches++;
+      // 原文仍在队列，本批未处理。用调用数区分本地列表读取和联网读取。
+      return {done:0, failed:0, skipped:0, remaining:state.rows.filter(r=>r.fetchStatus==='pending' && r.status!=='archived').length};
+    }
+    if (single && ['clear_github_token','save_github_token'].includes(cmd)) {
+      const reply = await raw(cmd,args);
+      state.account = cmd === 'save_github_token' ? reply.id : null;
+      state.rows = state.account === 1 ? rows : state.account === 2 ? second : [];
+      return reply;
+    }
     if (!['list_inbox','set_inbox_status'].includes(cmd)) return raw(cmd,args);
     const {status, id, offset, limit} = args;
     const key = id ? 'write' : offset ? 'next' : limit === 200 ? 'undo' : limit === 1 ? 'count' : 'first';
     const gate = state.holds[key];
     if (gate) delete state.holds[key];
-    state.calls.push({key,offset,limit,status,id});
+    state.calls.push({key,offset,limit,status,id,...(single ? {account:state.account} : {})});
     if (gate?.fail === true) throw Error('模拟失败');
     let reply;
-    if (id) rows.find(r=>r.id===id).status = status;
-    else {
-      const pending = rows.filter(r=>r.status!=='archived');
-      const archived = rows.filter(r=>r.status==='archived');
+    if (id) {
+      state.rows.find(r=>r.id===id).status = status;
+      state.commits.push([state.account,id,status]);
+    } else {
+      const pending = state.rows.filter(r=>r.status!=='archived');
+      const archived = state.rows.filter(r=>r.status==='archived');
       const failed = pending.filter(r=>r.fetchStatus==='failed');
       const items = {pending,archived,failed}[status];
       reply = structuredClone({items:items.slice(offset,offset+limit),totalCount:items.length,
@@ -68,6 +86,8 @@ async function check(p,n,archived=[]) {
   assert.deepEqual(badges.slice(0,3),counts);
   assert.equal(await more(p).count(),Number(n<ids.length));
 }
+export { prepare, row, hold, held, release, archive };
+
 export async function runInboxPagination({run,nav}) {
   const test = (name,fn)=>run(name,async p=>{
     await nav(p,'收集');

@@ -1,4 +1,5 @@
 import { useInboxWindow } from '@/hooks/use-inbox-window';
+import type { InboxStatusSession } from '@/lib/inbox-status-session';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CapturePreview, InboxItem } from '@/lib/contracts';
 import {
@@ -43,7 +44,7 @@ function matchesAddress(value: string, url: string): boolean {
   return value === url || value === url.replace(/^https:\/\//i, '');
 }
 
-export function CapturePage() {
+export function CapturePage({ session }: { session: InboxStatusSession }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [source, setSource] = useState<CaptureSource>('微信群');
@@ -71,8 +72,8 @@ export function CapturePage() {
 
   const {
     filter, setFilter, inbox, inboxPhase, inboxError, setInbox, setReloadKey,
-    loadingMore, busyId, loadMore, archive, refreshSilently,
-  } = useInboxWindow(runFetchRef);
+    loadingMore, busyId, loadMore, archive, refreshSilently, retryRead,
+  } = useInboxWindow(runFetchRef, session);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -314,7 +315,7 @@ export function CapturePage() {
         onCollectRepos={(item) => { void collectRepos(item); }}
         onFilter={chooseFilter}
         onLoadMore={() => { void loadMore(); }}
-        onRetry={() => setReloadKey((key) => key + 1)}
+        onRetry={() => { void retryRead(); }}
         onStartNote={startNote}
         onDraft={changeDraft}
         onSaveNote={() => { void saveNote(); }}
