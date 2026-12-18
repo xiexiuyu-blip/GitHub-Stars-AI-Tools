@@ -1,0 +1,117 @@
+"""DATA-01 单账号离线核对。只读已关闭的独立 SQLite 快照，不跟随链接，不输出业务内容。"""
+import argparse
+import json
+from contextlib import closing
+from itertools import zip_longest
+from pathlib import Path
+import sqlite3
+import sys
+
+# 只比较升级前已经存在的业务列。新列和历史改名回执单独核对。
+TABLES = ("repositories", "annotations", "tags", "repo_tags", "repo_ai_documents",
+          "inbox_items", "ai_jobs", "jobs", "repo_readmes", "kg_edges")
+SOURCES = ("capture_sources", "capture_source_links", "capture_source_receipts")
+
+
+def check_path(value):
+    path = Path(value).absolute()
+    def guard(candidate):
+        if any(x.lower().startswith("com.foxwork.fox-stars-lab") or
+               x.lower() in ("applications", "application support") for x in candidate.parts):
+            raise ValueError
+
+    guard(path)
+    aliases = (Path("/var"), Path("/tmp")) if sys.platform == "darwin" else ()
+    if path.is_symlink() or any(x.is_symlink() for x in path.parents if x not in aliases):
+        raise ValueError
+    path = path.resolve(strict=True)
+    guard(path)
+    if not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError
+    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
+        raise ValueError
+    return path
+
+
+def connect(path):
+    return sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1", uri=True)
+
+
+def version(c):
+    c.execute("PRAGMA query_only=ON")
+    c.execute("PRAGMA temp_store=MEMORY")
+    if c.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or c.execute("PRAGMA foreign_key_check").fetchone():
+        raise ValueError
+    rows = c.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+    if len(rows) not in (39,40,41) or rows != [(f"{i:03}",) for i in range(1,len(rows)+1)]:
+        raise ValueError
+    names = c.execute("SELECT name FROM schema_migrations WHERE version >= '039' ORDER BY version")
+    expected = [("discover_feeds",), ("capture_sources_v2",), ("capture_reconcile_v2",)]
+    if names.fetchall() != expected[:len(rows)-38]:
+        raise ValueError
+    if c.execute("SELECT count(*) FROM github_accounts").fetchone()[0] > 1:
+        raise ValueError
+    return len(rows)
+
+
+def equal(left, right):
+    missing = object()
+    return all(a == b for a,b in zip_longest(left,right,fillvalue=missing))
+
+
+def compare_table(a,b,table,empty=False):
+    cols = [row[1] for row in a.execute(f'PRAGMA table_info("{table}")')]
+    if empty:
+        return b.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0] == 0
+    if not cols or not set(cols).issubset({r[1] for r in b.execute(f'PRAGMA table_info("{table}")')}):
+        raise ValueError
+    names = ",".join('"'+x.replace('"','""')+'"' for x in cols)
+    sql = f'SELECT {names} FROM "{table}"'
+    order = " ORDER BY "+",".join(f"{i+1} COLLATE BINARY" for i in range(len(cols)))
+    where = " WHERE coalesce(idempotency_key,'') NOT GLOB 'stars-rename:v1:*'" if table=="jobs" else ""
+    return equal(a.execute(sql+where+order),b.execute(sql+order))
+
+
+def compare(before,after):
+    first,second = map(check_path,(before,after))
+    if first.samefile(second):
+        raise ValueError
+    with closing(connect(first)) as a, closing(connect(second)) as b:
+        av,bv = version(a),version(b)
+        if av not in (39,40) or bv != 41:
+            raise ValueError
+        checks = {t:compare_table(a,b,t) for t in TABLES}
+        checks.update({t:compare_table(a,b,t,av==39) for t in SOURCES})
+        checks["account"] = equal(a.execute("SELECT id FROM github_accounts"),b.execute("SELECT id FROM github_accounts"))
+        checks["renames"] = equal(a.execute("""
+            SELECT j.idempotency_key,j.account_id,r.key,r.value FROM jobs j,json_each(j.payload_json,'$.released') r
+            WHERE j.idempotency_key GLOB 'stars-rename:v1:*' ORDER BY 1,2,3"""),
+            b.execute("SELECT receipt_id,account_id,repo_id,old_name FROM repository_renames ORDER BY 1,2,3"))
+        def valid(row):
+            key,account,number,status,star,kept=row
+            suffix=key.removeprefix(account+":")
+            stable = (suffix!=key and 0<len(suffix)<=20 and suffix.isascii() and suffix.isdecimal()
+                      and not suffix.startswith("0") and int(suffix)<2**64)
+            imported=key.lower().startswith("imported:")
+            return (number==(suffix if stable else None) and star==int(status=="active" and not imported)
+                    and kept==int(status=="active" and imported))
+        checks["identity"] = all(map(valid,b.execute("""
+            SELECT id,account_id,github_repository_id,sync_status,github_starred,retained_locally FROM repositories""")))
+        return dict(before=av,after=bv,checks=checks,ok=all(checks.values()))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--isolated-before",required=True)
+    parser.add_argument("--isolated-after",required=True)
+    args=parser.parse_args()
+    try:
+        result=compare(args.isolated_before,args.isolated_after)
+    except (ValueError, TypeError, AttributeError, OSError, RuntimeError, sqlite3.Error):
+        result=dict(ok=False,error="仅接受单账号 039/040 与 041 的独立完整快照，请检查版本、完整性及旁路日志")
+    print(json.dumps(result,ensure_ascii=False))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
