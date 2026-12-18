@@ -262,6 +262,40 @@ export async function runMacosNotice({ run, nav, output }) {
     await details(p);
     await snapshot(t, 'retry-available');
   });
+
+  await test('187-macos-notice-upgrade-opt-out', 'light', wide, async t => {
+    let p = t.page;
+    await openPanel(p);
+    await current(p);
+    assert.match(await panel(p).innerText(), /当前版本[：:\s]*2\.2\.0-fox\.1/);
+    const [first] = await checks(p, 1);
+    assert(await auto(p).isChecked());
+    await auto(p).uncheck();
+    await snapshot(t, 'disabled-before-upgrade');
+    await setTime(p, first.at + 2 * DAY);
+    p = await reopen(t);
+    await openPanel(p);
+    assert.equal(await auto(p).isChecked(), false);
+    await checks(p, 0);
+
+    p = await reopen(t, { upgraded:true });
+    await openPanel(p);
+    assert.match(await panel(p).innerText(), /当前版本[：:\s]*2\.2\.0-fox\.2/);
+    const configs = () => p.evaluate(() => window.__REL02_HOST__.calls.filter(c => c.args.mode === 'config').length);
+    const started = await configs();
+    assert(started > 0);
+    await foreground(p);
+    await p.waitForFunction(n => window.__REL02_HOST__.calls.filter(c => c.args.mode === 'config').length > n, started);
+    await snapshot(t, 'upgraded-after-focus');
+    await checks(p, 0);
+    assert.equal(await auto(p).isChecked(), false);
+    await quiet(p);
+    await check(p).click();
+    await checks(p, 1);
+    await current(p);
+    assert.equal(await auto(p).isChecked(), false);
+    await snapshot(t, 'upgraded-manual');
+  });
 }
 
 async function releaseOne(p) {

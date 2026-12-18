@@ -13,6 +13,8 @@ function fixture() {
   const config: NoticeReply = { ...identity, status: 'configured' };
   const values = new Map<string, string>();
   const storage = {
+    get length() { return values.size; },
+    key: (i: number) => [...values.keys()][i] ?? null,
     getItem: vi.fn((key: string) => values.get(key) ?? null),
     setItem: (key: string, value: string) => { values.set(key, value); },
   };

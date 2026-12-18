@@ -8,12 +8,14 @@ function prepare(name) {
   const id = name.split('-')[0];
   const api = window.__TAURI_INTERNALS__, raw = api.invoke;
   const info = {
-    currentVersion: '2.2.0-fox.9', architecture: id === '173' ? 'x86_64' : 'aarch64',
+    currentVersion: id !== '187' ? '2.2.0-fox.9' :
+      new URLSearchParams(location.search).has('upgraded') ? '2.2.0-fox.2' : '2.2.0-fox.1',
+    architecture: id === '173' ? 'x86_64' : 'aarch64',
     sourceKey: id === '171' ? null : 'fixture-friends-macos',
   };
   const host = window.__REL02_HOST__ = {
     release: { version: '2.2.0-fox.10', date: '2026-12-18', summary: '改进资料预览，保留说明中的 **示例**。' },
-    status: id === '173' ? 'current' : 'available',
+    status: ['173', '187'].includes(id) ? 'current' : 'available',
     error: id === '176' ? '网络不可用，请稍后再试。' : null, hold: id === '176', pending: [],
     commands: [], calls: [], focuses: 0,
   };
@@ -27,7 +29,7 @@ function prepare(name) {
       }
       return raw(command, args);
     }
-    const call = { args: structuredClone(args), at: Date.now(), outcome: 'pending' };
+    const call = { args: structuredClone(args), installed: info.currentVersion, at: Date.now(), outcome: 'pending' };
     host.calls.push(call);
     if (Object.keys(args).length !== 1 || !['config', 'check'].includes(args.mode)) {
       call.outcome = 'invalid';
@@ -78,15 +80,16 @@ export async function foreground(page) {
   }
 }
 
-export async function reopen(t) {
+export async function reopen(t, { upgraded = false } = {}) {
   // 关闭整个页面；新页面没有旧 JS 堆或 sessionStorage，只共享浏览器配置文件内的持久化数据。
-  const old = t.page, ctx = old.context(), url = old.url();
+  const old = t.page, ctx = old.context(), url = new URL(old.url());
+  if (upgraded) url.searchParams.set('upgraded', '1');
   t.documents.push(await documentAudit(old));
   await old.close();
   t.page = await ctx.newPage();
   t.page.setDefaultTimeout(5000);
   t.page.on('pageerror', e => t.errors.push(e.message));
-  await t.page.goto(url);
+  await t.page.goto(url.href);
   await t.page.getByRole('heading', { name: /验收数据/ }).waitFor();
   return t.page;
 }

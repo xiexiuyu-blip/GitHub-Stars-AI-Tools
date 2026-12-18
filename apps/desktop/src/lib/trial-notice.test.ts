@@ -12,6 +12,8 @@ const empty = { ...quiet, release: null };
 function fixture() {
   const values = new Map<string, string>();
   const storage = {
+    get length() { return values.size; },
+    key: (i: number) => [...values.keys()][i] ?? null,
     getItem: vi.fn((key: string) => values.get(key) ?? null),
     setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
   };
@@ -166,8 +168,8 @@ describe('REL-02 本机试用新版提醒', () => {
   });
 
   it.each([
-    { sourceKey: 'another-source' }, { architecture: 'x86_64' }, { currentVersion: '2.2.0-fox.8' },
-  ])('配置身份的任一维变化，检查时间、开关和版本选择互不继承：%j', async changed => {
+    { sourceKey: 'another-source' }, { architecture: 'x86_64' },
+  ])('来源或架构变化，检查时间、开关和版本选择互不继承：%j', async changed => {
     const f = fixture();
     await f.notice.start();
     f.notice.skip();
@@ -182,6 +184,56 @@ describe('REL-02 本机试用新版提醒', () => {
     expect(f.notice.getSnapshot()).toMatchObject({ ...empty, auto: false });
     await f.notice.check();
     expect(f.notice.getSnapshot()).toMatchObject({ ...quiet, release });
+  });
+
+  it('安装版从 .1 升到 .2，只继承开关；手查照常，时间、说明和跳过不串版', async () => {
+    const f = fixture();
+    f.host.config.currentVersion = '2.2.0-fox.1';
+    await f.notice.start();
+    f.notice.skip();
+    f.notice.setAuto(false);
+    f.host.config.currentVersion = '2.2.0-fox.2';
+    f.read.mockClear();
+    const upgraded = f.open();
+    await upgraded.start();
+    await upgraded.foreground();
+    expect(f.read.mock.calls).toEqual([['config'], ['config']]);
+    expect(upgraded.getSnapshot()).toMatchObject({ ...empty, auto: false, lastCheckedAt: null });
+    await upgraded.check();
+    expect(f.check).toHaveBeenCalledTimes(2);
+    expect(upgraded.getSnapshot()).toMatchObject({ ...quiet, auto: false, release });
+    expect(upgraded.getSnapshot().message).not.toContain('跳过');
+    upgraded.setAuto(true);
+    f.clock.time += DAY;
+    await upgraded.foreground();
+    expect(upgraded.getSnapshot()).toMatchObject({ auto: true, badge: true, prompt: true });
+    f.host.config.currentVersion = '2.2.0-fox.1';
+    await f.open().foreground();
+    expect(f.check).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['关闭', '损坏'] as const)('直接升级仅有旧版本键（%s），先保守恢复而不读其他来源的值', async mode => {
+    const f = fixture();
+    const old = 'fsl.trial-notice.v1:' + JSON.stringify([config.sourceKey, config.architecture, '2.2.0-fox.1']);
+    f.values.set(old, mode === '关闭' ? JSON.stringify({ scope:old, auto:false, lastCheckedAt:0, snoozedAt:0, release }) : '{');
+    const other = 'fsl.trial-notice.v1:' + JSON.stringify(['other', config.architecture, '2.2.0-fox.1']);
+    f.values.set(other, '其他作用域');
+    f.host.config.currentVersion = '2.2.0-fox.2';
+    const upgraded = f.open();
+    await upgraded.start();
+    await upgraded.foreground();
+    expect(f.read.mock.calls).toEqual([['config'], ['config']]);
+    expect(upgraded.getSnapshot()).toMatchObject({ ...empty, auto:false, lastCheckedAt:null });
+    expect(f.storage.getItem).not.toHaveBeenCalledWith(other);
+    await upgraded.check();
+    expect(f.check).toHaveBeenCalledTimes(1);
+    expect(upgraded.getSnapshot()).toMatchObject({ ...quiet, auto:false, release });
+    upgraded.setAuto(true);
+    f.host.config.currentVersion = '2.2.0-fox.3';
+    const next = f.open();
+    await next.start();
+    expect(f.check).toHaveBeenCalledTimes(2);
+    expect(next.getSnapshot().auto).toBe(true);
   });
 
   it('来源撤回马上清掉可领取结果；检查回执身份不符或缺少说明都不报新', async () => {
