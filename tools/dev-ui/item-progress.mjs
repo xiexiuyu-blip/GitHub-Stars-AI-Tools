@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { runLibraryProgressPages } from './library-progress-pages.mjs';
 import { button, settle, pendingRead, releaseRead, configure } from './flow-helpers.mjs';
 import { calls, heading, row, search } from './library-helpers.mjs';
 
@@ -191,4 +192,5 @@ export async function runItemProgress({ run, nav, output }) {
     f.progress={'fixture:4':{queue:{state:'done'},card:{state:'failed',reason:'网络连接失败',retryable:true}}};
     f.retryItem=({repoId})=>{ f.progress[repoId].card={state:'budget'}; };
   }});
+  await runLibraryProgressPages({run,nav});
 }
