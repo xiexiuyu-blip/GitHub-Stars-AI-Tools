@@ -297,6 +297,8 @@ export type InboxStarResult = {
 };
 
 export type InboxItem = {
+  /** 未绑定的旧链接存在身份歧义；先核对，不作单仓操作或详情定位。 */
+  identityConflict?: true;
   boundFullName?: string;
   candidateGithubId?: string;
   githubStarred?: boolean;

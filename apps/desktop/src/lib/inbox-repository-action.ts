@@ -2,7 +2,7 @@ import type { InboxFilter } from './capture-view';
 import type { InboxItem, InboxStarResult } from './contracts';
 
 export type RepositoryOperation = 'star' | 'reconcile';
-type State = 'fresh' | 'known' | 'pending' | 'partial' | 'imported' | 'unstarred' | 'failed';
+type State = 'fresh' | 'known' | 'conflict' | 'pending' | 'partial' | 'imported' | 'unstarred' | 'failed';
 export type RepositoryView = {
   state: State;
   fullName: string;
@@ -54,9 +54,25 @@ function candidateLabel(id: unknown) {
   return `本机匹配到同名项目（GitHub ID ${id}）`;
 }
 
+function starredSinceCancellation(item: InboxItem) {
+  return item.starImportState === 'unstarred' && item.githubStarred === true;
+}
+
+function hasDetailBinding(item: InboxItem, fullName: string) {
+  return item.candidateGithubId === undefined && (item.starImportState === 'imported' || item.boundFullName === fullName);
+}
+
 function projected(item: InboxItem, fullName: string): RepositoryView {
-  const state = item.starImportState;
   const base = { fullName, error: item.starImportError ? repositoryError(item.starImportError) : null };
+  if (item.identityConflict === true) {
+    return { ...base, state: 'conflict', operation: null, repositoryId: null, message: '这个链接可能已指向另一个 GitHub 项目，请先核对是不是原来的工具。' };
+  }
+  const starredAgain = starredSinceCancellation(item);
+  // 列表的本机 ID 也可能来自候选匹配。重新收藏不等于已关联此收集条目。
+  if (starredAgain && item.repositoryId && item.retainedLocally === true && hasDetailBinding(item, fullName)) {
+    return { ...base, state: 'imported', operation: null, repositoryId: item.repositoryId, message: 'GitHub 上已收藏，已进资料库。' };
+  }
+  const state = starredAgain ? null : item.starImportState;
   if (state === 'unstarred' || (state === 'imported' && item.githubStarred === false)) {
     return { ...base, state: 'unstarred', operation: 'star', repositoryId: item.retainedLocally ? item.repositoryId : null,
       message: 'GitHub 上未收藏。' + (item.retainedLocally ? '本机仍保留这个工具。' : '本机没有保留这个工具。') };
@@ -82,13 +98,22 @@ function projected(item: InboxItem, fullName: string): RepositoryView {
   return { ...base, state: 'fresh', operation: 'star', repositoryId: null, message: '点 Star 会加入此账号的 GitHub 收藏。' };
 }
 
+// 行内和筛选外回执共用详情资格，不让旧回执把不可靠的本机 ID 带回归档项。
+function archiveSafeDetail(item: InboxItem, listed: RepositoryView, view: RepositoryView): RepositoryView {
+  if (item.status !== 'archived' || !view.repositoryId) return view;
+  return hasDetailBinding(item, listed.fullName) && view.repositoryId === listed.repositoryId
+    ? view : { ...view, repositoryId: null };
+}
+
 export function repositoryView(item: InboxItem, receipt?: RepositoryReceipt): RepositoryView | null {
   const name = repositoryName(item);
   if (!name) return null;
-  const view = receipt?.id === item.id ? receipt.view : projected(item, name);
+  const listed = projected(item, name);
+  if (listed.state === 'conflict') return listed;
+  const view = receipt?.id === item.id ? receipt.view : listed;
   if (item.status !== 'archived') return view;
   const label = view.state === 'known' ? candidateLabel(item.candidateGithubId) : null;
-  return { ...view, operation: null, message: label ? `已归档。${label}，尚未关联。` : '已归档。' };
+  return { ...archiveSafeDetail(item, listed, view), operation: null, message: label ? `已归档。${label}，尚未关联。` : '已归档。' };
 }
 
 /** 命令拒绝不是成功；结果内带错误时也只保留已经确认的事实。 */
@@ -114,21 +139,28 @@ export function repositoryOutcome(
   return { id: item.id, filter, operation, rejected: !result, needsRead: true, view };
 }
 
-/** 只接纳写入之后取到的新窗口。确认未落盘时，较弱的 pending/旧投影不能重新放出 Star。 */
+/** 此窗口已在操作后重读；按持久事实决定动作，错误仅作为恢复提示。 */
 export function observeRepositoryReceipt(receipt: RepositoryReceipt, item: InboxItem): RepositoryReceipt | null {
   const name = repositoryName(item);
   if (!name) return null;
-  const actual = projected(item, receipt.view.fullName || name);
   const prior = receipt.view;
+  const listedFirst = item.identityConflict === true || prior.state === 'conflict' ||
+    item.starImportState === 'pending' || starredSinceCancellation(item);
+  const actual = projected(item, listedFirst || item.boundFullName === name ? name : prior.fullName || name);
   let view = prior;
-  const checking = prior.state === 'partial' || (receipt.operation === 'reconcile' && Boolean(prior.error));
-  if (actual.state === 'imported' || actual.state === 'partial' || (actual.state === 'unstarred' && !checking)) {
+  const checking = prior.state === 'partial' || (receipt.operation === 'reconcile' && prior.operation === 'reconcile' &&
+    (receipt.rejected || prior.state === 'failed'));
+  const resolvedPending = !receipt.needsRead && prior.state === 'pending' && item.githubStarred === false;
+  if (listedFirst) {
+    view = actual.state === 'pending' ? { ...actual, error: actual.error ?? prior.error } : actual;
+  } else if (actual.state === 'imported' || actual.state === 'partial' || (actual.state === 'unstarred' && (!checking || resolvedPending))) {
     view = { ...actual, error: actual.state === prior.state ? prior.error ?? actual.error : actual.error };
   } else if (receipt.rejected || prior.state === 'failed') {
-    const operation = checking || actual.operation === 'reconcile' ? 'reconcile' : actual.operation;
+    const operation = checking && actual.operation === 'star' ? 'reconcile' : actual.operation;
     view = { ...actual, operation, error: prior.error,
       message: operation === 'reconcile' && actual.operation !== operation ? '请先核对 GitHub 状态，不会重新 Star。' : actual.message };
   }
+  view = archiveSafeDetail(item, actual, view);
   if (!receipt.needsRead && (Object.keys(view) as (keyof RepositoryView)[]).every(key => view[key] === prior[key])) return receipt;
   return { ...receipt, view, needsRead: false };
 }

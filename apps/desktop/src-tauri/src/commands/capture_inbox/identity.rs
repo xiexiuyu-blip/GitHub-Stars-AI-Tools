@@ -1,24 +1,6 @@
 use super::{github, write_transaction, RepositoryLookup, StarRemote};
 use rusqlite::{params, Connection, OptionalExtension};
 
-// 名称仅用于寻找待核实的 ID，不能单独证明出处归属。041 保留的让名记录在旧仓消失后仍有效。
-pub(super) fn candidate(conn: &Connection, account: &str, name: &str) -> Result<String, String> {
-    let sql = "SELECT r.github_repository_id FROM repositories r
-        WHERE r.account_id=?1 AND r.full_name=?2 COLLATE NOCASE
-          AND r.sync_status='active' AND r.github_repository_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM repositories other WHERE other.account_id=r.account_id
-              AND other.full_name=?2 COLLATE NOCASE AND other.id<>r.id)
-          AND NOT EXISTS (SELECT 1 FROM repository_renames old WHERE old.account_id=r.account_id
-              AND old.old_name=?2 COLLATE NOCASE AND old.repo_id<>r.id)
-          AND NOT EXISTS (SELECT 1 FROM capture_source_links link JOIN inbox_items src ON src.id=link.source_id
-              WHERE src.account_id=r.account_id AND link.target_url=('https://github.com/' || ?2) COLLATE NOCASE
-                AND (link.needs_review=1 OR link.repository_id<>r.id))";
-    conn.query_row(sql, params![account, name], |row| row.get::<_, String>(0))
-        .optional()
-        .map_err(|_| "本机仓库身份读取失败。".to_owned())?
-        .ok_or_else(|| "没有可唯一核实的本机仓库身份，原有资料未改动。".to_owned())
-}
-
 pub(super) fn confirm_after_read(
     remote: &dyn StarRemote,
     account: &str,

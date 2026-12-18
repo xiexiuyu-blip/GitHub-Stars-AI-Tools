@@ -308,7 +308,8 @@ fn confirmed_star_resumes_by_id_after_reopening_database_and_rename() {
     assert_eq!(result.repository_id.as_deref(), Some(REPO_ID));
     assert_eq!(result.full_name.as_deref(), Some("fox/renamed"));
     assert_eq!(remote.name_reads.load(SeqCst), 1);
-    assert_eq!(remote.id_reads.load(SeqCst), 2);
+    // 首次 PUT 后一次；恢复按 ID 读取，并在 GET 收藏状态后再核对一次身份。
+    assert_eq!(remote.id_reads.load(SeqCst), 3);
     assert_eq!(remote.put_count.load(SeqCst), 1);
     let detail = library_view::get_library_detail(&db.path, REPO_ID).unwrap();
     assert_eq!(detail.capture_sources[0].original_url, ALIAS_URL);
@@ -540,8 +541,21 @@ fn same_name_with_another_github_id_never_reuses_its_notes() {
         )
         .unwrap();
 
-    let result = db.run(&item, &MockGitHub::default());
+    let remote = MockGitHub::default();
+    assert_eq!(db.run(&item, &remote).status, ImportStatus::Failed);
+    assert_eq!(remote.put_count.load(SeqCst), 0);
+    assert_eq!(
+        db.query::<i64>(
+            "SELECT count(*) FROM inbox_items WHERE star_github_repository_id IS NOT NULL"
+        ),
+        0
+    );
+
+    // 无同名候选的另一入口明确收藏 42，仍不能继承占用现名的 9 的注解。
+    let fresh = db.capture(ALIAS_URL);
+    let result = db.run(&fresh, &remote);
     assert_eq!(result.status, ImportStatus::Imported);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
     assert_eq!(result.github_repository_id.as_deref(), Some("42"));
     assert_eq!(result.repository_id.as_deref(), Some(REPO_ID));
     assert!(result.error.is_none());
