@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { TrialNoticeProvider, useTrialNotice } from '@/providers/trial-notice-provider';
+import { TrialNoticeToast } from '@/components/trial-notice';
 import { AppLayout } from '@/components/app-layout';
 import { CommandPalette } from '@/components/command-palette';
 import { SubTabs } from '@/components/sub-tabs';
@@ -29,6 +31,7 @@ function AppContent() {
   const workspace = useWorkspace();
   const settingsHook = useAppSettings();
   const appUpdate = useAppUpdate();
+  const trialNotice = useTrialNotice();
   const [currentPage, setCurrentPage] = useState<AppPage>('today');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('github');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -289,7 +292,7 @@ function AppContent() {
       case 'discover':
         return <DiscoverPage key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
       case 'settings':
-        return <SettingsPage initialTab={settingsTab} />;
+        return <div className="contents" key={trialNotice?.visit}><SettingsPage initialTab={settingsTab} /></div>;
       default:
         return renderTodayPage();
     }
@@ -336,6 +339,7 @@ function AppContent() {
         isRetryingTask={failedTaskRetry?.isRetrying ?? false}
         statusMessage={workspace.authMessage}
         errorMessage={workspace.error ?? settingsHook.settingsError}
+        updateBadge={trialNotice?.state.badge}
         notificationOpenSignal={0}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       >
@@ -343,6 +347,7 @@ function AppContent() {
           {renderPage()}
         </Suspense>
       </AppLayout>
+      <TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />
       {appUpdate.status === 'available' && appUpdate.availableVersion && !hasDismissedUpdateNotice && (
         <StartupUpdateNotice
           version={appUpdate.availableVersion}
@@ -635,11 +640,13 @@ export function App() {
   return (
     <SettingsProvider>
       <AppUpdateProvider>
-        <WorkspaceProvider>
-          <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
-            <AppContent />
-          </div>
-        </WorkspaceProvider>
+        <TrialNoticeProvider>
+          <WorkspaceProvider>
+            <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
+              <AppContent />
+            </div>
+          </WorkspaceProvider>
+        </TrialNoticeProvider>
       </AppUpdateProvider>
     </SettingsProvider>
   );

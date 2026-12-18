@@ -26,6 +26,7 @@ type AppLayoutProps = {
   statusMessage: string | null;
   errorMessage: string | null;
   notificationOpenSignal: number;
+  updateBadge?: boolean;
   onOpenCommandPalette: () => void;
 };
 
@@ -209,6 +210,7 @@ export function AppLayout(props: AppLayoutProps) {
             <div className="app-rail-spacer" />
             <RailButton
               item={SETTINGS_ITEM}
+              badge={props.updateBadge}
               active={activeNav === SETTINGS_ITEM.key}
               onClick={() => props.onNavigate(SETTINGS_ITEM.key)}
             />
@@ -238,11 +240,13 @@ export function AppLayout(props: AppLayoutProps) {
   );
 }
 
-function RailButton(props: { item: NavItem; active: boolean; onClick: () => void }) {
+function RailButton(props: { item: NavItem; active: boolean; badge?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
-      className="app-rail-item"
+      className="app-rail-item relative"
+      aria-label={props.item.label}
+      aria-description={props.badge ? '有可领取的新版' : undefined}
       data-active={props.active ? 'true' : undefined}
       aria-current={props.active ? 'page' : undefined}
       title={props.item.label}
@@ -250,6 +254,7 @@ function RailButton(props: { item: NavItem; active: boolean; onClick: () => void
     >
       <Icon name={props.item.icon} size={20} fill={props.active} />
       <span>{props.item.label}</span>
+      {props.badge && <span data-update-badge aria-label="有新版" className="absolute top-1 right-2 size-2 rounded-full bg-primary" />}
     </button>
   );
 }

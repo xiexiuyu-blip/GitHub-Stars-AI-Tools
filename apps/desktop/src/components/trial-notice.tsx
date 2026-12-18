@@ -1,0 +1,74 @@
+import { useLayoutEffect, useRef } from 'react';
+import { Button } from '@/components/kit';
+import { useTrialNotice } from '@/providers/trial-notice-provider';
+import type { createTrialNotice } from '@/lib/trial-notice';
+
+type State = ReturnType<ReturnType<typeof createTrialNotice>['getSnapshot']>;
+type BodyProps = {
+  state: State; onCheck: () => void; onAuto: (enabled: boolean) => void; onLater: () => void; onSkip: () => void;
+};
+
+export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: BodyProps) {
+  const release = state.release;
+  return (
+    <section aria-label="应用更新" className="space-y-3 rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 text-sm">
+      <h4 className="font-body-lg font-semibold">应用更新</h4>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-on-surface-variant">
+        <div className="flex gap-1"><dt>当前版本：</dt><dd>{state.currentVersion || '读取中'}</dd></div>
+        <div className="flex gap-1"><dt>最近检查：</dt><dd>{state.lastCheckedAt == null ? '尚未检查' : new Date(state.lastCheckedAt).toLocaleString('zh-CN')}</dd></div>
+      </dl>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" loading={state.busy} onClick={onCheck} aria-label="检查新版">检查新版</Button>
+        <label className="inline-flex min-h-8 items-center gap-2">
+          <input type="checkbox" disabled={!state.configured} checked={state.configured && state.auto} onChange={e => onAuto(e.currentTarget.checked)} />
+          自动检查新版
+        </label>
+      </div>
+      <p role="status" className="text-on-surface-variant">{state.message || (!state.configured ? '暂未配置更新来源' : '每天最多自动检查一次，也可以手动检查。')}</p>
+      {release && (
+        <article className="space-y-2 rounded-lg border border-outline-variant/35 bg-surface p-3">
+          <h5 className="font-semibold">新版本 {release.version}</h5>
+          <time dateTime={release.date} className="text-xs text-on-surface-variant">{release.date}</time>
+          <p className="whitespace-pre-line wrap-anywhere">{release.summary}</p>
+          <p className="font-medium">请通过原试用渠道获取新版</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={onLater}>稍后提醒</Button>
+            <Button size="sm" variant="text" onClick={onSkip}>跳过此版本</Button>
+          </div>
+        </article>
+      )}
+    </section>
+  );
+}
+
+export function TrialNoticePanel({ fallbackVersion }: { fallbackVersion: string }) {
+  const notice = useTrialNotice();
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (notice?.takeFocus()) {
+      ref.current?.scrollIntoView({ block: 'center' });
+      ref.current?.focus({ preventScroll: true });
+    }
+  }, [notice?.visit]);
+  if (!notice) return null;
+  const { state, controller } = notice;
+  return <div tabIndex={-1} ref={ref} aria-label="新版提醒设置">
+    <TrialNoticeBody state={state.currentVersion ? state : { ...state, currentVersion: fallbackVersion }} onAuto={controller.setAuto} onCheck={() => void controller.check()}
+      onLater={controller.later} onSkip={controller.skip} />
+  </div>;
+}
+
+export function TrialNoticeToast({ onView }: { onView: () => void }) {
+  const notice = useTrialNotice();
+  if (!notice?.state.prompt || !notice.state.release) return null;
+  return (
+    <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg md:bottom-4">
+      <p role="status">有可领取的新版 <strong>{notice.state.release.version}</strong></p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => { notice.openPanel(); onView(); }}>查看更新</Button>
+        <Button size="sm" onClick={notice.controller.later}>稍后提醒</Button>
+        <Button size="sm" variant="text" onClick={notice.controller.skip}>跳过此版本</Button>
+      </div>
+    </aside>
+  );
+}
