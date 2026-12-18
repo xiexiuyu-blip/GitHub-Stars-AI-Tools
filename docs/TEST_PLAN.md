@@ -12,7 +12,7 @@ git rev-parse HEAD
 tools/cards/run.sh verify all
 ```
 
-**每次选一种范围即可**。不带参数默认 all。过程保留独立步骤的结果。输出在命令打印的 `target/verification/<本次目录>/`，已从 Git 排除。记录 `summary.json`、失败步骤日志、`ui-test/results.json`、`ui-upgrade/results.json` 及失败截图。原始日志可能含本机路径，分享时只用脱敏摘要。
+**每次选一种范围即可**。主线 `fb9b90d` 有 147 项浏览器旅程。Draft #18 单独增加 143–151 共 9 项，含升级共 156 项，核对时以受测提交的编号集为准。不带参数默认 all。过程保留独立步骤的结果。输出在命令打印的 `target/verification/<本次目录>/`，已从 Git 排除。记录 `summary.json`、失败步骤日志、`ui-test/results.json`、`ui-upgrade/results.json` 及失败截图。原始日志可能含本机路径，分享时只用脱敏摘要。
 
 | 命令末尾 | 实际执行范围 | 怎么使用 |
 |---|---|---|
@@ -30,11 +30,11 @@ tools/cards/run.sh verify all
 |---|---|---|
 | SYNC-01 | UI-01、原 10、23、[26–43](../tools/dev-ui/sync.mjs)、`use-view-selection.test.ts`、Rust `sync_commit`、`sync_scenario`、`sync_selection`、`list_summary_sorts_counts_thin` | 今日和资料库按本账号成功提交更新。保留筛选、滚动和有效详情。测零新增、同秒连续、漏事件、切账号、跨页改选与重试、归类迟到、全场景标签与局部计数。原生 IPC 与焦点单验 |
 | COST-01 | Rust `cost_contract`、`jobs`、`spend_guard`、`card_handler` 与 `spend-contract.test.ts` | COST-01.1–5 共用估算样本，`sync-native` 验证旧调用、回传预览、停止和重放，模型只用替身 |
-| CAP-01 | Rust `capture_inbox`、`repository_snapshot_tests`、`collision` 和原生 ACL | [已合入 #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12)，CAP-01.1–4、SYNC-02.4。核对两次补同步零写入及换主后的出处 |
+| CAP-01 | Rust `capture_inbox`、`repository_snapshot_tests`、`collision` 和原生 ACL | [已合入 #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12)，CAP-01.1–4、SYNC-02.4。核对两次补同步零写入及换主后的出处。Draft #18 增验归档与撤销交叠分页、旧页迟到、切换和失败恢复，最终有序 ID 与 SQLite 一致 |
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
 | SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
-| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权 |
+| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。Draft #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
 | ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[136 的同样本对照](SYNC_COMMANDS.md#reads) | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
 | ARCH-03 | Rust 存储及各域测试 | 同一临时库比较改造前后查询结果、错误与事件顺序，注入事务中途失败无半写。移除旧命令前按 ARCH-01 回查 |
@@ -48,7 +48,7 @@ tools/cards/run.sh verify all
 | PICK-01 | 原 08、09、14 仅覆盖部分选中逻辑 | 两项、三项、第四项上限，未知项明确。模拟两个客户端共用一安装目录，去重且无写操作。试用一句话重开仍在 |
 | IN-01 | Rust `local_api` 覆盖本机投递 | 收件替身按 1、2、2、3 投递，第二次写入中断再开，三条各一份，游标只前进到已提交处。失效授权可恢复 |
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
-| REL-01 | Python 发布演练、Node 更新清单测试 | DATA-01.2–4 与目标平台原生验收，记录构建、签名、恢复点校验。未启用更新的版本应保持关闭 |
+| REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | DATA-01.2–4 与目标平台原生验收，记录构建、签名、恢复点校验。未启用更新的版本应保持关闭 |
 
 ## 3　固定样本和执行方法
 

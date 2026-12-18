@@ -15,6 +15,10 @@ class VerificationTests(unittest.TestCase):
         output = tempfile.TemporaryDirectory()
         self.addCleanup(output.cleanup)
         self.folder = Path(output.name)
+        # 这些用例替换了构建子进程，同步隔离真实 dist。
+        artifact = patch("verify.web_artifact", return_value={"sha256": "mock"})
+        artifact.start()
+        self.addCleanup(artifact.stop)
 
     def test_profiles_do_not_overlap_or_omit_commands(self):
         baseline = list(verify.commands("baseline"))

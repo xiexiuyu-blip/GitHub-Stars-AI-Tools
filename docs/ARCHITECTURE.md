@@ -1,8 +1,8 @@
 # Fox Stars Lab 代码与技术架构
 
-本页以 `6eb40df` 的源码为基线。桌面版本号为 `2.1.1-fox.1`，仓库已包含迁移 `040`、收集接口 v2 和只读 MCP 原型。版本号无法区分这些提交，也不能据此确定已安装应用包含哪些代码。
+本页以 `fb9b90d` 的源码为基线。桌面版本号为 `2.1.1-fox.1`，仓库已包含迁移 `041 capture_reconcile_v2`、单仓收藏与补同步、逐项恢复和只读检索。版本号无法区分这些提交，也不能据此确定已安装应用包含哪些代码。
 
-[升级路线图](ROADMAP.md) 安排交付顺序，[测试计划](TEST_PLAN.md) 定义验收，[开发与交付指南](HANDOFF.md) 说明环境与操作。下文先列基线，再说明各项改造。SYNC-01、FLOW-01、LIB-01 与 ARCH-01 同步域已有本地记录，其余带任务编号的接口和数据结构仍是设计建议。
+[升级路线图](ROADMAP.md) 安排交付顺序，[测试计划](TEST_PLAN.md) 定义验收，[开发与交付指南](HANDOFF.md) 说明环境与操作。已合入范围见路线图 #8–17。收集箱分页重叠修复和新增配对回退演练仍在独立 Draft。
 
 ## 一、现有运行路径
 
@@ -69,7 +69,7 @@ flowchart LR
 | 点击失败重试没有效果 | 对照 `jobs::recover_running_jobs`、`v2_ops::retry_failed_jobs` 与 `card_handler::organizing_counts` | 前两者只处理已有的运行中或失败任务。缺卡计数包含从未入队的仓库。确认全量整理能补缺，但另有计费授权，不能当作自动恢复 |
 | 详情中的整理状态 | 资料库 `useItemProgress` → `get_item_progress`。其他抽屉的 `PendingNote` 仍用 `itemPendingNote` | 资料库以当前项目持久记录和队列为准。全局队列和 `lastReadmeCheck` 只有汇总信息 |
 
-因此先保护现有调用与状态，再修当前页面更新、持久化续做和费用边界。分域时每次迁移一条可验证的业务路径，文件行数仅帮助定位阅读成本。
+排查时分别核对页面刷新、持久化续做和费用授权。分域时每次迁移一条可验证的业务路径，文件行数仅帮助定位阅读成本。
 
 ## 三、目标模块与交付边界
 
@@ -79,9 +79,9 @@ flowchart LR
 
 | 当前文件 | 难维护的原因 | 第一处分界与验证方法 |
 |---|---|---|
-| `src-tauri/src/lib.rs` · 10,231 行 | 注册命令、同步流程、任务事件和兼容接口放在一起 | 先提取同步用例，让原命令保留签名和权限。给同步注入替身时钟、仓库源和事件接收器，独立验证中断与恢复 |
-| `src-tauri/src/storage.rs` · 8,673 行 | 账号、仓库、注解及多种查询写入共用实现 | 从同步写入所需的事务接口开始，分开读模型和有副作用的写入。用同一临时库核对每次提交的关联与数量 |
-| `src/hooks/use-stars-workspace.ts` · 1,725 行 | 同步与旧列表、详情、设置、备份共享状态，定位刷新错误要跨页追踪 | 先抽账号与同步结果，当前页拥有查询和选中项。验启动调用次数、切账号、设置计数和单仓重试 |
+| `src-tauri/src/lib.rs` · 10,380 行 | 注册命令、同步流程、任务事件和兼容接口放在一起 | 先提取同步用例，让原命令保留签名和权限。给同步注入替身时钟、仓库源和事件接收器，独立验证中断与恢复 |
+| `src-tauri/src/storage.rs` · 8,302 行 | 账号、仓库、注解及多种查询写入共用实现 | 从同步写入所需的事务接口开始，分开读模型和有副作用的写入。用同一临时库核对每次提交的关联与数量 |
+| `src/hooks/use-stars-workspace.ts` · 1,849 行 | 同步与旧列表、详情、设置、备份共享状态，定位刷新错误要跨页追踪 | 先抽账号与同步结果，当前页拥有查询和选中项。验启动调用次数、切账号、设置计数和单仓重试 |
 
 每次改造后能否独立测试一个用例、能否从错误追到对应步骤、是否仍有并行的新旧查询，比文件缩短多少更能说明效果。业务计算不应依赖窗口对象。读取与写入各有入口，禁止通过另一个页面的状态间接触发操作。
 
@@ -131,9 +131,9 @@ flowchart LR
 
 ### SYNC-02　把后续工作与收藏一起记住
 
-**首段已通过本地验收**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。实际让出原名的批次将[改名记录](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs)写入同一事务，供[备份恢复](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)核对。只有提交成功才发收藏通知并交出新增 ID。账号验真写入仍在快照事务之外。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
+**首段已合入 #9**　完整分页交给 [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验身份。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 在一次写事务内读旧状态、保留改名前的来源、处理名称冲突、按 ID 写仓库和注释、标记移除并核对结果。实际让出原名的批次将[改名记录](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs)写入同一事务，供[备份恢复](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)核对。只有提交成功才发收藏通知并交出新增 ID。账号验真写入仍在快照事务之外。[写库顺序和恢复限制](SYNC_COMMANDS.md#writes) 列出旧备份的处理方式。
 
-**第二段后端统筹本地验收通过，待合入**　[任务卡](plans/first-cycle.md#sync-02-followups)记录改前反例与复跑。IPC 仍使用原命令、请求序号和摘要。提交成功就通知收藏结果，命令在后处理结束后返回。
+**第二段后端已合入 #9，单步恢复界面已合入 #10**　[任务卡](plans/first-cycle.md#sync-02-followups)记录改前反例与复跑。IPC 仍使用原命令、请求序号和摘要。提交成功就通知收藏结果，命令在后处理结束后返回。
 
 1. **提交**　[存储](../apps/desktop/src-tauri/src/durable_followups/store.rs)复用 `jobs.type=sync_stars`。`stars-batch:v1:` 每账号记录最近提交和计数。`stars-follow:v1:` 按账号和仓库数字 ID 记录首次新增时的批次与三步进度。`stars-rename:v1:` 只用于备份辨认旧名。三种记录独立，禁止按类型统一执行或清理。
 2. **续做**　[启动](../apps/desktop/src-tauri/src/durable_followups/startup.rs)在待恢复备份处理与迁移成功后运行，只有需抓取 README 时才取凭据并验证账号。正常同步由 `PostSyncFlow` 调用同一[逐仓流程](../apps/desktop/src-tauri/src/durable_followups/mod.rs)，即使本次新增为零也能重试。[跨进程按库互斥](../apps/desktop/src-tauri/src/durable_followups/locks.rs)，同一进程只开一轮自动恢复，手动和自动对同一项目互斥，不同项目可并行。文件锁随进程释放，完成状态只以数据库为准。外部等待不占写事务。
@@ -144,7 +144,7 @@ flowchart LR
 
 ### COST-01　先明确哪些请求获得了授权
 
-`spend_contract.rs` 由账号、按 ID 排序的候选和现有任务、均值、上一次收据与签发时间生成预览。实际确认在写事务内重算，拒绝过期、重放或替换成员，补排与 `spend-batch:v1:`、`spend-member:v1:` 同事务。控制文件仍记录起止时间。新批次的停止线取原始预计量四倍，旧时段保留兼容口径。授权不覆盖精选和新项目。`spend_settlement.rs` 按任务保存补账数字，恢复失败阻止认领。确认页须锁定打开时的预览并按原值显示停止线，不能自动换成后台刷新的值。
+`spend_contract.rs` 由账号、按 ID 排序的候选和现有任务、均值、上一次收据与签发时间生成预览。实际确认在写事务内重算，拒绝过期、重放或替换成员，补排与 `spend-batch:v1:`、`spend-member:v1:` 同事务。控制文件仍记录起止时间。新批次的停止线取原始预计量四倍，旧时段保留兼容口径。授权不覆盖精选和新项目。`spend_settlement.rs` 按任务保存补账数字，恢复失败阻止认领。确认弹窗随 #15 接入，须锁定打开时的预览并按原值显示停止线，不能自动换成后台刷新的值。
 
 ### ARCH-02　按实际调用消减旧工作区
 
@@ -179,7 +179,7 @@ flowchart LR
 ## 四、兼容与恢复
 
 - 正式包使用 `com.foxwork.fox-stars-lab` 与凭据服务 `fox-stars-lab`。开发包使用 `com.foxwork.fox-stars-lab.dev` 与 `fox-stars-lab-dev`。开发启动用 `COREPACK_HOME="$PWD/.corepack" pnpm dev:desktop`，自动测试使用临时库、测试替身和合成数据。不得读取正式库、真实钥匙串或令牌文件。
-- `001–040` 保持不变。`040_capture_sources_v2.sql` 已记录原文、候选出处和投递去重。新迁移按合并顺序追加到 [迁移目录](../packages/storage/migrations/fox)，登记在 [MIGRATIONS](../apps/desktop/src-tauri/src/db/migrations.rs)。现有迁移器检查版本及名称，在已有库升级前生成并核验迁移备份，每条迁移在独立事务内执行，最后检查完整性。
+- `001–041` 保持不变。`040_capture_sources_v2.sql` 已记录原文、候选出处和投递去重。新迁移按合并顺序追加到 [迁移目录](../packages/storage/migrations/fox)，登记在 [MIGRATIONS](../apps/desktop/src-tauri/src/db/migrations.rs)。现有迁移器检查版本及名称，在已有库升级前生成并核验迁移备份，全部待执行迁移在同一事务内提交，最后检查完整性。
 - 保留 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 的公共列和 `v_public_*` 视图。场景种子现按账号查询却用全局 `scn-{slug}` 主键，新增账号会冲突。修复时保留旧 ID 对应关系，联查 `entity_scenarios` 和已保存的筛选。收集依赖已有账号，若支持独立本机资料，需显式区分本机归属和 GitHub 来源。
 - 保留 `include_str!` 引用的 `docs/rebuild/spec/{ai_card.schema,discover_queries,scenarios_seed,taxonomy_seed}.json` 和 `docs/quality/embedding-golden.json`。移动 Rust 模块时核对相对路径。
 - 纯代码调整按业务路径撤回。涉及新表和在途任务时先暂停相关写入，保留账本和待办，优先向前修复。只有在隔离库验证旧程序兼容后才允许切回旧程序。确需恢复备份时，先核对备份后的新增资料、用户标注和费用差异，按[切库清单](rebuild/切库清单.md)操作，禁止直接删除新表或覆盖账本。
