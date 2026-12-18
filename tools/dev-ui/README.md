@@ -57,7 +57,7 @@ tools/cards/run.sh ui-test
 
 ### macOS 试用新版提醒 171–176
 
-`tools/cards/run.sh ui-test --macos-notice` 在宽窄隔离窗口用可控时钟与宿主替身验更新提醒。它不访问 GitHub Release 或真实清单。另跑 `tools/cards/run.sh ui-test --macos-notice-wire`：先运行 Rust 回环 GET 专项，再将当次真实序列化结果送入新浏览器上下文，核对版本、日期、中文说明、原渠道文案和零安装调用；传输日志保存在本次验收目录。原生读取、权限与不跟随重定向另用 `rust-test macos_notice` 和 `sync-native` 核对。
+`tools/cards/run.sh ui-test --macos-notice` 在宽窄隔离窗口用可控时钟与宿主替身验更新提醒。它不访问 GitHub Release 或真实清单。前后台用例要求浏览器实际失焦并重新归焦：本机可用完整 Chrome；Linux CI 用 `FSL_BROWSER_HEADED=1` 在 Xvfb 内运行完整 Chromium，不用无标签激活能力的 headless shell，也不合成焦点事件。另跑 `tools/cards/run.sh ui-test --macos-notice-wire`：先运行 Rust 回环 GET 专项，再将当次真实序列化结果送入新浏览器上下文，核对版本、日期、中文说明、原渠道文案和零安装调用；传输日志保存在本次验收目录。原生读取、权限与不跟随重定向另用 `rust-test macos_notice` 和 `sync-native` 核对。
 
 ### 升级回归
 

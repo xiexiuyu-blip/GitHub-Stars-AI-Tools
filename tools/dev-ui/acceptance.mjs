@@ -45,7 +45,7 @@ const url = `http://127.0.0.1:${server.address().port}`;
 let browser;
 const results = [];
 try {
-  browser = await chromium.launch({ headless: true, ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
+  browser = await chromium.launch({ headless: process.env.FSL_BROWSER_HEADED !== '1', ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
     const { prepare, prepareData, welcome, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions });

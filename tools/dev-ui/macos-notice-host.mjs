@@ -65,7 +65,8 @@ export async function foreground(page) {
     await page.bringToFront();
     other = await ctx.newPage();
     await other.bringToFront();
-    await page.waitForFunction(() => !document.hasFocus());
+    // 后台页面可能不再产生动画帧，仍须观察到真实失焦才能归焦。
+    await page.waitForFunction(() => !document.hasFocus(), undefined, { polling: 50 });
     const before = await page.evaluate(() => window.__REL02_HOST__.focuses);
     await page.bringToFront();
     await page.waitForFunction(n => document.hasFocus() && window.__REL02_HOST__.focuses > n, before);
