@@ -7,6 +7,7 @@ import {
   row, view, entry, exact, countTab, busyOrAbsent, barrier, point, photo,
   bind, priorWindow, tabTo, key, registration, wide, narrow, opts,
 } from './inbox-star-fixture.mjs';
+import { runInboxRecheck } from './inbox-recheck.mjs';
 import { runInboxStarRecovery } from './inbox-star-recovery.mjs';
 
 async function restored(p,id=ITEM) {
@@ -220,4 +221,5 @@ export async function runInboxStar({run:baseRun,nav,output}) {
   },opts(wide,'dark'));
 
   await runInboxStarRecovery({run,nav});
+  await runInboxRecheck({run:baseRun,nav,output});
 }

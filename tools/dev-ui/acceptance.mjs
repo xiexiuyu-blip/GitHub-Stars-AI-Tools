@@ -46,12 +46,13 @@ const results = [];
 try {
   browser = await chromium.launch({ headless: true, ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
-    const { prepare, welcome, ...contextOptions } = options;
+    const { prepare, prepareData, welcome, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions });
     if (prepare) {
       // 两个独立 init script 在页面中的执行顺序未定义。只串接仓内固定的夹具函数。
       const id = JSON.stringify(name);
-      await context.addInitScript({ content: `(${installFixture})(${id});(${prepare})(${id});` });
+      const extra = prepareData === undefined ? '' : ',' + JSON.stringify(prepareData);
+      await context.addInitScript({ content: `(${installFixture})(${id});(${prepare})(${id}${extra});` });
     } else await context.addInitScript(installFixture, name);
     await context.route('**/*', (route) => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
     const page = await context.newPage();

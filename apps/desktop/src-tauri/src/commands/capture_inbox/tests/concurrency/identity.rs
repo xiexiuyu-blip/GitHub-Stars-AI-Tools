@@ -1,5 +1,10 @@
 use super::*;
 
+mod external_restar;
+mod restar;
+mod review_rows;
+mod takeover;
+
 fn snapshot(db: &TestDb, rows: &[github::StarredRepository]) {
     crate::repository_snapshot::commit_snapshot(
         &AppStorage::for_test(db.path.clone()),
