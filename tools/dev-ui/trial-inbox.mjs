@@ -154,4 +154,33 @@ export async function runTrialInbox({ run, nav, output }) {
     assert.equal(cap.calls(h,cap.STAR).length,0);
     return cap.clean(h);
   },cap.opts(cap.narrow,'dark'));
+
+  await test('194-inbox-receipt-filter-switch', async p => {
+    const h=cap.host(sampleRows());
+    h.action=(cmd,r)=>{
+      assert.equal(cmd,cap.STAR);
+      Object.assign(r,cap.imported);
+      return cap.result(r,'imported');
+    };
+    await cap.bind(p,h); await nav(p,'收集');
+    await button(cap.row(p),cap.starLabel).click();
+    await cap.row(p).waitFor({state:'detached'});
+    const stale=button(feedback(p),'查看资料库');
+    await stale.waitFor();
+    await button(cap.row(p,'trial-15'),'归档').click();
+    const undo=button(p,'撤销');
+    await undo.waitFor();
+    assert(await stale.isVisible());
+    await cap.countTab(p,'已入库 1').click();
+    await cap.row(p).waitFor();
+    assert.equal(await stale.count(),0,'切换筛选后不能保留原页签失效的资料库入口');
+    assert(await undo.isVisible(),'切换筛选只清理收藏提示，保留归档撤销');
+    await undo.click();
+    await cap.view(p).click();
+    await p.getByRole('tabpanel').getByText(cap.NOTE,{exact:true}).waitFor();
+    assert.ok(cap.calls(h,'get_library_detail').some(e=>e.args.id===cap.RID));
+    assert.deepEqual(cap.calls(h,'set_inbox_status').map(e=>e.args.status),['archived','pending']);
+    assert.equal(cap.calls(h,cap.STAR).length,1);
+    return cap.clean(h,['set_inbox_status']);
+  },cap.opts(cap.wide,'light'));
 }

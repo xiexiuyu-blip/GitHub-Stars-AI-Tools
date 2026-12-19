@@ -40,7 +40,13 @@ export function useInboxWindow(
   const filterRef = useRef(filter);
   const openRepositoryRef = useRef(onOpenRepository);
   openRepositoryRef.current = onOpenRepository;
+  function clearRepositoryFeedback() {
+    dismissFeedback.current?.();
+    dismissFeedback.current = undefined;
+  }
   function setFilter(next: InboxFilter) {
+    // 回执入口只在发起操作的页签有效。归档撤销由会话独立保留。
+    if (next !== filterRef.current) clearRepositoryFeedback();
     filterRef.current = next;
     renderFilter(next);
   }
@@ -57,8 +63,7 @@ export function useInboxWindow(
     const unsubscribe = session.subscribe(receive);
     return () => {
       mountedRef.current = false;
-      dismissFeedback.current?.();
-      dismissFeedback.current = undefined;
+      clearRepositoryFeedback();
       unsubscribe();
     };
   }, [session]);
@@ -221,7 +226,7 @@ export function useInboxWindow(
     if ('repository' in receipt) {
       const result = receipt.repository;
       if (result.filter === filterRef.current && !isInboxFeedbackVisible(viewportRef.current, result)) {
-        dismissFeedback.current?.();
+        clearRepositoryFeedback();
         const { title, repositoryId } = inboxFeedback(result);
         dismissFeedback.current = toast.show({ title, sub: result.view.fullName,
           actions: repositoryId && openRepositoryRef.current
