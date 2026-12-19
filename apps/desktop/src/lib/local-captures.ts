@@ -8,13 +8,24 @@ export type Original = {
   archived: boolean; platform: string; channel: string; note: string; targets: Target[]; projectUrls: string[];
 };
 export type LocalDraft = {
+  supplement?: { name: string; targets: Target[] };
   manualSource?: boolean; title: string; sourceUrl: string; sourceId?: string; revision?: number;
   body: string; channel: string; note: string; readLater: boolean; selected: string[]; requestId: string;
 };
 export function emptyDraft(): LocalDraft {
   return { title: '', sourceUrl: '', body: '', channel: '其他', note: '', readLater: false, selected: [], requestId: crypto.randomUUID() };
 }
-export const saveLocal = (request: LocalDraft) => invoke<{id:string; archived:boolean; duplicate:boolean}>('save_local_capture', { request });
+export function displayName(row: Original) {
+  return row.title || row.body.trim().split('\n')[0].slice(0,80) || row.sourceUrl;
+}
+export function hasLocalInput(draft: LocalDraft) {
+  return Boolean(draft.body.trim() || draft.sourceUrl || draft.sourceId);
+}
+export function saveLocal(draft: LocalDraft) {
+  // 原关联只是界面快照，保存时只发送本次新增的候选 ID。
+  const { supplement: _supplement, manualSource: _manual, ...request } = draft;
+  return invoke<{id:string; archived:boolean; duplicate:boolean}>('save_local_capture', { request });
+}
 const preview = (request: LocalDraft) => invoke<Target[]>('preview_local_capture', { request });
 export function archiveLocal(id: string, archived: boolean) {
   return invoke<void>('archive_local_capture', { id, archived });

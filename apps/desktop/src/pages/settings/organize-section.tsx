@@ -437,7 +437,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
           <Metric {...recentUsageMetric(automation)} />
           <Metric {...dailyBudgetMetric(automation)} />
           <Metric
-            label="等待整理"
+            label="后台队列"
             value={`${automation.queued} 个`}
             sub={`进行中 ${automation.running} · 失败 ${automation.failed}`}
             title={automation.model ? `当前模型：${automation.model}` : undefined}

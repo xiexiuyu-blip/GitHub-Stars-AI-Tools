@@ -1,5 +1,6 @@
-import { LOCAL_HELP, type LocalDraft } from '@/lib/local-captures';
+import { LOCAL_HELP, useLocalList, type LocalDraft } from '@/lib/local-captures';
 import type { CaptureEditor } from '@/hooks/use-capture-draft';
+import { LocalHistory } from '@/components/capture/local-history';
 import { LocalCapture } from '@/components/capture/local';
 import { useInboxWindow } from '@/hooks/use-inbox-window';
 import type { InboxStatusSession } from '@/lib/inbox-status-session';
@@ -55,6 +56,7 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
 }) {
   const toast = useToast();
   const {draft:local,change:changeLocal}=editor;
+  const list = useLocalList(editor.revision);
   const {body:text, note} = local;
   const source = local.channel === '发现' ? '其他' : local.channel as CaptureSource;
   const update = (fields:Partial<LocalDraft>) => changeLocal({...local,...fields,requestId:crypto.randomUUID()});
@@ -294,36 +296,41 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
     <section ref={viewportRef} className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5">
       <PageHeader
         title="收集"
-        subtitle={session.accountId ? "默认保存在本机。也可以单独选择下方的账号收集箱。" : LOCAL_HELP}
+        subtitle={local.sourceId ? undefined : session.accountId ? "默认保存在本机。也可以单独选择下方的账号收集箱。" : LOCAL_HELP}
       />
       <LocalCapture editor={editor} busy={submitting} setBusy={setSubmitting}
-        account={session.accountId} refreshAccount={() => void refreshSilently()}
-        onEdit={() => { if (viewportRef.current) viewportRef.current.scrollTop=0; }}>
-      <PasteCard
-        compact={compact}
-        text={text}
-        source={local.channel === '发现' ? '发现' : source}
-        note={note}
-        disabled={submitting}
-        onText={body=>{
-          const first=body.trimStart().split('\n',1)[0].trim();
-          const isPost=/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first);
-          update({body,selected:[],sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:isPost?first:''});
-        }}
-        onSource={channel=>update({channel})}
-        onNote={note=>update({note})}
-      />
+        onSaved={() => list.origins()}>
+        <PasteCard
+          compact={compact}
+          text={text}
+          source={local.channel === '发现' ? '发现' : source}
+          note={note}
+          disabled={submitting}
+          onText={body=>{
+            const first=body.trimStart().split('\n',1)[0].trim();
+            const isPost=/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first);
+            update({body,selected:[],sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:isPost?first:''});
+          }}
+          onSource={channel=>update({channel})}
+          onNote={note=>update({note})}
+        />
       </LocalCapture>
-      {session.accountId && !local.sourceId && !compact && <div aria-label="内容预览"><p className="text-xs">存入账号收集箱 · 单独选择后才会读取链接</p><PreviewCard
-        phase={previewPhase}
-        error={previewError}
-        preview={matchedPreview}
-        canCommit={commitReady}
-        submitting={submitting}
-        onCommit={() => { void commit('links'); }}
-        onSaveSource={canSaveSource ? () => { void commit('source'); } : undefined}
-        onRetry={() => setPreviewRetry((value) => value + 1)}
-      /></div>}
+      {session.accountId && !local.sourceId && !compact && <div aria-label="内容预览" className="shrink-0">
+        <p className="mb-1 text-xs text-on-surface-variant">存入账号收集箱 · 在本机识别链接。存入后，部分链接会联网读取标题和摘要。</p>
+        <PreviewCard
+          phase={previewPhase}
+          error={previewError}
+          preview={matchedPreview}
+          canCommit={commitReady}
+          submitting={submitting}
+          onCommit={() => { void commit('links'); }}
+          onSaveSource={canSaveSource ? () => { void commit('source'); } : undefined}
+          onRetry={() => setPreviewRetry((value) => value + 1)}
+        />
+      </div>}
+      <LocalHistory editor={editor} list={list} busy={submitting} setBusy={setSubmitting}
+        account={session.accountId} refreshAccount={() => void refreshSilently()}
+        onEdit={() => { if (viewportRef.current) viewportRef.current.scrollTop=0; }} />
       {session.accountId && <InboxCard
         accountLogin={session.accountId ? accountLogin?.trim() : undefined}
         receipts={receipts}

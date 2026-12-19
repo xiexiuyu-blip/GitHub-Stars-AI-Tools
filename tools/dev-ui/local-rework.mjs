@@ -1,3 +1,4 @@
+import { captureLayout } from './collection-layout.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -29,6 +30,9 @@ function startBackend() {
 
 function prepare(name,guest){
   const api=window.__TAURI_INTERNALS__, raw=api.invoke;
+  if(name.endsWith('-capture-order')){
+    void raw('save_capture_source',{request:{text:'账号历史记录',sourcePlatform:'other'}});
+  }
   window.writes=[];
   api.invoke=async(cmd,args={})=>{
     if(guest && cmd==='get_github_auth_state')return {hasToken:false,user:null};
@@ -60,8 +64,9 @@ const button=(p,name)=>p.getByRole('button',{name,exact:true}).first();
 const label=n=>'保存到本机（已选 '+n+' 项）';
 const titles=p=>p.locator('article summary').allTextContents();
 async function save(p,n=0){
-  await button(p,label(n)).click();
-  await button(p,label(n)).waitFor({state:'hidden'});
+  const action=n==='edit'?'保存补充':label(n);
+  await button(p,action).click();
+  await button(p,action).waitFor({state:'hidden'});
 }
 export async function runRework({run,nav,output}){
   const {backend,close}=startBackend();
@@ -70,6 +75,7 @@ export async function runRework({run,nav,output}){
     await run(name,test,{backend,prepare,prepareData:guest,welcome:guest});
   };
   try {
+    await captureLayout({run,nav,output,backend,prepare});
     let i=217;
     for(const mode of ['guest','connected','account','links'])for(const lost of [false,true]){
       const name=(mode==='links'?(lost?227:226):i++)+'-late-'+mode+(lost?'-lost':'-success');
@@ -136,7 +142,7 @@ export async function runRework({run,nav,output}){
     });
     await journey('224-rediscover-archived',async p=>{
       await nav(p,'发现');await nav(p,'先放进收集箱');await p.getByText('已在收集箱',{exact:false}).first().waitFor();
-      await nav(p,'收集');await nav(p,'补充正文或备注');await box(p,'备注').fill('保留发现备注');await save(p);
+      await nav(p,'收集');await nav(p,'补充正文或备注');await box(p,'备注').fill('保留发现备注');await save(p,'edit');
       await nav(p,'归档本机条目');await button(p,'归档本机条目').waitFor({state:'hidden'});
       await p.reload(); // 清掉首次保存的提示，保留同一 SQLite 库
       await nav(p,'发现');await nav(p,'先放进收集箱');
@@ -158,7 +164,7 @@ export async function runRework({run,nav,output}){
       assert.equal(await origin.inputValue(),post);
       await save(p);
       await p.locator('article',{hasText:other}).first().getByText('补充正文或备注').click();
-      await input(p).fill('补充原文');assert.equal(await origin.inputValue(),post);await save(p);
+      await input(p).fill('补充原文');assert.equal(await origin.inputValue(),post);await save(p,'edit');
       assert.deepEqual((await backend('list_local_captures',{keyword:'',archived:false,offset:0})).map(r=>[r.body,r.sourceUrl]),[['补充原文',post],['无关教程','']]);
     });
     await journey('228-write-rollback',async p=>{

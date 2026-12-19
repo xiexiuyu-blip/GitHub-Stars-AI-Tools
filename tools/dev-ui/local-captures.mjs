@@ -54,7 +54,10 @@ export async function runLocal({run,nav,output}) {
   const box=(p,name)=>p.getByRole('textbox',{name,exact:true});
   const input=p=>box(p,'粘贴内容');
   const enter=async p=>{await nav(p,'收集');await input(p).waitFor();};
-  const save=async(p,n=0)=>{await nav(p,'保存到本机（已选 '+n+' 项）');await button(p,'保存到本机（已选 '+n+' 项）').waitFor({state:'hidden'});};
+  const save=async(p,n=0,editing=false)=>{
+    const action=editing?'保存补充（新增 '+n+' 项）':'保存到本机（已选 '+n+' 项）';
+    await nav(p,action);await button(p,action).waitFor({state:'hidden'});
+  };
   const calls=(p,key)=>p.evaluate(k=>window.__FSL_ACCEPTANCE__.calls.filter(x=>x.command===k).map(x=>x.args),key);
   const repo='https://github.com/demo/helper';
   const one=async(p,title)=>{await input(p).fill(title+'\n'+repo);await p.getByRole('checkbox',{name:/项目 · demo/}).check();await save(p,1);};
@@ -89,7 +92,7 @@ export async function runLocal({run,nav,output}) {
     const rows=p.getByLabel('本机候选').getByRole('checkbox');
     await rows.nth(5).waitFor();
     for(let i=0;i<5;i++)await rows.nth(i).check();
-    assert.equal(await rows.nth(5).isChecked(),false);await save(p,5);
+    assert.equal(await rows.nth(5).isChecked(),false);await save(p,5,true);
     await p.getByRole('link',{name:/Skill/}).last().waitFor();
     assert.equal(await p.getByRole('link',{name:/Skill/}).count(),2);
     assert.equal(await p.getByRole('link',{name:/example.org\/no/}).count(),0);
