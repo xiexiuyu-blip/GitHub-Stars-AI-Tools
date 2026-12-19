@@ -30,20 +30,26 @@ jobs:
 
       - name: Check privacy of added content
         env:
+          CHECK_EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           if [[ -n "$PR_BASE" ]]; then
-            base="$PR_BASE"
-          elif [[ -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
-            base="$PUSH_BEFORE"
-          else
-            base="$(git merge-base origin/main HEAD)"
-            if [[ "$base" == "$(git rev-parse HEAD)" ]]; then
-              base="$(git rev-parse HEAD^)"
+            scope=(--base "$PR_BASE")
+          elif [[ "$PUSH_BEFORE" == 0000000000000000000000000000000000000000 ]]; then
+            scope=(--base origin/main --merge-base)
+          elif [[ -n "$PUSH_BEFORE" ]]; then
+            scope=(--base "$PUSH_BEFORE")
+          elif [[ "${CHECK_EVENT:-}" == workflow_dispatch ]]; then
+            if [[ "$(git rev-parse HEAD)" == "$(git rev-parse --verify origin/main 2>/dev/null)" ]]; then
+              scope=(--base HEAD^)
+            else
+              scope=(--base origin/main --merge-base)
             fi
+          else
+            scope=(--base "")
           fi
-          python3 -B tools/cards/privacy_check.py --base "$base"
+          python3 -B tools/cards/privacy_check.py "${scope[@]}"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6

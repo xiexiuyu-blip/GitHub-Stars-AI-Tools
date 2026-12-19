@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 import privacy_check as scan
@@ -13,6 +14,9 @@ import privacy_check as scan
 
 TOOL = Path(scan.__file__).resolve()
 HOME_PATH_PREFIX = "/" + "Users/"
+SYNTHETIC_VALUE = "0123456789abcdef" * 4
+SYNTHETIC_MAIL = "review-case" + "@" + "outside-domain.net"
+HEADER = "Authorization: Bearer "
 
 
 class RulesTests(unittest.TestCase):
@@ -66,6 +70,23 @@ class RulesTests(unittest.TestCase):
             scan.report("non-example-email", "docs/placeholder" + "@" + "outside-domain.net.log", 9)
         self.assertEqual(out.getvalue(), "non-example-email docs/<email>:9\n")
 
+    def test_keeps_bearer_references_placeholders_and_normal_hashes(self):
+        for line in (
+            HEADER + "$ACCESS_TOKEN",
+            HEADER + "${{ secrets.API_TOKEN }}",
+            HEADER + "${ACCESS_TOKEN}",
+            HEADER + "<access-token>",
+            HEADER + "YOUR_ACCESS_TOKEN",
+            HEADER + "fixture-inbox",
+            HEADER + "SYNTHETIC_ONLY",
+            "sha256=" + SYNTHETIC_VALUE,
+            "let token = settings.saved_token;",
+            "const token = settings.saved.value;",
+        ):
+            self.assertEqual(list(scan.rules("integration.md", line)), [])
+        self.assertEqual(list(scan.rules("config.yml", "TOKEN" + "=" + "segment.second.third")),
+                         ["credential-literal"])
+
 
 class GitInputTests(unittest.TestCase):
     def setUp(self):
@@ -73,7 +94,7 @@ class GitInputTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.repo = Path(scratch.name)
         self.env = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
-        self.git("init", "-q")
+        self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Synthetic Test")
         self.git("config", "user.email", "developer@example.com")
         self.git("config", "commit.gpgsign", "false")
@@ -86,6 +107,35 @@ class GitInputTests(unittest.TestCase):
     def check(self, *args):
         return subprocess.run([sys.executable, "-B", str(TOOL), *args], cwd=self.repo,
                               env=self.env, capture_output=True, text=True)
+
+    def commit_file(self, name, text, message="synthetic fixture"):
+        (self.repo / name).write_text(text, encoding="utf-8")
+        self.git("add", "--", name)
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def install_ci_fixture(self):
+        workflow = (TOOL.parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        steps = workflow.split("      - name: Check privacy of added content\n", 1)[1]
+        self.ci_step = textwrap.dedent(steps.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0])
+        target = self.repo / "tools/cards/privacy_check.py"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(TOOL.read_bytes())
+        self.git("add", "--", str(target.relative_to(self.repo)))
+        self.git("commit", "-qm", "synthetic CI harness")
+        return self.git("rev-parse", "HEAD")
+
+    def ci(self, base="", before="", event=""):
+        return subprocess.run(["bash", "-eu", "-c", self.ci_step], cwd=self.repo,
+                              env=dict(self.env, PR_BASE=base, PUSH_BEFORE=before, CHECK_EVENT=event),
+                              capture_output=True, text=True)
+
+    def assert_check(self, result, code, stdout):
+        self.assertNotIn(SYNTHETIC_VALUE, result.stdout + result.stderr)
+        self.assertNotIn(SYNTHETIC_MAIL, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, code)
+        self.assertEqual(result.stdout, stdout)
+        self.assertEqual(result.stderr, "")
 
     def test_checks_the_index_and_commit_even_after_edits_in_the_worktree(self):
         p = self.repo / "配置有空格.toml"
@@ -118,3 +168,76 @@ class GitInputTests(unittest.TestCase):
         after = self.check("--staged")
         self.assertEqual(after.returncode, 0)
         self.assertEqual(after.stdout, "review-image example.jpg:0\n")
+
+    def test_bearer_header_and_curl_are_detected_in_index_and_range(self):
+        base = self.git("rev-parse", "HEAD")
+        name = "api-notes.md"
+        p = self.repo / name
+        headers = (
+            HEADER + SYNTHETIC_VALUE,
+            "curl --header '" + HEADER + SYNTHETIC_VALUE + "' " + '"$SERVICE"',
+            'curl -H "authorization: bearer ' + SYNTHETIC_VALUE + '" "$SERVICE"',
+        )
+        for line in headers:
+            with self.subTest(style=line.split()[0]):
+                p.write_text("example\n" + line + "\n", encoding="utf-8")
+                self.git("add", "--", name)
+                p.write_text("unstaged example\n", encoding="utf-8")
+                self.assert_check(self.check("--staged"), 1, "credential-literal api-notes.md:2\n")
+        self.git("commit", "-qm", "synthetic Bearer example")
+        self.assert_check(self.check("--base", base), 1, "credential-literal api-notes.md:2\n")
+
+    def test_middle_commit_is_detected_before_push_and_by_all_ci_events(self):
+        base = self.install_ci_fixture()
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        self.commit_file("config.txt", HEADER + SYNTHETIC_VALUE + "\ncontact=" + SYNTHETIC_MAIL + "\n")
+        self.commit_file("config.txt", "clean in final tree\n")
+        expected = "credential-literal config.txt:1\nnon-example-email config.txt:2\n"
+        self.assert_check(self.check("--base", base), 1, expected)
+        self.assert_check(self.ci(base=base, event="pull_request"), 1, expected)
+        self.assert_check(self.ci(before=base, event="push"), 1, expected)
+        self.assert_check(self.ci(before="0" * 40, event="push"), 1, expected)
+        self.assert_check(self.ci(before="1" * 40, event="push"), 2, "git-scan-failed .:0\n")
+        self.assert_check(self.ci(event="pull_request"), 2, "git-scan-failed .:0\n")
+
+    def test_normal_commits_can_remove_old_content_and_new_branch_uses_fork_point(self):
+        self.install_ci_fixture()
+        old_main = self.commit_file("legacy.txt", "contact=" + SYNTHETIC_MAIL + "\n")
+        self.git("branch", "topic")
+        current_main = self.commit_file("legacy.txt", "upstream already cleaned\n")
+        self.git("update-ref", "refs/remotes/origin/main", current_main)
+        self.git("switch", "-q", "topic")
+        self.commit_file("public.txt", "first change\n")
+        self.commit_file("public.txt", "second change\n")
+        self.assert_check(self.ci(before="0" * 40, event="push"), 0, "")
+        # 以现有远端头为基线时，最终差异也应抓到旧行重现。
+        self.assert_check(self.check("--base", current_main), 1, "non-example-email legacy.txt:1\n")
+        self.commit_file("legacy.txt", "topic cleaned\n")
+        self.assert_check(self.check("--base", old_main), 0, "")
+
+    def test_merge_only_content_is_detected_even_when_a_later_commit_removes_it(self):
+        base = self.install_ci_fixture()
+        self.commit_file("config.txt", "initial value\n")
+        self.git("branch", "other")
+        self.git("switch", "-q", "-c", "topic")
+        self.commit_file("config.txt", "topic value\n")
+        self.git("switch", "-q", "other")
+        self.commit_file("config.txt", "upstream value\n")
+        self.git("switch", "-q", "topic")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("merge", "--no-ff", "--no-edit", "other")
+        self.commit_file("config.txt", "resolved value\n" + HEADER + SYNTHETIC_VALUE + "\n")
+        self.assertEqual(len(self.git("rev-list", "--parents", "-n", "1", "HEAD").split()), 3)
+        self.commit_file("config.txt", "clean after the merge\n")
+        self.assert_check(self.ci(base=base, event="pull_request"), 1, "credential-literal config.txt:2\n")
+
+    def test_merge_does_not_report_existing_content_inherited_from_upstream(self):
+        base = self.install_ci_fixture()
+        self.git("switch", "-q", "-c", "topic")
+        self.commit_file("safe.txt", "topic value\n")
+        self.git("switch", "-q", "main")
+        upstream = self.commit_file("legacy.txt", "contact=" + SYNTHETIC_MAIL + "\n")
+        self.git("switch", "-q", "topic")
+        self.git("merge", "--no-ff", "--no-edit", "main")
+        self.assert_check(self.ci(base=upstream, event="pull_request"), 0, "")
+        self.assert_check(self.ci(before=base, event="push"), 1, "non-example-email legacy.txt:1\n")
