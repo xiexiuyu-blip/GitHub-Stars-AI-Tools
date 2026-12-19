@@ -13,10 +13,40 @@ fn arch_sync_forbidden_probe() {
     HITS.fetch_add(1, Ordering::SeqCst);
 }
 
-fn passed(result: &Value, status: &str, hits: usize) -> bool {
+// 配置来自构建环境；隔离窗口进程无这两个环境变量，且始终禁止外网。
+fn notice_passed(result: &Value, version: &str) -> bool {
+    let origin = option_env!("FSL_MACOS_NOTICE_ORIGIN").filter(|v| !v.is_empty());
+    let endpoint = option_env!("FSL_MACOS_NOTICE_URL").filter(|v| !v.is_empty());
+    let (status, key) = match (origin, endpoint) {
+        (None, None) => ("unconfigured", None),
+        (Some(_), Some(_)) => {
+            let Some(key) = result["noticeConfig"]["sourceKey"].as_str() else {
+                return false;
+            };
+            if key.is_empty() || key.contains('/') {
+                return false;
+            }
+            ("configured", Some(key))
+        }
+        _ => return false,
+    };
+    let expected = json!({"status":status,"currentVersion":version,
+        "architecture":std::env::consts::ARCH,"sourceKey":key,"release":null});
+    result["noticeConfig"] == expected
+        && if key.is_some() {
+            result.get("noticeCheck").is_none()
+        } else {
+            result["noticeCheck"] == expected
+        }
+}
+
+fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
     let denied = result["denied"].as_str().unwrap_or_default();
     let invalid = result["invalid"].as_str().unwrap_or_default();
     result["ready"] == get_backend_status().backend
+        && notice_passed(result, version)
+        && result["noticeInvalid"] == "更新检查参数无效。"
+        && result["noticeExtra"] == "更新检查参数无效。"
         && result["localScopes"] == true
         && result["star"] == BLOCKED
         && result["reconcile"] == BLOCKED
@@ -43,6 +73,7 @@ fn passed(result: &Value, status: &str, hits: usize) -> bool {
 
 fn observe(app: &tauri::App, path: std::path::PathBuf) {
     let report = app.handle().clone();
+    let version = app.package_info().version.to_string();
     app.listen_any("sync-probe-result", move |event| {
         let result: Value = serde_json::from_str(event.payload()).expect("窗口结果应为 JSON");
         let db = rusqlite::Connection::open(&path).expect("应能重开临时库");
@@ -57,7 +88,11 @@ fn observe(app: &tauri::App, path: std::path::PathBuf) {
         assert_eq!(queued,1);
         let hits = HITS.load(Ordering::SeqCst);
         println!("ACL|result={result}|status={status}|probe_hits={hits}");
-        report.exit(if passed(&result, &status, hits) { 0 } else { 2 });
+        // macOS 窗口循环可能以 0 结束，即使请求了非零退出码；不能把错误回执算作通过。
+        if !passed(&result, &status, hits, &version) {
+            std::process::exit(2);
+        }
+        report.exit(0);
     });
 }
 
@@ -72,6 +107,7 @@ pub(super) fn start() {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_backend_status, get_ai_automation, start_full_scan, stop_full_scan,
+            macos_notice::macos_update_notice,
             commands::capture_inbox::star_inbox_repository,
             commands::capture_inbox::reconcile_inbox_repository,
             get_local_api_search_token,rotate_local_api_search_token,

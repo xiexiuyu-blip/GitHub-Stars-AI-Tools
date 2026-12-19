@@ -2,6 +2,8 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import type { AppUpdateContextValue } from '@/providers/app-update-provider';
+import { TrialNoticePanel } from './trial-notice';
+import { useTrialNotice } from '@/providers/trial-notice-provider';
 import { Icon } from '@/components/ui/icon';
 import { describeUpdateStatus, IN_APP_UPDATES_ENABLED } from '@/lib/api';
 import { formatMinute } from '@/lib/automation-view';
@@ -49,6 +51,11 @@ export function AppUpdateDialog({ appUpdate, onClose }: AppUpdateDialogProps) {
 }
 
 export function AppUpdatePanel({ appUpdate }: AppUpdatePanelProps) {
+  const trialNotice = useTrialNotice();
+  const notice = trialNotice?.state;
+  // 配置本身无法读取时宿主尚未返回平台；Mac 仍应能重试，而不是显示旧安装器。
+  const macConfigError = notice?.message && !notice.configured && typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+  if (notice && (!notice.ready || notice.supported || macConfigError)) return <TrialNoticePanel fallbackVersion={appUpdate.currentVersion} />;
   const isChecking = appUpdate.status === 'checking';
   const isDownloading = appUpdate.status === 'downloading';
   const isRelaunching = appUpdate.status === 'relaunching';

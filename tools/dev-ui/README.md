@@ -57,6 +57,12 @@ tools/cards/run.sh ui-test
 
 所有连接、清库、README 和 Gist 操作均由页面内的 Tauri 替身处理。剪贴板写入只记录到当前测试上下文。
 
+### macOS 试用新版提醒 171–176、187
+
+187 在同一浏览器存储中关闭开关，分别重开同版和模拟升级版；对照归焦前后真实 `config`、`check` 命令与手动检查。
+
+`tools/cards/run.sh ui-test --macos-notice` 在宽窄隔离窗口用可控时钟与宿主替身验更新提醒。它不访问 GitHub Release 或真实清单。前后台用例要求浏览器实际失焦并重新归焦：本机可用完整 Chrome；Linux CI 用 `FSL_BROWSER_HEADED=1` 在 Xvfb 内运行完整 Chromium，不用无标签激活能力的 headless shell，也不合成焦点事件。另跑 `tools/cards/run.sh ui-test --macos-notice-wire`：先运行 Rust 回环 GET 专项，再将当次真实序列化结果送入新浏览器上下文，核对版本、日期、中文说明、原渠道文案和零安装调用；传输日志保存在本次验收目录。原生读取、权限与不跟随重定向另用 `rust-test macos_notice` 和 `sync-native` 核对。
+
 ### 升级回归
 
 先按上文完成构建。需要指定 Playwright 和 Chrome 时，沿用上面的环境变量。单独运行升级验收只执行 [upgrade.mjs](upgrade.mjs) 中的 5 项。默认日常包含这五项。`verify all` 只启动一轮浏览器，从本轮日常结果提取升级报告并标明 `derivedFrom`，失败截图仍在日常目录。CI 和 `verify` 会校验编号集合及结果。直接执行 `ui-test` 适合定位问题，正式验收用 `verify`。

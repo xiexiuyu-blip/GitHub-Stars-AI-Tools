@@ -201,8 +201,9 @@ jobs:
           FSL_INBOX_REWORK_ROWS: ${{ runner.temp }}/inbox-rows/inbox-review-rows.json
           FSL_PLAYWRIGHT_PATH: /tmp/pw-ci/node_modules/playwright
           FSL_ACCEPTANCE_OUT: acceptance-out
+          FSL_BROWSER_HEADED: '1'
         run: |
-          node tools/dev-ui/acceptance.mjs
+          xvfb-run -a node tools/dev-ui/acceptance.mjs
           python3 -B - <<'PY'
           from pathlib import Path
           from tools.cards.verify import UI, browser_evidence

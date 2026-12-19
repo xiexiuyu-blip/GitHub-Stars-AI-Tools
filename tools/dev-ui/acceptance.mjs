@@ -17,11 +17,13 @@ import { runSyncReads } from './sync-reads.mjs';
 import { runSyncEntries } from './sync-entries.mjs';
 import { runSyncContract } from './sync-contract.mjs';
 import { runSyncChecks } from './sync.mjs';
+import { runNativeNotice } from './macos-notice-wire.mjs';
+import { runMacosNotice } from './macos-notice.mjs';
 import { runUpgrade } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox', '--inbox-star'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star]');
+if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--macos-notice', '--macos-notice-wire'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star|--macos-notice|--macos-notice-wire]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -44,7 +46,7 @@ const url = `http://127.0.0.1:${server.address().port}`;
 let browser;
 const results = [];
 try {
-  browser = await chromium.launch({ headless: true, ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
+  browser = await chromium.launch({ headless: process.env.FSL_BROWSER_HEADED !== '1', ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
     const { prepare, prepareData, welcome, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions });
@@ -86,6 +88,8 @@ try {
     await runInboxChecks({run,nav});
     await runInboxStar({run,nav,output});
   }
+  else if (args[0] === '--macos-notice-wire') await runNativeNotice({run,output});
+  else if (args[0] === '--macos-notice') await runMacosNotice({run,nav,output});
   else if (args[0] === '--item-progress') await runItemProgress({run, nav, output});
   else if (args[0] === '--sync-reads') {
     for (let i = 1; i <= 5; i++) await runSyncReads({ run, nav }, `136-sync-reads-${i}`);
@@ -382,6 +386,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.getByRole('button', { name: '查看原文', exact: true }).click();
     assert.equal(await dialog.getByText('这个工作流可以留到下次试。 第二段保留原文。', { exact: true }).textContent(), text);
   });
+  await runMacosNotice({run,nav,output});
   await runUpgrade({ run, nav, find, copyButton });
   await runSyncChecks({ run, nav });
   await runSyncContract({ run, nav });

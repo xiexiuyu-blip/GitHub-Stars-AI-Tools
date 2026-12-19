@@ -25,6 +25,7 @@ mod library;
 mod library_view;
 mod local_api;
 mod local_scan;
+mod macos_notice;
 mod pack_guard;
 mod packs;
 mod ranking_query;
@@ -7887,6 +7888,7 @@ pub fn run() {
             get_today_view,
             extract_links_from_text,
             get_app_identity,
+            macos_notice::macos_update_notice,
             get_github_auth_state,
             save_github_token,
             clear_github_token,
