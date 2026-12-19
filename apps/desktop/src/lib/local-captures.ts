@@ -5,16 +5,16 @@ export const LOCAL_HELP = '不连账号也能在「收集」保存和查找。�
 export type Target = { id: string; label: string; kind: string; url: string; origins: number };
 export type Original = {
   id: string; revision: number; title: string; body: string; sourceUrl: string;
-  platform: string; channel: string; note: string; targets: Target[];
+  archived: boolean; platform: string; channel: string; note: string; targets: Target[]; projectUrls: string[];
 };
 export type LocalDraft = {
-  title: string; sourceUrl: string; sourceId?: string; revision?: number;
+  manualSource?: boolean; title: string; sourceUrl: string; sourceId?: string; revision?: number;
   body: string; channel: string; note: string; readLater: boolean; selected: string[]; requestId: string;
 };
 export function emptyDraft(): LocalDraft {
   return { title: '', sourceUrl: '', body: '', channel: '其他', note: '', readLater: false, selected: [], requestId: crypto.randomUUID() };
 }
-export const saveLocal = (request: LocalDraft) => invoke<string>('save_local_capture', { request });
+export const saveLocal = (request: LocalDraft) => invoke<{id:string; archived:boolean; duplicate:boolean}>('save_local_capture', { request });
 const preview = (request: LocalDraft) => invoke<Target[]>('preview_local_capture', { request });
 export function archiveLocal(id: string, archived: boolean) {
   return invoke<void>('archive_local_capture', { id, archived });
@@ -25,8 +25,8 @@ export async function saveDiscovery(fullName: string, htmlUrl: string) {
   if (repo?.kind !== '项目' || repo.label.toLowerCase() !== fullName.toLowerCase()) throw Error('请核对项目地址。');
   request.requestId = 'discover-' + repo.id;
   request.selected = [repo.id];
-  await saveLocal(request);
-  return repo;
+  const receipt=await saveLocal(request);
+  return {...repo,receipt};
 }
 export async function starLocal(accountId: string, targetId: string, repair: boolean) {
   const reply = await invoke<{status: string; error?: string; githubStarred: boolean}>('star_local_repository', {accountId, targetId, repair});
@@ -54,7 +54,9 @@ export function useLocalPreview(draft: LocalDraft, active: boolean) {
   return { rows: state?.key === key ? state.rows : [], failed: state?.key === key && state.failed,
     loading: state?.key !== key, retry: () => setRetry(n => n + 1) };
 }
-export function useLocalList() {
+export function useLocalList(revision:number) {
+  const [target,selectTarget]=useState<Target>();
+  const targetId=target?.id;
   const [keyword, search] = useState('');
   const [archived, toggle] = useState(false);
   const [offset, page] = useState(0);
@@ -66,14 +68,15 @@ export function useLocalList() {
     fail(false);
     set([]);
     const timer = setTimeout(() => {
-      invoke<Original[]>('list_local_captures', { keyword, archived, offset }).then(items => {
+      invoke<Original[]>('list_local_captures', { keyword, archived, offset, targetId }).then(items => {
         if (current) set(items);
       }).catch(() => { if (current) fail(true); });
     }, 100);
     return () => { current = false; clearTimeout(timer); };
-  }, [keyword, archived, offset, reload]);
-  return {keyword, archived, offset, page, rows, failed,
-    search: (s:string) => {page(0); search(s);},
+  }, [keyword, archived, offset, reload, targetId, revision]);
+  return {keyword, archived, offset, page, rows, failed,target,
+    origins: (t?:Target)=>{page(0);search('');toggle(false);selectTarget(t);},
+    search: (s:string) => {page(0); selectTarget(undefined); search(s);},
     toggle: (v:boolean) => {page(0); toggle(v);},
     refresh: () => refresh(n => n+1)};
 }

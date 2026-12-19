@@ -5,11 +5,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 mod candidates;
+mod identity;
+pub(crate) use identity::confirm_project;
 mod store;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::{check_restored, seed_for_restore};
+pub(crate) use tests::{check_restored, seed_for_restore, seed_project};
 
 fn failure(_: rusqlite::Error) -> String {
     "本机收集箱读写失败，请检查可用空间后重试。".into()
@@ -42,8 +44,15 @@ pub(crate) struct Target {
     origins: i64,
 }
 #[derive(Serialize)]
+pub(crate) struct Receipt {
+    id: String,
+    archived: bool,
+    duplicate: bool,
+}
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Source {
+    archived: bool,
     id: String,
     revision: i64,
     title: String,
@@ -53,6 +62,7 @@ pub(crate) struct Source {
     channel: String,
     note: String,
     targets: Vec<Target>,
+    project_urls: Vec<String>,
 }
 
 #[tauri::command]
@@ -70,9 +80,9 @@ pub(crate) async fn preview_local_capture(
 pub(crate) async fn save_local_capture(
     app_handle: tauri::AppHandle,
     request: Draft,
-) -> Result<String, String> {
+) -> Result<Receipt, String> {
     run_background_task("保存到本机", move || {
-        store::save(
+        store::save_with_state(
             AppStorage::from_app_handle(&app_handle)?.database_path(),
             &request,
         )
@@ -85,13 +95,15 @@ pub(crate) async fn list_local_captures(
     keyword: String,
     archived: bool,
     offset: u32,
+    target_id: Option<String>,
 ) -> Result<Vec<Source>, String> {
     run_background_task("查找本机资料", move || {
-        store::list(
+        store::query(
             AppStorage::from_app_handle(&app_handle)?.database_path(),
             &keyword,
             archived,
             offset,
+            target_id.as_deref(),
         )
     })
     .await

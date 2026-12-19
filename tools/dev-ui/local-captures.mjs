@@ -32,11 +32,11 @@ function prepare(name){
       const row=data.find(r=>r.id===id);
       if(!row || d.sourceId){
         const targets=[...(row?.targets??[]),...candidates(d).filter(t=>d.selected.includes(t.id))];
-        data=[{...d,id,targets,revision:1,archived:false,platform:'本机'},...data.filter(r=>r.id!==id)];
+        data=[{...d,id,targets,projectUrls:targets.filter(t=>t.kind==='项目').map(t=>t.url),revision:1,archived:false,platform:'本机'},...data.filter(r=>r.id!==id)];
         persist();
       }
       if(state.lost){state.lost=false;throw Error('回执丢失');}
-      return id;
+      return {id,archived:row?.archived??false,duplicate:!!row};
     }
     if(cmd==='archive_local_capture'){data.find(r=>r.id===args.id).archived=args.archived; persist();}
     if(cmd==='list_local_captures')return data.filter(r=>r.archived===args.archived &&

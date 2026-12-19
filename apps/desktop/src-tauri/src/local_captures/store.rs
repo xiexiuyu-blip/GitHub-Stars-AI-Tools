@@ -1,5 +1,9 @@
 use super::*;
+#[cfg(test)]
 pub(super) fn save(path: &Path, d: &Draft) -> Result<String, String> {
+    save_with_state(path, d).map(|r| r.id)
+}
+pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String> {
     let post = candidates::origin(d)?;
     if (d.body.trim().is_empty() && post.is_none())
         || d.request_id.is_empty()
@@ -12,17 +16,17 @@ pub(super) fn save(path: &Path, d: &Draft) -> Result<String, String> {
     let tx = c
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(failure)?;
-    if let Some((prev, id)) = tx
+    if let Some((prev, id, archived)) = tx
         .query_row(
-            "SELECT digest,source_id FROM local_receipts WHERE request_id=?1",
+            "SELECT digest,source_id,archived FROM local_receipts JOIN local_captures ON id=source_id WHERE request_id=?1",
             [&d.request_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get(1)?)),
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?,r.get(2)?)),
         )
         .optional()
         .map_err(failure)?
     {
         if hash == prev {
-            return Ok(id);
+            return Ok(Receipt{id,archived,duplicate:true});
         }
         return Err("同一次提交内容已变化，请刷新后重新保存。".into());
     }
@@ -58,7 +62,11 @@ pub(super) fn save(path: &Path, d: &Draft) -> Result<String, String> {
     )
     .map_err(failure)?;
     tx.commit().map_err(failure)?;
-    Ok(id)
+    Ok(Receipt {
+        id,
+        archived: false,
+        duplicate: false,
+    })
 }
 pub(super) fn archive(path: &Path, id: &str, archived: bool) -> Result<(), String> {
     let mut c = v2_ops::open_db(path)?;
@@ -66,25 +74,39 @@ pub(super) fn archive(path: &Path, id: &str, archived: bool) -> Result<(), Strin
     if tx.execute("UPDATE local_captures SET archived=?2,revision=revision+1 WHERE id=?1 AND archived<>?2",params![id,archived]).map_err(failure)?!=1{return Err("条目状态已变，请刷新。".into());}
     tx.commit().map_err(failure)
 }
+#[cfg(test)]
 pub(super) fn list(
     path: &Path,
     keyword: &str,
     archived: bool,
     offset: u32,
 ) -> Result<Vec<Source>, String> {
-    if keyword.len() > 1024 {
+    query(path, keyword, archived, offset, None)
+}
+pub(super) fn query(
+    path: &Path,
+    keyword: &str,
+    archived: bool,
+    offset: u32,
+    target_id: Option<&str>,
+) -> Result<Vec<Source>, String> {
+    if keyword.len() > 1024 || target_id.is_some_and(|t| t.len() > 128) {
         return Err("关键词过长".into());
     }
     let mut c = v2_ops::open_db(path)?;
     let tx = c.transaction().map_err(failure)?;
-    let mut stmt=tx.prepare("SELECT id,revision,title,body,source_url,platform,channel,note FROM local_captures s
-        WHERE archived=?1 AND (?2='' OR instr(lower(title||char(10)||body||char(10)||note||char(10)||channel||char(10)||source_url),lower(?2))>0 OR
-        EXISTS(SELECT 1 FROM local_origins o JOIN local_targets t ON o.target_id=t.id WHERE o.source_id=s.id AND instr(lower(t.label),lower(?2))>0))
+    let mut stmt=tx.prepare("SELECT id,revision,title,body,source_url,platform,channel,note,archived FROM local_captures s
+        WHERE (?4 IS NOT NULL AND s.id IN (SELECT source_id FROM local_origins WHERE target_id=?4))
+        OR (?4 IS NULL AND archived=?1 AND (?2='' OR instr(lower(title||char(10)||body||char(10)||note||char(10)||channel||char(10)||source_url),lower(?2))>0 OR
+        EXISTS(SELECT 1 FROM local_origins o JOIN local_targets t ON o.target_id=t.id WHERE o.source_id=s.id AND instr(lower(t.label),lower(?2))>0)))
         ORDER BY s.rowid DESC LIMIT 20 OFFSET ?3").map_err(failure)?;
     let mut links=tx.prepare("SELECT t.id,kind,url,label,(SELECT count(*) FROM local_origins WHERE target_id=t.id)
        FROM local_targets t JOIN local_origins o ON o.target_id=t.id WHERE source_id=?1 ORDER BY o.rowid").map_err(failure)?;
+    let mut urls = tx
+        .prepare("SELECT url FROM local_project_urls WHERE source_id=?1 ORDER BY rowid")
+        .map_err(failure)?;
     let rows = stmt
-        .query_map(params![archived, keyword.trim(), offset], |r| {
+        .query_map(params![archived, keyword.trim(), offset, target_id], |r| {
             let id: String = r.get(0)?;
             let targets = links
                 .query_map([&id], |t| {
@@ -97,7 +119,11 @@ pub(super) fn list(
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+            let project_urls = urls
+                .query_map([&id], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
             Ok(Source {
+                project_urls,
                 id,
                 revision: r.get(1)?,
                 title: r.get(2)?,
@@ -106,6 +132,7 @@ pub(super) fn list(
                 platform: r.get(5)?,
                 channel: r.get(6)?,
                 note: r.get(7)?,
+                archived: r.get(8)?,
                 targets,
             })
         })

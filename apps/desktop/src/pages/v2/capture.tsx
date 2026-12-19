@@ -1,4 +1,5 @@
-import { LOCAL_HELP, emptyDraft, type LocalDraft } from '@/lib/local-captures';
+import { LOCAL_HELP, type LocalDraft } from '@/lib/local-captures';
+import type { CaptureEditor } from '@/hooks/use-capture-draft';
 import { LocalCapture } from '@/components/capture/local';
 import { useInboxWindow } from '@/hooks/use-inbox-window';
 import type { InboxStatusSession } from '@/lib/inbox-status-session';
@@ -46,13 +47,14 @@ function matchesAddress(value: string, url: string): boolean {
   return value === url || value === url.replace(/^https:\/\//i, '');
 }
 
-export function CapturePage({ local, changeLocal, session, accountLogin, onOpenRepository }: {
-  local: LocalDraft; changeLocal: (d:LocalDraft) => void;
+export function CapturePage({ editor, session, accountLogin, onOpenRepository }: {
+  editor: CaptureEditor;
   session: InboxStatusSession;
   accountLogin?: string;
   onOpenRepository?: (repositoryId: string, itemId?: string) => void;
 }) {
   const toast = useToast();
+  const {draft:local,change:changeLocal}=editor;
   const {body:text, note} = local;
   const source = local.channel === '发现' ? '其他' : local.channel as CaptureSource;
   const update = (fields:Partial<LocalDraft>) => changeLocal({...local,...fields,requestId:crypto.randomUUID()});
@@ -189,6 +191,7 @@ export function CapturePage({ local, changeLocal, session, accountLogin, onOpenR
     if (mode === 'links' ? !commitReady : !canSaveSource) return;
     const platform = post ? 'X' : source;
     const context = buildSourceContext(platform, note);
+    if (!editor.begin()) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -197,11 +200,13 @@ export function CapturePage({ local, changeLocal, session, accountLogin, onOpenR
           ? sourceText.slice(sourceText.indexOf('\n') + 1)
           : text;
         const result = await saveCaptureSource({
+          idempotencyKey: local.requestId,
           text: mode === 'source' ? body : '',
           sourceUrl: post?.url,
           sourcePlatform: SOURCE_PLATFORMS[platform],
           sourceContext: context,
         });
+        if (!editor.complete() || !mountedRef.current) return;
         if (mode === 'source') {
           setOpenSource({ id: result.sourceId, editOnOpen: false });
         } else {
@@ -209,9 +214,9 @@ export function CapturePage({ local, changeLocal, session, accountLogin, onOpenR
         }
       } else {
         const result = await commitCaptureBatch(text, context);
+        if (!editor.complete() || !mountedRef.current) return;
         toast.show({ title: describeCommit(result) });
       }
-      changeLocal(emptyDraft());
       setPreview(null);
       setPreviewFor('');
       setPreviewPhase('idle');
@@ -222,7 +227,7 @@ export function CapturePage({ local, changeLocal, session, accountLogin, onOpenR
       setFilter('pending');
       setReloadKey((key) => key + 1);
     } catch (reason: unknown) {
-      toast.show({ title: describeInvokeError(reason) });
+      editor.fail(reason);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -291,7 +296,7 @@ export function CapturePage({ local, changeLocal, session, accountLogin, onOpenR
         title="收集"
         subtitle={session.accountId ? "默认保存在本机。也可以单独选择下方的账号收集箱。" : LOCAL_HELP}
       />
-      <LocalCapture draft={local} change={changeLocal} busy={submitting} setBusy={setSubmitting}
+      <LocalCapture editor={editor} busy={submitting} setBusy={setSubmitting}
         account={session.accountId} refreshAccount={() => void refreshSilently()}
         onEdit={() => { if (viewportRef.current) viewportRef.current.scrollTop=0; }}>
       <PasteCard
@@ -303,7 +308,7 @@ export function CapturePage({ local, changeLocal, session, accountLogin, onOpenR
         onText={body=>{
           const first=body.trimStart().split('\n',1)[0].trim();
           const isPost=/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first);
-          update({body,selected:[],sourceUrl:local.sourceId?local.sourceUrl:isPost?first:!body.trim()?'':local.sourceUrl});
+          update({body,selected:[],sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:isPost?first:''});
         }}
         onSource={channel=>update({channel})}
         onNote={note=>update({note})}

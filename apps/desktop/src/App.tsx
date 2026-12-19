@@ -1,4 +1,4 @@
-import { emptyDraft } from '@/lib/local-captures';
+import { useCaptureDraft } from '@/hooks/use-capture-draft';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { TrialNoticeProvider, useTrialNotice } from '@/providers/trial-notice-provider';
@@ -32,7 +32,7 @@ function AppContent() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
-  const [localDraft, changeLocal] = useState(emptyDraft);
+  const captureEditor = useCaptureDraft();
   const connectedUser = workspace.authState.hasToken ? workspace.authState.user : null;
   const inboxSession = useInboxSession(revision, connectedUser?.id);
   const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
@@ -328,7 +328,7 @@ function AppContent() {
         {(currentPage === 'capture' || library.viewingInbox) && (
           <div className="h-full min-h-0" hidden={currentPage !== 'capture'}>
             <Suspense fallback={<PageLoadingFallback />}>
-              <CapturePage local={localDraft} changeLocal={changeLocal} key={revision} session={inboxSession} accountLogin={workspace.authState.user?.login}
+              <CapturePage editor={captureEditor} key={revision} session={inboxSession} accountLogin={workspace.authState.user?.login}
                 onOpenRepository={library.openInboxRepository} />
             </Suspense>
           </div>

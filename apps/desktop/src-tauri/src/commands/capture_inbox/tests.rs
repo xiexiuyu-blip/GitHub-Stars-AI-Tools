@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod local_identity;
+
 const REPO_ID: &str = "acct:42";
 const ALIAS_URL: &str = "https://github.com/old/name";
 const CANONICAL_URL: &str = "https://github.com/fox/canonical";
@@ -117,7 +119,7 @@ impl StarRemote for MockGitHub {
         }
         match lookup {
             RepositoryLookup::Name(name) => {
-                assert!(matches!(name, "old/name" | "fox/canonical"));
+                assert!(matches!(name, "old/name" | "fox/canonical" | "fox/renamed"));
                 self.name_reads.fetch_add(1, SeqCst);
             }
             RepositoryLookup::Id(id) => {

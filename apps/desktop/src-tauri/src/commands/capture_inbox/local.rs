@@ -90,6 +90,7 @@ pub(super) fn bind(
         params![id, item],
     )
     .map_err(|_| "无法记录项目身份。")?;
+    crate::local_captures::confirm_project(&tx, target, &url, id)?;
     tx.commit().map_err(|_| "关联项目失败。")?;
     Ok(item)
 }

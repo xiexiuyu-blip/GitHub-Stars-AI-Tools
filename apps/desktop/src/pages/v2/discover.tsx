@@ -1,4 +1,4 @@
-import { saveDiscovery, starLocal } from '@/lib/local-captures';
+import { archiveLocal, saveDiscovery, starLocal } from '@/lib/local-captures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import type {
@@ -277,8 +277,18 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
     setAdding(fullName);
     try {
       const repo=await saveDiscovery(fullName,htmlUrl);
+      if(repo.receipt.archived){
+        toast.show({title:'这条本机资料已归档',actions:[{label:'恢复本机条目',onClick:async()=>{
+          try{
+            await archiveLocal(repo.receipt.id,false);
+            setAdded(old=>new Set(old).add(fullName));
+            toast.show({title:'已恢复到本机收集箱'});
+          }catch(reason){toast.show({title:describeInvokeError(reason)});}
+        }}]});
+        return;
+      }
       setAdded((currentSet) => new Set(currentSet).add(fullName));
-      let title='已保存到本机收集箱';
+      let title=repo.receipt.duplicate?'已在本机收集箱':'已保存到本机收集箱';
       if (star && props.account) {
         const result=await starLocal(props.account,repo.id,!!pending[fullName]);
         setPending(old=>({...old,[fullName]:result.repair}));

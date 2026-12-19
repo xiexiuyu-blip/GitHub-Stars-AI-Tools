@@ -1,4 +1,5 @@
 use super::*;
+mod browser;
 use crate::db::migrations;
 fn draft(key: &str) -> Draft {
     Draft {
@@ -11,7 +12,14 @@ fn draft(key: &str) -> Draft {
     }
 }
 pub(crate) fn seed_for_restore(path: &Path) {
-    let mut d = draft("test");
+    seed_project(path, "test", "canonical");
+}
+pub(crate) fn seed_project(path: &Path, key: &str, name: &str) {
+    let mut d = draft(key);
+    d.body = d.body.replace("canonical", name);
+    if key != "test" {
+        d.note.push_str(key);
+    }
     d.selected.push(
         candidates::preview(&v2_ops::open_db(path).unwrap(), &d)
             .unwrap()
@@ -120,5 +128,66 @@ fn local_owner_survives_disconnect_and_account_change() {
             .get::<_, i64>(0))
             .unwrap(),
         0
+    );
+}
+
+#[test]
+fn local_capture_aliases_keep_one_archived_origin_through_restore() {
+    use crate::backup::{self, BackupKind};
+    let lab = lab();
+    let path = lab.0.join("fox-stars-lab.sqlite3");
+    migrations::migrate_database(&path).unwrap();
+    let mut d = draft("aliases");
+    d.body.push_str("\nhttps://github.com/fox/renamed\nhttps://github.com/fox/canonical/blob/main/a/SKILL.md\nhttps://github.com/fox/canonical/blob/main/b/SKILL.md");
+    let mut c = v2_ops::open_db(&path).unwrap();
+    let targets = candidates::preview(&c, &d).unwrap();
+    d.selected = targets.iter().map(|t| t.id.clone()).collect();
+    let id = store::save(&path, &d).unwrap();
+    store::archive(&path, &id, true).unwrap();
+    let tx = c.transaction().unwrap();
+    for t in &targets[..2] {
+        confirm_project(&tx, &t.id, &t.url, "42").unwrap();
+    }
+    tx.commit().unwrap();
+    drop(c);
+    let backups = lab.0.join("backups");
+    let backup = backup::create_backup(&path, &backups, BackupKind::Manual).unwrap();
+    store::archive(&path, &id, false).unwrap();
+    backup::request_restore(&lab.0, &backups, &backup.file_name, 43).unwrap();
+    assert!(
+        backup::apply_pending_restore(&lab.0, &backups, || Ok(()))
+            .unwrap()
+            .unwrap()
+            .ok
+    );
+    let receipt = store::save_with_state(&path, &d).unwrap();
+    assert!(receipt.duplicate && receipt.archived && receipt.id == id);
+    let rows = store::query(&path, "", false, 0, Some(&targets[1].id)).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].archived);
+    assert_eq!(rows[0].targets.len(), 3);
+    assert_eq!(
+        rows[0].project_urls,
+        [targets[0].url.clone(), targets[1].url.clone()]
+    );
+    assert!(rows[0].targets.iter().all(|t| t.origins == 1));
+    let c = v2_ops::open_db(&path).unwrap();
+    assert_eq!(
+        c.query_row(
+            "SELECT count(*) FROM local_project_urls WHERE source_id=?1",
+            [id],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        c.query_row(
+            "SELECT label FROM local_targets WHERE github_repository_id='42'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "fox/renamed"
     );
 }
