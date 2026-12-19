@@ -164,7 +164,7 @@ export function installFixture(testName) {
       items.splice(0, items.length, { ...items[0], id: 'second:1', fullName: 'fixture/second', oneLiner: '第二账号的工具' });
       return auth.user;
     },
-    get_app_identity: () => ({ productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.1.1-fox.1', isDev: true }),
+    get_app_identity: () => ({ productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.2.0-fox.1', isDev: true }),
     get_backend_status: () => ({ backend: '隔离验收', storage: '测试夹具', worker: '未启动', provider: '无真实服务' }),
     has_ai_api_key: () => false, has_embedding_api_key: () => false,
     list_repositories: () => ({ items: [], totalCount: 0, limit: 80, offset: 0 }),

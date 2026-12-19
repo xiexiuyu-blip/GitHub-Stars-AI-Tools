@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) and human/AI contrib
 
 ## 项目概述
 
-Fox Stars Lab（当前版本 `2.1.1-fox.1`）是一个基于 Tauri 2 + React 19 + Rust + SQLite 的本地优先 GitHub Stars 开源项目情报库与 AI 工具选型工作台，采用 pnpm monorepo 架构。完整产品设计与边界见 [docs/PRODUCT.md](docs/PRODUCT.md)。
+Fox Stars Lab（开发候选 `2.2.0-fox.1`，已发布标签 `v2.1.1-fox.1`）是一个基于 Tauri 2 + React 19 + Rust + SQLite 的本地优先 GitHub Stars 开源项目情报库与 AI 工具选型工作台，采用 pnpm monorepo 架构。完整产品设计与边界见 [docs/PRODUCT.md](docs/PRODUCT.md)。
 
 ---
 
@@ -90,7 +90,7 @@ packages/{ai,domain,github,search,storage,worker}/
 
 ### 2. Schema 与迁移 discipline
 
-- `packages/storage/migrations/fox/001–040` 为历史冻结基线，**严禁修改**。当前已按顺序追加至 **`040_capture_sources_v2.sql`**，统一登记在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 数组中。
+- `packages/storage/migrations/fox/001–040` 为历史冻结基线，**严禁修改**。当前已按顺序追加至 **`041_capture_reconcile_v2.sql`**，统一登记在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 数组中。
 - 新增表或字段只能在 `packages/storage/migrations/fox/` 顺序追加（核对主线和在途编号），并在 `MIGRATIONS` 中登记、补测试。启动迁移自动备份并校验 `PRAGMA integrity_check`。
 - 保持 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 现有列与 `v_public_*` 视图向后兼容（不改名、不删除）。
 
@@ -102,7 +102,7 @@ packages/{ai,domain,github,search,storage,worker}/
 
 ## 当前演进入口
 
-- 当前版本：`2.1.1-fox.1`（默认主分支 `main`，`fox-rebuild` 与 `fox-integration` 保持对齐）
+- 开发候选：`2.2.0-fox.1`（本地候选，待独立复核及真机升级验收）。已发布标签：`v2.1.1-fox.1`，默认主分支为 `main`。
 - 产品全景：[docs/PRODUCT.md](docs/PRODUCT.md)
 - 后续开发计划：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 开发者交接清单：[docs/HANDOFF.md](docs/HANDOFF.md)
