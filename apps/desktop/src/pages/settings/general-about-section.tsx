@@ -1,3 +1,4 @@
+import { HandoffProfile } from './handoff-profile';
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { useAppSettings } from '@/providers/settings-provider';
@@ -21,17 +22,17 @@ import { errorText, Section, ToggleSwitch, toErrorMessage } from './shared';
 
 type Job = { id: string; jobType: string; status: string; errorKind: string | null };
 
-const PROJECT_REPOSITORY_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/tree/fox-product-lab';
+const PROJECT_REPOSITORY_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools';
 const PROJECT_ISSUES_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues';
-const PROJECT_LICENSE_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/blob/fox-product-lab/LICENSE';
-const PROJECT_ACKNOWLEDGEMENTS_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/tree/fox-product-lab#%E8%87%B4%E8%B0%A2';
+const PROJECT_LICENSE_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/blob/main/LICENSE';
+const PROJECT_ACKNOWLEDGEMENTS_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/blob/main/README.md#五许可证';
 
 const SHORTCUT_ITEMS: Array<{ keys: string[]; label: string }> = [
   { keys: ['⌘K'], label: '打开搜索与快捷命令面板' },
   { keys: ['/'], label: '在「资料库」聚焦搜索框' },
   { keys: ['J / K', '↑ / ↓'], label: '在「今日」和「资料库」列表上下切换项目' },
   { keys: ['T'], label: '把当前项目标为「想试」' },
-  { keys: ['U'], label: '把当前项目设为「没看」' },
+  { keys: ['U'], label: '把当前项目设为「在用」' },
   { keys: ['X'], label: '把当前项目标为「不要了」' },
   { keys: ['C'], label: '复制当前项目交接给 AI 助手' },
 ];
@@ -215,7 +216,7 @@ export function GeneralAboutSection({
             <dl className="mt-4 grid gap-x-4 gap-y-3 text-sm md:grid-cols-2">
               <IdentityField label="版本号" value={appUpdate.currentVersion || '读取中'} />
               <IdentityField
-                label="数据放在哪个文件夹"
+                label="本机数据目录"
                 value={appIdentity?.dataDir ?? (appIdentityError ? '没读出来。你的资料都还在。' : '正在读取…')}
               />
               <div className="min-w-0 border-b border-outline-variant/20 pb-2 md:col-span-2">
@@ -228,6 +229,13 @@ export function GeneralAboutSection({
                 </dd>
               </div>
             </dl>
+            <div className="mt-2 flex gap-2">
+              <Button variant="text" disabled={!appIdentity?.dataDir} onClick={() => void invoke('open_data_directory')
+                .catch(() => toast.show({ title: '无法打开目录，请复制路径后在访达中前往。' }))}>在访达中打开</Button>
+              <Button variant="text" disabled={!appIdentity?.dataDir} onClick={() => appIdentity?.dataDir && void navigator.clipboard.writeText(appIdentity.dataDir)
+                .then(() => toast.show({ title: '路径已复制' })).catch(() => toast.show({ title: '复制失败，请手动选择路径。' }))}>复制路径</Button>
+            </div>
+            <HandoffProfile />
           </div>
           <AppUpdatePanel appUpdate={appUpdate} />
         </div>
@@ -242,10 +250,10 @@ export function GeneralAboutSection({
           <Button
             onClick={() => {
               const lines = [
-                health,
+                health.startsWith('完整性 ok，迁移版本 ') && !/[\\/]/.test(health) ? health : '未获取可分享的完整性结果',
                 ...jobs.slice(0, 8).map((job) => `${job.jobType} · ${job.status}${job.errorKind ? ` · ${job.errorKind}` : ''}`),
               ];
-              void navigator.clipboard.writeText(lines.filter(Boolean).join('\n'))
+              void navigator.clipboard.writeText(lines.filter(line => !/[\\/]/.test(line)).join('\n'))
                 .then(() => toast.show({ title: '诊断信息已复制' }))
                 .catch((reason: unknown) => toast.show({ title: errorText(reason) }));
             }}

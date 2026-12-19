@@ -28,18 +28,19 @@ describe('workRules', () => {
 });
 
 describe('installTarget', () => {
-  it('Skill 装到 ~/.agents/skills，并纠正 README 里常写的 ~/.claude/skills', () => {
+  it('Skill 核实当前助手的目录', () => {
     const text = installTarget('skill', 'guizang-social-card-skill');
-    expect(text).toContain('~/.agents/skills/guizang-social-card-skill');
-    expect(text).toContain('~/.claude/skills');
+    expect(text).toContain('在独立目录安装 guizang-social-card-skill');
+    expect(text).toContain('先核实技能目录');
+    expect(text).not.toMatch(/Codex|~\//i);
   });
 
   it('各种形态都有说法，不认识的走默认', () => {
-    expect(installTarget('mcp', 'x')).toContain('codex mcp add');
+    expect(installTarget('mcp', 'x')).toContain('按当前助手的说明添加 MCP 服务');
     expect(installTarget('app', 'x')).toContain('应用程序');
     expect(installTarget('cli', 'x')).toContain('独立环境');
     expect(installTarget('library', 'x')).toContain('venv');
-    expect(installTarget('service', 'x')).toContain('Docker');
+    expect(installTarget('service', 'x')).toContain('独立容器');
     expect(installTarget(null, 'x')).toContain('独立的新目录');
     expect(installTarget('weird', 'x')).toContain('独立的新目录');
   });
@@ -72,7 +73,7 @@ describe('buildInstallPrompt', () => {
   });
 
   it('说清装到哪、怎么卸载、失败两次就停、最后五行汇报', () => {
-    expect(text).toContain('~/.agents/skills/guizang-social-card-skill');
+    expect(text).toContain('在独立目录安装 guizang-social-card-skill');
     expect(text).toContain('怎么卸载');
     expect(text).toContain('失败 2 次');
     expect(text).toContain('5 行汇报');

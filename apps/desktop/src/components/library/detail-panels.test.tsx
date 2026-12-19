@@ -169,7 +169,7 @@ describe('社区页：让 AI 助手去查别人怎么用', () => {
     copy[0].onClick?.();
     expect(copied).toHaveLength(1);
     expect(copied[0].kind).toBe('community');
-    expect(copied[0].text).toContain('请用 web-search 调查开源项目「tool」');
+    expect(copied[0].text).toContain('请查阅公开资料，调查开源项目「tool」');
     expect(copied[0].text).not.toContain('请在这台 Mac 上安装并跑通');
   });
 });

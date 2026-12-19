@@ -113,7 +113,7 @@ export async function runFlowChecks({ run, nav, find, copyButton }) {
     await find(page, problem);
     await button(page, '设为主参考').click();
     for (const mode of ['use_tools', 'direct']) {
-      if (mode === 'direct') await button(page, '不用这些工具，直接交给 AI 助手').press('Enter');
+      if (mode === 'direct') await button(page, '仅交接问题（不带工具）').press('Enter');
       const ids = mode === 'direct' ? [] : ['fixture:2', 'fixture:1'];
       for (const [label, kind] of [[/文档/, 'markdown'], [/长期规则/, 'agents'], [/程序用/, 'json']]) {
         await format(page, label);
@@ -139,7 +139,7 @@ export async function runFlowChecks({ run, nav, find, copyButton }) {
 
   await run('49-flow-direct-edit', async (page) => {
     await find(page);
-    await button(page, '不用这些工具，直接交给 AI 助手').click();
+    await button(page, '仅交接问题（不带工具）').click();
     await format(page, /程序用/);
     assert.equal(JSON.parse(await copyPack(page, copyButton)).task.mode, 'direct');
     await question(page).fill('剪辑视频');
@@ -196,14 +196,14 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
     await submit(page);
     await ready(page);
     assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
-    assert.equal(await button(page, '改回挑工具').count(), 0);
+    assert.equal(await page.getByRole('button',{name:/^带选中工具/}).getAttribute('aria-pressed'), 'true');
     await blocked(page, copyButton);
     await format(page, /程序用/);
-    await button(page, '不用这些工具，直接交给 AI 助手').press('Enter');
+    await button(page, '仅交接问题（不带工具）').press('Enter');
     await checkPack(page, [], 'direct');
     await submit(page);
     await checkPack(page, [], 'direct');
-    await button(page, '改回挑工具').click();
+    await page.getByRole('button',{name:/^带选中工具/}).click();
     await blocked(page, copyButton);
     assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
   });
@@ -337,7 +337,7 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
   await run('59-flow-add-back-from-direct', async (page) => {
     await find(page);
     await manual(page);
-    await button(page, '不用这些工具，直接交给 AI 助手').press('Enter');
+    await button(page, '仅交接问题（不带工具）').press('Enter');
     await checkPack(page, [], 'direct');
     await nav(page, '资料库');
     await page.getByRole('heading', { name: 'cover', exact: true }).waitFor();

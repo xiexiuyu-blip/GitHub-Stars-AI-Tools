@@ -677,6 +677,39 @@ pub(crate) fn complete_solve_rerank_with(
     })
 }
 
+/// 两个用户主动探测入口共用。仅在调用方的 probe 记账范围内执行。
+pub(crate) fn connection_probe(config: &AiRequestConfig) -> Result<AiSummaryDocument, String> {
+    let prompt = "仅回复 OK。";
+    let options = AiCallOptions {
+        max_tokens: Some(32),
+        timeout_secs: 15,
+        max_attempts: 1,
+        single_request: true,
+        bill_slow_failures: false,
+    };
+    let (reply, usage) = match validate_request_config(config)?.as_str() {
+        "openai" => request_openai_measured(config, prompt, &options),
+        "anthropic" => request_anthropic_measured(config, prompt, 32, &options),
+        _ => return Err("不支持的 AI 服务".into()),
+    }?;
+    let (input_tokens, output_tokens) = usage.unwrap_or_else(|| {
+        (
+            crate::spend_guard::estimate_tokens(prompt),
+            crate::spend_guard::estimate_tokens(&reply),
+        )
+    });
+    Ok(AiSummaryDocument {
+        summary_zh: reply.chars().take(120).collect(),
+        readme_zh: None,
+        keywords: vec![],
+        suggested_tags: vec![],
+        model: config.model.clone(),
+        prompt_version: "connection-probe".into(),
+        input_tokens,
+        output_tokens,
+    })
+}
+
 pub fn list_models(config: &AiRequestConfig) -> Result<Vec<AiModelOption>, String> {
     let provider = validate_model_list_config(config)?;
     match provider.as_str() {
@@ -1090,6 +1123,14 @@ fn request_openai_with(
     prompt: &str,
     options: &AiCallOptions,
 ) -> Result<String, String> {
+    request_openai_measured(config, prompt, options).map(|(text, _)| text)
+}
+
+fn request_openai_measured(
+    config: &AiRequestConfig,
+    prompt: &str,
+    options: &AiCallOptions,
+) -> Result<(String, Option<(u64, u64)>), String> {
     // 旧功能不走队列，和队列共用每日额度：发请求前问一句，成功后记账（见 spend_guard.rs）。
     let _permit = crate::spend_guard::check_before_request(prompt)?;
     let request = build_openai_chat_request_with(config, prompt, false, options.max_tokens);
@@ -1134,7 +1175,9 @@ fn request_openai_with(
         content.as_deref().unwrap_or(""),
         usage,
     );
-    content.ok_or_else(|| "OpenAI 响应中没有摘要内容".to_owned())
+    content
+        .map(|text| (text, usage))
+        .ok_or_else(|| "OpenAI 响应中没有摘要内容".to_owned())
 }
 
 fn request_openai_streaming(
@@ -1211,6 +1254,15 @@ fn request_anthropic_with(
     max_tokens: u16,
     options: &AiCallOptions,
 ) -> Result<String, String> {
+    request_anthropic_measured(config, prompt, max_tokens, options).map(|(text, _)| text)
+}
+
+fn request_anthropic_measured(
+    config: &AiRequestConfig,
+    prompt: &str,
+    max_tokens: u16,
+    options: &AiCallOptions,
+) -> Result<(String, Option<(u64, u64)>), String> {
     let _permit = crate::spend_guard::check_before_request(prompt)?;
     let request = build_anthropic_message_request(config, prompt, max_tokens, false);
     let response =
@@ -1255,7 +1307,9 @@ fn request_anthropic_with(
         content.as_deref().unwrap_or(""),
         usage,
     );
-    content.ok_or_else(|| "Anthropic 响应中没有摘要内容".to_owned())
+    content
+        .map(|text| (text, usage))
+        .ok_or_else(|| "Anthropic 响应中没有摘要内容".to_owned())
 }
 
 fn request_anthropic_streaming(
@@ -5848,6 +5902,39 @@ mod tests {
             api_key: "ant-test".to_owned(),
             base_url: Some(url),
             model: "claude-test".to_owned(),
+        }
+    }
+
+    #[test]
+    fn short_connection_probe_accepts_both_protocols_and_rejects_empty() {
+        for (body, anthropic, ok) in [
+            (ANTHROPIC_OK, true, true),
+            (OPENAI_EMPTY, false, false),
+            (
+                r#"{"choices":[{"message":{"content":"OK"}}],"usage":{"prompt_tokens":6,"completion_tokens":2}}"#,
+                false,
+                true,
+            ),
+        ] {
+            let (url, server) = spawn_http_server("200 OK", body);
+            let cfg = if anthropic {
+                anthropic_loopback_config(url)
+            } else {
+                loopback_config(url)
+            };
+            let result = crate::spend_guard::probe(|| connection_probe(&cfg));
+            let req = server.join().unwrap();
+            let sent: serde_json::Value =
+                serde_json::from_str(req.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+            assert_eq!(sent["max_tokens"], 32);
+            assert!(req.contains("仅回复 OK") && !req.contains("标签网络"));
+            assert_eq!(result.is_ok(), ok);
+            if let Ok(doc) = result {
+                assert_eq!(
+                    (doc.input_tokens, doc.output_tokens),
+                    if anthropic { (700, 50) } else { (6, 2) }
+                )
+            }
         }
     }
 

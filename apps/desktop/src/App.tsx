@@ -193,6 +193,7 @@ function AppContent() {
     flushAIKey: settingsHook.flushAIKey,
     resetSettings: settingsHook.resetSettings,
     openSettings: () => setCurrentPage('settings'),
+    openOrganize: handleOpenOrganize,
   });
 
   if (settingsHook.isLoading) {
@@ -218,12 +219,7 @@ function AppContent() {
         onConnectGitHub={handleWelcomeConnect}
         onSyncStars={() => workspace.handleSyncStars({ throwOnError: true })}
         onFetchReadmes={async () => {
-          if (settingsHook.settings.ai.enableAutoSummary && shouldFlushAiApiKey(settingsHook.settings.ai)) {
-            await settingsHook.flushAIKey(settingsHook.settings.ai.apiKey);
-          }
           const summary = await workspace.handleFetchReadmes({
-            aiConfig: settingsHook.settings.ai,
-            autoGenerateAi: settingsHook.settings.ai.enableAutoSummary,
             onlyMissing: true,
             throwOnFailure: true,
           });
@@ -469,6 +465,7 @@ function getFailedTaskRetry(options: {
   flushAIKey: (apiKey?: string) => Promise<void>;
   resetSettings: () => Promise<void>;
   openSettings: () => void;
+  openOrganize: () => void;
 }): { label: string; isRetrying: boolean; onRetry: () => void } | null {
   switch (options.taskId) {
     case 'connect-github':
@@ -498,19 +495,12 @@ function getFailedTaskRetry(options: {
       const failedReadmeRepositoryIds = getFailureRepositoryIds(options.workspace.readmeSummary?.failures);
       return {
         label: failedReadmeRepositoryIds.length > 0 ? '重试没读到的项目说明' : '重试项目说明',
-        isRetrying: options.workspace.isFetchingReadmes || options.workspace.isBatchGeneratingAiDocuments,
+        isRetrying: options.workspace.isFetchingReadmes,
         onRetry: () => {
-          void (async () => {
-            if (options.aiSettings.enableAutoSummary && shouldFlushAiApiKey(options.aiSettings)) {
-              await options.flushAIKey(options.aiSettings.apiKey);
-            }
-            await options.workspace.handleFetchReadmes({
-              aiConfig: options.aiSettings,
-              autoGenerateAi: options.aiSettings.enableAutoSummary,
-              onlyMissing: true,
-              repositoryIds: failedReadmeRepositoryIds.length > 0 ? failedReadmeRepositoryIds : undefined,
-            });
-          })().catch(() => undefined);
+          void options.workspace.handleFetchReadmes({
+            onlyMissing: true,
+            repositoryIds: failedReadmeRepositoryIds.length > 0 ? failedReadmeRepositoryIds : undefined,
+          }).catch(() => undefined);
         },
       };
     }
@@ -524,52 +514,8 @@ function getFailedTaskRetry(options: {
         onRetry: () => void options.workspace.handleFetchRepositoryReadme().catch(() => undefined),
       };
     case 'generate-ai-document':
-      if (!options.workspace.selectedRepository) {
-        return null;
-      }
-      return {
-        label: '重试当前中文说明',
-        isRetrying: options.workspace.isGeneratingAiDocument,
-        onRetry: () => {
-          void (async () => {
-            if (shouldFlushAiApiKey(options.aiSettings)) {
-              await options.flushAIKey(options.aiSettings.apiKey);
-            }
-            await options.workspace.handleGenerateAiDocument(options.aiSettings);
-          })().catch(() => undefined);
-        },
-      };
-    case 'batch-generate-ai-documents': {
-      const failedAiRepositoryIds = getFailureRepositoryIds(options.workspace.batchAiSummary?.failures);
-      return {
-        label: failedAiRepositoryIds.length > 0 ? '重试没整理成功的' : '重试自动整理',
-        isRetrying: options.workspace.isBatchGeneratingAiDocuments,
-        onRetry: () => {
-          void (async () => {
-            if (shouldFlushAiApiKey(options.aiSettings)) {
-              await options.flushAIKey(options.aiSettings.apiKey);
-            }
-            await options.workspace.handleBatchGenerateAiDocuments(options.aiSettings, {
-              onlyMissing: true,
-              repositoryIds: failedAiRepositoryIds.length > 0 ? failedAiRepositoryIds : undefined,
-            });
-          })().catch(() => undefined);
-        },
-      };
-    }
-    case 'generate-ai-tag-network':
-      return {
-        label: '重试这项整理',
-        isRetrying: options.workspace.isGeneratingTagNetwork,
-        onRetry: () => {
-          void (async () => {
-            if (shouldFlushAiApiKey(options.aiSettings)) {
-              await options.flushAIKey(options.aiSettings.apiKey);
-            }
-            await options.workspace.handleGenerateAiTagNetwork(options.aiSettings);
-          })().catch(() => undefined);
-        },
-      };
+    case 'batch-generate-ai-documents':
+      return { label: '去自动整理', isRetrying: false, onRetry: options.openOrganize };
     case 'ai-search':
       return {
         label: '重试搜索',

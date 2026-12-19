@@ -150,7 +150,7 @@ describe('SolvePage：整页接线', () => {
     expect(markup).toContain('已勾 0 个');
     expect(markup).toContain('已选 0 个');
     expect(markup).toContain('没有特别对口的，所以没替你默认勾选');
-    expect(markup).toContain('不用这些工具，直接交给 AI 助手');
+    expect(markup).toContain('仅交接问题（不带工具）');
   });
 
   it('列表顶上那句提示缩短了，不会在 900 宽的窗口里折成两行、留下孤零零的一个字', () => {
@@ -178,6 +178,6 @@ describe('SolvePage：整页接线', () => {
     expect(markup).not.toContain('已勾 ');
     expect(markup).not.toContain('已替你勾了');
     expect(markup).toContain('不选工具 · 直接交给 AI 助手');
-    expect(markup).toContain('改回挑工具');
+    expect(markup).toContain('带选中工具');
   });
 });

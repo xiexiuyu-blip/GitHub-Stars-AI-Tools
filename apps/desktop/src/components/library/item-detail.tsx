@@ -148,13 +148,13 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
           seed={detail.fullName}
           fit="contain"
           letter={false}
-          className={cn('w-full shrink-0 border-b border-border', cover ? 'h-[156px]' : 'h-[52px]')}
+          className={cn('w-full shrink-0 border-b border-border', cover ? 'h-[156px]' : 'h-1')}
         />
 
         <div className="px-6 pb-6">
           {/* 头像压在封面下沿上（只有头像重叠，标题完整落在封面下面） */}
           <div className="relative z-10 grid grid-cols-[60px_minmax(0,1fr)] items-start gap-3">
-            <RepoAvatar name={detail.fullName} size="lg" className="-mt-7 ml-1 shadow-md ring-4 ring-card" />
+            <RepoAvatar name={detail.fullName} size="lg" className={cn('ml-1 shadow-md ring-4 ring-card', cover ? '-mt-7' : 'mt-2')} />
             <div className="min-w-0 pt-2.5">
               <h2 className="m-0 text-[22px] leading-[1.25] font-bold tracking-tight break-words text-foreground">{repo || detail.fullName}</h2>
               {owner ? <div className="mt-0.5 text-[13px] text-on-surface-variant">{owner}</div> : null}
@@ -267,6 +267,74 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
           <div className="mt-4" role="tabpanel">
             {tab === 'overview' ? (
               <div className="flex flex-col gap-3">
+                {(() => {
+                  const sources = detail.captureSources ?? [];
+                  const captureNotes = sources
+                    .filter((source) => source.kind === 'capture_note')
+                    .map((source) => ({ source, note: source.userNote?.trim() ?? '' }))
+                    .filter((entry) => entry.note.length > 0);
+                  const recommendations = sources.filter((source) => source.kind !== 'capture_note');
+                  return (
+                    <>
+                      {captureNotes.length > 0 ? (
+                        <SoftCard>
+                          <SectionTitle icon="edit_note" hue={38}>收集备注</SectionTitle>
+                          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                            {captureNotes.map(({ source, note }) => {
+                              const when = relativeDays(source.createdAt, new Date());
+                              return (
+                                <li key={source.id} className="flex items-start justify-between gap-3 text-sm leading-[1.6]">
+                                  <p className="m-0 min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">{note}</p>
+                                  {when ? (
+                                    <span className="shrink-0 text-xs text-on-surface-variant">{when}</span>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </SoftCard>
+                      ) : null}
+
+                      {recommendations.length > 0 ? (
+                        <SoftCard>
+                          <SectionTitle icon="forum" hue={210}>推荐出处</SectionTitle>
+                          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                            {recommendations.map((source) => {
+                              const meta = [platformLabel(source.platform), relativeDays(source.createdAt, new Date())]
+                                .filter(Boolean)
+                                .join(' · ');
+                              const note = source.userNote?.trim() ?? '';
+                              return (
+                                <li key={source.id} className="flex items-start justify-between gap-3 text-sm leading-[1.5]">
+                                  <div className="min-w-0 flex-1 break-words">
+                                    {canOpenUrl(source.originalUrl) ? (
+                                      <a
+                                        href={source.originalUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-medium text-foreground hover:underline"
+                                      >
+                                        {source.title || source.originalUrl}
+                                      </a>
+                                    ) : (
+                                      <span className="font-medium text-foreground">{source.title || '收集原文'}</span>
+                                    )}
+                                    {note ? (
+                                      <p className="mt-1 mb-0 whitespace-pre-wrap text-xs leading-[1.5] text-on-surface-variant">{note}</p>
+                                    ) : null}
+                                  </div>
+                                  {meta ? (
+                                    <span className="shrink-0 text-xs text-on-surface-variant">{meta}</span>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </SoftCard>
+                      ) : null}
+                    </>
+                  );
+                })()}
                 {capabilities.length > 0 ? (
                   <SoftCard>
                     <SectionTitle icon="bolt" hue={222}>它能做</SectionTitle>
@@ -359,74 +427,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
                   </section>
                 ) : null}
 
-                {(() => {
-                  const sources = detail.captureSources ?? [];
-                  const captureNotes = sources
-                    .filter((source) => source.kind === 'capture_note')
-                    .map((source) => ({ source, note: source.userNote?.trim() ?? '' }))
-                    .filter((entry) => entry.note.length > 0);
-                  const recommendations = sources.filter((source) => source.kind !== 'capture_note');
-                  return (
-                    <>
-                      {captureNotes.length > 0 ? (
-                        <SoftCard>
-                          <SectionTitle icon="edit_note" hue={38}>收集备注</SectionTitle>
-                          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                            {captureNotes.map(({ source, note }) => {
-                              const when = relativeDays(source.createdAt, new Date());
-                              return (
-                                <li key={source.id} className="flex items-start justify-between gap-3 text-sm leading-[1.6]">
-                                  <p className="m-0 min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">{note}</p>
-                                  {when ? (
-                                    <span className="shrink-0 text-xs text-on-surface-variant">{when}</span>
-                                  ) : null}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </SoftCard>
-                      ) : null}
 
-                      {recommendations.length > 0 ? (
-                        <SoftCard>
-                          <SectionTitle icon="forum" hue={210}>推荐出处</SectionTitle>
-                          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                            {recommendations.map((source) => {
-                              const meta = [platformLabel(source.platform), relativeDays(source.createdAt, new Date())]
-                                .filter(Boolean)
-                                .join(' · ');
-                              const note = source.userNote?.trim() ?? '';
-                              return (
-                                <li key={source.id} className="flex items-start justify-between gap-3 text-sm leading-[1.5]">
-                                  <div className="min-w-0 flex-1 break-words">
-                                    {canOpenUrl(source.originalUrl) ? (
-                                      <a
-                                        href={source.originalUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="font-medium text-foreground hover:underline"
-                                      >
-                                        {source.title || source.originalUrl}
-                                      </a>
-                                    ) : (
-                                      <span className="font-medium text-foreground">{source.title || '收集原文'}</span>
-                                    )}
-                                    {note ? (
-                                      <p className="mt-1 mb-0 whitespace-pre-wrap text-xs leading-[1.5] text-on-surface-variant">{note}</p>
-                                    ) : null}
-                                  </div>
-                                  {meta ? (
-                                    <span className="shrink-0 text-xs text-on-surface-variant">{meta}</span>
-                                  ) : null}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </SoftCard>
-                      ) : null}
-                    </>
-                  );
-                })()}
 
                 <details className="group">
                   <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-on-surface-variant [&::-webkit-details-marker]:hidden">

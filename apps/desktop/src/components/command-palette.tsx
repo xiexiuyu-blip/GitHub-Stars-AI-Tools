@@ -194,7 +194,7 @@ export function CommandPalette(props: {
                 className={`w-full rounded-lg px-2 py-2 text-left hover:bg-surface-container ${selected === index ? 'bg-surface-container' : ''}`}
                 type="button"
                 onClick={() => {
-                  setQuery(`>${command.label}`);
+                  void runCommand(command.label).catch((reason: unknown) => setMessage(String(reason)));
                   setSelected(index);
                   setMessage(null);
                   inputRef.current?.focus();

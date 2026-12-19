@@ -5,12 +5,9 @@ import type { RerankFit, RerankResult, ScenarioSummary, SolveHit, SolveResult } 
 import {
   applyRerank,
   promotedHits,
-  BACK_TO_PICK_LABEL,
   buildPackRequest,
   COPY_FOR_CODEX_TOAST,
   crossNote,
-  DIRECT_FROM_PICKS_LABEL,
-  DIRECT_LABEL,
   emptyResultHint,
   formatOptions,
   gapNote,
@@ -246,16 +243,17 @@ export function SolvePage(props: {
     };
   }, []);
 
-  // 本机已经装了哪些 Skill / MCP（只读名字）：交接单里要标「本机已装」，Codex 才不会重复装
+  const [includeLocal, setIncludeLocal] = useState(false);
   useEffect(() => {
     let cancelled = false;
+    if (!includeLocal) return;
     void scanLocalCapabilities().then((items) => {
       if (!cancelled) setLocalCapabilities(items);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [includeLocal]);
 
   useEffect(() => {
     if (openingQuery) return;
@@ -273,11 +271,11 @@ export function SolvePage(props: {
     const request = buildPackRequest(
       activeQuery,
       hits,
-      pickLocalCapabilities(localCapabilities, hits, result.intents),
+      includeLocal && !direct ? pickLocalCapabilities(localCapabilities, hits, result.intents) : [],
       direct,
     );
     return solvePackInput(request, format, todayLocalDate(new Date()), searchVersion, packAttempt);
-  }, [result, picked, direct, format, localCapabilities, activeQuery, searchVersion, packAttempt]);
+  }, [result, picked, direct, format, includeLocal, localCapabilities, activeQuery, searchVersion, packAttempt]);
   const packView = currentSolvePack(packInput, packState);
   // 问题、工具、格式或本机能力变化时立即收起旧版，等当前版本就绪再允许复制。
   const pack = packView?.output ?? null;
@@ -470,7 +468,6 @@ export function SolvePage(props: {
           {showNoneFit ? (
             <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-muted px-4 py-2.5 text-sm text-foreground">
               {rerank?.note ? <span className="min-w-0 flex-1">{rerank.note}</span> : <span className="flex-1" />}
-              <Button variant="text" onClick={() => choose(picked, true)}>{DIRECT_LABEL}</Button>
             </div>
           ) : null}
           <div className="min-h-0 flex-1 overflow-auto">
@@ -505,10 +502,13 @@ export function SolvePage(props: {
                 {showRaw ? '看排版效果' : '看 Markdown 原文'}
               </Button>
             ) : null}
-            {direct ? (
-              <Button variant="text" size="sm" onClick={() => choose(picked, false)}>{BACK_TO_PICK_LABEL}</Button>
-            ) : null}
+
           </div>
+          {result && <div role="group" aria-label="交接内容" className="flex shrink-0 flex-wrap gap-2 px-4 pt-2">
+            <Button variant="text" size="sm" aria-pressed={!direct} onClick={() => choose(picked, false)}>带选中工具（{selectedHits.length}）</Button>
+            <Button variant="text" size="sm" aria-pressed={direct} onClick={() => choose(picked, true)}>仅交接问题（不带工具）</Button>
+            {!direct && <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={includeLocal} onChange={e=>setIncludeLocal(e.target.checked)} />附上本机工具名称和路径</label>}
+          </div>}
           <FormatPicker options={formatOptions} value={format} onChange={setFormat} />
           {format === 'agents' && result ? (
             <p className="m-0 px-4 pt-2 text-xs text-on-surface-variant">长期规则只概括题目。需要保留完整要求时，请选「文档」或「程序用」。</p>
@@ -531,9 +531,6 @@ export function SolvePage(props: {
               <div className="flex min-h-[180px] flex-1 flex-col overflow-auto bg-background px-4 py-3.5 max-[899px]:max-h-[70vh] min-[900px]:max-h-none">
                 <pre className="m-0 font-mono text-xs leading-[1.7] break-words whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{packPlaceholder(format)}</pre>
                 {emptyNote ? <p className="m-0 pt-2 text-xs leading-[1.7] text-on-surface-variant">{emptyNote}</p> : null}
-                <div className="pt-2">
-                  <Button variant="text" onClick={() => choose(picked, true)}>{DIRECT_LABEL}</Button>
-                </div>
               </div>
             ) : (
               <pre className={PREVIEW_CLASS}>{phase === 'idle' && query.trim() ? '点「找」后，按当前问题生成交接单。' : packPlaceholder(format)}</pre>
@@ -551,9 +548,7 @@ export function SolvePage(props: {
             </div>
           )}
           <div className="flex shrink-0 items-center gap-2 border-t border-muted px-4 py-3">
-            {!direct && selectedHits.length > 0 ? (
-              <Button variant="text" size="sm" onClick={() => choose(picked, true)}>{DIRECT_FROM_PICKS_LABEL}</Button>
-            ) : null}
+
             <span className="flex-1" />
             {copyButton}
           </div>

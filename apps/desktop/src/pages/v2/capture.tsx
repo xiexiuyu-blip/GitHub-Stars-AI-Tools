@@ -280,8 +280,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
     }
   }
 
-  const compact = !text.trim() && !matchedPreview && previewPhase === 'idle'
-    && ((inbox?.counts.pending ?? 0) > 0 || (inbox?.counts.failed ?? 0) > 0);
+  const compact = !text.trim() && !matchedPreview && previewPhase === 'idle' && !previewError;
   return (
     <section ref={viewportRef} className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5">
       <PageHeader
@@ -298,7 +297,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
         onSource={setSource}
         onNote={setNote}
       />
-      {!compact && <PreviewCard
+      {!compact && <div aria-label="内容预览"><PreviewCard
         phase={previewPhase}
         error={previewError}
         preview={matchedPreview}
@@ -307,7 +306,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
         onCommit={() => { void commit('links'); }}
         onSaveSource={canSaveSource ? () => { void commit('source'); } : undefined}
         onRetry={() => setPreviewRetry((value) => value + 1)}
-      />}
+      /></div>}
       <InboxCard
         accountLogin={session.accountId ? accountLogin?.trim() : undefined}
         receipts={receipts}
