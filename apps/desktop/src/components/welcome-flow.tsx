@@ -1,3 +1,4 @@
+import { LOCAL_HELP } from '@/lib/local-captures';
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
@@ -20,6 +21,7 @@ import { taskDoingText, taskPercentText } from '@/lib/task-progress-view';
 import type { GitHubUser, TaskProgressEvent } from '@/types';
 
 type WelcomeFlowProps = {
+  onCapture?: () => void;
   onComplete: () => void | Promise<void>;
   onConnectGitHub: (token: string) => Promise<GitHubUser>;
   onSyncStars: () => Promise<void>;
@@ -175,6 +177,11 @@ export function WelcomeFlow(props: WelcomeFlowProps) {
             </h1>
             <p className="welcome-hero-subtitle mt-5 max-w-[520px] text-on-surface-variant">
               {WELCOME_COPY.subtitle}
+            </p>
+            <p className="mt-3 text-sm text-on-surface-variant">{LOCAL_HELP}
+              <button type="button" disabled={isCompleting} className="ml-2 font-semibold text-primary" onClick={async () => {
+                if (await completeWelcome()) props.onCapture?.();
+              }}>先去收集</button>
             </p>
             <div className="mt-8 grid gap-4 min-[640px]:grid-cols-3">
               <FeatureCard icon={Database} title={WELCOME_COPY.features[0].title} description={WELCOME_COPY.features[0].description} />

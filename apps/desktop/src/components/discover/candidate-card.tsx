@@ -16,6 +16,9 @@ export function CandidateCard(props: {
   adding?: boolean;
   now: Date;
   onAdd: () => void;
+  onStar?: () => void;
+  starred?: boolean;
+  repairing?: boolean;
   onCopyEvaluate: () => void;
   onOpenInbox?: () => void;
 }) {
@@ -82,7 +85,7 @@ export function CandidateCard(props: {
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-muted pt-2.5">
-        {status === 'mine' ? (
+        {status === 'mine' || props.starred ? (
           <span className="inline-flex items-center gap-1 text-[13px] text-on-surface-variant">
             <Icon name="check_circle" size={16} fill className="text-[hsl(148_55%_42%)]" />
             你已经收藏了
@@ -101,6 +104,8 @@ export function CandidateCard(props: {
             先放进收集箱
           </Button>
         )}
+        {props.onStar && status!=='mine' && !props.starred &&
+          <Button size="sm" disabled={props.adding} onClick={props.onStar}>{props.repairing?'补本机同步':'在 GitHub 收藏'}</Button>}
         <Button variant="text" size="sm" className="ml-auto" onClick={props.onCopyEvaluate}>
           {COPY_EVALUATE_BUTTON}
         </Button>

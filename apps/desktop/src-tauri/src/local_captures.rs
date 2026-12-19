@@ -1,0 +1,130 @@
+//! 本机原文永远不随登录态迁移。仅明确点击 Star 才委派给账号侧命令。
+use crate::{capture, commands::capture_inbox, run_background_task, storage::AppStorage, v2_ops};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{collections::HashSet, path::Path};
+mod candidates;
+mod store;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+pub(crate) use tests::{check_restored, seed_for_restore};
+
+fn failure(_: rusqlite::Error) -> String {
+    "本机收集箱读写失败，请检查可用空间后重试。".into()
+}
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct Draft {
+    request_id: String,
+    source_id: Option<String>,
+    revision: i64,
+    title: String,
+    body: String,
+    source_url: String,
+    channel: String,
+    note: String,
+    selected: Vec<String>,
+    read_later: bool,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Target {
+    id: String,
+    kind: String,
+    url: String,
+    label: String,
+    origins: i64,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Source {
+    id: String,
+    revision: i64,
+    title: String,
+    body: String,
+    source_url: String,
+    platform: String,
+    channel: String,
+    note: String,
+    targets: Vec<Target>,
+}
+
+#[tauri::command]
+pub(crate) async fn preview_local_capture(
+    app_handle: tauri::AppHandle,
+    request: Draft,
+) -> Result<Vec<Target>, String> {
+    run_background_task("提取本机候选", move || {
+        let storage = AppStorage::from_app_handle(&app_handle)?;
+        candidates::preview(&v2_ops::open_db(storage.database_path())?, &request)
+    })
+    .await
+}
+#[tauri::command]
+pub(crate) async fn save_local_capture(
+    app_handle: tauri::AppHandle,
+    request: Draft,
+) -> Result<String, String> {
+    run_background_task("保存到本机", move || {
+        store::save(
+            AppStorage::from_app_handle(&app_handle)?.database_path(),
+            &request,
+        )
+    })
+    .await
+}
+#[tauri::command]
+pub(crate) async fn list_local_captures(
+    app_handle: tauri::AppHandle,
+    keyword: String,
+    archived: bool,
+    offset: u32,
+) -> Result<Vec<Source>, String> {
+    run_background_task("查找本机资料", move || {
+        store::list(
+            AppStorage::from_app_handle(&app_handle)?.database_path(),
+            &keyword,
+            archived,
+            offset,
+        )
+    })
+    .await
+}
+#[tauri::command]
+pub(crate) async fn archive_local_capture(
+    app_handle: tauri::AppHandle,
+    id: String,
+    archived: bool,
+) -> Result<(), String> {
+    run_background_task("归档本机资料", move || {
+        store::archive(
+            AppStorage::from_app_handle(&app_handle)?.database_path(),
+            &id,
+            archived,
+        )
+    })
+    .await
+}
+#[tauri::command]
+pub(crate) async fn star_local_repository(
+    app_handle: tauri::AppHandle,
+    account_id: String,
+    target_id: String,
+    repair: bool,
+) -> Result<capture_inbox::StarInboxRepositoryResult, String> {
+    run_background_task("收藏本机仓库", move || {
+        capture_inbox::local::star(
+            &AppStorage::from_app_handle(&app_handle)?,
+            &account_id,
+            &target_id,
+            repair,
+        )
+    })
+    .await
+}

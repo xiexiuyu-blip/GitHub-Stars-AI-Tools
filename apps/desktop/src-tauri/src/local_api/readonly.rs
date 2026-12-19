@@ -125,3 +125,22 @@ pub(super) fn search(path: &Path, q: &str) -> rusqlite::Result<Value> {
     }
     Ok(json!({"items":items,"totalCount":total}))
 }
+
+#[cfg(test)]
+#[test]
+fn local_captures_cannot_change_external_counts_or_order() {
+    let root = std::env::temp_dir().join(format!("local-read-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("test.db");
+    crate::db::migrations::migrate_database(&path).unwrap();
+    crate::db::migrations::insert_test_account(&path);
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch("INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at) VALUES ('acct:2','acct','fox','two','fox/two','https://github.com/fox/two','2026-01-01'),('acct:1','acct','fox','one','fox/one','https://github.com/fox/one','2026-01-01')").unwrap();
+    let all = search(&path, "").unwrap();
+    assert_eq!(all["totalCount"], 2);
+    crate::local_captures::seed_for_restore(&path);
+    assert_eq!(search(&path, "").unwrap(), all);
+    assert_eq!(search(&path, "canonical").unwrap()["totalCount"], 0);
+    drop(c);
+    std::fs::remove_dir_all(root).unwrap();
+}

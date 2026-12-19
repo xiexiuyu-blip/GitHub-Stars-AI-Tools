@@ -203,6 +203,7 @@ fn load_star_target(
 }
 
 mod identity;
+pub(crate) mod local;
 
 #[cfg(test)]
 fn import_inbox_repository(

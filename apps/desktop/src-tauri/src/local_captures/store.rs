@@ -1,0 +1,114 @@
+use super::*;
+pub(super) fn save(path: &Path, d: &Draft) -> Result<String, String> {
+    let post = candidates::origin(d)?;
+    if (d.body.trim().is_empty() && post.is_none())
+        || d.request_id.is_empty()
+        || d.request_id.len() > 128
+    {
+        return Err("请粘贴原文或链接后再保存。".into());
+    }
+    let hash = digest(&serde_json::to_vec(d).map_err(|_| "无法核对原文")?);
+    let mut c = v2_ops::open_db(path)?;
+    let tx = c
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(failure)?;
+    if let Some((prev, id)) = tx
+        .query_row(
+            "SELECT digest,source_id FROM local_receipts WHERE request_id=?1",
+            [&d.request_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(failure)?
+    {
+        if hash == prev {
+            return Ok(id);
+        }
+        return Err("同一次提交内容已变化，请刷新后重新保存。".into());
+    }
+    let targets = candidates::preview(&tx, d)?;
+    let mut selected: HashSet<_> = d.selected.iter().collect();
+    let platform = post.as_ref().map(|p| p.platform.as_str()).unwrap_or("本机");
+    let id = d
+        .source_id
+        .clone()
+        .unwrap_or_else(|| digest(d.request_id.as_bytes()));
+    if d.source_id.is_some() {
+        if tx.execute("UPDATE local_captures SET title=?2,body=?3,source_url=?4,platform=?5,channel=?6,note=?7,revision=revision+1 WHERE id=?1 AND revision=?8 AND archived=0",
+         params![id,d.title,d.body,d.source_url,platform,d.channel,d.note,d.revision]).map_err(failure)?!=1{return Err("原文已更新或归档，请重新打开。".into());}
+    } else {
+        tx.execute("INSERT INTO local_captures(id,title,body,source_url,platform,channel,note) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![id,d.title,d.body,d.source_url,platform,d.channel,d.note]).map_err(failure)?;
+    }
+    for t in targets {
+        if selected.remove(&t.id) {
+            tx.execute("INSERT INTO local_targets(id,kind,url,label) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",params![t.id,t.kind,t.url,t.label]).map_err(failure)?;
+            tx.execute(
+                "INSERT INTO local_origins VALUES(?1,?2) ON CONFLICT DO NOTHING",
+                params![id, t.id],
+            )
+            .map_err(failure)?;
+        }
+    }
+    if !selected.is_empty() {
+        return Err("候选已变化，请重新勾选。".into());
+    }
+    tx.execute(
+        "INSERT INTO local_receipts VALUES(?1,?2,?3)",
+        params![d.request_id, hash, id],
+    )
+    .map_err(failure)?;
+    tx.commit().map_err(failure)?;
+    Ok(id)
+}
+pub(super) fn archive(path: &Path, id: &str, archived: bool) -> Result<(), String> {
+    let mut c = v2_ops::open_db(path)?;
+    let tx = c.transaction().map_err(failure)?;
+    if tx.execute("UPDATE local_captures SET archived=?2,revision=revision+1 WHERE id=?1 AND archived<>?2",params![id,archived]).map_err(failure)?!=1{return Err("条目状态已变，请刷新。".into());}
+    tx.commit().map_err(failure)
+}
+pub(super) fn list(
+    path: &Path,
+    keyword: &str,
+    archived: bool,
+    offset: u32,
+) -> Result<Vec<Source>, String> {
+    if keyword.len() > 1024 {
+        return Err("关键词过长".into());
+    }
+    let mut c = v2_ops::open_db(path)?;
+    let tx = c.transaction().map_err(failure)?;
+    let mut stmt=tx.prepare("SELECT id,revision,title,body,source_url,platform,channel,note FROM local_captures s
+        WHERE archived=?1 AND (?2='' OR instr(lower(title||char(10)||body||char(10)||note||char(10)||channel||char(10)||source_url),lower(?2))>0 OR
+        EXISTS(SELECT 1 FROM local_origins o JOIN local_targets t ON o.target_id=t.id WHERE o.source_id=s.id AND instr(lower(t.label),lower(?2))>0))
+        ORDER BY s.rowid DESC LIMIT 20 OFFSET ?3").map_err(failure)?;
+    let mut links=tx.prepare("SELECT t.id,kind,url,label,(SELECT count(*) FROM local_origins WHERE target_id=t.id)
+       FROM local_targets t JOIN local_origins o ON o.target_id=t.id WHERE source_id=?1 ORDER BY o.rowid").map_err(failure)?;
+    let rows = stmt
+        .query_map(params![archived, keyword.trim(), offset], |r| {
+            let id: String = r.get(0)?;
+            let targets = links
+                .query_map([&id], |t| {
+                    Ok(Target {
+                        id: t.get(0)?,
+                        kind: t.get(1)?,
+                        url: t.get(2)?,
+                        label: t.get(3)?,
+                        origins: t.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(Source {
+                id,
+                revision: r.get(1)?,
+                title: r.get(2)?,
+                body: r.get(3)?,
+                source_url: r.get(4)?,
+                platform: r.get(5)?,
+                channel: r.get(6)?,
+                note: r.get(7)?,
+                targets,
+            })
+        })
+        .map_err(failure)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(failure)
+}

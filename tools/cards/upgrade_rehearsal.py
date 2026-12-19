@@ -15,7 +15,8 @@ from upgrade_check import check_path, compare, connect, version
 ROOT = Path(__file__).resolve().parents[2]
 TAURI = Path("apps/desktop/src-tauri")
 OLD = {"039": "50274e461aff05950b443f51df5597e86531a952",
-       "040": "c4a218082402b5c461ae9ff0086d0b310b0fd933"}
+       "040": "c4a218082402b5c461ae9ff0086d0b310b0fd933",
+       "041": "7a4fa977230eb08cd882f8af909b38db0fb1eb5c"}
 
 # 仅把这个测试追加到临时检出的旧代码中，原迁移、详情读取与库内视图均由对应版本提供。
 DRIVER = r'''
@@ -100,7 +101,9 @@ def pair(folder, number, commit, target):
     run_case(old, "m1_open_paired_preimage", dict(os.environ, CARGO_NET_OFFLINE="true",
              CARGO_TARGET_DIR=str(target), FSL_EXPECT_SCHEMA=number,FSL_ROLLBACK_COPY=str(restored)))
     with closing(connect(check_path(preserved))) as db:
-        if (version(db) != 41 or db.execute("""SELECT
+        if db.execute("SELECT count(*) FROM local_captures JOIN local_origins ON id=source_id WHERE note='待还原'").fetchone() != (1,):
+            raise RuntimeError("本机原文或出处未保全")
+        if (version(db) != 42 or db.execute("""SELECT
           (SELECT count(*) FROM inbox_items WHERE id='later' AND user_note='升级后新增'),
           (SELECT count(*) FROM annotations WHERE repo_id='acct:42' AND note_md='升级后修改'),
           (SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='succeeded')""").fetchone() != (1,1,1020)):

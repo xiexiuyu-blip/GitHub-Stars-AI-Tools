@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 export function PasteCard(props: {
   text: string;
-  source: CaptureSource;
+  source: CaptureSource | '发现';
   note: string;
   disabled?: boolean;
   compact?: boolean;
@@ -37,6 +37,7 @@ export function PasteCard(props: {
             }
           }}
         >
+          {props.source === '发现' && <option>发现</option>}
           {CAPTURE_SOURCES.map((option) => (
             <option key={option} value={option}>{option}</option>
           ))}

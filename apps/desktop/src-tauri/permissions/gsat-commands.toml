@@ -85,6 +85,12 @@ commands.allow = [
   "get_ai_queue_status",
   "get_local_api_status",
   "mcp_setup_status",
+  "preview_local_capture",
+  "save_local_capture",
+  "list_local_captures",
+  "archive_local_capture",
+  "star_local_repository",
+
   "set_local_api_enabled",
   "get_local_api_token",
   "rotate_local_api_token",

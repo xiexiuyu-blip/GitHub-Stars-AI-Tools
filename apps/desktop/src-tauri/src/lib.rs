@@ -24,6 +24,7 @@ mod jobs;
 mod library;
 mod library_view;
 mod local_api;
+mod local_captures;
 mod local_scan;
 mod macos_notice;
 mod mcp_setup;
@@ -7800,6 +7801,11 @@ pub fn run() {
             get_ai_queue_status,
             get_local_api_status,
             mcp_setup::mcp_setup_status,
+            local_captures::preview_local_capture,
+            local_captures::save_local_capture,
+            local_captures::list_local_captures,
+            local_captures::archive_local_capture,
+            local_captures::star_local_repository,
             set_local_api_enabled,
             get_local_api_token,
             rotate_local_api_token,
@@ -8127,6 +8133,16 @@ mod tests {
         assert!(manifest.contains("\"open_data_directory\""));
         assert!(permissions.contains("\"mcp_setup_status\""));
         assert!(manifest.contains("\"mcp_setup_status\""));
+        for name in [
+            "preview_local_capture",
+            "save_local_capture",
+            "list_local_captures",
+            "archive_local_capture",
+            "star_local_repository",
+        ] {
+            let quoted = format!("\"{name}\"");
+            assert!(permissions.contains(&quoted) && manifest.contains(&quoted));
+        }
         assert!(manifest.contains("\"build_reference_pack_v2\""));
         assert!(manifest.contains("\"copy_item_for_codex\""));
     }
