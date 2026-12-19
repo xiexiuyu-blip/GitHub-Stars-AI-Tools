@@ -10349,7 +10349,7 @@ mod tests {
     }
 
     #[test]
-    fn updater_endpoints_are_empty_and_version_is_2_0_0_fox_1() {
+    fn updater_endpoints_are_empty_and_version_matches_mac_release() {
         let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
             .expect("tauri.conf.json 应当能解析成 JSON");
 
@@ -10379,6 +10379,6 @@ mod tests {
             .and_then(serde_json::Value::as_str)
             .expect("顶层 version 应当是字符串");
         assert_eq!(version, env!("CARGO_PKG_VERSION"));
-        assert_eq!(version, "2.2.0-fox.1");
+        assert_eq!(version, "2.2.0");
     }
 }
