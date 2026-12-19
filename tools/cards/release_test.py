@@ -204,6 +204,43 @@ fi
                 [call(Path(tempfile.gettempdir())), call(checkout_tmp)],
             )
 
+    def test_old_card_launcher_does_not_create_an_implicit_sibling(self):
+        # 模拟存在的历史分支和任务卡。禁止碰真实工作树，也不启动预热和安装。
+        with tempfile.TemporaryDirectory(dir=_executable_temp_parent()) as directory:
+            base = Path(directory)
+            repo = base / "sample"
+            repo.mkdir()
+            git = base / "git"
+            git.write_text(
+                "#!/bin/sh\n"
+                "if [ \"$1\" = worktree ]; then touch \"$FSL_REPO_DIR/attempted\"; exit 97; fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            git.chmod(0o755)
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith("FSL_") and k not in ("BASH_ENV", "ENV", "CDPATH")}
+            env.update(FSL_REPO_DIR=str(repo), PATH=str(base) + os.pathsep + env["PATH"])
+            result = subprocess.run(
+                ["bash", str(CARDS_DIR / "new-card.sh"), "historical-card"],
+                cwd=repo, env=env, capture_output=True, text=True, timeout=5,
+            )
+            self.assertFalse((base / "sample-wt").exists(), "旧入口重建了同级项目目录")
+            self.assertFalse((repo / "attempted").exists())
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("docs/WORKFLOW.md", result.stderr)
+
+            # 显式隔离目录仍能走到替身 Git，且只在指定位置创建日志。
+            chosen = base / "explicit"
+            explicit = subprocess.run(
+                result.args, cwd=repo, env={**env, "FSL_WT_ROOT": str(chosen)},
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(explicit.returncode, 97, explicit.stderr)
+            self.assertTrue((chosen / "_logs").is_dir())
+            self.assertTrue((repo / "attempted").exists())
+            self.assertFalse((base / "sample-wt").exists())
+
     def test_default_paths_match_sibling_worktree_convention(self):
         clean_env = {
             k: v

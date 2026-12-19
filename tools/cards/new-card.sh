@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# 为一张任务卡建隔离工作区：新分支（基于集成分支）+ 独立目录 + 装好依赖 + 预热编译缓存。
-# 只有总控（Claude）运行。用法：tools/cards/new-card.sh <卡号-短名> [基线分支，默认 fox-integration]
-#
-# 两条线：
-#   fox-rebuild     = Fox 的开发版在跑的分支（主工作区）。只在总控确认过的时间点更新。
-#   fox-integration = 总控的集成线。每张卡审核通过后先合并到这里（在 ../fox-stars-lab-wt/_integration 里做）。
+# 重建期兼容入口。日常在主仓使用短分支，见 docs/WORKFLOW.md。
+# 历史演练须显式指定工作树根目录，不能从仓库名推导后自动创建同级目录。
+# 用法：FSL_WT_ROOT=<隔离目录> tools/cards/new-card.sh <卡号-短名> [历史基线分支]
 set -euo pipefail
+
+if [ -z "${FSL_WT_ROOT:-}" ]; then
+  echo "这是旧版派工脚本。请在主仓使用短分支，见 docs/WORKFLOW.md。历史演练需显式指定 FSL_WT_ROOT。" >&2
+  exit 2
+fi
 
 HERE="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=./_paths.sh
