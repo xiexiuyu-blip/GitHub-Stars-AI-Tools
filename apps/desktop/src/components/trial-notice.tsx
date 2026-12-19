@@ -10,7 +10,8 @@ type BodyProps = {
 };
 
 export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: BodyProps) {
-  const release = state.release;
+  const { release, choice } = state;
+  const skipped = choice === 'skipped';
   return (
     <section aria-label="应用更新" className="space-y-3 rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 text-sm">
       <h4 className="font-body-lg font-semibold">应用更新</h4>
@@ -31,10 +32,10 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
           <h5 className="font-semibold">新版本 {release.version}</h5>
           <time dateTime={release.date} className="text-xs text-on-surface-variant">{release.date}</time>
           <p className="whitespace-pre-line wrap-anywhere">{release.summary}</p>
-          <p className="font-medium">请通过原试用渠道获取新版</p>
+          <p className="font-medium"><span>请通过原试用渠道获取新版</span>，<span>安装前请先备份资料。</span></p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={onLater}>稍后提醒</Button>
-            <Button size="sm" variant="text" onClick={onSkip}>跳过此版本</Button>
+            <Button size="sm" disabled={choice !== null} onClick={onLater}>稍后提醒</Button>
+            <Button size="sm" variant="text" disabled={skipped} onClick={onSkip}>{skipped ? '已跳过此版本' : '跳过此版本'}</Button>
           </div>
         </article>
       )}

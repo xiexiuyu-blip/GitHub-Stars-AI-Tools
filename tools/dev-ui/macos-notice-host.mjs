@@ -17,7 +17,7 @@ function prepare(name) {
     release: { version: '2.2.0-fox.10', date: '2026-12-18', summary: '改进资料预览，保留说明中的 **示例**。' },
     status: ['173', '187'].includes(id) ? 'current' : 'available',
     error: id === '176' ? '网络不可用，请稍后再试。' : null, hold: ['176', '190', '191'].includes(id), pending: [],
-    commands: [], calls: [], focuses: 0,
+    commands: [], calls: [], focuses: 0, info,
   };
   window.addEventListener('focus', event => { if (event.isTrusted) host.focuses++; });
   api.invoke = async (command, args = {}) => {
