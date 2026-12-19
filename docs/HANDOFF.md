@@ -88,7 +88,7 @@ export FSL_PLAYWRIGHT_PATH="$PWD/target/ui-deps/node_modules/playwright"
 
 ```bash
 python3 -B tools/cards/release_readiness.py --summary "$report" \
-  --commit "$candidate" --version 2.1.1-fox.1 --schema 041 \
+  --commit "$candidate" --version 2.2.0 --schema 043 \
   --recovery-commit "$(git rev-parse 'v2.1.1-fox.1^{commit}')"
 ```
 

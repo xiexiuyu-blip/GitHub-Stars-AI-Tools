@@ -1,6 +1,6 @@
 # Fox Stars Lab 下一轮规划 · Mac 首发、架构专项与 Windows
 
-**2026-12-19 · Antigravity 已通过总体方向和五步顺序，Fox 已确认连续执行至 Step 3。** 本稿已吸收 M-01～M-04、O-01～O-04。无需再做规划复审。
+**Step 4 已进入候选验证。** #30、#31、#32 已按序普通合入。首发仍待独立验收、真机验证和发布授权。
 
 **首发先解决三件事。** 朋友从 [GitHub Releases](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest) 下载 `v2.2.0`，能在 Apple Silicon、macOS 14 起的 Mac 上安装或覆盖，能不配 AI 使用基本功能，也能在国内网络下收到后续提醒。个人非商业分享，临时签名，应用只提醒，用户自行下载替换。首发即转日常维护。
 
@@ -10,19 +10,11 @@
 
 <a id="governance"></a>
 
-### 开工基线
+### 当前基线与后续处理
 
-- **主线**　[规划修订 #28](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/28) 合入 `7a4fa97`，应用代码与 `84ee3ed` 一致，数据库迁移仍为 041。本机 `2.2.0-fox.1` 是已安装的过渡版，首次升级须手动访问发布页。`v2.2.0` 仍是目标版本。
-- **改前证据**　Step 0 已在业务改动前留样。用例 136 的 5 轮均在启动读取旧列表 5,001 行、同步再读 5,002 行。另有 0、100、1,000、10,000 条各 5 次冷启动、预热后 30 轮操作。空库无翻页。浏览器合成页面和 Rust 临时 SQLite 查询分开计时，不能据此承诺安装版启动速度。原始样本和脚本在本机 `target/verification/v220/`，复测前保留。
-- **未提交改动**　`refactor/ux-02-daily-use` 上有 7 份规划和 9 个业务文件。后者含 8 个已跟踪文件及新增的 `card_handler/organizing.rs`。上次构建报 `batchAiSummary` 缺失，`fullScanPanel` 断言未通过，Rust 状态字段改动还需复验。
-
-### M-01　先分离文档，再接回 Step 1
-
-1. 重新核对主线与工作区。隔离保留业务差异，包含未跟踪文件。沿用主仓短分支，用独立规划分支只提交 `docs/` 下的 `plans/next-cycle.md`、`ROADMAP.md`、`PRODUCT.md`、`TEST_PLAN.md`、`backlog/engineering.md`、`backlog/release.md`、`release/macos-trial-notice.md`。核对提交只含这 7 个文件，文档检查与 CI 通过后以普通合并提交进入 `main`。
-2. 从合入后的主线接回 Step 1。核对 `use-stars-workspace.ts` 相对原基线的 237 行删除，只撤销这批提前删除的内容，保留其他修改。Step 1 交付时该 Hook 应与基线一致。B002 在 `App.tsx` 和 `github-section.tsx` 断开旧调用，保留 Hook 现有接口。Step 4 再查调用方，清理无用代码及全量预取。
-3. 复现并解决上述三处失败或待验项。验证恢复接口后欢迎页、诊断、顶栏重试仍不会调用旧生成逻辑，原有收费确认边界不变。保留回归证据，不以删除断言换取通过。
-
-**O-03　分工。** 执行会话是[同一主仓](../WORKFLOW.md#workspace)唯一写入人。规划单独合入后，Step 1–3 连续开发，逐步自测并分别提交递进的 Draft PR。Step 3 完成后停止，同一组合交总控只读独立验收及 Antigravity 合入前体验复核一次。代码合入、Step 4 与发布另行授权。
+- **开发基线**　`bfaec25`，迁移 043，浏览器 239 项。旧过渡版 `2.2.0-fox.1` 的首次升级需手动下载。Step 4 保持同一 Mac 应用标识。
+- **性能基线**　`7a4fa97` 在同机留下四档浏览器及 Rust 临时 SQLite 样本。136 五轮各读 5,001 + 5,002 行。Step 4 同条件复测见[测试计划](../TEST_PLAN.md#perf-results)。
+- **合入前评审**　P2-1 后台队列已随 #32 合入。P2-2 打包检查与 P2-3 本次关闭更新浮层随 Step 4。P2-4 设置窄窗、目录操作和详情返回，P2-5 更多 Node 安装位置留 v2.2.1。P2-6 交接模板残句、旧更新组件与告警归 ARCH-03。首次点击超时另见 [B044](../backlog/engineering.md#b044)。
 
 <a id="mac-steps"></a>
 
@@ -64,7 +56,7 @@
 
 ## 4　CAP-02 · 本机资料归属与同仓多条推荐
 
-**建议采用追加迁移 `042_local_captures.sql`。** 实施前核对主线和在途迁移占号，冻结 001–041。现有 [005](../../packages/storage/migrations/fox/005_inbox_items.sql) 和 [040](../../packages/storage/migrations/fox/040_capture_sources_v2.sql) 依赖 GitHub 账号外键，保留旧数据兼容。新建本机原文、候选及出处关系，用稳定 ID 关联。已有单账号功能继续沿用 [041](../../packages/storage/migrations/fox/041_capture_inbox_star.sql)。
+**#32 已追加 042 和 043，保留 001–041。** 043 记录按账号核对的项目身份。现有 [005](../../packages/storage/migrations/fox/005_inbox_items.sql) 和 [040](../../packages/storage/migrations/fox/040_capture_sources_v2.sql) 依赖 GitHub 账号外键，保留旧数据兼容。新建本机原文、候选及出处关系，用稳定 ID 关联。已有单账号功能继续沿用 [041](../../packages/storage/migrations/fox/041_capture_inbox_star.sql)。
 
 1. **保存、筛选与重开。** 空库、断开旧账号或用户选择仅存本机时，原文属于本机；收集箱提供轻量本地关键词过滤框，让未连接 GitHub 的用户存下后当场即可按标题、原文或备注快速找回（不改动 `library_view.rs` 与 `solve.rs` 现有按已同步账号查询的主干，跨全局入口统一检索留阶段 3 `FIND-01`）。网络离线与账号已断开分别处理。登录、断开、换账号都不能自动转移、上传或删除本机条目。原文、关系和回执原子写入。重试不重复，失败保留输入。不得伪造账号或改变全部旧命令的账号查询。
 2. **两帖五项。** 一篇帖子补正文后勾选一个仓库、两个不同路径的 Skill、两篇教程，另留一项不选。第二帖再推荐同仓。结果为一个仓库、两个 Skill、两篇教程、仓库两个出处。按“类型 + 相对路径”展示，已有项提示“将追加推荐出处”。平台、看到它的渠道、推荐出处和个人备注分别保存。
@@ -74,7 +66,7 @@
 
 ## 5　怎样认定 Mac 版可以分享
 
-- **功能与性能。** [测试计划](../TEST_PLAN.md)中原 01–194 与 UI-01–05 共 199 项保留，195–216 为预留编号，按 UX-02（195–205）、REL-02（206–207）、CAP-02（208–216）登记实际旅程，不能提前算作通过。按[用例 136](../SYNC_COMMANDS.md#reads)复测调用和读行；再与 Step 0 同机比较耗时、请求数、行数、内存。当前页、设置计数、README、Gist、备份和失败重试仍正常。`local_api.rs`、`v2_ops.rs`、`db/migrations.rs` 的测试在成功、失败、并发或中断后只回收自己的临时库及旁文件。
+- **功能与性能。** [测试计划](../TEST_PLAN.md)中保留 #32 全部 239 项，新增 235 验证窄窗本次关闭更新浮层。按[用例 136](../SYNC_COMMANDS.md#reads)复测调用和读行；再与 Step 0 同机比较耗时、请求数、行数、内存。当前页、设置计数、README、Gist、备份和失败重试仍正常。`local_api.rs`、`v2_ops.rs`、`db/migrations.rs` 的测试在成功、失败、并发或中断后只回收自己的临时库及旁文件。
 - **最终验收。** 针对同一候选提交运行 `tools/cards/run.sh verify all`、`tools/cards/run.sh sync-native` 和 `python3 -B tools/cards/upgrade_rehearsal.py`。用最终 DMG 核对版本、隐私、许可、安装与覆盖。资料丢失、越权写入、意外收费或安装升级失败阻断发布。说明未测范围，保留复现证据。回退时先保全新增内容和费用记录，旧程序只配对应旧库。
 - **实际分享。** 先按[发布方案](../release/macos-trial-notice.md)核对准备用于公开的主线提交和制品。经 Fox 授权，把验过的 `Fox-Stars-Lab_2.2.0_aarch64.dmg` 上传为 `v2.2.0` 正式版附件并设为 Latest。从固定页匿名下载，SHA-256 与验收制品一致后即可分享。首发前用替身验证新版提醒，公开后核查真实入口和附件，下一次真实升版再核对上一版是否收到提示。朋友可以直接使用，自愿反馈。
 
