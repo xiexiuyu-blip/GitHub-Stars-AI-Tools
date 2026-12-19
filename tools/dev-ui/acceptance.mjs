@@ -122,7 +122,7 @@ try {
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
   if (args[0] === '--rework') await runRework({run,nav,output});
   else if (args[0] === '--local') await runLocal({run,nav,output});
-  else if (args[0] === '--mac-trial') await runMacTrial({run,nav});
+  else if (args[0] === '--mac-trial') await runMacTrial({run,nav,find,copyButton,output});
   else if (args[0] === '--reading') await runReadingChecks({run,nav});
   else if (args[0] === '--daily') await runDaily({run,nav,find,copyButton,output});
   else if (args[0] === '--trial-inbox') await runTrialInbox({run,nav,output});
@@ -441,7 +441,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runInboxStar({run,nav,output});
   await runTrialInbox({run,nav,output});
   await runDaily({run,nav,find,copyButton,output});
-  await runMacTrial({run,nav});
+  await runMacTrial({run,nav,find,copyButton,output});
   await runLocal({run,nav,output});
   await runRework({run,nav,output});
   await runNavigationChecks({ run, nav });

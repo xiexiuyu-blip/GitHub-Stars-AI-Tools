@@ -12,14 +12,14 @@ function prepare(name) {
     if(key==='get_local_api_status')return {enabled:true,listening:true};
     if(key==='open_external_url' && state.failBrowser)throw Error('离线');
     if(key==='macos_update_notice'){
-      const config={status:'configured',currentVersion:'2.2.0-fox.1',architecture:'aarch64',sourceKey:'github-releases-v1'};
+      const config={status:'configured',currentVersion:'2.2.0',architecture:'aarch64',sourceKey:'github-releases-v1'};
       if(args.mode==='config')return config;
       return state.empty ? {...config,status:'missing'}:{...config,status:'available',release:{tag,version:'2.2.1',date:'2026-12-10',summary:'安装包已就绪'}};
     }
     return result;
   };
 }
-export async function runMacTrial({run,nav}){
+export async function runMacTrial({run,nav,find,copyButton,output}){
  const options={prepare};
  const release='https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1';
  const checks=p=>p.evaluate(()=>window.__FSL_ACCEPTANCE__.calls.filter(c=>c.command==='macos_update_notice'&&c.args.mode==='check').length);
@@ -38,6 +38,29 @@ export async function runMacTrial({run,nav}){
    await nav(p,'前往下载');await p.getByText(release,{exact:false}).waitFor();
    assert.deepEqual(await opened(p),[release,release]);assert.equal(await checks(p),1);
  },options);
+ await run('235-dismiss-narrow-notice',async p=>{
+   const prompt=p.getByRole('complementary',{name:'新版提醒'});
+   await prompt.waitFor();
+   await find(p);
+   const prefs=()=>p.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.startsWith('fsl.trial-notice.')));
+   const before=await prefs();
+   const close=button(prompt,'本次关闭新版提醒');
+   await close.waitFor({timeout:3000});
+   await close.click();
+   await prompt.waitFor({state:'hidden'});
+   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await copyButton(p).click();
+   await p.waitForFunction(()=>window.__FSL_ACCEPTANCE__.clipboard?.includes('fixture/cover'));
+   assert.equal(await prompt.count(),0);
+   assert.deepEqual(await prefs(),before);
+   await p.screenshot({path:output+'/235-handoff.png'});
+   await nav(p,'打开设置');await nav(p,'外观与关于');
+   assert.ok(await p.getByRole('checkbox',{name:'自动检查新版'}).isChecked());
+   await p.getByText('新版本 2.2.1',{exact:true}).waitFor();
+   assert.equal(await button(p,'跳过此版本').isEnabled(),true);
+   assert.equal(await button(p,'稍后提醒').isEnabled(),true);
+   assert.deepEqual(await opened(p),[]);
+ },{...options,viewport:{width:720,height:560}});
  await run('207-migrate-disabled',async p=>{
    await nav(p,'打开设置');await nav(p,'外观与关于');await button(p,'检查新版').waitFor();
    assert.equal(await checks(p),0);await p.evaluate(()=>window.__FSL_ACCEPTANCE__.empty=true);
