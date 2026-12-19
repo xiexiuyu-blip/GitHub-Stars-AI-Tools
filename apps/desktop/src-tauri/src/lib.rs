@@ -42,6 +42,8 @@ mod spend_contract;
 mod spend_guard;
 mod spend_settlement;
 mod storage;
+#[cfg(test)]
+mod test_scratch;
 mod v2_ops;
 mod vector_index;
 mod web_fetch;

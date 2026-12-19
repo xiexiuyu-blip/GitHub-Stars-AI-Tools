@@ -817,23 +817,10 @@ fn write_raw(mut stream: &TcpStream, status: u16, body: &str) -> std::io::Result
 mod tests {
     mod readonly;
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use crate::test_scratch::Scratch;
 
-    /// 每个测试一个独立目录：控制文件固定叫同一个名字，放在一起并行跑会互相覆盖。
-    fn temp_db(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        // 并发用例可能取得同一时钟值，给每次建库独立目录。
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "fsl-api-{label}-{}-{nanos}-{seq}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("fox-stars-lab.sqlite3")
+    fn temp_db(_label: &str) -> Scratch {
+        Scratch::database()
     }
 
     /// 直接写控制文件开启，不调用 set_enabled（它会真的占用 39217 端口）。
@@ -1126,7 +1113,7 @@ mod tests {
         ).unwrap();
     }
 
-    fn opened_db(label: &str) -> (PathBuf, String) {
+    fn opened_db(label: &str) -> (Scratch, String) {
         let path = temp_db(label);
         v2_ops::ensure_ready(&path).unwrap();
         insert_account(&path);
@@ -1134,7 +1121,7 @@ mod tests {
         (path, full)
     }
 
-    fn capture_db(label: &str) -> (PathBuf, String, String) {
+    fn capture_db(label: &str) -> (Scratch, String, String) {
         let (path, full) = opened_db(label);
         let capture = rotate_capture_token(&path).unwrap();
         (path, full, capture)
@@ -2067,11 +2054,7 @@ mod tests {
 
     #[test]
     fn health_declares_search_scope_for_readonly_mcp() {
-        let dir = std::env::temp_dir().join(format!(
-            "fsl-local-api-health-scope-{}",
-            generate_token().expect("token")
-        ));
-        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dir = Scratch::directory();
         let db = dir.join("test.sqlite3");
         write_control(
             &db,
@@ -2084,16 +2067,11 @@ mod tests {
         let parsed: Value = serde_json::from_str(&body).expect("json");
         assert_eq!(parsed["ok"], true);
         assert_eq!(parsed["searchScope"], SEARCH_SCOPE);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn search_token_is_scoped_to_readonly_search_only() {
-        let dir = std::env::temp_dir().join(format!(
-            "fsl-local-api-search-scope-{}",
-            generate_token().expect("token")
-        ));
-        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dir = Scratch::directory();
         let db = dir.join("test.sqlite3");
         write_control(
             &db,
@@ -2111,7 +2089,6 @@ mod tests {
         );
         let (usage_status, _) = route(&db, usage_req.as_bytes());
         assert_eq!(usage_status, 403);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
