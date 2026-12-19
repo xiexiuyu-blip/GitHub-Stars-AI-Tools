@@ -72,7 +72,7 @@ tools/cards/run.sh verify all
 | 场景 | 复验与预期 |
 |---|---|
 | 访达双击 | 确认 GUI 未继承终端代理变量，按 macOS 系统设置走 HTTPS 代理。用替身令本机目标 DNS 失败，API、网页、附件各跳仍能由代理按域名 CONNECT。对选中代理的目标，`lookup_host`、`resolve_to_addrs` 调用均为 0 |
-| 直连与 TUN | 直连和 `198.18.0.0/15` Fake-IP 分别验证。只有固定更新目标适用兼容规则，证书和主机名仍须有效，普通网页抓取限制不变 |
+| 直连与 TUN | 直连和 `198.18.0.0/15` Fake-IP 分别验证。[混合地址专项](../apps/desktop/src-tauri/src/macos_notice/github/network/dual_stack.rs) 在四个固定域名验证与 `2001:2::/48` 同时出现的正反序，只固定可用地址。无可用地址、非 443 端口或原始结果超过 32 条须失败。只有固定更新目标适用兼容规则，证书和主机名仍须有效，普通网页抓取限制不变 |
 | 缓存与限流 | 匿名 `releases?per_page=5` 返回 200，重启后带 ETag 收到 304，按本机版本重新比较。缓存缺失或损坏时无条件重取一次。403、429 和接口不可达均回退至本仓库 `releases/latest`，只接受 302 指向本仓库有效标签页 |
 | 附件有效 | 用预期文件名探测下载地址。分别验直接响应和 302 至 `objects.githubusercontent.com`、`release-assets.githubusercontent.com` 的 HTTPS 443。HEAD 正长度或 `Range: bytes=0-0` 返回有效 206 且总量为正才可提示 |
 | 附件异常 | 错仓库、伪造子域、非 HTTPS 或异常端口、空包、HTML、无效范围和超时均不能触发更新。两路失败提示暂时无法检查，保留手动入口 |
