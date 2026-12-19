@@ -1529,21 +1529,11 @@ fn chrono_stamp() -> String {
 mod tests {
     use super::*;
     use crate::capture::url_is_safe;
+    use crate::test_scratch::Scratch;
     use rusqlite::{params, Connection};
-    use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn temp_db() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        // 只用时间会让两个测试在同一纳秒拿到同一个文件名，一起迁移同一个库（复核审查员 2/4 次复现）
-        std::env::temp_dir().join(format!(
-            "fsl-v2-{}-{}-{nanos}.sqlite3",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ))
+    fn temp_db() -> Scratch {
+        Scratch::database()
     }
 
     fn with_account(path: &Path) {
@@ -1570,7 +1560,6 @@ mod tests {
         let jobs = list_jobs(&path, 10).unwrap();
         assert_eq!(jobs[0].status, "queued");
         assert_eq!(jobs[0].error_kind.as_deref(), Some("interrupted"));
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1583,7 +1572,6 @@ mod tests {
         connection.execute("UPDATE repo_ai_documents SET card_json = '{\"review_status\":\"confirmed\",\"one_liner_zh\":\"已确认\"}' WHERE repo_id = 'repo1'", []).unwrap();
         drop(connection);
         assert_eq!(import_summary_cards(&path).unwrap(), 0);
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1610,7 +1598,6 @@ mod tests {
         let invented = solve_problem(&path, "量子刺绣").unwrap();
         assert!(invented.owned.is_empty());
         assert!(!invented.gaps.is_empty());
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1656,7 +1643,6 @@ mod tests {
         .unwrap();
         assert_eq!(again.created, 0);
         assert_eq!(again.already_in_inbox, 1);
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1679,7 +1665,6 @@ mod tests {
                 .created,
             1
         );
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1710,7 +1695,6 @@ mod tests {
             (0, 0),
             "出错时不能留下半批数据，也不能把这段文字记成已收过"
         );
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1733,7 +1717,6 @@ mod tests {
         assert_eq!(jobs[0].status, "cancelled");
         assert_eq!(set_daily_budget(&path, 50_000).unwrap(), 50_000);
         log_usage(&path, "repo1", "useful", "测过", "mcp").unwrap();
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1759,14 +1742,12 @@ mod tests {
             .all(|job| job.status == "queued" && job.error_kind.as_deref() == Some("interrupted")));
         merge_concepts(&path, "cap-a", "cap-b").unwrap();
         set_reading_statuses(&path, &["repo1".to_owned()], "want_to_try").unwrap();
-        let backup_dir = std::env::temp_dir();
+        let backup_dir = Scratch::directory();
         let backup = backup_database_file(&path, &backup_dir).unwrap();
         let mut bytes = fs::read(&backup).unwrap();
         bytes[0] ^= 0xff;
         fs::write(&backup, bytes).unwrap();
         assert!(restore_database_file(&path, &backup).is_err());
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(backup);
     }
 
     #[test]
@@ -1788,7 +1769,6 @@ mod tests {
         assert_eq!(via, "paste_batch");
         assert_eq!(excerpt, "");
         assert_eq!(link_platform, "github");
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1819,7 +1799,6 @@ mod tests {
         assert_eq!(via, "paste_batch");
         assert_eq!(excerpt, "原话保留");
         assert_eq!(link_platform, "github");
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1851,7 +1830,6 @@ mod tests {
         assert_eq!(via, "local_api");
         assert_eq!(excerpt.chars().count(), 2000);
         assert_eq!(excerpt, "字".repeat(2000));
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -1898,7 +1876,6 @@ mod tests {
         );
         assert_eq!(status("conflict-old").0, "failed");
         assert_eq!(status("conflict-new").0, "queued");
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
@@ -1954,7 +1931,6 @@ mod tests {
             crate::jobs::queue_status(&path).unwrap().tokens_24h,
             30_000 + 0
         );
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
@@ -1980,7 +1956,6 @@ mod tests {
             vec!["real".to_owned()],
             "旧功能的账本行不该出现在任务列表里（也不能被取消）"
         );
-        let _ = std::fs::remove_file(&path);
     }
 
     fn insert_active(connection: &Connection, id: &str, full_name: &str) {
@@ -2018,8 +1993,6 @@ mod tests {
         assert_eq!(count, 300);
         assert_eq!(items, 300);
         assert!(!text.contains("fox/gone"));
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(&destination);
     }
 
     #[test]
@@ -2041,8 +2014,6 @@ mod tests {
         let rows = text.lines().filter(|line| !line.is_empty()).count();
         assert_eq!(count, 10);
         assert_eq!(rows, count + 1, "多出来的那一行是表头");
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(&destination);
     }
 
     #[test]
@@ -2074,9 +2045,6 @@ mod tests {
         assert_eq!(csv_text.lines().filter(|line| !line.is_empty()).count(), 1);
         // CSV 开头多了 3 个字节的 UTF-8 BOM（U+FEFF），表头本身没变
         assert!(csv_text.starts_with("\u{feff}full_name,language,reading,one_liner"));
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(&markdown);
-        let _ = std::fs::remove_file(&csv);
     }
 
     #[test]
@@ -2109,24 +2077,10 @@ mod tests {
             1
         );
         assert!(markdown_text.contains("say \"hi\" next"));
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_file(&destination);
-        let _ = std::fs::remove_file(&markdown);
     }
 
-    fn temp_export_dir() -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "fsl-export-{}-{}-{nanos}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        dir
+    fn temp_export_dir() -> Scratch {
+        Scratch::directory()
     }
 
     fn file_names(dir: &Path) -> Vec<String> {
@@ -2158,7 +2112,6 @@ mod tests {
             vec!["library.md".to_owned()],
             "临时文件不能留下"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2175,7 +2128,6 @@ mod tests {
             "没有旧文件时，失败也不能凭空留下一个半截文件"
         );
         assert!(file_names(&dir).is_empty(), "临时文件不能留下");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2192,8 +2144,6 @@ mod tests {
         assert!(text.contains("- fox/tool："));
         assert!(!text.contains("旧内容"));
         assert_eq!(file_names(&dir), vec!["library.md".to_owned()]);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2210,8 +2160,6 @@ mod tests {
             "{markdown_error}"
         );
         assert!(!missing.exists(), "不替用户建文件夹");
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2229,8 +2177,6 @@ mod tests {
         assert!(export_markdown(&path, &dir.join("library.md")).is_err());
         assert_eq!(fs::read_to_string(&destination).unwrap(), "旧的表格");
         assert_eq!(file_names(&dir), vec!["library.csv".to_owned()]);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2269,8 +2215,6 @@ mod tests {
         assert!(csv_text
             .contains("\"fox/tool\",\"TypeScript\",\"没看\",\"这个工具可以批量整理群聊里的链接\""));
         assert!(csv_text.contains("\"fox/bare\",\"Rust\",\"没看\",\"\""));
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     // ───────────── 卡 37：CSV 开头的 UTF-8 BOM（Excel 打开中文不乱码） ─────────────
@@ -2323,8 +2267,6 @@ mod tests {
         let markdown_text = String::from_utf8(markdown_bytes).unwrap();
         assert!(markdown_text.starts_with("# Fox Stars Lab 资料库"));
         assert!(!markdown_text.contains('\u{feff}'));
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2352,8 +2294,6 @@ mod tests {
         ]
         .concat();
         assert_eq!(fs::read(&csv).unwrap(), expected);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2379,8 +2319,6 @@ mod tests {
             ]
             .concat()
         );
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2396,7 +2334,6 @@ mod tests {
         assert!(export_csv(&path, &destination).is_err());
         assert!(!destination.exists());
         assert!(file_names(&dir).is_empty(), "临时文件不能留下");
-        let _ = fs::remove_file(&path);
 
         // BOM 和表头都已经写进临时文件、读第一行数据时才出错：旧文件一个字都不动，临时文件删干净。
         // 夹具表不带列类型，工具名存成整数，读成文字时失败
@@ -2415,8 +2352,6 @@ mod tests {
         assert!(error.starts_with("CSV 导出读取失败："), "{error}");
         assert_eq!(fs::read_to_string(&destination).unwrap(), "旧的表格");
         assert_eq!(file_names(&dir), vec!["library.csv".to_owned()]);
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     // ───────────── 卡 37：「按类型看」读库出错时用现在的叫法 ─────────────
@@ -2431,7 +2366,6 @@ mod tests {
             .unwrap();
         let error = graph_overview(&path).unwrap_err();
         assert!(error.starts_with("按类型看读取失败："), "{error}");
-        let _ = fs::remove_file(&path);
 
         // 分类名存成了整数，读成文字时失败：走到「行读取失败」那一句
         let path = temp_db();
@@ -2445,7 +2379,6 @@ mod tests {
             .unwrap();
         let error = graph_overview(&path).unwrap_err();
         assert!(error.starts_with("按类型看行读取失败："), "{error}");
-        let _ = fs::remove_file(&path);
     }
 
     #[test]

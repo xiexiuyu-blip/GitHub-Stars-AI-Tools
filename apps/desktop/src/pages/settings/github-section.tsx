@@ -76,7 +76,7 @@ export function GitHubSettings({
     };
   }, [
     user?.id,
-    workspace.repositoryPage?.totalCount,
+    workspace.importRevision,
     workspace.syncSummary,
     workspace.readmeSummary,
   ]);
@@ -90,7 +90,8 @@ export function GitHubSettings({
     settingsHook.settings.ai.baseUrl,
     settingsHook.settings.ai.model,
     settingsHook.settings.ai.apiKey,
-    workspace.repositoryPage?.totalCount,
+    workspace.importRevision,
+    workspace.syncSummary,
   ]);
 
   async function handleGitHubConnectSubmit(event: FormEvent<HTMLFormElement>) {

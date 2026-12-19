@@ -542,14 +542,10 @@ fn backup_database(connection: &Connection, database_path: &Path) -> Result<Path
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use crate::test_scratch::Scratch;
 
-    fn temp_db(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("系统时间应可用")
-            .as_nanos();
-        std::env::temp_dir().join(format!("fsl-{label}-{nanos}.sqlite3"))
+    fn temp_db(_label: &str) -> Scratch {
+        Scratch::database()
     }
 
     fn count_query(path: &Path, sql: &str) -> i64 {
@@ -586,7 +582,6 @@ mod tests {
             ),
             1
         );
-        let _ = fs::remove_file(&path);
     }
 
     #[test]
@@ -668,9 +663,6 @@ mod tests {
             count_query(&path, "SELECT COUNT(*) FROM repo_community_cache"),
             1
         );
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
     }
 
     #[test]
@@ -689,7 +681,6 @@ mod tests {
         let error = migrate_database(&path).expect_err("名称不符必须拒绝启动");
         assert!(error.contains("019"), "{error}");
         assert!(error.contains("拒绝启动"), "{error}");
-        let _ = fs::remove_file(&path);
     }
 
     /// 造一个「正好停在 018」的库，并往几张表里放真实形状的数据，其中包括
@@ -807,11 +798,6 @@ INSERT INTO ai_task_items(id, run_id, repository_id, full_name, status, reason) 
         // 再启动一次：没有新迁移，不应再生成备份
         let again = migrate_database(&path).expect("第二次启动应直接通过");
         assert!(again.applied.is_empty() && again.backup_path.is_none());
-
-        let _ = fs::remove_file(&path);
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     fn license_columns(path: &Path) -> Vec<(String, String, i64, Option<String>)> {
@@ -867,9 +853,6 @@ INSERT INTO ai_task_items(id, run_id, repository_id, full_name, status, reason) 
             assert_eq!(column.2, 0, "{name} 应可空");
             assert!(column.3.is_none(), "{name} 不应有默认值");
         }
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
     }
 
     #[test]
@@ -936,13 +919,6 @@ INSERT INTO repositories(id, account_id, owner, name, full_name, topics_json, ht
             .expect("旧行应还在");
         assert_eq!(full_name, "a/one");
         drop(connection);
-
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1053,13 +1029,6 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
             ),
             1
         );
-
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1183,13 +1152,6 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
             ),
             1
         );
-
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1292,17 +1254,6 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
             )
             .expect("应能读到最新迁移");
         assert_eq!(version, "043");
-
-        for path in [&from_034, &from_035] {
-            let _ = fs::remove_file(path);
-            let _ = fs::remove_file(format!("{}-wal", path.display()));
-            let _ = fs::remove_file(format!("{}-shm", path.display()));
-        }
-        for report in [&report_034, &report_035] {
-            if let Some(backup) = &report.backup_path {
-                let _ = fs::remove_file(backup);
-            }
-        }
     }
 
     #[test]
@@ -1387,13 +1338,6 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
             .expect("旧行应还在");
         assert!(until.is_none(), "已有行的授权必须是 NULL");
         drop(connection);
-
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1499,13 +1443,6 @@ INSERT INTO repositories(
             .expect("应能做完整性检查");
         assert_eq!(integrity, "ok");
         drop(connection);
-
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     fn inbox_fetch_columns(path: &Path) -> Vec<String> {
@@ -1653,13 +1590,6 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
 
         let again = migrate_database(&path).expect("第二次迁移应幂等");
         assert!(again.applied.is_empty());
-
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1717,13 +1647,6 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
 
         let again = migrate_database(&path).expect("第二次迁移应幂等");
         assert!(again.applied.is_empty());
-
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1771,12 +1694,6 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
         assert!(!post.has_source_body);
         assert_eq!(post.fetch_status, "failed");
         assert!(migrate_database(&path).unwrap().applied.is_empty());
-        let _ = fs::remove_file(&path);
-        let _ = fs::remove_file(format!("{}-wal", path.display()));
-        let _ = fs::remove_file(format!("{}-shm", path.display()));
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1852,10 +1769,6 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
         assert_eq!(note, "原有备注");
         drop(connection);
         assert!(migrate_database(&path).unwrap().applied.is_empty());
-        let _ = fs::remove_file(&path);
-        if let Some(backup) = report.backup_path {
-            let _ = fs::remove_file(backup);
-        }
     }
 
     #[test]
@@ -1935,9 +1848,7 @@ mod collision {
     #[test]
     fn foreign_capture_041_and_invalid_receipts_stop_without_rewriting_history() {
         for foreign in [true, false] {
-            let dir =
-                std::env::temp_dir().join(format!("cap-041-{}-{foreign}", std::process::id()));
-            std::fs::create_dir(&dir).unwrap();
+            let dir = crate::test_scratch::Scratch::directory();
             let path = dir.join("test.db");
             let mut c = Connection::open(&path).unwrap();
             for m in MIGRATIONS.iter().filter(|m| m.version < "041") {
@@ -2012,7 +1923,6 @@ INSERT INTO schema_migrations(version, name) VALUES ('041', 'capture_inbox_star'
                 );
             }
             drop(c);
-            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 }

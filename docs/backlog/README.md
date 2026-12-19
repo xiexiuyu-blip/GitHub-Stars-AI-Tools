@@ -11,13 +11,15 @@
 | [首次使用、安装与更新](release.md) | 欢迎引导、Mac 安装包、更新提醒、后续平台与许可 |
 | [性能、架构与数据维护](engineering.md) | 大库性能、模块拆分、测试清理、升级与多设备 |
 
+B001–B011、B013–B016 的首版功能已随 #30–32 合入。B012、B017–B019 在 Mac 候选中待验收，待测范围见[发布说明](../release/macos-trial-notice.md)。
+
 ## 先查再记
 
 在项目根目录运行以下命令。只读本地文档，支持按编号、状态、任务或关键词查找。
 
 ```sh
 python3 -B tools/cards/backlog.py
-python3 -B tools/cards/backlog.py 本轮计划
+python3 -B tools/cards/backlog.py 待验收
 python3 -B tools/cards/backlog.py 截图
 python3 -B tools/cards/backlog.py UX-02
 ```

@@ -1744,7 +1744,7 @@ dependencies = [
 
 [[package]]
 name = "gsat-desktop"
-version = "2.2.0-fox.1"
+version = "2.2.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
@@ -1765,6 +1765,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tempfile",
  "time",
  "tokio",
  "url",

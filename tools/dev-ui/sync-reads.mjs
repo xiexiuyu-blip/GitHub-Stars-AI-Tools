@@ -83,6 +83,21 @@ export async function runSyncReads({ run, nav }, name = '136-sync-reads') {
     assert.equal(synced.calls.list_library_view, 1);
     const refresh = synced.requests.find((r) => r.command === 'list_library_view');
     assert(refresh.rows > 0 && refresh.rows <= 160 && refresh.total === 5002);
+    for (const stage of [startup, library, synced]) {
+      const legacy = stage.requests.filter(r => r.command === 'list_repositories');
+      stage.legacy = { calls: stage.calls.list_repositories ?? 0, rows: legacy.reduce((n,r)=>n+r.rows,0) };
+    }
+    assert.deepEqual([startup.legacy, library.legacy, synced.legacy],
+      Array.from({length:3}, () => ({calls:0, rows:0})));
+    // 今日封面和同步后的当前详情仍需按项目读取 README。
+    assert.deepEqual([startup.calls.get_repository_detail, synced.calls.get_repository_detail], [3, 1]);
+    for (const stage of [startup, synced]) {
+      for (const key of ['get_repository_annotation','list_repository_languages',
+        'get_repository_filter_counts','list_github_recommendation_candidates','list_tags',
+        'batch_generate_repository_ai_documents','generate_ai_tag_network']) {
+        assert.equal(stage.calls[key] ?? 0, 0, key);
+      }
+    }
     return { startup, library, synced };
   }, { prepare: sample });
 }

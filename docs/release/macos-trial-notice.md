@@ -1,6 +1,12 @@
 # REL-01 / REL-02 · GitHub 发布与 Mac 更新
 
-**验证包与 GitHub 更新已接线，正式发布另行授权。** 自用过渡版首次升级从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)手动下载，见[安装说明](mac-trial-checklist.md)。后续提醒按本机平台打开对应版本页。沿用[原许可](../../LICENSE)。
+**v2.2.0 正式标识候选待验收，尚未发布。** 自用过渡版首次升级从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)手动下载，见[安装说明](mac-trial-checklist.md)。后续提醒按本机平台打开对应版本页。沿用[原许可](../../LICENSE)。
+
+## v2.2.0 发布说明草稿
+
+支持 Apple Silicon 和 macOS 14 起的系统，采用临时签名。新增免登录本机收集、推荐出处和按需收藏。改进窄窗交接、自动整理状态与同步读取。更新提醒仅带你到对应发布页，关闭浮层保留自动检查偏好。仅供个人非商业使用。
+
+升级前先备份。回退前停用写入和队列，保全新版整库与新增记录，恢复旧包及其配套旧库，再核对笔记、出处、费用和队列。没有配套备份时不要用旧程序打开新库。
 
 ## 维护者每次发版做什么
 
@@ -10,7 +16,9 @@
 4. 获发布授权后创建指向验收提交的 Release 草稿，上传同一制品并核对文件名和摘要。Mac 首发公开并设为 Latest，再匿名下载核对。后续单端补丁可以独立发布，按该版本标签页核对附件，无需等待另一平台出包。保留 Mac 首次下载入口，Windows 独发时可不改 Latest。见 [GitHub 发布方法](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)与[固定入口](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)。
 5. 若打包成功但发布失败，保留原有最新版本，重试同一草稿。已发布的有问题版本停止推荐，恢复可用版本入口，修复后递增版本。涉及资料结构时，不引导旧程序直接打开新库。
 
-[release.yml](../../.github/workflows/release.yml) 仅手动校验配置。运行 [python3 -B tools/cards/mac_trial.py](../../tools/cards/mac_trial.py) 构建隔离身份的验证包，仅供本轮验收。后续 [Windows 适配](../backlog/release.md#b052) 可从 `7a4fa97` 查回 NSIS 与原生运行库配置。
+从干净候选根目录运行 `python3 -B tools/cards/mac_trial.py --candidate`。正式标识为 `com.foxwork.fox-stars-lab`。完整性检查通过后，`target/verification/candidate-mac-*/` 中才会写入候选 DMG、SHA256SUMS、文件清单与检查记录。使用 `python3 -B tools/cards/mac_trial.py` 仅构建 `.verify` 身份、带 `VERIFY` 文件名的隔离包。两个模式共享[构建和挂载检查](../../tools/cards/mac_trial.py)，均不发布。[release.yml](../../.github/workflows/release.yml) 只校验配置。
+
+**待真机确认**　首次打开与系统提示、访达启动的真实代理、跨签名钥匙串读取和拒绝后重填、升级后重开两次。匿名下载和真实附件提醒须等公开发布。测试进程的断网与临时库演练单列。
 
 ## 软件如何提醒
 

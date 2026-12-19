@@ -1092,9 +1092,26 @@ ON CONFLICT(cache_key) DO UPDATE SET
         self.list_repository_page_with_order(
             limit,
             offset,
-            filters,
+            &build_repository_filter_clause(&filters),
             "r.starred_at DESC, r.full_name COLLATE NOCASE ASC",
         )
+    }
+
+    /// 重试只查当前账号的活跃项目。复用 (account_id, full_name) 唯一键，避免模糊匹配占满首页。
+    pub(crate) fn repository_by_full_name(
+        &self,
+        account_id: &str,
+        name: &str,
+    ) -> Result<RepositoryListPage, String> {
+        if account_id.trim().is_empty() || name.trim().is_empty() {
+            return Err("需要账号和项目全名。".to_owned());
+        }
+        let clause = format!(
+            "r.sync_status = 'active' AND r.account_id = {} AND r.full_name = {}",
+            sql_text(account_id),
+            sql_text(name)
+        );
+        self.list_repository_page_with_order(1, 0, &clause, "r.id")
     }
 
     pub fn list_personal_ranking_page(
@@ -1109,13 +1126,13 @@ ON CONFLICT(cache_key) DO UPDATE SET
         self.list_repository_page_with_order(
             limit,
             offset,
-            RepositoryListFilters {
+            &build_repository_filter_clause(&RepositoryListFilters {
                 account_id: Some(account_id),
                 keyword: None,
                 language,
                 tag_id: None,
                 reading_status: None,
-            },
+            }),
             order_clause,
         )
     }
@@ -1124,12 +1141,11 @@ ON CONFLICT(cache_key) DO UPDATE SET
         &self,
         limit: usize,
         offset: usize,
-        filters: RepositoryListFilters<'_>,
+        where_clause: &str,
         order_clause: &str,
     ) -> Result<RepositoryListPage, String> {
         let normalized_limit = limit.clamp(1, 5000);
-        let where_clause = build_repository_filter_clause(&filters);
-        let total_count = self.count_active_repositories(&where_clause)?;
+        let total_count = self.count_active_repositories(where_clause)?;
         let sql = format!(
             r#"
 .mode json
@@ -6576,6 +6592,56 @@ SELECT
         assert_eq!(rows.trim(), "0,0");
 
         let _ = remove_sqlite_database_files(&database_path);
+    }
+
+    #[test]
+    fn readme_retry_matches_exact_account_and_name_beyond_first_page() {
+        let scratch = crate::test_scratch::Scratch::database();
+        let storage = AppStorage::for_test(scratch.to_path_buf());
+        storage.migrate().unwrap();
+        storage
+            .execute_sql(
+                r#"
+INSERT INTO github_accounts(id,login,token_ref) VALUES ('1','first','test'),('2','second','test');
+INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at)
+VALUES ('legacy:1','1','fixture','old','fixture/old','https://example.invalid/old','2025-01-01'),
+       ('legacy:2','2','fixture','old','fixture/old','https://example.invalid/old','2026-01-01');
+WITH RECURSIVE newer(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM newer WHERE n<80)
+INSERT INTO repositories(id,account_id,owner,name,full_name,description,html_url,starred_at)
+SELECT 'recent:'||n,'1','fixture','recent-'||n,'fixture/recent-'||n,'参考 fixture/old',
+       'https://example.invalid/'||n,'2026-01-01' FROM newer;
+"#,
+            )
+            .unwrap();
+        let lookup = |account: &str, keyword: &str, exact: bool| {
+            let mut args = serde_json::json!({
+                "accountId": account, "keyword": keyword, "limit": 80, "offset": 0
+            });
+            if exact {
+                args["exactFullName"] = true.into();
+            }
+            crate::query_repository_page(&storage, serde_json::from_value(args).unwrap())
+        };
+        let normal = lookup("1", "fixture/old", false).unwrap();
+        assert_eq!((normal.total_count, normal.items.len()), (81, 80));
+        assert!(normal.items.iter().all(|row| row.id.starts_with("recent:")));
+        for account in ["1", "2"] {
+            let page = lookup(account, "fixture/old", true).unwrap();
+            assert_eq!((page.total_count, page.items.len()), (1, 1));
+            assert_eq!(page.items[0].id, format!("legacy:{account}"));
+            assert_eq!(page.items[0].account_id, account);
+        }
+        assert!(lookup("1", "fixture/%", true).unwrap().items.is_empty());
+        assert!(lookup("1", " ", true).is_err());
+        assert!(lookup("", "fixture/old", true).is_err());
+        storage
+            .execute_sql("UPDATE repositories SET sync_status='removed' WHERE id='legacy:1';")
+            .unwrap();
+        assert!(lookup("1", "fixture/old", true).unwrap().items.is_empty());
+        assert_eq!(
+            lookup("2", "fixture/old", true).unwrap().items[0].id,
+            "legacy:2"
+        );
     }
 
     #[test]

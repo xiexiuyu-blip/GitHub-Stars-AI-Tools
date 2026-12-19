@@ -152,7 +152,7 @@ jobs:
       - name: Run cargo test (--lib)
         env:
           FSL_INBOX_REWORK_ROWS: ${{ runner.temp }}/inbox-review-rows.json
-        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib -- --skip auth::tests::macos_secure_store_initializes_keychain_before_entry_creation
+        run: python3 -B tools/cards/rust_scratch.py cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib -- --skip auth::tests::macos_secure_store_initializes_keychain_before_entry_creation
 
       - name: Share synthetic SQLite list results with browser checks
         uses: actions/upload-artifact@v4

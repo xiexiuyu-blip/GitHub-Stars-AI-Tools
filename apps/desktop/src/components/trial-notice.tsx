@@ -91,7 +91,11 @@ export function TrialNoticeToast({ onView }: { onView: () => void }) {
   if (!version || !notice) return null;
   return (
     <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg md:bottom-4">
-      <p role="status">有可领取的新版 <strong>{version}</strong></p>
+      <div className="flex items-center justify-between gap-3">
+        <p role="status">有可领取的新版 <strong>{version}</strong></p>
+        <Button variant="text" size="sm" aria-label="本次关闭新版提醒" title="本次关闭新版提醒"
+          onClick={notice.controller.dismiss}><span className="text-lg" aria-hidden>×</span></Button>
+      </div>
       <div className="flex flex-wrap gap-2">
         {notice.state.release?.tag && <ReleaseLink release={notice.state.release} />}
         <Button size="sm" onClick={() => { notice.openPanel(); onView(); }}>查看更新</Button>
