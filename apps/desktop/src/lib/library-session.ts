@@ -39,6 +39,7 @@ export function loadLibrarySession(hasInitialOverride: boolean, accountId?: numb
 }
 
 export type LibraryEntry = {
+  fromInbox?: boolean;
   view: LibrarySessionSnapshot;
   targetId?: string;
   origin?: LibrarySessionSnapshot;
@@ -49,6 +50,10 @@ export function initialView(accountId?: number, revision?: number, preset?: Libr
     accountId, revision, ui: withInitial('', null, preset), keywordDraft: '',
     selectedId: null, scrollTop: 0, range: 0, detailOpen: false, cardStateTouched: false,
   };
+}
+
+export function inboxLibraryEntry(accountId: number, revision: number, repositoryId: string): LibraryEntry {
+  return { view: initialView(accountId, revision), targetId: repositoryId, fromInbox: true };
 }
 
 /** 明确选中时临时解除原筛选。普通回车仍是在当前范围搜词。 */

@@ -20,6 +20,7 @@ import type { CaptureSourceView } from '@/lib/contracts';
 export function CaptureSourceDialog(props: {
   id: string;
   editOnOpen: boolean;
+  trigger?: HTMLElement;
   onClose: () => void;
   onChanged: (created: number) => void;
 }) {
@@ -93,7 +94,11 @@ export function CaptureSourceDialog(props: {
     <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[min(90vh,760px)] w-[min(calc(100%-2rem),42rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-xl">
+        <Dialog.Content onCloseAutoFocus={event => {
+          if (!props.trigger) return;
+          event.preventDefault();
+          if (props.trigger.isConnected && props.trigger.getClientRects().length) props.trigger.focus({ preventScroll: true });
+        }} className="fixed top-1/2 left-1/2 z-50 flex max-h-[min(90vh,760px)] w-[min(calc(100%-2rem),42rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-card-border bg-card shadow-xl">
           <div className="flex shrink-0 items-start justify-between gap-3 border-b border-muted px-5 py-4">
             <div className="min-w-0">
               <Dialog.Title className="m-0 text-lg font-semibold">原文与候选</Dialog.Title>

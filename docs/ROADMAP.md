@@ -63,7 +63,7 @@
 
 ### A　先让同步、花费和交接结果可信
 
-**单仓 Star 按钮尚未接入。** 下表 CAP-01 的「已合入」指 #12 的命令与数据处理，「已接入界面」只指 #15、#17 的收集计数、撤销和出处等调整。[仓库行](../apps/desktop/src/components/capture/inbox-card.tsx)仍提示去 GitHub 点 Star 后同步；阶段 2 的 [CAP-01.5](plans/first-cycle.md#cap-01-ui) 才把[现有命令](../apps/desktop/src/lib/api.ts)接到这一行。
+**CAP-01.5 / UX-01：旧链接换主、再收藏中断与全量核对结果待独立复验。** #12 的命令与 041 不变；在[收集箱](../apps/desktop/src/components/capture/inbox-card.tsx)按当前账号明确 Star、只读核对并补本机同步，或从「已入库」按本机 ID 打开资料库。[卡片与撤回边界](plans/first-cycle.md#cap-01-ui)。
 
 | ID | 现状与顺序 | 交付与完成标志 | 依赖和建议拆分 |
 |---|---|---|---|

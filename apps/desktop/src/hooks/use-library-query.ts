@@ -25,7 +25,7 @@ type ScenarioStatus = 'loading' | 'ready' | 'error';
 /** 当前筛选的一次读取同时交付列表、选择和位置。分页重试与进度通知都不重做业务写入。 */
 export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObject<HTMLDivElement | null>, narrow: boolean) {
   const toast = useToast();
-  const [{ view, targetId, origin }] = useState(props.entry);
+  const [{ view, targetId, origin, fromInbox }] = useState(props.entry);
   const [ui, setUi] = useState(view.ui);
   const [keywordDraft, setKeywordDraft] = useState(view.keywordDraft);
   const [missingTarget, setMissingTarget] = useState(false);
@@ -56,13 +56,13 @@ export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObje
   const previousQueryKey = useRef(queryKey);
   // 先恢复整段列表，再写回浏览位置。首读中途离页时保留上次可用快照。
   useLayoutEffect(() => {
-    if (opening.current || previousQueryKey.current !== queryKey) return;
+    if (fromInbox || opening.current || previousQueryKey.current !== queryKey) return;
     if (selectedId && selectedId !== exact.current) exact.current = undefined;
     return position.track({
       ...view, ui, keywordDraft, selectedId, cardStateTouched, detailOpen, origin, targetId: exact.current,
       range: expanded.current,
     });
-  }, [ui, keywordDraft, selectedId, cardStateTouched, detailOpen, listPhase, serverLoaded, view, origin, queryKey, narrow]);
+  }, [ui, keywordDraft, selectedId, cardStateTouched, detailOpen, listPhase, serverLoaded, view, origin, queryKey, narrow, fromInbox]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
