@@ -54,6 +54,14 @@ def migration(source):
     return rows[-1]
 
 
+def migration_record(sql):
+    # 只核对末尾完整的迁移登记语句，兼容现有两种逗号间距。
+    record = re.search(
+        r"(?m)^[ \t]*INSERT\s+INTO\s+schema_migrations\s*\(\s*version\s*,\s*name\s*\)"
+        r"\s*VALUES\s*\(\s*'(\d{3})'\s*,\s*'(\w+)'\s*\)\s*;\s*\Z", sql)
+    return record.groups() if record else None
+
+
 def check_updates(endpoints, source):
     switches = re.findall(r"^export const IN_APP_UPDATES_ENABLED: boolean = (\w+);", source, re.M)
     require(endpoints == [] and switches == ["false"], "更新源或应用更新开关不符合本轮计划")
@@ -100,8 +108,8 @@ def inspect(args):
     registry = REGISTRY.read_text()
     number, name = migration(registry)
     sql = sorted((ROOT / "packages/storage/migrations/fox").glob("[0-9][0-9][0-9]_*.sql"))
-    require(number == args.schema and sql[-1].name.startswith(number + "_") and
-            sql[-1].name in registry and f"'{number}', '{name}'" in sql[-1].read_text(),
+    require(sql and number == args.schema and sql[-1].name.startswith(number + "_") and
+            sql[-1].name in registry and migration_record(sql[-1].read_text()) == (number, name),
             "迁移号、登记名称与 SQL 不相符")
     recovery = args.recovery_commit
     require(re.fullmatch("[0-9a-f]{40}", recovery) and recovery != args.commit, "须指定旧版完整提交")
