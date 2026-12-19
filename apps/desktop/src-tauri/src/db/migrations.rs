@@ -1823,7 +1823,7 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
             panic!("拒绝迁移：未设置 FOX_STARS_MIGRATE_DEV=1");
         }
         let path = PathBuf::from(
-            "/Users/fox/Library/Application Support/com.foxwork.fox-stars-lab.dev/fox-stars-lab.sqlite3",
+            "/Users/fixture-user/Library/Application Support/com.foxwork.fox-stars-lab.dev/fox-stars-lab.sqlite3",
         );
         assert!(path.to_string_lossy().contains(".dev"));
         assert!(!path
@@ -1873,7 +1873,7 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
             panic!("拒绝：未设置 FOX_STARS_REFRESH_DEV=1");
         }
         let path = PathBuf::from(
-            "/Users/fox/Library/Application Support/com.foxwork.fox-stars-lab.dev/fox-stars-lab.sqlite3",
+            "/Users/fixture-user/Library/Application Support/com.foxwork.fox-stars-lab.dev/fox-stars-lab.sqlite3",
         );
         assert!(path.to_string_lossy().contains(".dev"));
         let seeded = crate::v2_ops::seed_taxonomy(&path).expect("分类种子");
