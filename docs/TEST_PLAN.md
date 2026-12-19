@@ -2,6 +2,8 @@
 
 适用于[升级任务](ROADMAP.md)、每次缺陷修复和后续新需求。验收回答四个问题。用户能否完成任务，失败能否恢复，数据与花费是否正确，旧版本能否安全过渡。结果必须指向本次提交、环境、输入与实际输出。
 
+本轮见[试用包与 CAP-02 分工](plans/next-cycle.md)。R1–R4 核对跨机试用条件，[试用单](release/mac-trial-checklist.md)收集手动结果。自用机、隔离副本和外部试机分别记录。
+
 ## 1　AI 从这里开始
 
 先读 [AGENTS.md](../AGENTS.md)。按[接手指南](HANDOFF.md)准备依赖。使用仓库根目录、合成数据、临时 SQLite、模型和网络替身。浏览器需 Node 版 Playwright 与兼容浏览器，本机包不在 Node 搜索路径时设置 `FSL_PLAYWRIGHT_PATH` 指向该包目录，使用系统 Chrome 时设置 `FSL_BROWSER_CHANNEL=chrome`。详见[环境与夹具](../tools/dev-ui/README.md)。
@@ -36,7 +38,7 @@ tools/cards/run.sh verify all
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
 | SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
-| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。Draft #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
+| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。按已合入的 #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
 | INBOX-01 | #18 内部页签用例 143–159；另有临时组件对照 | 补 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
 | LIB-02 | [单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 分别覆盖进度、阅读分页 | 补 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
@@ -47,7 +49,7 @@ tools/cards/run.sh verify all
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
 | UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 见下文窗口矩阵。补设置六页签、焦点、错误恢复、同步中可继续浏览 |
 | PERF-01 | 当前无稳定性能门槛 | 补下文固定规模对照，存调用数、读行数、p50/p95 和环境，分开冷启动与热查询 |
-| CAP-02 | 原 24、25 与收集组件测试 | 专项 CAP-02。先从仓库行验 [CAP-01.5](quality/cases.md#cap-01-ui)；再补无账号冷启、跨渠道重复、平台与来源标签、主动 Star 及仅本机留存 |
+| CAP-02 | 原 24、25 与收集组件测试 | [CAP-02.1–4](quality/cases.md#cap-02-无账号收集与本机留存) 覆盖无账号、候选和重放。按[本机归属](plans/next-cycle.md#ownership)补断开旧账号、保存失败、重开及恢复、外部读取零泄漏，复验 [CAP-01.5](quality/cases.md#cap-01-ui) |
 | DISC-01 | 原 21、22，Rust `discover` | 专项 DISC-01。补同仓两次快照差值、缺基期、失败保留缓存与实际时间 |
 | PICK-01 | 原 08、09、14 仅覆盖部分选中逻辑 | 两项、三项、第四项上限，未知项明确。模拟两个客户端共用一安装目录，去重且无写操作。试用一句话重开仍在 |
 | IN-01 | Rust `local_api` 覆盖本机投递 | 收件替身按 1、2、2、3 投递，第二次写入中断再开，三条各一份，游标只前进到已提交处。失效授权可恢复 |

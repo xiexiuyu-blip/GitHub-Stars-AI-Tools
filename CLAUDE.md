@@ -102,7 +102,7 @@ packages/{ai,domain,github,search,storage,worker}/
 
 ## 当前演进入口
 
-- 开发候选：`2.2.0-fox.1`（本地候选，待独立复核及真机升级验收）。已发布标签：`v2.1.1-fox.1`，默认主分支为 `main`。
+- 开发候选：`2.2.0-fox.1`（本机离线升级及两次启动已验，跨机试用待验，见 [下一轮计划](docs/plans/next-cycle.md)）。已发布标签：`v2.1.1-fox.1`，默认主分支为 `main`。
 - 产品全景：[docs/PRODUCT.md](docs/PRODUCT.md)
 - 后续开发计划：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 开发者交接清单：[docs/HANDOFF.md](docs/HANDOFF.md)

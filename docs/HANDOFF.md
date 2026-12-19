@@ -1,6 +1,6 @@
 # 接手、维护和发布
 
-**先确定正在看哪份代码。** [路线图](ROADMAP.md) 区分已发标签、开发主线和 PR。查现状看[架构](ARCHITECTURE.md)，接需求看[开发流程](WORKFLOW.md)，动手看[首批任务](plans/first-cycle.md)，验收看[测试计划](TEST_PLAN.md)。工程边界见 [AGENTS.md](../AGENTS.md)。
+**先确定正在看哪份代码。** [路线图](ROADMAP.md) 区分已发标签、开发主线和 PR。查现状看[架构](ARCHITECTURE.md)，接需求看[开发流程](WORKFLOW.md)，新一轮从[试用与收集计划](plans/next-cycle.md)进入，回查历史看[首批任务](plans/first-cycle.md)，验收看[测试计划](TEST_PLAN.md)。工程边界见 [AGENTS.md](../AGENTS.md)。
 
 ## 1　接手前十分钟
 

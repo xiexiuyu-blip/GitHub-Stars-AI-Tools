@@ -11,7 +11,7 @@
   </p>
 </div>
 
-> **当前开发候选**：`2.2.0-fox.1`（待独立复核及真机验证） ｜ **已发布标签**：`v2.1.1-fox.1` ｜ **默认主分支**：`main`（日常开发与发版基线）
+> **当前开发候选**：`2.2.0-fox.1`（已完成本机升级，未对外发布） ｜ **已发布标签**：`v2.1.1-fox.1` ｜ **默认主分支**：`main`（日常开发与发版基线）
 
 Fox Stars Lab 基于 Tauri 2 + React 19 + Rust + SQLite 构建，围绕真实研发与效率选型场景演进，把“随手点的 GitHub Stars 和群聊/网页链接”沉淀为可检索、可对比、可直接生成 AI 助手交接单的本机情报库。
 
@@ -64,9 +64,9 @@ Fox Stars Lab 基于 Tauri 2 + React 19 + Rust + SQLite 构建，围绕真实研
 
 ### 桌面端使用（最终用户）
 
-- 系统要求：macOS 10.15+（当前主构建为 Apple Silicon）、Windows 10+ 或 Linux（安装包用户无需 Node.js / Rust）。
-- 上手流程：启动应用 → 设置中连接 GitHub Personal Access Token → 同步 Stars 与缓存 README → 按需在「AI 设置」配置服务商并设定每日额度。
-- **macOS 临时签名放行提示**：本地构建或未公证的测试安装包首次打开时，系统可能提示无法验证开发者。可在终端执行 `xattr -dr com.apple.quarantine "/Applications/Fox Stars Lab.app"` 后打开；若替换本地重编包，macOS 钥匙串首次读取凭据会提示一次授权，选择「始终允许」即可。
+- 本轮个人试用只准备 Apple 芯片的 Mac。当前自用包内置组件要求至少 macOS 14，实际兼容范围以逐机验证结果为准。试用安排见 [Mac 个人试用单](docs/release/mac-trial-checklist.md)。
+- 可以先浏览今日、资料库和设置。需要同步时，在「设置 → 账号与同步」连接自己的 GitHub 账号。AI 整理由本人按需开启，使用前先核对费用与每日额度。
+- 当前自用包使用本机临时签名，未经 Apple 公证。若系统无法验证开发者或提示损坏，请暂停安装，核对来源并联系发包人。参见 [Apple 的 Mac 安全打开说明](https://support.apple.com/zh-cn/102445)。
 
 ### 开发者本地运行与验证
 
