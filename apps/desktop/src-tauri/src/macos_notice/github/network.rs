@@ -4,6 +4,29 @@ use hyper_util::client::proxy::matcher::Matcher;
 use reqwest::{header, Client, Proxy};
 use std::net::SocketAddr;
 
+// 只有固定的更新域名兼容 TUN。先检查整批的端口和长度，再逐条筛选并固定连接地址。
+fn direct_addresses(host: &str, mut answers: Vec<SocketAddr>) -> NoticeResult<Vec<SocketAddr>> {
+    if !matches!(
+        host,
+        "api.github.com"
+            | "github.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+    ) || answers.len() > 32
+        || answers.iter().any(|addr| addr.port() != 443)
+    {
+        return Err(ERROR);
+    }
+    answers.retain(|addr| {
+        matches!(addr.ip(), std::net::IpAddr::V4(ip) if matches!(ip.octets(), [198, 18 | 19, _, _]))
+            || public_addresses(std::iter::once(*addr)).is_ok()
+    });
+    if answers.is_empty() {
+        return Err(ERROR);
+    }
+    Ok(answers)
+}
+
 async fn route<F, T>(host: &str, proxy: Option<String>, resolve: F) -> NoticeResult<Client>
 where
     F: FnOnce() -> T,
@@ -21,16 +44,7 @@ where
     if let Some(proxy) = proxy {
         builder = builder.proxy(Proxy::https(proxy).map_err(|_| ERROR)?);
     } else {
-        let answers = resolve().await?;
-        if answers.is_empty() || answers.len() > 32 {
-            return Err(ERROR);
-        }
-        for &addr in &answers {
-            if !matches!(addr.ip(),std::net::IpAddr::V4(ip) if matches!(ip.octets(),[198,18|19,_,_])&&addr.port()==443)
-            {
-                public_addresses(std::iter::once(addr))?;
-            }
-        }
+        let answers = direct_addresses(host, resolve().await?)?;
         builder = builder
             .proxy(Proxy::custom(|_| None::<Url>))
             .resolve_to_addrs(host, &answers);
@@ -172,3 +186,6 @@ fn direct_and_tun_addresses() {
         }
     });
 }
+
+#[cfg(test)]
+mod dual_stack;
