@@ -93,7 +93,7 @@ export function createInboxStatusSession(
       await save(id, status);
     } catch (reason: unknown) {
       if (connection === owner) {
-        show({ title: describeInvokeError(reason), sub: name,
+        show({ title: describeInvokeError(reason), sub: name, undo: Boolean(undoOf),
           actions: undoOf ? [undoAction('重试撤销', id, name, status, undoOf)] : undefined });
       }
       return false;
@@ -110,6 +110,7 @@ export function createInboxStatusSession(
       show({
         title: status === 'archived' ? '已归档' : '已恢复',
         sub: name,
+        undo: Boolean(back),
         actions: back ? [undoAction('撤销', id, name, back, receipt)] : undefined,
       });
     }

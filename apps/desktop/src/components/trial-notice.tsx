@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/kit';
+import { useToastVisible } from '@/components/kit/toast';
 import { useTrialNotice } from '@/providers/trial-notice-provider';
 import type { createTrialNotice } from '@/lib/trial-notice';
 
@@ -60,10 +61,20 @@ export function TrialNoticePanel({ fallbackVersion }: { fallbackVersion: string 
 
 export function TrialNoticeToast({ onView }: { onView: () => void }) {
   const notice = useTrialNotice();
-  if (!notice?.state.prompt || !notice.state.release) return null;
+  const covered = useToastVisible();
+  const controller = notice?.controller;
+  const version = !covered && notice?.state.prompt ? notice.state.release?.version : undefined;
+  useEffect(() => {
+    if (!version || !controller) return;
+    const presented = () => { if (!document.hidden) controller.presented(version); };
+    presented();
+    document.addEventListener('visibilitychange', presented);
+    return () => document.removeEventListener('visibilitychange', presented);
+  }, [controller, version]);
+  if (!version || !notice) return null;
   return (
     <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg md:bottom-4">
-      <p role="status">有可领取的新版 <strong>{notice.state.release.version}</strong></p>
+      <p role="status">有可领取的新版 <strong>{version}</strong></p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => { notice.openPanel(); onView(); }}>查看更新</Button>
         <Button size="sm" onClick={notice.controller.later}>稍后提醒</Button>

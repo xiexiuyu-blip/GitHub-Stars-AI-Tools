@@ -73,12 +73,13 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
   const fetchingRef = useRef(false);
   const mountedRef = useRef(true);
   const runFetchRef = useRef<(id?: string) => Promise<void>>(async () => {});
+  const viewportRef = useRef<HTMLElement>(null);
 
   const {
     filter, setFilter, inbox, inboxPhase, inboxError, setInbox, setReloadKey,
     loadingMore, busyId, loadMore, archive, refreshSilently, retryRead,
     receipts, performRepository, openRepository, repositoryReadError, retryRepositoryRead,
-  } = useInboxWindow(runFetchRef, session, onOpenRepository);
+  } = useInboxWindow(runFetchRef, session, viewportRef, onOpenRepository);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -279,13 +280,16 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
     }
   }
 
+  const compact = !text.trim() && !matchedPreview && previewPhase === 'idle'
+    && ((inbox?.counts.pending ?? 0) > 0 || (inbox?.counts.failed ?? 0) > 0);
   return (
-    <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5">
+    <section ref={viewportRef} className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5">
       <PageHeader
         title="收集"
         subtitle="粘贴帖文链接或整段正文，保存原文，也可以挑出里面值得留的链接。"
       />
       <PasteCard
+        compact={compact}
         text={text}
         source={source}
         note={note}
@@ -294,7 +298,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
         onSource={setSource}
         onNote={setNote}
       />
-      <PreviewCard
+      {!compact && <PreviewCard
         phase={previewPhase}
         error={previewError}
         preview={matchedPreview}
@@ -303,7 +307,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
         onCommit={() => { void commit('links'); }}
         onSaveSource={canSaveSource ? () => { void commit('source'); } : undefined}
         onRetry={() => setPreviewRetry((value) => value + 1)}
-      />
+      />}
       <InboxCard
         accountLogin={session.accountId ? accountLogin?.trim() : undefined}
         receipts={receipts}

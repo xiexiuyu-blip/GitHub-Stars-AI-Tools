@@ -15,17 +15,19 @@ export type ToastInput = {
   sub?: string;
   actions?: ToastAction[];
   durationMs?: number;
+  undo?: boolean;
 };
 
 export type ToastRecord = ToastInput & {
   id: string;
 };
 
-/** 新提示放在最后。超过 4 条时丢掉最旧的。 */
+/** 新提示放在最后。空间不足时先让普通提示让位，保留可撤销的操作。 */
 export function pushToast(items: readonly ToastRecord[], toast: ToastRecord): ToastRecord[] {
   const next = [...items, toast];
   if (next.length <= TOAST_LIMIT) return next;
-  return next.slice(next.length - TOAST_LIMIT);
+  const firstOrdinary = next.findIndex(item => !item.undo);
+  return removeToast(next, next[Math.max(0, firstOrdinary)].id);
 }
 
 export function removeToast(items: readonly ToastRecord[], id: string): ToastRecord[] {

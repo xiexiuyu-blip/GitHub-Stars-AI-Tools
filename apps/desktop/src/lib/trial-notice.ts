@@ -168,8 +168,8 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       const choice = active.choice(r.version);
       const snoozed = recent(active.prefs.snoozedAt);
       const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
-      // 手动结果已在面板内，无需再弹。先记录本版已提示，再通知订阅者。
-      const prompt = badge && !intent.manual && choice !== 'seen' && active.choose(r.version, 'seen');
+      // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
+      const prompt = badge && !intent.manual && choice !== 'seen';
       const details = { version: r.version, date: r.date, summary: r.summary };
       const receivedAt = now();
       active.remember(details, receivedAt);
@@ -236,6 +236,12 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
     foreground: () => request(false),
     check: () => request(true),
     setAuto,
+    presented(version: string) {
+      const visible = getSnapshot();
+      if (scope && visible.prompt && visible.release?.version === version && scope.choice(version) !== 'seen') {
+        scope.choose(version, 'seen');
+      }
+    },
     view: () => choose('seen'),
     later: () => choose('later'),
     skip: () => choose('skipped'),

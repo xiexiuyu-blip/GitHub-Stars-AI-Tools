@@ -1,5 +1,6 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/kit';
+import { Icon } from '@/components/ui/icon';
 import type { InboxFilter } from '@/lib/capture-view';
 import type { InboxItem } from '@/lib/contracts';
 import type { RepositoryOperation, RepositoryReceipt, RepositoryView } from '@/lib/inbox-repository-action';
@@ -36,7 +37,12 @@ export function RepositoryActions(props: RepositoryControls & {
   return (
     <div className="flex max-w-full flex-col items-start gap-1 md:items-end md:text-right">
       <p className="m-0 text-xs font-medium wrap-anywhere text-foreground">当前 GitHub 账号 {'@' + accountLogin} · {view.fullName}</p>
-      <p className="m-0 text-xs wrap-anywhere text-on-surface-variant">{view.message}</p>
+      {view.state === 'conflict' ? (
+        <p role="note" data-inbox-feedback className="m-0 flex items-start gap-1 rounded-md border border-warning/25 bg-warning/10 px-2 py-1 text-xs wrap-anywhere text-warning">
+          <Icon name="warning" size={14} className="shrink-0" />
+          {view.message} 本条暂不能收藏或补同步。
+        </p>
+      ) : <p data-inbox-feedback className="m-0 text-xs wrap-anywhere text-on-surface-variant">{view.message}</p>}
       {view.error ? <p role="alert" className="m-0 text-xs wrap-anywhere text-error">{view.error}</p> : null}
       <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
         {view.repositoryId && onOpenRepository ? (
@@ -61,13 +67,20 @@ export function RepositoryReceipts({ receipts, items, filter, accountLogin, onOp
   receipts?: ReadonlyMap<string, RepositoryReceipt>; items?: readonly InboxItem[]; filter: InboxFilter;
   onFilter: (value: InboxFilter) => void;
 } & Pick<RepositoryControls, 'accountLogin' | 'onOpenRepository'>) {
+  const [collapsed, setCollapsed] = useState(false);
   if (!receipts?.size || !accountLogin) return null;
   const visible = new Set(items?.map(item => item.id));
   const outside = [...receipts.values()].filter(receipt => receipt.filter === filter && !visible.has(receipt.id));
   if (!outside.length) return null;
   return (
-    <section aria-label="本次操作回执" className="border-b border-muted bg-surface-container-low px-4 py-2">
-      {outside.map(({ id, view }) => (
+    <section aria-label="本次操作回执" data-inbox-receipts-collapsed={collapsed ? true : undefined}
+      className="border-b border-muted bg-surface-container-low px-4 py-2">
+      {outside.length > 1 || collapsed ? (
+        <Button size="sm" variant="text" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
+          {collapsed ? `展开回执（${outside.length}）` : '收起回执'}
+        </Button>
+      ) : null}
+      {!collapsed && outside.map(({ id, view }) => (
         <div key={id} tabIndex={-1} data-inbox-receipt-id={id}
           className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm focus-visible:outline-primary">
           <span className="font-medium wrap-anywhere">{view.fullName}</span>

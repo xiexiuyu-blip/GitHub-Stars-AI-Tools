@@ -86,6 +86,20 @@ describe('REL-02 本机试用新版提醒', () => {
     expect(f.notice.getSnapshot()).toMatchObject({ release, badge: true, prompt: false });
   });
 
+  it('等实际展示才记下本版提示，过期或其他版本的展示回执无效', async () => {
+    const f = fixture();
+    await f.notice.start();
+    expect([...f.values.values()]).not.toContain('seen');
+    f.notice.presented('2.2.0-fox.11');
+    expect([...f.values.values()]).not.toContain('seen');
+    f.notice.presented(release.version);
+    expect([...f.values.values()]).toContain('seen');
+    expect(f.notice.getSnapshot().prompt).toBe(true);
+    f.clock.time += DAY;
+    await f.notice.foreground();
+    expect(f.notice.getSnapshot().prompt).toBe(false);
+  });
+
   it('手动不受频率限制；并发的配置探测与慢检查均只读一次', async () => {
     const f = fixture();
     const probe = deferred<NoticeReply>(), wait = deferred<NoticeReply>(), entered = deferred<void>();
