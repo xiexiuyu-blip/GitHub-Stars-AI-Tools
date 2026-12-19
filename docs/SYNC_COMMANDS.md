@@ -1,6 +1,6 @@
 # 同步命令索引 · ARCH-01
 
-[ARCH-01](plans/first-cycle.md#arch-01) 在 `3abc7ec` 盘点桌面同步域。[SYNC-02 首段](plans/first-cycle.md#sync-02) 在 `af6a696` 更新写入路径，`2aba70c` 补上改名记录与备份恢复。[第二段后端](plans/first-cycle.md#sync-02-followups)在 `12ceff8` 接入持久待办，`9823801` 修正派生授权和重试顺序。入口、字段或权限变更时，按下列函数定位并复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
+[ARCH-01](plans/first-cycle.md#arch-01) 的初始盘点、[SYNC-02 快照](plans/first-cycle.md#sync-02)和[持久待办](plans/first-cycle.md#sync-02-followups)保留各自的历史证据。下文的存储与权限按 `92363bd` 核对，包含 041 与收集箱单仓入口。入口、字段或权限变更时，按下列函数定位并复跑。表内数字为隔离浏览器用例编号，标注“静态”的路径只核对了源码。
 
 | 要改什么 | 先查这里 | 主要回归 |
 |---|---|---|
@@ -8,6 +8,7 @@
 | 请求、进度和页面刷新 | [命令与事件](#wire) → `matchingRequest`、`publishCommit` | 27–32、38–43、131、132 |
 | 收藏、README、队列和归类 | [提交顺序](#writes) → `sync_github_stars_worker`、`repository_snapshot::finish`、`run_post_sync_steps` | Rust `repository_snapshot`、`authoritative_`、`sync_scenario`、`SyncHarness` |
 | 资料库项目进度与单步恢复 | [当前项目](#item) → `get_item_progress`、`retry_item_step` | 137–142、Rust `item_progress`、`sync-native` |
+| 收集箱 Star 或只补本机 | [单仓命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs) → [身份](../apps/desktop/src-tauri/src/commands/capture_inbox/identity.rs) | `rust-test capture_inbox`、`ui-test --inbox-star`、`ui-test --trial-inbox` |
 | 旧页面、单仓操作和备份 | [相邻命令](#related) → `refreshRepositoryWorkspace`、`getFailedTaskRetry` | 78–83、133–136 |
 | 命令在浏览器通过却在桌面失败 | [注册和授权](#access) → `run`、`main-window` | `script-test`、`sync-native`、API-01.3 |
 | 想减掉旧列表预取 | [请求量对照](#reads) | `ui-test --sync-reads` |
@@ -54,15 +55,15 @@
 | 3. 提交收藏 | [`repository_snapshot::finish`](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs) 校验账号、ID 和名称。[`store::commit`](../apps/desktop/src-tauri/src/repository_snapshot/store.rs) 开 `IMMEDIATE` 事务，取含已移除项的旧集合，保留历史来源、腾出冲突名、按 ID 写 `repositories`、补 `annotations`、标记移除。重读 ID、名称、状态与注释，核对新增、更新、移除及活跃数，同事务记录让出的旧名、最近批次及首次新增仓的三步待办，取消已移除仓库的未完成项，提交后才发入库事件 | 完全重复只计一次。同一账号内一个名称对应多个 ID，或同一 ID 返回相互矛盾的行时整批拒绝。写入、校验或提交失败回滚，命令报错，可重新同步。无成功通知、README、排队或归类 |
 | 4. 续做新仓 | `run_post_sync_steps` 的 `PostSyncFlow` 与[启动恢复](../apps/desktop/src-tauri/src/durable_followups/startup.rs)共用[逐仓处理器](../apps/desktop/src-tauri/src/durable_followups/mod.rs)。按 `jobs` 的 `stars-follow:v1:` 未完成记录抓 README、调用 `enqueue_new_stars_in` 与 `classify_in`，有归类变化时由同步发第二阶段通知 | 每步与进度同事务，失败保留原因。README 超时仍入队，待重试后归类。即使 `created_ids` 为空也续做。启动时不执行旧仓批量刷新 |
 | 5. 处理其余 README | 两段都用 `GET /repos/{full_name}/readme`，各至多 150 个，并发上限 6，时间预算分别 30、120 秒。后段跳过前段待办，以及上次明确无 README 且没有新推送的仓。哈希相同更新检查时间，变化才保存 `repo_readmes` | `readme-follow` 独立报告。独立批量下载可手动补缺或按失败 ID 重试。抓取完成不保证生成中文卡片 |
-| 6. 评估与返回 | [`readme_follow::enqueue_changed`](../apps/desktop/src-tauri/src/readme_follow.rs) 对已有未确认卡片按仓评估，更新 `repo_ai_documents` 的依据或给 `ai_jobs` 排队。`lastReadmeCheck` 写队列控制文件。返回摘要，成功路径通知本地向量维护 | 评估或记录失败不整体回滚。`candidate_sql` 只取当前连接账号的活跃候选，写前复核账号、卡片和 README。跨域隔离归 DATA-01 |
+| 6. 评估与返回 | [`readme_follow::enqueue_changed`](../apps/desktop/src-tauri/src/readme_follow.rs) 对已有未确认卡片按仓评估，更新 `repo_ai_documents` 的依据或给 `ai_jobs` 排队。`lastReadmeCheck` 写队列控制文件。返回摘要，成功路径通知本地向量维护 | 评估或记录失败不整体回滚。`candidate_sql` 只取当前连接账号的活跃候选，写前复核账号、卡片和 README。多账号数据库隔离仍是候选 |
 
 **费用**　收藏同步不直接调用付费模型。新仓和变更跟进排队时没有给每行新增付费授权。[`jobs::claim_next`](../apps/desktop/src-tauri/src/jobs.rs) 另做暂停、预留、日额度与授权核对。[新仓与派生任务授权检查](../apps/desktop/src-tauri/src/durable_followups/authorization.rs)覆盖认领、模型请求、追加预留及全量收尾。早于或同时开始的旧窗口不能给自动新增任务额外授权。旧随机 ID 按仓库身份复核，明确确认的全量补排绑定本次开始时间。其他类型的授权范围仍归 COST-01。设置自检在启用模型时可能走一次 `spend_guard::probe`，按现有实现记录用量。日常和本卡原生专项均不发真实请求。
 
 **改前 P1 与复跑**　账号 `1001` 原有 `1001:2`，新快照仅含同名 `owner/two` 的 `1001:9`。旧 `upsert_repositories` 按名字覆盖旧 ID，再按新 ID 计算差集，首次活跃 0，重试会混用新简介和旧阅读资料。先写入、再单独移除也会留下半份快照。`f86f161` 只加临时库反例。用 `tools/cards/run.sh rust-test repository_snapshot` 对照[首段结果](plans/first-cycle.md#sync-02)。该账号应只有 9 活跃，重试新增和移除均为 0。
 
-**旧名和资料**　040 仍有 `UNIQUE(account_id, full_name)`。只在旧名被别的 ID 占用时，先将原行 `full_name` 记为 `owner／two（原仓库 1001:2）`，保留主键、`owner` 和 `name`。旧行 `html_url` 改指 GitHub 数字 ID 接口，无法确认 ID 时留空。同批仍在的 ID 随即写回各自新名称和链接，因此改名和交换与输入顺序无关。下次原 ID 重现按更新计，沿用自己的笔记、评分、标签、确认卡与 README。
+**旧名和资料**　041 保留 `UNIQUE(account_id, full_name)`。只在旧名被别的 ID 占用时，先将原行 `full_name` 记为 `owner／two（原仓库 1001:2）`，保留主键、`owner` 和 `name`。[让名时](../apps/desktop/src-tauri/src/repository_snapshot/store.rs)先清空旧行 `html_url`，避免跳转到同名新仓。同批仍在的 ID 随即写回各自新名称和链接，因此改名和交换与输入顺序无关。下次原 ID 重现按更新计，沿用自己的笔记、评分、标签、确认卡与 README。
 
-**出处**　[`sources::preserve`](../apps/desktop/src-tauri/src/repository_snapshot/sources.rs) 在改名或旧名转手前，把可唯一对应的原帖和原链接记入已有 `kg_edges` 的 `mentions` 关系，标为规则建议，保留原文和原网址。若同账号下大小写不同的旧名指向多仓且关联到来源，整批返回错误。[资料库详情](../apps/desktop/src-tauri/src/library_view.rs) 按账号、原帖与链接读取历史关系。另一篇新帖提到同一网址时独立匹配。收集确认时的绑定及 Skill 路径仍归 CAP-01。
+**出处**　[`sources::preserve`](../apps/desktop/src-tauri/src/repository_snapshot/sources.rs) 在改名或旧名转手前，把可唯一对应的原帖和原链接记入已有 `kg_edges` 的 `mentions` 关系，标为规则建议，保留原文和原网址。若同账号下大小写不同的旧名指向多仓且关联到来源，整批返回错误。[资料库详情](../apps/desktop/src-tauri/src/library_view.rs) 按账号、原帖与链接读取历史关系。另一篇新帖提到同一网址时独立匹配。041 在 `capture_source_links.repository_id` 记录关联，`needs_review` 标记待核实项。确认时按仓库身份和具体 Skill 路径区分。仅关联自己的仓库首页不作为外部推荐，直接收集的备注单独保留。
 
 <a id="related"></a>
 
@@ -77,15 +78,16 @@
 | [本机备份与导出](../apps/desktop/src/pages/settings/backup-section.tsx) | `get_backup_status`、`list_backups` 查询，`create_backup_now` 生成文件并返回信息，`request_restore_backup` 按 `fileName` 登记重启恢复。[备份实现](../apps/desktop/src-tauri/src/backup.rs)与导出不同。动态分派 `export_library_markdown`、`export_library_csv` 按 `destination` 写文件并返回条数 | 133 只点本机备份替身。Rust 在临时 040 库实跑备份、申请恢复、应用恢复并重查，替换凭据重置回调。未实点界面恢复和文件导出。`create_dev_backup` 注册且返回本地备份路径，当前页面调用者待核实 |
 | GitHub 备份 | `export_annotation_gist`、`export_repository_library_gist` 向外写 Gist。`import_annotation_gist`、`import_repository_library_gist` 接收 `request.gistId`，联网读后写本地，刷新旧工作区和已有选择。见[恢复匹配](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs)和 `getFailedTaskRetry` | 导入不发送 Stars 提交通知。[合成快照](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs) 实测本地导入和导出，未连接 Gist |
 | 旧推荐和[排行榜](../apps/desktop/src/features/rankings/rankings-workspace.tsx) | `star_github_recommendation_candidate` 和 `star_github_ranking_repository` 都校验 `request.accountId/fullName`，会对 GitHub 执行 PUT。前者还更新候选为 `starred`，同连接成功后前端调用同步。后者只改榜单行。`fetch_github_recommendation_readme`、`fetch_github_ranking_readme` 另读项目说明 | 静态核对。当前工作台未见旧推荐和榜单组件挂载。旧候选重试还依赖此前记录的项目名。`list_github_rankings`、`list_personal_rankings` 由组件参数选择，旧面板是否仍有外部挂载待核实 |
-| 其他入口 | 当前发现和收集页前往 GitHub 的链接只打开外部页面。[旧侧栏](../apps/desktop/src/features/sidebar/sync-panel.tsx) 的回调、动态调用和旧版外部调用者待核实。[本地 API](../apps/desktop/src-tauri/src/local_api.rs)、[MCP](../tools/mcp/fox-stars-lab-mcp-server.mjs) 和剪藏工具未见直接调用 `sync_github_stars` | 现有浏览器夹具中 `get_repository_last_synced_at` 仅是替身，不在生产注册表。禁止仅凭搜不到字面量删接口 |
+| 收集箱单仓 | `star_inbox_repository` 由用户明确发起，可发 GitHub 写请求。`reconcile_inbox_repository` 核对远端现状并补本机，禁止重新 Star。通过 `capture_star_imports` 续做，按账号与 GitHub 数字 ID 识别目标 | [并发测试](../apps/desktop/src-tauri/src/commands/capture_inbox/tests/concurrency.rs)覆盖同一账号的全量同步与单仓操作两种先后顺序，另验重启后只读核对、远端取消和零次 PUT |
+| 其他入口 | 发现和收集页的外部链接与上述命令分开。[旧侧栏](../apps/desktop/src/features/sidebar/sync-panel.tsx) 的回调、动态调用和旧版外部调用者待核实。[本地 API](../apps/desktop/src-tauri/src/local_api.rs)、[MCP](../tools/mcp/fox-stars-lab-mcp-server.mjs) 和剪藏工具未见直接调用 `sync_github_stars` | 现有浏览器夹具中 `get_repository_last_synced_at` 仅是替身，不在生产注册表。禁止仅凭搜不到字面量删接口 |
 
-**改名记录**　[`changes.rs`](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs) 从同一份前后快照算出改名或转手的原名和原 ID，供保留原帖、记录历史使用。每次实际让名的同步在现有 `jobs` 表写一条 `sync_stars` 成功记录，`idempotency_key` 以 `stars-rename:v1:` 开头。随快照一起提交或回滚，重复同步不追加。无需原帖，不创建占位仓或待执行任务。清理历史任务或合并新迁移时需保留这些账号内记录，整库备份会保留，Gist 不含改名历史。
+**改名记录**　[`changes.rs`](../apps/desktop/src-tauri/src/repository_snapshot/changes.rs) 从同一份前后快照算出改名或转手的原名和原 ID，供保留原帖、记录历史使用。[041](../packages/storage/migrations/fox/041_capture_inbox_star.sql) 先校验 `jobs` 中的 `stars-rename:v1:*` 旧回执、迁入 `repository_renames` 并核对数量，再删除对应旧行。新记录直接写该表，与快照同一事务，无需原帖。只有 `github_starred` 代表远端收藏状态，`retained_locally` 为真的项目取消 Star 后可继续在本机显示。整库备份保留改名历史，Gist 不含它。
 
 **备份身份**　[`restore.rs`](../apps/desktop/src-tauri/src/repository_snapshot/restore.rs) 按接收账号构造本地 ID。仓库 Gist v1 的 `githubRepositoryId` 是可选十进制字符串。同 ID 已存在时只恢复笔记、阅读状态和标签，保留当前大小写、名称、链接、简介、评分及收藏状态。备份名被其他 ID 占用时拒绝整批。旧注解中的带账号 ID 或纯数字 ID 只匹配相应活跃仓库。无数字 ID 时若同步记录、让名旧行或原帖表明名称可能已转手，拒绝仓库备份或跳过对应注解。原仓取回名字仍须用带 ID 的备份核对。
 
 **导入事务**　[`import.rs`](../apps/desktop/src-tauri/src/repository_snapshot/import.rs) 的仓库和注解入口都在 `IMMEDIATE` 事务中读目标、检查整批冲突、写标签和标注。仓库备份仅在目标不存在时新建仓库。完全重复只记一次，同 ID 的互斥行和同名异 ID 仓库备份整批拒绝。写入失败回滚，修正备份后可重试。
 
-**历史限制**　旧版本没有完整改名记录。缺 ID 且本机没有冲突线索时，用户主动导入的旧仓库备份仍沿用按名称匹配，无法保证还原所有旧名归属。同步时对只有 `imported:` 本地 ID 的历史行保留原资料，远端数字 ID 单列，原行不再活跃。已经混写的资料不自动拆分或转移。
+**历史限制**　旧版本没有完整改名记录。缺 ID 且本机没有冲突线索时，用户主动导入的旧仓库备份仍沿用按名称匹配，无法保证还原所有旧名归属。同步时对只有 `imported:` 本地 ID 的历史行保留原资料，远端数字 ID 单列，是否继续显示由本机保留标志决定。已经混写的资料不自动拆分或转移。
 
 <a id="item"></a>
 
@@ -103,7 +105,7 @@
 
 ## 5　注册、授权和可复跑的检查
 
-1. [`run` 的处理器表](../apps/desktop/src-tauri/src/lib.rs) → [权限 TOML](../apps/desktop/src-tauri/permissions/gsat-commands.toml) → [生成 ACL](../apps/desktop/src-tauri/gen/schemas/acl-manifests.json) 的 `__app-acl__.permissions.allow-gsat-commands`。当前三处各 143 个不同命令。[应用配置](../apps/desktop/src-tauri/tauri.conf.json) 的 `main` 由[能力源文件](../apps/desktop/src-tauri/capabilities/default.json)和[生成能力](../apps/desktop/src-tauri/gen/schemas/capabilities.json) 的 `main-window` 授权。
+1. [`run` 的处理器表](../apps/desktop/src-tauri/src/lib.rs) → [权限 TOML](../apps/desktop/src-tauri/permissions/gsat-commands.toml) → [生成 ACL](../apps/desktop/src-tauri/gen/schemas/acl-manifests.json) 的 `__app-acl__.permissions.allow-gsat-commands`。`92363bd` 静态核对三处各 146 个不同命令且集合一致，后续按 `script-test` 比对实际名称。[应用配置](../apps/desktop/src-tauri/tauri.conf.json) 的 `main` 由[能力源文件](../apps/desktop/src-tauri/capabilities/default.json)和[生成能力](../apps/desktop/src-tauri/gen/schemas/capabilities.json) 的 `main-window` 授权。
 2. 先执行 `tools/cards/run.sh script-test`。构建可能重新生成 ACL，先看原文件才能发现漏提交。[接线检查](../tools/cards/sync_contract_test.py) 比对集合及重复、作用域、拒绝项和 43 个保留命令。反例仅改内存样本。Rust 注册宏和通知顺序按当前源代码结构检查，重构时需一起迁移断言。Python 3.11 起使用内置 TOML 解析器，3.10 仅接受当前权限表的单段格式。
 3. `tools/cards/run.sh verify all` 包含 [Rust 序列化](../apps/desktop/src-tauri/src/sync_contract_tests.rs)、[TypeScript 类型](../apps/desktop/src/lib/sync-contract.test.ts)、[窗口事件与旧摘要](../tools/dev-ui/sync-contract.mjs)、[入口与独立重试](../tools/dev-ui/sync-entries.mjs) 和读量记录。Rust 单测使用本地代码与合成数据，浏览器使用实际前端构建和替身。
 4. macOS 桌面单独运行 `tools/cards/run.sh sync-native`。先具备 Web 构建、缓存的 Rust 依赖和项目本机运行库。[启动脚本](../tools/cards/sync_native.py) 离线构建并从 Cargo 输出定位测试程序。构建、运行都禁止网络。运行时只传临时主目录等白名单变量。[测试进程](../apps/desktop/src-tauri/examples/sync_acl/probe.rs)先锁定安全存储初始化错误，验证专用 `.dev` 身份和全新目录，再创建临时数据库与无痕 `main` 窗口。只装配四个真实命令与无害探针，不运行应用的后台启动逻辑。

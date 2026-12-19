@@ -8,6 +8,8 @@
 
 ```bash
 git status --short --branch
+git worktree list
+git log --oneline main..HEAD
 git log -1 --oneline
 git describe --tags --always --dirty
 git log -1 --oneline -- packages/storage/migrations/fox/
@@ -18,7 +20,7 @@ rustc --version
 python3 --version
 ```
 
-- 找到本次任务 ID、目标分支和其他人的在途改动。已有任务分支先接续，避免误从旧标签另起。新任务按[贡献指南](../CONTRIBUTING.md)从最新主线开短分支。只改分配范围，提交前逐个核对差异和新增文件。
+- 对照[单仓协作规则](WORKFLOW.md#workspace)找到任务 ID、目标分支和在途改动。已有任务分支先接续，避免误从旧标签另起。新任务按[贡献指南](../CONTRIBUTING.md)从最新主线开短分支。只改分配范围，提交前逐个核对差异和新增文件。
 - 首次准备 Node 24、pnpm 11.8.0、稳定版 Rust 与 rustfmt、Python 3.10+、SQLite 3。macOS 需要 Xcode Command Line Tools。用 `COREPACK_HOME="$PWD/.corepack" pnpm install --frozen-lockfile` 安装工作区依赖。若缺原生运行库，查看[原生运行库准备脚本](../apps/desktop/scripts/prepare-native-runtime.mjs)与[CI 构建配置](../.github/workflows/ci.yml)，按本机目标准备。依赖准备可能联网，测试不用真实业务账号。
 - 浏览器验收需本地 Node 版 Playwright。已有环境优先复用。下列命令仅供缺依赖时装在本仓忽略的构建目录，使用自带 Chromium，不影响系统全局。也可复用已装 Chrome，省略浏览器安装并设置 `FSL_BROWSER_CHANNEL=chrome`。
 
@@ -42,7 +44,9 @@ export FSL_PLAYWRIGHT_PATH="$PWD/target/ui-deps/node_modules/playwright"
 | 资料库打开错项、改状态后漏项 | 全局选项核对 `selectedId`、`retainedId` 和连接，返回查原列表范围和隐藏前锚点。资料库、今日、找方案按项目排队，每次应写一条。保存中点撤销，失败后应能再点。跑 UI-03、04 和 84–130 | 读失败点「重试刷新」，不要再次标记或同步。定位与撤回见 [LIB-01](plans/first-cycle.md#lib-01) |
 | 同步中改选后跳走，或重试打开别的项目 | 看最新 `selectedId` 在原筛选下的 `retainedId`，对照 34–37、41 | 页外仍匹配时保留详情，重试只读同一项。移除或不匹配时看相邻项 |
 | 场景数字和「偏少」不一致 | 数字来自 `list_library_view` 的联动计数，「偏少」来自 `list_scenarios` 的全场景判断，对照 38、43 | 先看场景总数是否跨过阈值。筛选只剩 1 条时也可能无需标记偏少。读取失败点「重试刷新」 |
+| 收集箱里 Star 成功但本机未入库 | 查 [单仓命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs)、账号、仓库 ID 和 `capture_star_imports` 状态。不要按同名猜身份 | 按[单仓回归](SYNC_COMMANDS.md#related)核对远端模拟请求，补本机时写请求应为零 |
 | 某项目一直没有中文说明 | 查该仓库 README、规则、任务和额度状态。已有队列总数不足以说明单仓状态 | 只恢复缺失步骤，保护已确认内容。无待办场景见 SYNC-02 |
+| 手动测试连接有用量 | 核对是连接探测、精选、日常队列、单张还是批次。区分请求时的暂停与日额度 | 隔离模型记录请求次数，对照[花费规则](PRODUCT.md)、预留和实际账本 |
 | 花费或账本不一致 | 先停止扩大请求。按授权批次、任务、预留、调用、结算核对 | 不清未结算记录。用固定时钟与模型替身复现，恢复前核对差额 |
 | 出处串仓、二次 Star | 核对账号、GitHub ID、Skill 路径、原 URL 与写入次数 | 暂停该远端动作，按 CAP-01 验证本机恢复不发写请求 |
 | 搜不到 | 复核可查字段、筛选与命中证据 | 查 FIND-01、02。隔离私密字段 |
@@ -55,6 +59,8 @@ export FSL_PLAYWRIGHT_PATH="$PWD/target/ui-deps/node_modules/playwright"
 | 升级或恢复失败 | 在临时库比较迁移登记、外键、完整性、业务记录与关联 | 先保留失败现场。用配套旧包和升级前快照演练恢复，禁止旧包直接开不兼容的新库 |
 
 **日常维护**　每次修复补一个防复发用例，更新对应工作流说明。依赖升级单独核对锁文件、原生库平台、许可、必要权限和目标平台启动。修改迁移、检索或费用算法时保留可比较的旧样本。文档标注状态、影响版本与验证日期，历史问题在原编号重开。
+
+<a id="handover"></a>
 
 ## 3　交班时留下什么
 
@@ -72,7 +78,7 @@ export FSL_PLAYWRIGHT_PATH="$PWD/target/ui-deps/node_modules/playwright"
 
 - **开发完成**　执行[测试计划](TEST_PLAN.md)和[CI 指南](CI_GUIDE.md)。候选版记录版本、提交、迁移号、依赖、目标系统、产物摘要、已知问题与恢复点。脚本演练、构建成功、安装成功、升级验收分别记录。
 - **提交前演练**　从空库及适用的 039、040、041 合成快照迁移至候选版本，再次启动，核对业务 ID、关联、人工注解、队列授权、完整性和损坏输入。用旧版和升级前快照实际恢复一次。跨平台只报告已测系统。
-- **新版发布**　按[GitHub 发版方式](release/macos-trial-notice.md)把验收通过的 DMG 附在对应版本的 GitHub Release 上。确认 Latest 指向正确版本，核对下载文件。使用者按[一分钟说明](release/mac-trial-checklist.md)自行安装。维护者真机演练按授权执行，安装恢复参考[原地升级清单](rebuild/切库清单.md)的 D2 步骤。
+- **新版发布**　按[GitHub 发版方式](release/macos-trial-notice.md)把验收通过的 DMG 附在对应版本的 GitHub Release 上。确认 Latest 指向正确版本，核对下载文件。使用者按[一分钟说明](release/mac-trial-checklist.md)自行安装。维护者真机演练按授权执行，安装恢复可参考[原地升级清单](rebuild/切库清单.md)的 D2 步骤。旧报告中的备份、安装包与授权属于当次操作，不能视为现在可用的恢复点。
 - **停止条件**　出现完整性异常、账号或关联错乱、控制文件被覆盖、异常付费或无法启动时停止放量。隔离写入并保护升级后新增资料，确认回退不会覆盖新增数据，再按已验证恢复点恢复成对的应用与数据并核验。若需合并新写入，先在副本演练。不得修改已发布迁移或直接删表回退。
 
 <a id="rel-01"></a>

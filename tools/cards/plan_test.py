@@ -2,16 +2,65 @@
 from pathlib import Path
 import re
 import unittest
+from urllib.parse import unquote, urlsplit
 
 from verify import EXPECTED, ROOT, UPGRADE
 
 TASK = r"[A-Z][A-Z0-9]*-[0-9]{2,}"
 
 
+def guide_lines(path: Path):
+    """跳过围栏代码，保留行号以便直接定位坏链接。"""
+    fence = None
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        start = line.lstrip()[:3]
+        if start in ("```", "~~~"):
+            if fence is None:
+                fence = start
+            elif start == fence:
+                fence = None
+        elif fence is None:
+            yield number, line
+
+
+def section_ids(path: Path):
+    """指南使用显式锚点和普通中文、英文标题。"""
+    for _, line in guide_lines(path):
+        yield from re.findall(r'<a id="([^"]+)">', line)
+        if title := re.match(r"^#{1,6} +(.+)$", line):
+            yield re.sub(r"[^\w -]", "", title[1].strip().lower()).replace(" ", "-")
+
+
 class PlanTests(unittest.TestCase):
     @staticmethod
     def rows(path, pattern):
         return re.findall(r"^\| (" + pattern + r") \|", (ROOT / path).read_text(encoding="utf-8"), re.M)
+
+    def test_project_guides_link_to_local_files_and_sections(self):
+        # 只核对现行指南里的相对链接。跳过代码示例，不访问网络。
+        docs = ROOT / "docs"
+        guides = [
+            ROOT / name
+            for name in ("README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "SECURITY.md")
+        ]
+        guides.extend(docs.glob("*.md"))
+        guides.extend(docs.glob("release/*.md"))
+        guides.extend([docs / "plans/next-cycle.md", ROOT / "tools/dev-ui/README.md"])
+        sections = {}
+        for guide in guides:
+            for number, line in guide_lines(guide):
+                for ref in re.findall(r"\]\(([^\s)]+)\)", re.sub(r"`[^`]*`", "", line)):
+                    link = urlsplit(ref)
+                    if link.scheme or link.netloc:
+                        continue
+                    where = f"{guide.relative_to(ROOT)}:{number} → {ref}"
+                    path = guide.parent / unquote(link.path) if link.path else guide
+                    path = path.resolve()
+                    self.assertTrue(path.is_relative_to(ROOT) and path.exists(), where)
+                    if path.suffix == ".md" and link.fragment:
+                        if path not in sections:
+                            sections[path] = set(section_ids(path))
+                        self.assertIn(unquote(link.fragment), sections[path], where)
 
     def test_each_planned_change_has_an_acceptance_row(self):
         tasks = self.rows("docs/ROADMAP.md", TASK)

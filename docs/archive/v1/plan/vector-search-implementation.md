@@ -49,5 +49,5 @@
 - Rust：意图门控、分词、最低分、上下文、TopK、融合排序、zvec 持久化与隔离。
 - TypeScript：设置归一化、配置转换与响应兼容。
 - 构建：共享包构建、桌面前端构建、Rust fmt/check/test。
-- 真实仓库验收：[本地向量检索真实仓库验收](../quality/local-vector-search-acceptance.md)。
+- 真实仓库验收：[本地向量检索真实仓库验收](../../../quality/local-vector-search-acceptance.md)。
 - 完成判定：所有自动化测试通过，`你好` 为 0 条，任何最终搜索 `totalCount <= 10`，zvec smoke test 能关闭重开后保持排序。

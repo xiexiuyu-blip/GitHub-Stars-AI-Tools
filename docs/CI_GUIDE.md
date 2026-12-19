@@ -1,42 +1,13 @@
 # Fox Stars Lab 本地开发与 CI 接入指南
 
-项目已配置 GitHub Actions，并开启了 `main` 分支保护。日常协作流程是：**本地提交 → 推送开发分支 → 在 GitHub 开启指向 `main` 的草稿 PR → 查看 Checks → PR 检查全绿并确认后在 GitHub 合并 → 拉回本地并同步公司内网 `seeway` 远端**。同一个 PR 开好后，后续每次推送该分支都会自动触发新一轮检查。详见 [项目 CI 配置](../.github/workflows/ci.yml)。
-
----
+协作顺序为主仓短分支 → 本地检查 → Draft PR → 核对最新检查和独立复核 → 维护者按授权合入 → 更新本地主线。触发条件查 [ci.yml](../.github/workflows/ci.yml)，实际分支规则按当时 GitHub 配置核对。GitHub Release 的步骤见[发布方案](release/macos-trial-notice.md)。
 
 ## 1. 从本地开发接入 CI
 
-1. 在仓库根目录工作。开始新任务时，从最新的 `main` 创建开发分支：
-
-   ```bash
-   git switch main
-   git pull --ff-only origin main
-   git switch -c feat/my-change
-   ```
-
-2. 完成修改并本地验证通过后，查看改动、提交并推送到 `origin`（如需团队内网预览也可同步推 `seeway`）：
-
-   ```bash
-   git status --short
-   git diff
-   git add apps/desktop/src/pages/v2/capture.tsx
-   git commit -m "feat(capture): 更新收集页"
-   git push -u origin feat/my-change
-   ```
-
-3. 前往 GitHub 仓库进入 **Pull requests → New pull request**（或使用 `gh pr create --draft`），把 **base** 设为 `main`，**compare** 设为你的开发分支，创建 **Draft pull request**。在 PR 的 **Checks** 页签查看自动化检查结果。
-4. 若需要继续修改，只需在同一分支追加提交并 `git push`，即会自动更新 PR 并重跑 CI。
-5. **合并与双远端对齐**：因 `main` 受分支保护规则约束，禁止直接向 `main` 强推或本地合并后直推，需在 PR 检查全部通过并在 GitHub 完成 PR 合并后，回到本机同步双远端：
-
-   ```bash
-   git switch main
-   git pull --ff-only origin main
-   git push seeway main
-   ```
-
-> 如需在本地接续或核对他人已推送的开发分支，可先执行 `git fetch origin`，再用 `git switch --track origin/<branch>` 建立本地跟踪分支。
-
----
+1. 先按[工作区规则](WORKFLOW.md#workspace)核对当前分支、写入人和未提交改动。接续已有任务沿用原分支。新任务在工作区可切换时同步 `origin/main`，从最新主线创建短分支。
+2. 在本机跑[测试计划](TEST_PLAN.md)指定的检查，逐文件暂存，复核 `git diff --cached --check`、`git diff --cached` 和下方的隐私检查。已有待提交内容必须核对归属。
+3. 获准推送时，先核对目标、提交范围和署名。新分支向 `origin` 推送，开指向 `main` 的 Draft PR。追加修改在同一分支提交。在 Checks 核实对应提交的结果和未测范围。
+4. 对齐主线时先 `git fetch origin`，再在任务分支执行 `git merge origin/main`，复查冲突和受影响测试。维护者按[贡献指南](../CONTRIBUTING.md)使用普通合并提交。合入后核对结果、主线 CI 和本地独有改动，再快进本机 `main`。其他镜像同步依照实际授权执行。
 
 ## 2. 了解触发条件和检查结果
 
@@ -58,7 +29,7 @@
 
 检查失败时，先点开第一个失败步骤查看日志。如果 `UI Browser Acceptance` 失败，可在该次运行的 **Artifacts** 中下载 `ui-acceptance-failure`（包含 `results.json` 与失败现场截图）。修复并推回同一分支后，PR 上会自动更新新一轮结果。
 
-> **平台说明**：GitHub CI 在 `ubuntu-24.04` 上完成构建与全套回归。仓库内遗留的上游发布工作流目前未启用 Fox Stars Lab 正式签名；macOS 正式桌面版的签名打包与原地升级仍以 [切库清单 D2 流程](rebuild/切库清单.md) 为准。
+> **平台说明**　这里的检查在 Linux 上运行。Mac 原生权限、打包、安装、升级及公开下载需分别验证。旧版 [release.yml](../.github/workflows/release.yml) 涉及其他平台和产物，当前 Mac 分发路径见[发布方案](release/macos-trial-notice.md)。
 
 ---
 
@@ -97,29 +68,11 @@ tools/cards/run.sh script-test
 
 ---
 
-## 5. 自动触发规则（已开启 `feat/**` 与 `fix/**` 自动检查）
+<a id="新增内容的隐私检查"></a>
 
-当前 [ci.yml](../.github/workflows/ci.yml) 已在 `on.push.branches` 中开启 `main`、`feat/**` 与 `fix/**`：
+## 5. 复核与新增内容的隐私检查
 
-```yaml
-on:
-  pull_request:
-    branches: [main]
-  push:
-    branches:
-      - main
-      - 'feat/**'
-      - 'fix/**'
-  workflow_dispatch:
-```
-
-- **尚未建 PR 的 `feat/**` / `fix/**` 分支**：只要推送就会自动触发 CI，适合 Codex 云端分支先行自检。
-- **已经建 PR 的分支**：一次推送会同时触发 `push` 和 `pull_request` 两次检查，两者相互独立（`concurrency` 按 `github.ref` 隔离，不会互相取消），合并 PR 时以 `pull_request` 状态检查为准。
-- 如后续团队想减少重复运行、改为仅开 PR 后跑一次，可删去 `'feat/**'` 与 `'fix/**'` 仅保留 `main` 即可。
-
-同时，[AGENTS.md](../AGENTS.md) 第三节「PR 自动代码审查必查规则」会在 Codex 自动审查 PR 或 `@codex review` 时生效（包括新 Tauri 命令权限同步、SSRF/凭据边界、AI 额度闸门、跨平台兼容与文案守卫）。
-
-### 新增内容的隐私检查
+同一个头提交出现 8 个结果时，先区分分支推送与 PR 事件各自的 4 项作业。一次事件的通过不能消除另一次的失败。记录首次失败、复现条件及重跑原因，核对当前合入目标对应的结果。按 [AGENTS.md](../AGENTS.md) 复核命令权限、预算、兼容和用户资料边界。
 
 提交前执行 `python3 -B tools/cards/privacy_check.py --staged` 检查暂存区。推送前检查当前 HEAD，已有分支用 `--base <该分支远端当前提交>`，首次推送用 `--base origin/main --merge-base`。先同步所需的远端引用，确保本地有完整历史。检查覆盖基线尚未包含的每个可达提交、合并中新写入的内容和最终差异。首次推送从和主线的共同祖先比较最终差异。即使后续提交删除了敏感行，前面的提交仍须通过。
 

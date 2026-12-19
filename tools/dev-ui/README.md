@@ -59,9 +59,9 @@ tools/cards/run.sh ui-test
 
 所有连接、清库、README 和 Gist 操作均由页面内的 Tauri 替身处理。剪贴板写入只记录到当前测试上下文。
 
-### macOS 试用新版提醒 171–176、187
+### macOS 试用新版提醒 171–176、187、193
 
-187 在同一浏览器存储中关闭开关，分别重开同版和模拟升级版；对照归焦前后真实 `config`、`check` 命令与手动检查。
+193 验证提醒选择面板。187 在同一浏览器存储中关闭开关，分别重开同版和模拟升级版；对照归焦前后真实 `config`、`check` 命令与手动检查。
 
 `tools/cards/run.sh ui-test --macos-notice` 在宽窄隔离窗口用可控时钟与宿主替身验更新提醒。它不访问 GitHub Release 或真实清单。前后台用例要求浏览器实际失焦并重新归焦：本机可用完整 Chrome；Linux CI 用 `FSL_BROWSER_HEADED=1` 在 Xvfb 内运行完整 Chromium，不用无标签激活能力的 headless shell，也不合成焦点事件。另跑 `tools/cards/run.sh ui-test --macos-notice-wire`：先运行 Rust 回环 GET 专项，再将当次真实序列化结果送入新浏览器上下文，核对版本、日期、中文说明、原渠道文案和零安装调用；传输日志保存在本次验收目录。原生读取、权限与不跟随重定向另用 `rust-test macos_notice` 和 `sync-native` 核对。
 
@@ -88,11 +88,20 @@ FSL_ACCEPTANCE_OUT="$out" tools/cards/run.sh ui-test --upgrade
 
 以下保留旧工具说明作参考；旧 App/真实数据操作仍需对应授权，不能因这里有命令就直接执行。
 
+### 收集箱与资料库专项
+
+| 入口 | 保护的行为 |
+|---|---|
+| [翻页与撤销 143–159](inbox-pagination.mjs) | `ui-test --inbox` 用 215 条合成记录覆盖写入前后翻页、首尾页、恢复、切页签、失败和重试 |
+| [页面重进 160–161](inbox-navigation.mjs) | `ui-test --inbox` 从主导航离开再返回，核对归档撤销只写一次、恢复原值、换账号使旧提示失效 |
+| [资料库进度与翻页 162–163](library-progress-pages.mjs) | `ui-test --item-progress` 让生成完成与翻页按不同顺序返回，逐项检查 2–82 和失败恢复 |
+| [单仓操作 164–170](inbox-star.mjs)与[重查 177–186](inbox-recheck.mjs) | `ui-test --inbox-star` 单跑，`--inbox` 也包含这组。浏览器验命令与参数。另用 `tools/cards/run.sh rust-test capture_inbox` 在回环服务和临时库核对 HTTP 方法、次数和写入 |
+
 ---
 
-# 看真实界面的小工具（macOS）
+## 看开发版窗口的小工具（macOS）
 
-**为什么有它**：开发版（`pnpm dev:desktop`）是没有 bundle id 的裸可执行文件，computer-use 控制不了它；而「页面能打开、测试通过」不等于「界面能用」。2026-10-02 之前，这个项目从没人真正看过自己做出来的界面。这里的工具只用系统自带能力：窗口截图，加辅助功能接口按名称点按钮、给输入框赋值。
+需要核对字体、键盘操作或原生窗口显示时，仅使用隔离开发版。启动与环境见[开发交接](../../docs/HANDOFF.md)。
 
 **前提**：运行它们的应用（Claude 桌面版或终端）已在「系统设置 → 隐私与安全性」里获得**屏幕录制**和**辅助功能**权限。
 
@@ -124,8 +133,7 @@ screencapture -x -o -l <窗口id> /tmp/shot.png   # 只截这个窗口
 ## 注意
 
 - `axui` 只认标题含 `Fox Stars Lab Dev` 的窗口，不会操作正式版。
-- 只在 dev 版上用。会写库的按钮（把当前页标为想试、加入收集箱、生成建议卡和分类、重试失败任务、备份、导出）不要乱点；点之前先 `.backup` 一份 dev 库。
-- 旧版曾有命令面板（⌘K）无法用 `Escape` 关闭的问题；批次 A 已修复并通过隔离页面验证，原生窗口仍需发布后验证。
+- 涉及写入的操作仅用隔离合成数据，模型和远端服务使用替身。结束后回收本次生成的临时文件。
 
 ## 假后端看界面（mock-host）
 
@@ -143,36 +151,6 @@ python3 tools/dev-ui/mock-host/serve.py 38413
 - 真正的 WKWebView 里的渲染（字体、窗口被盖住时停止绘制等）仍要用上面的窗口截图方法看一眼开发版。
 - 注意：开发窗口被别的窗口完全盖住时，WebKit 会停止绘制，截图会是一片空白或旧画面（看起来像「白屏」），先用 `axui front <pid>` 把它拉到最前面再截图。
 
-### 真后端桥：假外壳 + 真 Rust 代码 + 开发库副本
+### 历史夹具
 
-`serve.py` 带第三个参数时，页面里的命令先交给「真后端桥」回答（桥在 `review-harness/review_dump.rs` 里，跑真的 `library_view`、`solve`、`inbox_view`、`packs`、`card_handler` 等函数，数据库是**开发库的副本**），桥不认识的命令才退回 `shim.js` 的假数据：
-
-```bash
-python3 tools/dev-ui/mock-host/serve.py 38415 http://127.0.0.1:1422 http://127.0.0.1:38500
-```
-
-## 用真数据验收（review-harness）
-
-`tools/dev-ui/review-harness/review_dump.rs` 是总控的临时审核夹具，**不编译进仓库**。用法：
-
-1. 建一个临时工作区（例如 `git worktree add -b review/tmp ../fox-stars-lab-wt/_review fox-integration`），克隆编译缓存（`cp -c -R <集成区>/apps/desktop/src-tauri/target <临时区>/...`）并把 `apps/desktop/dist` 拷过去（否则 `tauri::generate_context!` 编译失败）。
-2. 把 `review_dump.rs` 放进 `apps/desktop/src-tauri/src/`，在 `lib.rs` 里加 `#[cfg(test)] mod review_dump;`（这两处都**不要提交**）。
-3. 取开发库副本：`cp` 开发库的 `.sqlite3`（和 `-wal`）到草稿目录，不要碰开发目录里的原文件；正式库目录只能 `stat`。
-4. 三个 `#[ignore]` 测试，都要环境变量 `FSL_REVIEW_DB`（副本路径）和 `FSL_REVIEW_OUT`（输出目录），**测试名要写全**（`review_dump::review_dump` 只是 dump；过滤词 `review_dump` 会连 `review_server` 一起启动，它会一直阻塞）：
-   - `review_dump::review_dump`：对副本跑迁移、种子、规则归类和所有新后端函数，把真实结果存成 JSON，并打印耗时。
-   - `review_dump::review_server`：在 `127.0.0.1:38500`（`FSL_REVIEW_PORT` 可改）起 HTTP 桥，供上面的 `serve.py` 第三个参数使用。
-   - `review_dump::review_pipeline_rehearsal`：**流水线演练**。起一个本机假的 OpenAI 兼容服务（返回固定合法理解卡，每次记 3600 token），用真队列、真处理器、真流水线在副本上跑：预算 0 时不调模型；授权 30000 后到预算就停；检查「调用次数 = 成功任务数」（曾靠它发现并发时 `database is locked` 白花模型费用）。不花钱、不读钥匙串。
-   ```bash
-   cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib review_dump::review_pipeline_rehearsal -- --ignored --nocapture --test-threads=1
-   ```
-
-
-### 收集箱单仓操作 164–170
-
-构建后用 `tools/cards/run.sh ui-test --inbox-star` 单跑；`--inbox` 同时覆盖既有分页和撤销。浏览器断言的是发往宿主的命令与参数，不把它当作 GitHub 请求。真实 HTTP 方法、次数和数据库提交另在 `tools/cards/run.sh rust-test capture_inbox` 的回环服务与临时库中验证。
-
-### 收集箱翻页和跨页签撤销 143–159
-
-先运行 `tools/cards/run.sh web-build`，再用 `tools/cards/run.sh ui-test --inbox` 单验。日常浏览器套件也执行这 17 项。215 条合成记录按 ID 降序，写入与页面收到回执可独立放行。143–145 核对两种操作顺序的完整分页和计数，146–147 核对前页、末页撤销及阅读位置，148–149 核对撤销期间翻页和再次归档，150–151 核对切页签与失败后重试。
-
-152–159 冻结页签首屏与撤销回读，分别放行成功和失败结果。核对三个计数、列表顺序、空状态和读写失败恢复。若旧操作仍可用，实际点击并核对写入序列，防止把已恢复的 ready 条目改成 pending。另验失败页和撤销「恢复」后的待处理页。
+[review_dump.rs](review-harness/review_dump.rs) 记录旧版桥接、资料导出和流水线检查，未接入日常构建。旧做法会另建同级项目、复制编译缓存并手动改注册，不用于当前验收。开发和自动化只使用隔离合成库。现行入口见[测试计划](../../docs/TEST_PLAN.md)和 [run.sh](../cards/run.sh)。原生权限用 `tools/cards/run.sh sync-native` 单验。

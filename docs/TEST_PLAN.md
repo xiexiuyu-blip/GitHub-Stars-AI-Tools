@@ -6,6 +6,8 @@
 
 ## 1　AI 从这里开始
 
+**先选验证范围。** 文档和治理调整先查相对链接、引用和 `tools/cards/run.sh script-test`，脚本行为变化另补隔离反例。应用改动先跑对应专项，再按下表核验组合。文档检查、浏览器、原生窗口、真机升级和发布下载分别报告结果。
+
 先读 [AGENTS.md](../AGENTS.md)。按[接手指南](HANDOFF.md)准备依赖。使用仓库根目录、合成数据、临时 SQLite、模型和网络替身。浏览器需 Node 版 Playwright 与兼容浏览器，本机包不在 Node 搜索路径时设置 `FSL_PLAYWRIGHT_PATH` 指向该包目录，使用系统 Chrome 时设置 `FSL_BROWSER_CHANNEL=chrome`。详见[环境与夹具](../tools/dev-ui/README.md)。
 
 ```bash
@@ -40,8 +42,8 @@ tools/cards/run.sh verify all
 | SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
 | DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。按已合入的 #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
-| INBOX-01 | #18 内部页签用例 143–159；另有临时组件对照 | 补 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
-| LIB-02 | [单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 分别覆盖进度、阅读分页 | 补 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
+| INBOX-01 | [143–159 内部页签](../tools/dev-ui/inbox-pagination.mjs)、[160–161 导航往返](../tools/dev-ui/inbox-navigation.mjs) | 复验 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
+| LIB-02 | [162–163 进度与翻页](../tools/dev-ui/library-progress-pages.mjs)、[单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 | 复验 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
 | ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[136 的同样本对照](SYNC_COMMANDS.md#reads) | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
 | ARCH-03 | Rust 存储及各域测试 | 同一临时库比较改造前后查询结果、错误与事件顺序，注入事务中途失败无半写。移除旧命令前按 ARCH-01 回查 |
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
@@ -62,16 +64,25 @@ tools/cards/run.sh verify all
 
 ### M1 补测与候选复验
 
-- **先固定失败。** [收集页重进](quality/cases.md#inbox-01)和[资料库分页](quality/cases.md#lib-02)是待补回归，不在旧的全量通过结果内。将临时组件用例的动作和断言移入仓内，用实际导航和可控响应复测。保留旧版失败记录；新候选按场景逐一通过，不把两版对照合计数当作新候选门槛。
-- **开发自验。** 从根目录运行 `tools/cards/run.sh web-test`、`tools/cards/run.sh web-build`，再跑 `tools/cards/run.sh ui-test --item-progress` 和包含 #18 时的 `tools/cards/run.sh ui-test --inbox`。新增旅程同时接入日常与对应专项、更新编号检查。基线 `fb9b90d` 为 147 项；#18 `875e636` 增加 143–159 共 17 项，合计 164，已含 UI-01–05。新提交逐项比对当轮报告和 [verify.py](../tools/cards/verify.py) 的预期编号，缺号、重号或失败都不能通过。
+- **复现与回归。** [收集页重进](quality/cases.md#inbox-01)和[资料库分页](quality/cases.md#lib-02)已纳入日常用例。保留旧版失败作为对照。用实际导航和可控响应复测，核对顺序、写入次数和目标 ID。
+- **开发自验。** 先跑 `tools/cards/run.sh web-test` 和 `tools/cards/run.sh web-build`，再按范围用 `tools/cards/run.sh ui-test --item-progress`、`tools/cards/run.sh ui-test --inbox` 定位。新旅程同时接入日常与对应专项。完整验收以该提交的 [verify.py](../tools/cards/verify.py) 为准，缺号、重号或失败均不通过。
 - **独立复验。** 核对新组合及合入后的干净候选，各自重跑 `tools/cards/run.sh verify all` 和 macOS `tools/cards/run.sh sync-native`。按同一输入核对页面和真实 Rust 临时库读写，确认取消、过期不启动整理，有效确认只提交一次固定的 `previewId`。记录忽略、过滤和未执行项；权限清单数量不代表逐个功能都已实操。
 - **PRIV-01 防复发。** 用 `script-test` 和[提交前隐私检查](CI_GUIDE.md#新增内容的隐私检查)覆盖暂存区、提交范围、首次推送、合并及先加后删。Bearer、Basic、token 和 X-API-Key 实值应拦截，变量和空示例应放行，报告只显示位置。
 - **仅含相应工具的提交。** #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py`。#20 在干净候选按[交接指南](HANDOFF.md)用 `release_readiness.py` 复核本轮报告、完整 SHA、版本、迁移、旧版基线和产物摘要。离线核验不替代真实副本和安装版；设备结果按平台单列。
-- **整合 #20 时。** 核对本页开头没有沿用 `e140c7c` 引用的 #18 首轮计数。确认 #18 的 143–159 全部保留在日常套件中，且 #20 的报告核验仍生效。从 `docs/plans/first-cycle.md` 的 REL-01 跳转到 `../HANDOFF.md#rel-01`，不能指向 `plans/` 子目录。
 
 ## 3　固定样本和执行方法
 
-**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–43](../tools/dev-ui/sync.mjs)、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、[131–132](../tools/dev-ui/sync-contract.mjs)、[133–135](../tools/dev-ui/sync-entries.mjs)、[136](../tools/dev-ui/sync-reads.mjs)、[137–142](../tools/dev-ui/item-progress.mjs) 和[全部五项升级用例](../tools/dev-ui/upgrade.mjs)。日常和独立升级使用同一套断言、生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
+**浏览器。** 日常套件与单独升级共用生产前端构建及[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器内的 Rust、系统剪贴板、网络写入由替身提供。另用 Rust 临时库、回环服务与原生窗口验证真实行为。
+
+| 领域 | 在哪里查实际用例 |
+|---|---|
+| 基本流程与升级 | [01–25](../tools/dev-ui/acceptance.mjs) · [UI-01 至 UI-05](../tools/dev-ui/upgrade.mjs) |
+| 同步与交接 | [26–43](../tools/dev-ui/sync.mjs) · [44–59](../tools/dev-ui/flow.mjs) · [60–83](../tools/dev-ui/flow-session.mjs) |
+| 资料库导航和阅读 | [84–92](../tools/dev-ui/library-navigation.mjs) · [93–113](../tools/dev-ui/library-reading.mjs) · [114–120、128](../tools/dev-ui/library-target.mjs) · [121–127、129–130](../tools/dev-ui/library-receipts.mjs) |
+| 命令与进度 | [131–132](../tools/dev-ui/sync-contract.mjs) · [133–135](../tools/dev-ui/sync-entries.mjs) · [136](../tools/dev-ui/sync-reads.mjs) · [137–142](../tools/dev-ui/item-progress.mjs) |
+| 翻页与状态恢复 | [143–159](../tools/dev-ui/inbox-pagination.mjs) · [160–161](../tools/dev-ui/inbox-navigation.mjs) · [162–163](../tools/dev-ui/library-progress-pages.mjs) |
+| 单仓与操作提示 | [164–167](../tools/dev-ui/inbox-star.mjs) · [168–170](../tools/dev-ui/inbox-star-recovery.mjs) · [177–186](../tools/dev-ui/inbox-recheck.mjs) · [188–192、194](../tools/dev-ui/trial-inbox.mjs) |
+| 版本提醒 | [171–176、187、193](../tools/dev-ui/macos-notice.mjs) |
 
 | 用例 | 复现 | 唯一可接受的核心结果 |
 |---|---|---|

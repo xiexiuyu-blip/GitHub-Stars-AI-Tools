@@ -5,7 +5,7 @@
 最新文档请返回上级目录阅读：
 
 - [文档总目录](../README.md)
-- [产品全景说明（2.1.0-fox.1）](../PRODUCT.md)
+- [产品定义与当前边界](../PRODUCT.md)
 - [代码与技术架构](../ARCHITECTURE.md)
 - [后续开发路线图](../ROADMAP.md)
 - [开发者上手与发版指南](../HANDOFF.md)

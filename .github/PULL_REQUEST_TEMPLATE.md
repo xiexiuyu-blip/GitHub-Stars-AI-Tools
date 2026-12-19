@@ -16,7 +16,7 @@
 - [ ] 测试 / 构建脚本（Test / Chore）
 
 ## 高危边界与规范自查（若不涉及可保持不勾选并简注）
-- [ ] 未改动既有 SQLite 迁移 `001–040`。如新增迁移，已基于最新 `main` 顺序递增并登记于 `migrations.rs`
+- [ ] 未改动已合入的 SQLite 迁移（当前至 041）。如新增迁移，已基于最新 `main` 顺序递增并登记于 `migrations.rs`
 - [ ] 未新增绕过 `spend_guard` / `jobs` 每日额度闸门的 AI 调用。付费能力具备降级方案
 - [ ] 未包含个人本机路径、主机名、内网地址、Token 或 AI API Key
 - [ ] 前端界面文案符合 `apps/desktop/DESIGN.md` 与 `docs/rebuild/文案审读.md`，且通过 `old-terms.test.ts`
@@ -31,7 +31,7 @@
 - [ ] `tools/cards/run.sh ui-test`（涉及核心 UI 旅程时勾选）
 
 ## 验证结果和接手信息
-<!-- 可用 tools/cards/run.sh verify all 一次执行。根据逐项实际结果勾选，原始报告含路径时请先脱敏。 -->
+<!-- 按 docs/TEST_PLAN.md 选范围。文档与治理变更附引用检查及相关脚本测试。可用 tools/cards/run.sh verify all 一次执行。根据逐项实际结果勾选，原始报告含路径时请先脱敏。 -->
 
 | 任务或用例 | 提交和环境 | 改前与预期 | 改后实测及证据 | 通过、失败、阻塞或未测 |
 |---|---|---|---|---|

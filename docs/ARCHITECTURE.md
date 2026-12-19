@@ -1,21 +1,23 @@
 # Fox Stars Lab 代码与技术架构
 
-本页以 `fb9b90d` 的源码为基线。桌面版本号为 `2.1.1-fox.1`，仓库已包含迁移 `041 capture_reconcile_v2`、单仓收藏与补同步、逐项恢复和只读检索。版本号无法区分这些提交，也不能据此确定已安装应用包含哪些代码。
+**一套桌面应用，按业务拆模块。** React 处理交互和页面状态，Tauri 按权限开放命令，Rust 执行业务规则和外部调用，SQLite 保存资料。一次开发可改其中一小块、单独测试，用户仍只安装一个应用。当前没有独立部署各模块的需求。
 
-[升级路线图](ROADMAP.md) 安排交付顺序，[测试计划](TEST_PLAN.md) 定义验收，[开发与交付指南](HANDOFF.md) 说明环境与操作。本页保留上述基线的技术说明。后续合入进度见路线图，收集箱分页和配对回退分别已合入 #18、#19。新增本机资料的归属方案见[下一轮评审稿](plans/next-cycle.md#ownership)。
+本轮在 `92363bd` 核对了入口、权限和 041 存储路径。按[路线图](ROADMAP.md)区分旧标签、开发主线和本机包。[测试计划](TEST_PLAN.md)定义验收，[交接指南](HANDOFF.md)说明环境与排错。下文标有任务编号的改造建议以路线图的状态为准。无账号收集见[归属方案](plans/next-cycle.md#ownership)。
 
 ## 一、现有运行路径
 
-应用用 Tauri 2 封装 React 19、TypeScript 6、Vite 8、Tailwind CSS 4 前端，后端是 Rust 和 SQLite。构建使用 Node.js 24 及以上版本、pnpm 11，具体版本见 [package.json](../package.json)。共享类型和辅助实现位于 `packages/{domain,ai,github,search,worker}`，数据库迁移在 `packages/storage/migrations/fox/`。排查某条实际查询时，从页面调用追到 Rust 命令及其 SQL。
+应用用 Tauri 2 封装 React 19、TypeScript 6、Vite 8、Tailwind CSS 4 前端，后端是 Rust 和 SQLite。构建使用 Node.js 24 及以上版本、pnpm 11，具体版本见 [package.json](../package.json)。根构建会编译 [TS 工作区](../tsconfig.packages.json)，桌面应用的实际数据操作由 Rust 负责。正式 SQL 在 [packages/storage/migrations/fox](../packages/storage/migrations/fox/)，上层 [TS 迁移清单](../packages/storage/src/migrations.ts) 只列另一组旧文件。排查某条实际查询时，从页面调用追到 Rust 命令及其 SQL。
 
 ```mermaid
 flowchart LR
   App["App 与 WorkspaceProvider"] --> Hook["useStarsWorkspace"]
   Hook -->|"sync_github_stars"| Sync["lib.rs 同步编排"]
   Sync --> GitHub["github.rs"]
-  Sync --> Storage["storage.rs"]
-  Storage --> DB[(SQLite)]
-  Sync --> Follow["README、归类、整理入队"]
+  Sync --> Snapshot["repository_snapshot 仓库身份和快照"]
+  Capture["收集箱单仓 Star 或补本机"] --> Inbox["commands/capture_inbox"]
+  Inbox --> Snapshot
+  Snapshot --> DB[(SQLite)]
+  Snapshot -->|全量同步后| Follow["durable_followups 抓 README、排队、归类"]
   Follow --> DB
   DB --> Jobs["jobs.rs 认领整理"]
   Jobs --> Cards["card_handler 与 card_pipeline"]
@@ -26,7 +28,9 @@ flowchart LR
   SolveRs --> DB
   Cmd["命令面板"] --> V2["v2_ops.rs"]
   MCP["只读 MCP 原型"] --> HTTP["local_api.rs"]
-  HTTP -->|"GET /v1/search"| V2
+  HTTP -->|"GET /v1/search"| Public["local_api/readonly 公开字段"]
+  HTTP -->|"POST /v1/capture"| V2
+  Public --> DB
   V2 --> DB
 ```
 
@@ -54,17 +58,18 @@ flowchart LR
 | 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
 | 存储与备份 | `db/migrations.rs`、`storage.rs`、`backup.rs`。部分查询经 `execute_sqlite` 解析 `.mode json/list` 再转换结果，其他模块直接用 `rusqlite` 绑定参数。两者都在进程内执行 |
 | 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
-| 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
-| 整理与计费 | `jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
-| 检索与交接 | `v2_ops.rs` 服务命令面板和本机检索，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |
+| 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。[单仓命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs)分开显式 Star 和只读核对。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
+| 整理与计费 | `spend_contract.rs` 产生预览和收据，`jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
+| 检索与交接 | `v2_ops.rs` 服务命令面板等入口，外部只读检索走 `local_api/readonly.rs`，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |
+| 版本提醒 | [前端状态](../apps/desktop/src/providers/trial-notice-provider.tsx) → [原生命令](../apps/desktop/src-tauri/src/macos_notice.rs) → [构建时来源](../apps/desktop/src-tauri/src/macos_notice/source.rs)。现有来源与待接的 GitHub 接口见[发布方案](release/macos-trial-notice.md) |
 
 ## 二、从一次故障理解拆分顺序
 
-以“新收藏出现了，中文说明一直没有”为例。现有 `sync_github_stars_worker` 拉完分页并写库，发出 `sync-stars` 成功事件，再由 `run_post_sync_steps` 抓新 README、入队、归类、刷新旧 README。新旧两段抓取的时间预算分别为 30 秒和 120 秒。前端 `handleSyncStars` 等整个命令返回后，才刷新旧工作区和顶栏时间。
+以“新收藏出现了，中文说明一直没有”为例。`sync_github_stars_worker` 拉完分页后，由 `repository_snapshot::finish` 提交收藏及待办，先发出入库事件。`run_post_sync_steps` 通过 `PostSyncFlow::resume_pending` 续做，随后刷新其余 README。前端按入库和归类事件刷新当前页，命令返回再补漏。旧工作区的全量读取是另一条路径。
 
 | 观察到的现象 | 先查哪里 | 现有恢复能力与缺口 |
 |---|---|---|
-| 顶栏已更新，今日或资料库仍显示旧数 | 比对 `refreshRepositoryWorkspace` 与页面的 `reloadKey`、`queryKey`、`listReloadKey` | 旧列表刷新不会直接触发当前页面重读。切页后恢复只能说明两次读取结果有别 |
+| 顶栏已更新，今日或资料库仍显示旧数 | 比对 `refreshRepositoryWorkspace` 与页面的 `reloadKey`、`queryKey`、`listReloadKey` | 核对 `publishCommit` 接受的账号与请求号、入库及归类事件、页面是否读取并应用最新结果 |
 | 新收藏抓取过程中直接退出，重开后缺卡 | 查 `durable_followups::store::progress` 和对应 `ai_jobs` | 有待办时，启动或同步按未完成步骤续做。没有待办的旧仓不会因为缺卡自动补排。暂停、账号和额度也可能阻止认领 |
 | 点击失败重试没有效果 | 对照 `jobs::recover_running_jobs`、`v2_ops::retry_failed_jobs` 与 `card_handler::organizing_counts` | 前两者只处理已有的运行中或失败任务。缺卡计数包含从未入队的仓库。确认全量整理能补缺，但另有计费授权，不能当作自动恢复 |
 | 详情中的整理状态 | 资料库 `useItemProgress` → `get_item_progress`。其他抽屉的 `PendingNote` 仍用 `itemPendingNote` | 资料库以当前项目持久记录和队列为准。全局队列和 `lastReadmeCheck` 只有汇总信息 |
@@ -75,13 +80,17 @@ flowchart LR
 
 ### 大文件从哪里拆
 
-按基线文件总行数统计，包含测试和注释。测试跟随所属业务保留，移动前核对其中对源文件文本的断言与编译期相对路径。
+`92363bd` 的 `src-tauri/src` 有 25 个 Rust 文件达到 1,000 行，`src` 中排除 `.test.ts(x)` 后有 1 个 TS/TSX 文件达到此规模。数字包含注释和内嵌测试。例如 `library_view.rs` 的首个测试模块从第 2,000 行开始，`lib.rs` 则到第 7,967 行才出现。拆分先看实际职责和调用，避免为缩短数字而挪走测试。以下为这次盘点的样本。
 
 | 当前文件 | 难维护的原因 | 第一处分界与验证方法 |
 |---|---|---|
-| `src-tauri/src/lib.rs` · 10,380 行 | 注册命令、同步流程、任务事件和兼容接口放在一起 | 先提取同步用例，让原命令保留签名和权限。给同步注入替身时钟、仓库源和事件接收器，独立验证中断与恢复 |
+| `src-tauri/src/lib.rs` · 10,383 行 | 注册命令、同步流程、任务事件和兼容接口放在一起 | 先提取同步用例，让原命令保留签名和权限。给同步注入替身时钟、仓库源和事件接收器，独立验证中断与恢复 |
 | `src-tauri/src/storage.rs` · 8,302 行 | 账号、仓库、注解及多种查询写入共用实现 | 从同步写入所需的事务接口开始，分开读模型和有副作用的写入。用同一临时库核对每次提交的关联与数量 |
+| `src-tauri/src/library_view.rs` · 6,470 行 | 列表查询、详情出处、阅读写入和今日统计同处一处 | 先隔离出处查询，用同仓多来源、直接收集与仓库改名验证，分页和阅读状态保持不变 |
+| `src-tauri/src/ai.rs` · 6,535 行 | 多种模型请求、响应处理和用量相关测试集中 | 改连接测试时先隔离探测请求和结果解析，保留网络、超时、停止和计费断言 |
 | `src/hooks/use-stars-workspace.ts` · 1,849 行 | 同步与旧列表、详情、设置、备份共享状态，定位刷新错误要跨页追踪 | 先抽账号与同步结果，当前页拥有查询和选中项。验启动调用次数、切账号、设置计数和单仓重试 |
+
+**推荐照着已有模块改。** 以[收集箱命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs)为例，身份解析在 [identity](../apps/desktop/src-tauri/src/commands/capture_inbox/identity.rs)，实库与并发用例在[同域测试](../apps/desktop/src-tauri/src/commands/capture_inbox/tests/)。新增行为先固定现有输入输出，把一条业务路径交给有明确名字的模块，原命令只转交参数。接入同一权限和回归套件后再移除旧实现。机械搬动与行为变化分开提交。
 
 每次改造后能否独立测试一个用例、能否从错误追到对应步骤、是否仍有并行的新旧查询，比文件缩短多少更能说明效果。业务计算不应依赖窗口对象。读取与写入各有入口，禁止通过另一个页面的状态间接触发操作。
 
@@ -89,7 +98,7 @@ flowchart LR
 
 先查[同步命令索引](SYNC_COMMANDS.md)。从入口查 `handleSyncStars`、从事件查 `syncCommit`、从存储查实际提交与同名异 ID 风险。索引给出旧版调用、设置自检、README、单仓操作、备份、真实授权与替身测试的边界。
 
-基线的 `tauri::generate_handler!`、`permissions/gsat-commands.toml`、`gen/schemas/acl-manifests.json` 原有 141 个不同业务命令。第三段同步增加两个，现为 143 个，名称集合一致。主窗口在 `capabilities/default.json` 引用 `allow-gsat-commands`。这一核对只覆盖注册和授权。
+业务命令名单核对见[注册和授权](SYNC_COMMANDS.md#access)。[自动检查](../tools/cards/sync_contract_test.py)比较注册、权限和生成清单，实际窗口能否调用由 `sync-native` 等专项验证。
 
 为每个准备迁移的命令记录调用页或外部调用方、输入输出及错误、读写表、网络与费用、事件、测试。区分当前页面可达、兼容入口、仅测试调用、待核实。先对照静态引用和隔离运行时实际调用，保留动态调用及旧版兼容所需入口。新命令同步更新权限、生成清单和断言，并在隔离原生窗口验证。浏览器替身只能验证前端行为。
 
@@ -103,7 +112,7 @@ flowchart LR
 
 `use-view-selection.ts` 在请求列表前记录选择和序号。原项目被挤到下一页时至多补读一页。等列表或详情期间发生改选，新项目若在页外，以原筛选、最新 `selectedId` 和 `limit: 1` 核实。匹配首行或返回 `retainedId` 才保留，移除或不符时改选相邻项或清空。每次等待读取后检查请求和选择是否仍有效。重试相同项目不清除页外标记，加载回原行即撤掉标记。
 
-切换账号作废旧请求。现有查询仍按本地库活跃项目取数，跨账号数据隔离归 DATA-01。请求序号仅在当前窗口有效，新收藏的归类按 SYNC-02 持久记录续做。今日最近 7 天列表仍限 60 条。验收与本地提交见[任务卡](plans/first-cycle.md#sync-01)。
+切换账号作废旧请求。现有查询仍按本地库活跃项目取数，跨账号隔离是 DATA-01 后续候选。请求序号仅在当前窗口有效，新收藏的归类按 SYNC-02 持久记录续做。今日最近 7 天列表仍限 60 条。验收与本地提交见[任务卡](plans/first-cycle.md#sync-01)。
 
 ### LIB-01　定位、返回和阅读状态
 
@@ -123,7 +132,7 @@ flowchart LR
 
 [会话](../apps/desktop/src/hooks/use-solve-session.ts)持有一份草稿和待带入的问题。今日、资料库和找方案共享这份草稿。断开、账号变更或确认清库时换成新会话，三个页面和命令面板按新会话重新挂载，旧回调只能访问旧草稿。同账号普通刷新不切换会话。详情主动加入已默认勾选的工具也记作人工选择，顺序保持不变。
 
-[工作区](../apps/desktop/src/hooks/use-stars-workspace.ts)在调用开始时记录连接代次。断开后即使连回同一 ID 也会换代。旧连接的 401、断开回执、README 下载后的自动整理和收藏后的同步都要先核对归属。当前连接确实失效时仍断开并清除草稿。各账号在数据库中能查哪些行仍归 DATA-01。
+[工作区](../apps/desktop/src/hooks/use-stars-workspace.ts)在调用开始时记录连接代次。断开后即使连回同一 ID 也会换代。旧连接的 401、断开回执、README 下载后的自动整理和收藏后的同步都要先核对归属。当前连接确实失效时仍断开并清除草稿。已交付的 DATA-01 只验单账号升级与恢复。
 
 今日、资料库和抽屉共用[单工具复制](../apps/desktop/src/hooks/use-item-copy.ts)，与交接单共用[复制顺序](../apps/desktop/src/hooks/use-copy.ts)。仅记录请求顺序，不缓存剪贴板文字。新复制会作废先前的等待，页面卸载、工具变更、问题变更或窄屏收起详情时也会作废。成功、出错和备用文本都在写入或提示前核对。已经交给系统的写入无法撤回。
 
@@ -135,12 +144,12 @@ flowchart LR
 
 **第二段后端已合入 #9，单步恢复界面已合入 #10**　[任务卡](plans/first-cycle.md#sync-02-followups)记录改前反例与复跑。IPC 仍使用原命令、请求序号和摘要。提交成功就通知收藏结果，命令在后处理结束后返回。
 
-1. **提交**　[存储](../apps/desktop/src-tauri/src/durable_followups/store.rs)复用 `jobs.type=sync_stars`。`stars-batch:v1:` 每账号记录最近提交和计数。`stars-follow:v1:` 按账号和仓库数字 ID 记录首次新增时的批次与三步进度。`stars-rename:v1:` 只用于备份辨认旧名。三种记录独立，禁止按类型统一执行或清理。
+1. **提交**　[存储](../apps/desktop/src-tauri/src/durable_followups/store.rs)复用 `jobs.type=sync_stars`。`stars-batch:v1:` 每账号记录最近提交和计数。`stars-follow:v1:` 按账号和仓库数字 ID 记录首次新增时的批次与三步进度。[041](../packages/storage/migrations/fox/041_capture_inbox_star.sql) 将旧 `stars-rename:v1:` 回执核对后迁入 `repository_renames` 表，新改名记录随快照写在该表。不可把历史回执当待办执行或清理。
 2. **续做**　[启动](../apps/desktop/src-tauri/src/durable_followups/startup.rs)在待恢复备份处理与迁移成功后运行，只有需抓取 README 时才取凭据并验证账号。正常同步由 `PostSyncFlow` 调用同一[逐仓流程](../apps/desktop/src-tauri/src/durable_followups/mod.rs)，即使本次新增为零也能重试。[跨进程按库互斥](../apps/desktop/src-tauri/src/durable_followups/locks.rs)，同一进程只开一轮自动恢复，手动和自动对同一项目互斥，不同项目可并行。文件锁随进程释放，完成状态只以数据库为准。外部等待不占写事务。
 3. **进度**　[每一步](../apps/desktop/src-tauri/src/durable_followups/steps.rs)单独复核身份和当前批次，业务写入与进度同事务。`store::progress` 可按账号和 ID 读取 `pending`、`done`、`retry`、`skipped`，后两者附原因。超时可先排队，规则归类等待说明成功或明确缺失。未发出请求的条目不增加失败次数，下轮按实际失败次数优先处理，取消收藏停止未完成项。已有卡片或活跃任务不重复加入。
 4. **费用**　新排任务不附单行授权。新仓和 README 补读后的自动排队共用 `stars-card:v1:`。旧同步和导入记录依据仓库身份复核。[授权模块](../apps/desktop/src-tauri/src/durable_followups/authorization.rs)在认领、请求及重试预留前核对账号、活跃状态、暂停和额度。旧全量窗口不覆盖后来入队的自动任务。其预留及实际花费计入日用量，不拖延该轮收尾。全量确认时补排的行用 `scan-card:v1:` 绑定本次开始时间，保留已有单张重做授权。更广的范围冻结和预算规则见 COST-01。
 5. **资料库详情**　[第三段](plans/first-cycle.md#sync-02-item)由 `useViewSelection` 保留选择，[进度订阅](../apps/desktop/src/hooks/use-item-progress.ts)只读取可见的一个项目。收到变更时按 ID 合并提示，重开、回前台、同步收尾或手动刷新重新读取。只有进入详情后仍在处理时才在 1.5 秒和 7 秒补读。乱序回执按请求序号丢弃，切换后旧回执失效。说明正文按项目失效，卡片和场景变化只更新选中项。旧抽屉继续使用 `useLibraryDetail`。
-6. **单步恢复**　[只读事务](../apps/desktop/src-tauri/src/durable_followups/item/mod.rs)核对当前账号、活跃项目、持久待办、说明、场景、卡片和真实队列。按[命令约定](SYNC_COMMANDS.md#item)复核步骤及版本，同一项不能并发重试。旧项目没有待办时不自动补排。.4 全量同步和单仓 Star 双向并发仍须同 CAP-01 联验。
+6. **单步恢复**　[只读事务](../apps/desktop/src-tauri/src/durable_followups/item/mod.rs)核对当前账号、活跃项目、持久待办、说明、场景、卡片和真实队列。按[命令约定](SYNC_COMMANDS.md#item)复核步骤及版本，同一项不能并发重试。旧项目没有待办时不自动补排。SYNC-02.4 和 CAP-01 共用[双向并发测试](../apps/desktop/src-tauri/src/commands/capture_inbox/tests/concurrency.rs)，核对同一账号互斥及只读补同步。
 
 ### COST-01　先明确哪些请求获得了授权
 
@@ -182,7 +191,7 @@ flowchart LR
 - `001–041` 保持不变。`040_capture_sources_v2.sql` 已记录原文、候选出处和投递去重。新迁移按合并顺序追加到 [迁移目录](../packages/storage/migrations/fox)，登记在 [MIGRATIONS](../apps/desktop/src-tauri/src/db/migrations.rs)。现有迁移器检查版本及名称，在已有库升级前生成并核验迁移备份，全部待执行迁移在同一事务内提交，最后检查完整性。
 - 保留 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 的公共列和 `v_public_*` 视图。场景种子现按账号查询却用全局 `scn-{slug}` 主键，新增账号会冲突。修复时保留旧 ID 对应关系，联查 `entity_scenarios` 和已保存的筛选。收集依赖已有账号，若支持独立本机资料，需显式区分本机归属和 GitHub 来源。
 - 保留 `include_str!` 引用的 `docs/rebuild/spec/{ai_card.schema,discover_queries,scenarios_seed,taxonomy_seed}.json` 和 `docs/quality/embedding-golden.json`。移动 Rust 模块时核对相对路径。
-- 纯代码调整按业务路径撤回。涉及新表和在途任务时先暂停相关写入，保留账本和待办，优先向前修复。只有在隔离库验证旧程序兼容后才允许切回旧程序。确需恢复备份时，先核对备份后的新增资料、用户标注和费用差异，按[切库清单](rebuild/切库清单.md)操作，禁止直接删除新表或覆盖账本。
+- 纯代码调整按业务路径撤回。涉及新表和在途任务时先暂停相关写入，保留账本和待办，优先向前修复。只有在隔离库验证旧程序兼容后才允许切回旧程序。确需恢复备份时，先核对备份后的新增资料、用户标注和费用差异，按[当前恢复说明](HANDOFF.md#rel-01)核对适用步骤，禁止直接删除新表或覆盖账本。
 
 ### 单账号恢复范围
 
@@ -199,6 +208,8 @@ flowchart LR
 优先按稳定 ID 对账。旧仓库快照没有 ID 且名称曾换主时拒绝导入，无法确定归属的注解跳过。Gist 导入不触发远端收藏。039 本来没有 040 的原文和候选关联表。
 
 回退先停任务队列、同步及本机写入。保留当前整库快照，核对新增仓库、人工编辑、原始出处、改名记录和已发生费用。用隔离副本确认迁移前备份版本、完整性、外键和关键记录，再恢复对应旧库与代码。用稳定 ID 对照新旧快照补回新增资料，旧结构放不下的关联保留在新快照里。核对用量后再授权。恢复中断保留阶段标记，已替换时只重试撤销授权，禁止再次覆盖当前库。
+
+<a id="local-api"></a>
 
 ## 五、本机 HTTP 与外部工具
 

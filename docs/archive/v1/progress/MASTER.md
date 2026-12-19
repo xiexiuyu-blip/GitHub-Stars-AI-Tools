@@ -53,14 +53,16 @@
 - [zvec 向量能力接入计划](../plan/zvec-vector-roadmap.md)
 - [zvec 精准检索实施规格](../plan/vector-search-implementation.md)
 - [本地 Embedding 官方版本实施规格](../plan/local-embedding-v1.md)
-- [Embedding 运行时许可](../licenses/embedding-runtime.md)
+- [Embedding 运行时许可](../../../licenses/embedding-runtime.md)
 - [依赖图](../plan/dependency-graph.md)
 - [里程碑](../plan/milestones.md)
 
 ### 执行入口
 
-- [实现计划](../../tasks/plan.md)
-- [任务清单](../../tasks/todo.md)
+这两份上游文件已随归档从当前目录移除，可在当时的提交中查阅。
+
+- 实现计划　`git show a18aeea:tasks/plan.md`
+- 任务清单　`git show a18aeea:tasks/todo.md`
 
 ## 阶段进度
 
