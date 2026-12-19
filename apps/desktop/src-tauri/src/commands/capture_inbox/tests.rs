@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod local_identity;
+
 const REPO_ID: &str = "acct:42";
 const ALIAS_URL: &str = "https://github.com/old/name";
 const CANONICAL_URL: &str = "https://github.com/fox/canonical";
@@ -117,7 +119,7 @@ impl StarRemote for MockGitHub {
         }
         match lookup {
             RepositoryLookup::Name(name) => {
-                assert!(matches!(name, "old/name" | "fox/canonical"));
+                assert!(matches!(name, "old/name" | "fox/canonical" | "fox/renamed"));
                 self.name_reads.fetch_add(1, SeqCst);
             }
             RepositoryLookup::Id(id) => {
@@ -649,4 +651,39 @@ fn skill_links_bind_per_post_per_path_and_ambiguous_history_waits_for_review() {
         assert_eq!(detail.capture_sources[0].id, post);
         assert_eq!(db.connection().query_row("SELECT target_url FROM capture_source_links WHERE repository_id=?1 AND source_id=?2",params![repo,post],|r|r.get::<_,String>(0)).unwrap(),original);
     }
+}
+
+#[test]
+fn local_capture_star_repair_and_unstar_preserve_origin() {
+    let db = TestDb::new();
+    crate::local_captures::seed_for_restore(&db.path);
+    let target: String = db.query("SELECT id FROM local_targets");
+    let remote = MockGitHub::default();
+    assert!(local::bind(&db.path, "other", &target, &remote).is_err());
+    remote.renamed.store(true, SeqCst);
+    assert!(local::bind(&db.path, "acct", &target, &remote).is_err());
+    remote.renamed.store(false, SeqCst);
+    let item = local::bind(&db.path, "acct", &target, &remote).unwrap();
+    assert_eq!(db.query::<String>("SELECT user_note FROM inbox_items"), "");
+    db.connection().execute_batch("CREATE TRIGGER stop BEFORE INSERT ON repositories BEGIN SELECT raise(ABORT,'stop'); END;").unwrap();
+    assert_eq!(
+        db.run(&item, &remote).status,
+        ImportStatus::StarredPendingSync
+    );
+    db.connection().execute_batch("DROP TRIGGER stop").unwrap();
+    let again = local::bind(&db.path, "acct", &target, &remote).unwrap();
+    assert_eq!(again, item);
+    assert_eq!(db.run(&again, &remote).status, ImportStatus::Imported);
+    remote.starred.store(false, SeqCst);
+    let result = reconcile(Action::Reconcile, &db.path, "acct", &again, &remote, |_| {
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(result.status, ImportStatus::Unstarred);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    assert_eq!(
+        db.query::<i64>("SELECT sum(github_starred) FROM repositories"),
+        0
+    );
+    crate::local_captures::check_restored(&db.path);
 }

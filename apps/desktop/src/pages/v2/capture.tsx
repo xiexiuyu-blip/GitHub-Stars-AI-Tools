@@ -1,3 +1,7 @@
+import { LOCAL_HELP, useLocalList, type LocalDraft } from '@/lib/local-captures';
+import type { CaptureEditor } from '@/hooks/use-capture-draft';
+import { LocalHistory } from '@/components/capture/local-history';
+import { LocalCapture } from '@/components/capture/local';
 import { useInboxWindow } from '@/hooks/use-inbox-window';
 import type { InboxStatusSession } from '@/lib/inbox-status-session';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -44,15 +48,18 @@ function matchesAddress(value: string, url: string): boolean {
   return value === url || value === url.replace(/^https:\/\//i, '');
 }
 
-export function CapturePage({ session, accountLogin, onOpenRepository }: {
+export function CapturePage({ editor, session, accountLogin, onOpenRepository }: {
+  editor: CaptureEditor;
   session: InboxStatusSession;
   accountLogin?: string;
   onOpenRepository?: (repositoryId: string, itemId?: string) => void;
 }) {
   const toast = useToast();
-  const [text, setText] = useState('');
-  const [source, setSource] = useState<CaptureSource>('微信群');
-  const [note, setNote] = useState('');
+  const {draft:local,change:changeLocal}=editor;
+  const list = useLocalList(editor.revision);
+  const {body:text, note} = local;
+  const source = local.channel === '发现' ? '其他' : local.channel as CaptureSource;
+  const update = (fields:Partial<LocalDraft>) => changeLocal({...local,...fields,requestId:crypto.randomUUID()});
   const [preview, setPreview] = useState<CapturePreview | null>(null);
   const [previewFor, setPreviewFor] = useState('');
   const [previewPhase, setPreviewPhase] = useState<'idle' | 'loading' | 'error' | 'too-long'>('idle');
@@ -89,6 +96,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
   }, []);
 
   useEffect(() => {
+    if (!session.accountId || local.sourceId) return;
     const decision = previewDecision(text);
     const gen = ++previewGen.current;
     if (decision === 'too-long') {
@@ -132,7 +140,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [text, previewRetry]);
+  }, [text, previewRetry, session, local.sourceId]);
 
   /** 让后台联网读还没读过的链接。一次最多 20 条，还有剩的就再来一轮（最多 5 轮）。带 id 只读这一条（读不到的重试）。 */
   async function runFetch(id?: string) {
@@ -185,6 +193,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
     if (mode === 'links' ? !commitReady : !canSaveSource) return;
     const platform = post ? 'X' : source;
     const context = buildSourceContext(platform, note);
+    if (!editor.begin()) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -193,11 +202,13 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
           ? sourceText.slice(sourceText.indexOf('\n') + 1)
           : text;
         const result = await saveCaptureSource({
+          idempotencyKey: local.requestId,
           text: mode === 'source' ? body : '',
           sourceUrl: post?.url,
           sourcePlatform: SOURCE_PLATFORMS[platform],
           sourceContext: context,
         });
+        if (!editor.complete() || !mountedRef.current) return;
         if (mode === 'source') {
           setOpenSource({ id: result.sourceId, editOnOpen: false });
         } else {
@@ -205,9 +216,9 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
         }
       } else {
         const result = await commitCaptureBatch(text, context);
+        if (!editor.complete() || !mountedRef.current) return;
         toast.show({ title: describeCommit(result) });
       }
-      setText('');
       setPreview(null);
       setPreviewFor('');
       setPreviewPhase('idle');
@@ -218,7 +229,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
       setFilter('pending');
       setReloadKey((key) => key + 1);
     } catch (reason: unknown) {
-      toast.show({ title: describeInvokeError(reason) });
+      editor.fail(reason);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -285,29 +296,42 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
     <section ref={viewportRef} className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5">
       <PageHeader
         title="收集"
-        subtitle="粘贴帖文链接或整段正文，保存原文，也可以挑出里面值得留的链接。"
+        subtitle={local.sourceId ? undefined : session.accountId ? "默认保存在本机。也可以单独选择下方的账号收集箱。" : LOCAL_HELP}
       />
-      <PasteCard
-        compact={compact}
-        text={text}
-        source={source}
-        note={note}
-        disabled={submitting}
-        onText={setText}
-        onSource={setSource}
-        onNote={setNote}
-      />
-      {!compact && <div aria-label="内容预览"><PreviewCard
-        phase={previewPhase}
-        error={previewError}
-        preview={matchedPreview}
-        canCommit={commitReady}
-        submitting={submitting}
-        onCommit={() => { void commit('links'); }}
-        onSaveSource={canSaveSource ? () => { void commit('source'); } : undefined}
-        onRetry={() => setPreviewRetry((value) => value + 1)}
-      /></div>}
-      <InboxCard
+      <LocalCapture editor={editor} busy={submitting} setBusy={setSubmitting}
+        onSaved={() => list.origins()}>
+        <PasteCard
+          compact={compact}
+          text={text}
+          source={local.channel === '发现' ? '发现' : source}
+          note={note}
+          disabled={submitting}
+          onText={body=>{
+            const first=body.trimStart().split('\n',1)[0].trim();
+            const isPost=/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first);
+            update({body,selected:[],sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:isPost?first:''});
+          }}
+          onSource={channel=>update({channel})}
+          onNote={note=>update({note})}
+        />
+      </LocalCapture>
+      {session.accountId && !local.sourceId && !compact && <div aria-label="内容预览" className="shrink-0">
+        <p className="mb-1 text-xs text-on-surface-variant">存入账号收集箱 · 在本机识别链接。存入后，部分链接会联网读取标题和摘要。</p>
+        <PreviewCard
+          phase={previewPhase}
+          error={previewError}
+          preview={matchedPreview}
+          canCommit={commitReady}
+          submitting={submitting}
+          onCommit={() => { void commit('links'); }}
+          onSaveSource={canSaveSource ? () => { void commit('source'); } : undefined}
+          onRetry={() => setPreviewRetry((value) => value + 1)}
+        />
+      </div>}
+      <LocalHistory editor={editor} list={list} busy={submitting} setBusy={setSubmitting}
+        account={session.accountId} refreshAccount={() => void refreshSilently()}
+        onEdit={() => { if (viewportRef.current) viewportRef.current.scrollTop=0; }} />
+      {session.accountId && <InboxCard
         accountLogin={session.accountId ? accountLogin?.trim() : undefined}
         receipts={receipts}
         writes={session.writes}
@@ -338,7 +362,7 @@ export function CapturePage({ session, accountLogin, onOpenRepository }: {
         onArchive={(item) => { void archive(item, () => { if (editingId === item.id) cancelNote(); }); }}
         onRetryFetch={(item) => { void runFetch(item.id); }}
         onOpenSource={(id, editOnOpen, trigger) => setOpenSource({ id, editOnOpen, trigger })}
-      />
+      />}
       {openSource ? (
         <Suspense fallback={null}>
           <CaptureSourceDialog

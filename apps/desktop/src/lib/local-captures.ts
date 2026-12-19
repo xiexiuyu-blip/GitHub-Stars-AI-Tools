@@ -1,0 +1,93 @@
+import { invoke } from '@tauri-apps/api/core';
+import { useEffect, useState } from 'react';
+
+export const LOCAL_HELP = '不连账号也能在「收集」保存和查找。连接 GitHub 后可同步 Stars 到「资料库」，再用「找方案」。本机条目保留原归属。';
+export type Target = { id: string; label: string; kind: string; url: string; origins: number };
+export type Original = {
+  id: string; revision: number; title: string; body: string; sourceUrl: string;
+  archived: boolean; platform: string; channel: string; note: string; targets: Target[]; projectUrls: string[];
+};
+export type LocalDraft = {
+  supplement?: { name: string; targets: Target[] };
+  manualSource?: boolean; title: string; sourceUrl: string; sourceId?: string; revision?: number;
+  body: string; channel: string; note: string; readLater: boolean; selected: string[]; requestId: string;
+};
+export function emptyDraft(): LocalDraft {
+  return { title: '', sourceUrl: '', body: '', channel: '其他', note: '', readLater: false, selected: [], requestId: crypto.randomUUID() };
+}
+export function displayName(row: Original) {
+  return row.title || row.body.trim().split('\n')[0].slice(0,80) || row.sourceUrl;
+}
+export function hasLocalInput(draft: LocalDraft) {
+  return Boolean(draft.body.trim() || draft.sourceUrl || draft.sourceId);
+}
+export function saveLocal(draft: LocalDraft) {
+  // 原关联只是界面快照，保存时只发送本次新增的候选 ID。
+  const { supplement: _supplement, manualSource: _manual, ...request } = draft;
+  return invoke<{id:string; archived:boolean; duplicate:boolean}>('save_local_capture', { request });
+}
+const preview = (request: LocalDraft) => invoke<Target[]>('preview_local_capture', { request });
+export function archiveLocal(id: string, archived: boolean) {
+  return invoke<void>('archive_local_capture', { id, archived });
+}
+export async function saveDiscovery(fullName: string, htmlUrl: string) {
+  const request = { ...emptyDraft(), title: fullName, body: htmlUrl || 'https://github.com/' + fullName, channel: '发现' };
+  const [repo] = await preview(request);
+  if (repo?.kind !== '项目' || repo.label.toLowerCase() !== fullName.toLowerCase()) throw Error('请核对项目地址。');
+  request.requestId = 'discover-' + repo.id;
+  request.selected = [repo.id];
+  const receipt=await saveLocal(request);
+  return {...repo,receipt};
+}
+export async function starLocal(accountId: string, targetId: string, repair: boolean) {
+  const reply = await invoke<{status: string; error?: string; githubStarred: boolean}>('star_local_repository', {accountId, targetId, repair});
+  if (reply.status === 'imported') return {message: '已在 GitHub 收藏，已入资料库', repair: false, done: true};
+  if (reply.status === 'unstarred') return {message: 'GitHub 已取消收藏，本机原文仍保留', repair: false, done: false};
+  if (reply.status === 'starred_pending_sync' || reply.githubStarred) return {message: '已收藏，请补本机同步', repair: true, done: false};
+  return {message: reply.error || '请核对收藏状态后重试', repair, done: false};
+}
+
+export function useLocalPreview(draft: LocalDraft, active: boolean) {
+  const [retry, setRetry] = useState(0);
+  const [state, set] = useState<{key: string; rows: Target[]; failed?: boolean}>();
+  const { body, sourceUrl, readLater } = draft;
+  const key = JSON.stringify([body, sourceUrl, readLater, retry]);
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      preview({...emptyDraft(), body, sourceUrl, readLater}).then(rows => {
+        if (current) set({key, rows: rows ?? []});
+      }).catch(() => { if (current) set({key, rows: [], failed: true}); });
+    }, 150);
+    return () => { current = false; clearTimeout(timer); };
+  }, [active, body, sourceUrl, readLater, key]);
+  return { rows: state?.key === key ? state.rows : [], failed: state?.key === key && state.failed,
+    loading: state?.key !== key, retry: () => setRetry(n => n + 1) };
+}
+export function useLocalList(revision:number) {
+  const [target,selectTarget]=useState<Target>();
+  const targetId=target?.id;
+  const [keyword, search] = useState('');
+  const [archived, toggle] = useState(false);
+  const [offset, page] = useState(0);
+  const [reload, refresh] = useState(0);
+  const [rows, set] = useState<Original[]>([]);
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    let current = true;
+    fail(false);
+    set([]);
+    const timer = setTimeout(() => {
+      invoke<Original[]>('list_local_captures', { keyword, archived, offset, targetId }).then(items => {
+        if (current) set(items);
+      }).catch(() => { if (current) fail(true); });
+    }, 100);
+    return () => { current = false; clearTimeout(timer); };
+  }, [keyword, archived, offset, reload, targetId, revision]);
+  return {keyword, archived, offset, page, rows, failed,target,
+    origins: (t?:Target)=>{page(0);search('');toggle(false);selectTarget(t);},
+    search: (s:string) => {page(0); selectTarget(undefined); search(s);},
+    toggle: (v:boolean) => {page(0); toggle(v);},
+    refresh: () => refresh(n => n+1)};
+}

@@ -1,3 +1,4 @@
+import { archiveLocal, saveDiscovery, starLocal } from '@/lib/local-captures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import type {
@@ -9,7 +10,6 @@ import type {
   DiscoverView,
 } from '@/lib/contracts';
 import {
-  commitCaptureBatch,
   describeInvokeError,
   isMissingCommandError,
   listDiscover,
@@ -24,7 +24,6 @@ import {
   DISCOVER_SEARCH_PRESETS,
   DISCOVER_SEARCH_SORTS,
   DISCOVER_SEARCH_TIME_RANGES,
-  addedToInboxToast,
   buildEvaluatePrompt,
   candidateStatus,
   discoverEmptyCopy,
@@ -61,7 +60,7 @@ const MODE_OPTIONS: ReadonlyArray<{ value: DiscoverMode; label: string }> = [
  * 2. 自由搜索：按关键词、时间范围、排序和语言实时在 GitHub 找新工具
  * 3. 按场景补缺：围绕自身收藏缺口分批找候选（经典高星 + 近 90 天新锐）
  */
-export function DiscoverPage(props: { initialScenarioId?: string | null; onOpenCapture?: () => void }) {
+export function DiscoverPage(props: { account?: string; initialScenarioId?: string | null; onOpenCapture?: () => void }) {
   const toast = useToast();
   const [mode, setMode] = useState<DiscoverMode>(props.initialScenarioId ? 'scenarios' : 'trending');
   const [hideMine, setHideMine] = useState(false);
@@ -271,20 +270,41 @@ export function DiscoverPage(props: { initialScenarioId?: string | null; onOpenC
     }
   }
 
-  async function addToInbox(fullName: string, htmlUrl: string) {
+  const [pending, setPending] = useState<Record<string,boolean>>({});
+  const [starred, setStarred] = useState<Set<string>>(new Set());
+  async function addToInbox(fullName: string, htmlUrl: string, star=false) {
+    if (adding || (star && !props.account)) return;
     setAdding(fullName);
     try {
-      const result = await commitCaptureBatch(htmlUrl || `https://github.com/${fullName}`, '发现');
+      const repo=await saveDiscovery(fullName,htmlUrl);
+      if(repo.receipt.archived){
+        toast.show({title:'这条本机资料已归档',actions:[{label:'恢复本机条目',onClick:async()=>{
+          try{
+            await archiveLocal(repo.receipt.id,false);
+            setAdded(old=>new Set(old).add(fullName));
+            toast.show({title:'已恢复到本机收集箱'});
+          }catch(reason){toast.show({title:describeInvokeError(reason)});}
+        }}]});
+        return;
+      }
       setAdded((currentSet) => new Set(currentSet).add(fullName));
-      toast.show({
-        ...addedToInboxToast(result.created, fullName),
-        actions: props.onOpenCapture ? [{ label: '去看看', onClick: props.onOpenCapture }] : undefined,
-      });
-    } catch (reason) {
-      toast.show({ title: describeInvokeError(reason) });
-    } finally {
-      setAdding(null);
-    }
+      let title=repo.receipt.duplicate?'已在本机收集箱':'已保存到本机收集箱';
+      if (star && props.account) {
+        const result=await starLocal(props.account,repo.id,!!pending[fullName]);
+        setPending(old=>({...old,[fullName]:result.repair}));
+        if(result.done)setStarred(old=>new Set(old).add(fullName));
+        title=result.message;
+      }
+      toast.show({title, actions:props.onOpenCapture?[{label:'去看看',onClick:props.onOpenCapture}]:undefined});
+    } catch(reason) {
+      toast.show({title:describeInvokeError(reason)});
+    } finally {setAdding(null);}
+  }
+  function starAction(item:{fullName:string;htmlUrl:string}) {
+    return props.account ? {
+      onStar:()=>void addToInbox(item.fullName,item.htmlUrl,true),
+      repairing:pending[item.fullName],starred:starred.has(item.fullName)
+    } : {};
   }
 
   async function copyEvaluate(fullName: string, htmlUrl: string) {
@@ -415,7 +435,7 @@ export function DiscoverPage(props: { initialScenarioId?: string | null; onOpenC
               {feedItems.map((item) => (
                 <CandidateCard
                   key={`${matchedFeedView?.feedKey ?? feedId}:${item.fullName}`}
-                  candidate={item}
+                  candidate={item} {...starAction(item)}
                   status={candidateStatus(item, added)}
                   adding={adding === item.fullName}
                   now={now}
@@ -581,7 +601,7 @@ export function DiscoverPage(props: { initialScenarioId?: string | null; onOpenC
               {searchItems.map((item) => (
                 <CandidateCard
                   key={`search:${item.fullName}`}
-                  candidate={item}
+                  candidate={item} {...starAction(item)}
                   status={candidateStatus(item, added)}
                   adding={adding === item.fullName}
                   now={now}
@@ -674,7 +694,7 @@ export function DiscoverPage(props: { initialScenarioId?: string | null; onOpenC
                     {scenarioCandidates.map((candidate) => (
                       <CandidateCard
                         key={candidate.fullName}
-                        candidate={candidate}
+                        candidate={candidate} {...starAction(candidate)}
                         status={candidateStatus(candidate, added)}
                         adding={adding === candidate.fullName}
                         now={now}

@@ -1,3 +1,4 @@
+import { solveLayout } from './collection-layout.mjs';
 import assert from 'node:assert/strict';
 import { button } from './flow-helpers.mjs';
 import { calls } from './library-helpers.mjs';
@@ -16,16 +17,18 @@ function prepare(name) {
       return {model:'fixture',summaryZh:'OK',outputTokens:2};
     }
     if (cmd==='get_ai_automation') Object.assign(data,{paused:true,providerConfigured:true,dailyBudgetTokens:200000,
-      activeRepos:704,needsOrganizingMissing:81,needsOrganizingOutdated:0,queuedRewrites:42,awaiting:123});
+      activeRepos:704,queued:1,needsOrganizingMissing:81,needsOrganizingOutdated:0,queuedRewrites:42,awaiting:123});
     return data;
   };
 }
 export async function runDaily({run,nav,find,copyButton,output}) {
+  await solveLayout({run,find,copyButton,output});
   const settings=async(p,tab)=>{await nav(p,'打开设置');if(tab)await nav(p,tab);};
   const opts={prepare,viewport:{width:720,height:560}};
   await run('195-paused-budget',async p=>{
     await settings(p,'自动整理');
     await p.getByText(/待整理 123 个.*已排队待重写 42 个/).waitFor();
+    await p.getByText('后台队列',{exact:true}).locator('..').getByText('1 个',{exact:true}).waitFor();
     await p.getByText(/日常 · 已选，暂停中/).waitFor();
     assert.equal((await calls(p,'resume_ai_queue')).length,0);
     await p.screenshot({path:output+'/195.png'});

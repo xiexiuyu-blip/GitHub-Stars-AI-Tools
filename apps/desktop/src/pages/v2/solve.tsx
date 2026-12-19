@@ -443,7 +443,7 @@ export function SolvePage(props: {
           ))}
         </div>
       </Card>
-      <div className="grid min-h-[420px] flex-1 grid-cols-1 grid-rows-[minmax(240px,1fr)_minmax(460px,1fr)] gap-3 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(340px,460px)] min-[900px]:grid-rows-[minmax(0,1fr)]">
+      <div className="grid min-h-[420px] flex-none grid-cols-1 grid-rows-[auto_minmax(460px,auto)] gap-3 min-[900px]:flex-1 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(340px,460px)] min-[900px]:grid-rows-[minmax(0,1fr)]">
         <Card className="flex min-h-0 flex-col overflow-hidden">
           <CardHeader
             title="你收藏里最相关的"
@@ -470,7 +470,7 @@ export function SolvePage(props: {
               {rerank?.note ? <span className="min-w-0 flex-1">{rerank.note}</span> : <span className="flex-1" />}
             </div>
           ) : null}
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div className="max-h-[65vh] min-h-0 flex-none overflow-auto min-[900px]:max-h-none min-[900px]:flex-1">
             <ResultBody
               scenarios={scenarios}
               phase={phase}

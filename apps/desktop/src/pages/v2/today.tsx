@@ -1,3 +1,4 @@
+import { LOCAL_HELP } from '@/lib/local-captures';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryDetail, LibraryFilters, LibraryItem, ReadingGroup, ScenarioSummary, TodayView } from '@/lib/contracts';
 import {
@@ -34,6 +35,7 @@ import { AutomationBanner, ItemDetail, ItemRow, PickCard, scenarioChipsOf } from
 import { cn } from '@/lib/utils';
 
 type TodayPageProps = {
+  disconnected?: boolean;
   reading: LibraryReading;
   drafts: SolveDraftStore;
   starsRevision?: StarsRevision | null;
@@ -324,6 +326,9 @@ export function TodayPage(props: TodayPageProps) {
   return (
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       <PageHeader title={name ? `${greeting}，${name}` : greeting} subtitle={subtitle} />
+      {props.disconnected && <Card className="flex shrink-0 items-center gap-3 p-4 text-sm">{LOCAL_HELP}
+        <Button size="sm" onClick={props.onOpenCapture}>去收集</Button>
+      </Card>}
       <div className="grid shrink-0 grid-cols-2 gap-3 min-[900px]:grid-cols-4">
         <StatCard label={WEEK_NEW_LABEL} value={today ? (today.counts?.weekNew ?? 0) : '…'} icon="auto_awesome" tone="blue" active={filter === 'week'} onClick={() => choose('week')} />
         <StatCard label="待 AI 整理" hint="还没有中文说明的收藏" value={today ? (today.counts?.cardsPending ?? 0) : '…'} icon="hourglass_top" tone="amber" active={filter === 'pending'} onClick={() => choose('pending')} />

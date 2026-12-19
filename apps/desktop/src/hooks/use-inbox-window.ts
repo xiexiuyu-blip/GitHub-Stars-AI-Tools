@@ -81,7 +81,7 @@ export function useInboxWindow(
     listOwner.current = session;
     setInbox((current) => (sameOwner && current ? { ...current, items: [], totalCount: 0 } : null));
     // 首屏和撤销后的回读可能发生在同一页签，必须共用读取序号和完成加载的逻辑。
-    void refreshSilently();
+    if (session.accountId) void refreshSilently();
   }, [filter, reloadKey, session]);
 
   /** 不清空列表地按当前已加载范围分段重读，保留翻页位置且不因单次 200 条上限截断。 */

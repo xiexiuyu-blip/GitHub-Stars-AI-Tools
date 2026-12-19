@@ -256,6 +256,7 @@ export type CapturePreview = {
 };
 
 export type CaptureSourceRequest = {
+  idempotencyKey?: string;
   text: string;
   sourceUrl?: string;
   sourcePlatform: string;

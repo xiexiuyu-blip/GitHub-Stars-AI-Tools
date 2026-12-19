@@ -1,3 +1,4 @@
+import { useCaptureDraft } from '@/hooks/use-capture-draft';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { TrialNoticeProvider, useTrialNotice } from '@/providers/trial-notice-provider';
@@ -31,7 +32,9 @@ function AppContent() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
-  const inboxSession = useInboxSession(revision, workspace.authState.user?.id);
+  const captureEditor = useCaptureDraft();
+  const connectedUser = workspace.authState.hasToken ? workspace.authState.user : null;
+  const inboxSession = useInboxSession(revision, connectedUser?.id);
   const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
   useEffect(() => {
     if (currentPage !== 'settings') setSettingsTab('github');
@@ -201,6 +204,7 @@ function AppContent() {
   if (shouldShowWelcome) {
     return (
       <WelcomeFlow
+        onCapture={() => setCurrentPage('capture')}
         onComplete={handleWelcomeComplete}
         onConnectGitHub={handleWelcomeConnect}
         onSyncStars={() => workspace.handleSyncStars({ throwOnError: true })}
@@ -220,7 +224,7 @@ function AppContent() {
 
   function renderTodayPage() {
     return (
-      <TodayPage
+      <TodayPage disconnected={!connectedUser}
         key={revision}
         drafts={drafts}
         starsRevision={workspace.starsRevision}
@@ -273,7 +277,7 @@ function AppContent() {
           />
         );
       case 'discover':
-        return <DiscoverPage key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
+        return <DiscoverPage account={inboxSession.accountId} key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
       case 'settings':
         return <div className="contents" key={trialNotice?.visit}><SettingsPage initialTab={settingsTab} /></div>;
       default:
@@ -324,7 +328,7 @@ function AppContent() {
         {(currentPage === 'capture' || library.viewingInbox) && (
           <div className="h-full min-h-0" hidden={currentPage !== 'capture'}>
             <Suspense fallback={<PageLoadingFallback />}>
-              <CapturePage key={revision} session={inboxSession} accountLogin={workspace.authState.user?.login}
+              <CapturePage editor={captureEditor} key={revision} session={inboxSession} accountLogin={workspace.authState.user?.login}
                 onOpenRepository={library.openInboxRepository} />
             </Suspense>
           </div>

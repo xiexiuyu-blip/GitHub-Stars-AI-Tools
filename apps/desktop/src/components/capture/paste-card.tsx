@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 export function PasteCard(props: {
   text: string;
-  source: CaptureSource;
+  source: CaptureSource | '发现';
   note: string;
   disabled?: boolean;
   compact?: boolean;
@@ -13,17 +13,19 @@ export function PasteCard(props: {
   onNote: (value: string) => void;
 }) {
   return (
-    <Card className="flex flex-col gap-3 p-4">
+    <Card className={cn('flex flex-col gap-3 p-4',
+      props.compact && 'max-[900px]:grid max-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] max-[900px]:gap-2 max-[900px]:p-2')}>
       <textarea
         aria-label="粘贴内容"
         className={cn('min-h-[150px] w-full resize-y rounded-lg border border-input bg-card px-3.5 py-3 text-sm leading-relaxed text-foreground placeholder:text-on-surface-variant disabled:opacity-60',
-          props.compact && '[@media(max-width:900px)]:min-h-[88px]')}
+          props.compact && 'max-[900px]:h-[72px] max-[900px]:min-h-[72px]')}
         disabled={props.disabled}
         placeholder="粘贴一段聊天记录或帖子"
         value={props.text}
         onChange={(event) => props.onText(event.target.value)}
       />
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={cn('flex flex-wrap items-center gap-2',
+        props.compact && 'max-[900px]:content-center max-[900px]:gap-1')}>
         <span className="text-xs text-on-surface-variant">来源</span>
         <select
           aria-label="来源"
@@ -37,6 +39,7 @@ export function PasteCard(props: {
             }
           }}
         >
+          {props.source === '发现' && <option>发现</option>}
           {CAPTURE_SOURCES.map((option) => (
             <option key={option} value={option}>{option}</option>
           ))}

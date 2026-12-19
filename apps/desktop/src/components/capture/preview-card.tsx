@@ -23,7 +23,7 @@ export function PreviewCard(props: {
   onRetry: () => void;
 }) {
   const saveSource = props.onSaveSource ? (
-    <Button variant="primary" loading={props.submitting} onClick={props.onSaveSource}>
+    <Button variant="default" loading={props.submitting} onClick={props.onSaveSource}>
       保存正文
     </Button>
   ) : null;
@@ -89,7 +89,7 @@ export function PreviewCard(props: {
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
         <p className="m-0 min-w-0 flex-1 text-sm text-foreground" aria-live="polite">{summary}</p>
         <Button
-          variant={saveSource ? 'default' : 'primary'}
+          variant="default"
           loading={props.submitting}
           disabled={!props.canCommit}
           onClick={props.onCommit}
