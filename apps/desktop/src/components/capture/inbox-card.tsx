@@ -77,9 +77,9 @@ export function InboxCard(props: RepositoryControls & {
       />
       {props.filter === 'pending' && props.page && props.page.items.length > 0 ? (
         <div className="m-0 border-b border-muted bg-surface-container-low px-4 py-2 text-xs leading-[1.6] text-on-surface-variant">
-          <p className="m-0">收集箱：链接先放这里，还没有进资料库。</p>
+          <p className="m-0 max-[900px]:hidden">收集箱：链接先放这里，还没有进资料库。</p>
           <p className="m-0">想收藏 GitHub 项目，先核对项目旁的账号。放进收集箱不会自动 Star；补本机同步也不会重新 Star。</p>
-          <p className="m-0">文章 / 帖子：里面提到的 GitHub 项目会列出来，可以一键放进收集箱；没用的点「归档」。</p>
+          <p className="m-0 max-[900px]:hidden">文章 / 帖子：里面提到的 GitHub 项目会列出来，可以一键放进收集箱；没用的点「归档」。</p>
         </div>
       ) : null}
       {props.phase === 'error' ? (

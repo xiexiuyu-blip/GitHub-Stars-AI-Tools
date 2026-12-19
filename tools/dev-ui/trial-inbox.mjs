@@ -144,6 +144,7 @@ export async function runTrialInbox({ run, nav, output }) {
     const target=row.getByText('当前 GitHub 账号 @cap015-reader · '+cap.NAME,{exact:true});
     const warning=row.getByRole('note').filter({hasText:/请先核对/});
     assert((await rect(target)).inView,'窄窗首屏能看到第一条的账号和仓库');
+    assert((await rect(target)).clickable,'第一条账号和项目不能被底部导航遮挡');
     await warning.waitFor();
     assert.equal(await button(row,cap.starLabel).count(),0);
     assert.equal(await button(row,cap.checkLabel).count(),0);
