@@ -434,7 +434,7 @@ function getFailedTaskRetry(options: {
       };
     }
     case 'fetch-repository-readme':
-      if (!options.workspace.selectedRepository) {
+      if (!options.workspace.authState.user || !options.workspace.taskProgress?.repositoryName) {
         return null;
       }
       return {

@@ -61,6 +61,7 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
   // 面板可回看历史；只有本进程的 check 回执能报新。计时器更新到期结果和暂缓状态。
   let displayedAt: number | null = null;
   let historical = false;
+  let dismissedVersion: string | undefined;
   const label = (message: string) => historical ? HISTORY + message : message;
   let expired: NoticeSnapshot | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -188,7 +189,7 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
       const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
       // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
-      const prompt = badge && !intent.manual && choice !== 'seen';
+      const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersion !== r.version;
       const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
       const receivedAt = now();
       active.remember(details, receivedAt);
@@ -267,6 +268,10 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       if (scope && visible.prompt && visible.release?.version === version && scope.choice(version) !== 'seen') {
         scope.choose(version, 'seen');
       }
+    },
+    dismiss() {
+      dismissedVersion = getSnapshot().release?.version;
+      publish({ prompt: false });
     },
     view: () => choose('seen'),
     later: () => choose('later'),

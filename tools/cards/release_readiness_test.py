@@ -62,6 +62,19 @@ class ReadinessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rel.package_stamp(self.js, digest)
 
+    def test_migration_record_matches_actual_sql_and_rejects_unrelated_text(self):
+        folder = rel.ROOT / "packages/storage/migrations/fox"
+        latest = sorted(folder.glob("[0-9][0-9][0-9]_*.sql"))[-1]
+        self.assertEqual(rel.migration(rel.REGISTRY.read_text()), rel.migration_record(latest.read_text()))
+        statement = "INSERT INTO schema_migrations(version, name) VALUES ('043', 'local_project_identity');"
+        expected = ("043", "local_project_identity")
+        self.assertEqual(rel.migration_record(statement), expected)
+        self.assertEqual(rel.migration_record(statement.replace(", ", ",")), expected)
+        for invalid in (statement.replace("043", "042"), statement.replace("identity", "other"),
+                        statement.replace("schema_migrations", "other"), "-- " + statement,
+                        "/*\n" + statement + "\n*/", statement.replace("version, name", "name, version")):
+            self.assertNotEqual(rel.migration_record(invalid), expected)
+
     def test_version_migration_and_update_switches(self):
         candidate = rel.read(rel.ROOT / "package.json")["version"]
         self.assertTrue(candidate)

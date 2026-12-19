@@ -1,11 +1,6 @@
 //! API-01、FIND-01.2。直接调用本机路由，不启动监听、不接触真实凭据。
 use super::*;
-struct Lab(PathBuf);
-impl Drop for Lab {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(self.0.parent().unwrap()).unwrap();
-    }
-}
+struct Lab(Scratch);
 fn sample() -> (Lab, String) {
     let (db, _) = opened_db("readonly-contract");
     let c = v2_ops::open_db(&db).unwrap();

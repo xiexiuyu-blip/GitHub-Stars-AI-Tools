@@ -1,6 +1,6 @@
 {
   "name": "fox-stars-lab",
-  "version": "2.2.0-fox.1",
+  "version": "2.2.0",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
     "build": "pnpm build:packages && pnpm --filter @gsat/desktop build",
     "build:packages": "tsc -b tsconfig.packages.json",
     "package:desktop": "pnpm build:packages && pnpm --filter @gsat/desktop tauri build",
-    "package:desktop:dmg": "pnpm build:packages && pnpm --filter @gsat/desktop package:dmg:macos",
+    "package:desktop:dmg": "python3 -B tools/cards/mac_trial.py --candidate",
     "tauri": "pnpm --filter @gsat/desktop tauri"
   },
   "devDependencies": {
