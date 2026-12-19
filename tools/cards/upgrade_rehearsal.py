@@ -62,7 +62,13 @@ def run_case(root, case, env):
                         paths.add(path)
         if len(paths) == 1:
             env["ORT_LIB_PATH"] = str(paths.pop())
-    result = subprocess.run(["tools/cards/run.sh", "rust-test", case], cwd=root, env=env,
+    # 本轮导出器校验目录必须直属临时根。演练已独占该根，不能再套一层测试目录。
+    command = ["tools/cards/run.sh", "rust-test", case]
+    if root == ROOT:
+        assert case == "data_upgrade::rehearsal::paired_preimage_and_preserved_writes"
+        command = ["cargo", "test", "--offline", "--locked", "--manifest-path", str(TAURI/"Cargo.toml"),
+                   "--lib", "db::migrations::"+case, "--", "--exact"]
+    result = subprocess.run(command, cwd=root, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if result.returncode or "test result: ok. 1 passed;" not in result.stdout:
         raise RuntimeError(f"{case} 未通过或没有准确命中\n{result.stdout[-1800:]}")
@@ -104,7 +110,8 @@ def pair(folder, number, commit, target):
         if version(db) != int(number) or digest(restored) != hashes[0]:
             raise RuntimeError("禁止把不匹配的库交给旧程序")
     run_case(old, "m1_open_paired_preimage", dict(os.environ, CARGO_NET_OFFLINE="true",
-             CARGO_TARGET_DIR=str(target), FSL_EXPECT_SCHEMA=number,FSL_ROLLBACK_COPY=str(restored)))
+             CARGO_TARGET_DIR=str(target), TMPDIR=str(folder), TMP=str(folder), TEMP=str(folder),
+             FSL_EXPECT_SCHEMA=number,FSL_ROLLBACK_COPY=str(restored)))
     with closing(connect(check_path(preserved))) as db:
         if db.execute("SELECT count(*) FROM local_captures JOIN local_origins ON id=source_id WHERE note='待还原'").fetchone() != (1,):
             raise RuntimeError("本机原文或出处未保全")
@@ -129,10 +136,11 @@ def pair(folder, number, commit, target):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="fsl-rollback-") as work:
-        folder = Path(work).resolve()
+    with tempfile.TemporaryDirectory(prefix="fsl-rehearsal-") as temp:
+        folder = Path(tempfile.mkdtemp(prefix='fsl-rollback-', dir=temp)).resolve()
         run_case(ROOT, "data_upgrade::rehearsal::paired_preimage_and_preserved_writes",
-                 dict(os.environ,CARGO_NET_OFFLINE="true",FSL_SYNTHETIC_REHEARSAL=str(folder)))
+                 dict(os.environ,CARGO_NET_OFFLINE="true",TMPDIR=temp,TMP=temp,TEMP=temp,
+                      FSL_SYNTHETIC_REHEARSAL=str(folder)))
         target = folder/"build"
         # APFS 写时复制仅为复用第三方编译缓存。旧程序仍在独立目录按旧源和测试驱动重新构建。
         if sys.platform == "darwin" and (ROOT/TAURI/"target").is_dir():
