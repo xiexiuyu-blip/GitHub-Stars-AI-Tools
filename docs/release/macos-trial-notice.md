@@ -1,6 +1,6 @@
 # REL-01 / REL-02 · GitHub 发布与 Mac 更新
 
-**分发方式已定，应用接线待开发。** 自用过渡版首次升级从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)手动下载，见[安装说明](mac-trial-checklist.md)。后续提醒按本机平台打开对应版本页。沿用[原许可](../../LICENSE)。
+**验证包与 GitHub 更新已接线，正式发布另行授权。** 自用过渡版首次升级从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)手动下载，见[安装说明](mac-trial-checklist.md)。后续提醒按本机平台打开对应版本页。沿用[原许可](../../LICENSE)。
 
 ## 维护者每次发版做什么
 
@@ -10,11 +10,11 @@
 4. 获发布授权后创建指向验收提交的 Release 草稿，上传同一制品并核对文件名和摘要。Mac 首发公开并设为 Latest，再匿名下载核对。后续单端补丁可以独立发布，按该版本标签页核对附件，无需等待另一平台出包。保留 Mac 首次下载入口，Windows 独发时可不改 Latest。见 [GitHub 发布方法](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)与[固定入口](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)。
 5. 若打包成功但发布失败，保留原有最新版本，重试同一草稿。已发布的有问题版本停止推荐，恢复可用版本入口，修复后递增版本。涉及资料结构时，不引导旧程序直接打开新库。
 
-目前的 [release.yml](../../.github/workflows/release.yml) 还依赖旧包名、多平台矩阵和自动更新签名私钥。本轮停用旧发布入口或精简为 Mac 单包校验，复用 [Mac 打包脚本](../../apps/desktop/scripts/package-dmg.mjs) 生成同一份可交付制品。后续 [Windows 适配](../backlog/release.md#b052) 可从 `7a4fa97` 查回 NSIS 与原生运行库配置。
+[release.yml](../../.github/workflows/release.yml) 仅手动校验配置。运行 [python3 -B tools/cards/mac_trial.py](../../tools/cards/mac_trial.py) 构建隔离身份的验证包，仅供本轮验收。后续 [Windows 适配](../backlog/release.md#b052) 可从 `7a4fa97` 查回 NSIS 与原生运行库配置。
 
 ## 软件如何提醒
 
-**现状**　`2.2.0-fox.1` 本机包没有配置正式来源，旧版不会因 GitHub 新增附件自动获得提醒能力，第一次升级可直接访问固定页面。当前 [source.rs](../../apps/desktop/src-tauri/src/macos_notice/source.rs) 使用编译期固定来源，旧版 [JSON 样例](friends-macos-notice.example.json) 仅作已有格式的离线回归。GitHub Release 响应与样例结构不同，不能只改 URL。
+**现状**　`2.2.0-fox.1` 本机包没有配置正式来源，旧版不会因 GitHub 新增附件自动获得提醒能力，第一次升级可直接访问固定页面。新包使用 [固定 GitHub 来源](../../apps/desktop/src-tauri/src/macos_notice/github.rs)，旧版 [JSON 样例](friends-macos-notice.example.json) 仅作已有格式的离线回归。GitHub Release 响应与样例结构不同，不能只改 URL。
 
 ### O-02　按系统和架构选发布包
 

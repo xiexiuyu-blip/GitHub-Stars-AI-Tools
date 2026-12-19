@@ -1,4 +1,5 @@
 //! 朋友试用版仅展示更新信息，独立于安装器；配置模式和未配置构建均不初始化网络。
+mod github;
 mod manifest;
 mod source;
 mod transport;
@@ -27,6 +28,7 @@ enum Status {
     Unconfigured,
     Configured,
     Current,
+    Missing,
     Available,
 }
 
@@ -101,13 +103,5 @@ pub(crate) async fn macos_update_notice(
     app: tauri::AppHandle,
     request: Request<'_>,
 ) -> Result<Notice, &'static str> {
-    evaluate(
-        parse_mode(request.body())?,
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        &app.package_info().version.to_string(),
-        source::BUILD,
-        transport::read,
-    )
-    .await
+    github::notice(&app, parse_mode(request.body())?).await
 }

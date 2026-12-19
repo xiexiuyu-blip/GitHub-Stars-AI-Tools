@@ -623,17 +623,22 @@ fn read_password_from_secure_store(service: &str, account: &str) -> Result<Optio
     }
 
     let entry = secure_password_entry(service, account)?;
-    let password = match entry.get_password() {
+    let password = read_entry(entry.get_password())?;
+    cache
+        .lock()
+        .map_err(|_| "安全凭据缓存已损坏".to_owned())?
+        .insert(cache_key, password.clone());
+    Ok(password)
+}
+
+fn read_entry(result: keyring_core::Result<String>) -> Result<Option<String>, String> {
+    let password = match result {
         Ok(password) => Some(password),
         Err(keyring::Error::NoEntry) => None,
         Err(error) => {
             return Err(format_secure_store_error("读取", error));
         }
     };
-    cache
-        .lock()
-        .map_err(|_| "安全凭据缓存已损坏".to_owned())?
-        .insert(cache_key, password.clone());
     Ok(password)
 }
 
@@ -721,9 +726,9 @@ fn initialize_native_secure_store() -> keyring::Result<()> {
     Err(keyring::Error::NoDefaultStore)
 }
 
-fn format_secure_store_error(action: &str, error: keyring::Error) -> String {
+fn format_secure_store_error(action: &str, _error: keyring::Error) -> String {
     format!(
-        "安全凭据{action}失败：{error}。请确认系统凭据管理器可用，macOS 需要 Keychain，Windows 需要 Credential Manager，Linux 需要 Secret Service。"
+        "安全凭据{action}失败。请在系统钥匙串提示中允许当前应用访问。若仍无法读取，请在「账号与同步」重新连接 GitHub，或到「AI 设置」重新填写密钥。"
     )
 }
 
@@ -740,6 +745,40 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn simulated_credential_upgrade_and_refill() {
+        use keyring_core::{api::CredentialStoreApi, mock};
+        let store = mock::Store::new().unwrap();
+        let service = crate::dev_guard::credential_service_for("com.foxwork.fox-stars-lab.verify");
+        assert_ne!(service, crate::dev_guard::PRODUCTION_CREDENTIAL_SERVICE);
+        for account in [GITHUB_TOKEN_ACCOUNT, "ai-fixture"] {
+            let old = store.build(service, account, None).unwrap();
+            old.set_password(account).unwrap();
+            let next = store.build(service, account, None).unwrap();
+            assert_eq!(
+                read_entry(next.get_password()).unwrap().as_deref(),
+                Some(account)
+            );
+            let cred: &mock::Cred = next.as_any().downcast_ref().unwrap();
+            cred.set_error(keyring::Error::Invalid(
+                "denied".into(),
+                "private-details".into(),
+            ));
+            let msg = read_entry(next.get_password()).unwrap_err();
+            assert!(
+                msg.contains("GitHub")
+                    && msg.contains("AI 设置")
+                    && !msg.contains("private-details")
+            );
+            next.set_password("refilled").unwrap();
+            let reopened = store.build(service, account, None).unwrap();
+            assert_eq!(
+                read_entry(reopened.get_password()).unwrap().as_deref(),
+                Some("refilled")
+            );
+        }
+    }
 
     type HttpResponseSpec = (
         &'static str,

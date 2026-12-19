@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+import { useState } from 'react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/kit';
 import { useToastVisible } from '@/components/kit/toast';
@@ -9,6 +11,19 @@ type BodyProps = {
   state: State; onCheck: () => void; onAuto: (enabled: boolean) => void; onLater: () => void; onSkip: () => void;
 };
 
+const releases='https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases';
+function ReleaseLink({release}:{release?: State['release']}) {
+  const [failed,setFailed]=useState('');
+  const tag=release?.tag;
+  const valid=tag && /^v?[0-9]+\.[0-9]+\.[0-9]+$/.test(tag) && tag.replace(/^v/,'')===release.version;
+  const url=valid ? releases+'/tag/'+tag : releases;
+  return <>
+    <Button size="sm" variant="text" onClick={()=>void invoke('open_external_url',{url}).catch(()=>setFailed(url))}>
+      {valid?'前往下载':'查看全部发布'}
+    </Button>
+    {failed===url && <p className="break-all select-text" role="alert">未能打开浏览器，请复制网址手动访问 {url}</p>}
+  </>;
+}
 export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: BodyProps) {
   const { release, choice } = state;
   const skipped = choice === 'skipped';
@@ -21,6 +36,7 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
       </dl>
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" disabled={!state.ready} loading={state.busy} onClick={onCheck} aria-label="检查新版">检查新版</Button>
+        <ReleaseLink />
         <label className="inline-flex min-h-8 items-center gap-2">
           <input type="checkbox" disabled={!state.configured} checked={state.configured && state.auto} onChange={e => onAuto(e.currentTarget.checked)} />
           自动检查新版
@@ -32,7 +48,7 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
           <h5 className="font-semibold">新版本 {release.version}</h5>
           <time dateTime={release.date} className="text-xs text-on-surface-variant">{release.date}</time>
           <p className="whitespace-pre-line wrap-anywhere">{release.summary}</p>
-          <p className="font-medium"><span>请通过原试用渠道获取新版</span>，<span>安装前请先备份资料。</span></p>
+          <p className="font-medium">{release.tag ? <ReleaseLink release={release} /> : <span>请通过原试用渠道获取新版</span>}<span>安装前请先备份资料。</span></p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={choice !== null} onClick={onLater}>稍后提醒</Button>
             <Button size="sm" variant="text" disabled={skipped} onClick={onSkip}>{skipped ? '已跳过此版本' : '跳过此版本'}</Button>
@@ -77,6 +93,7 @@ export function TrialNoticeToast({ onView }: { onView: () => void }) {
     <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg md:bottom-4">
       <p role="status">有可领取的新版 <strong>{version}</strong></p>
       <div className="flex flex-wrap gap-2">
+        {notice.state.release?.tag && <ReleaseLink release={notice.state.release} />}
         <Button size="sm" onClick={() => { notice.openPanel(); onView(); }}>查看更新</Button>
         <Button size="sm" onClick={notice.controller.later}>稍后提醒</Button>
         <Button size="sm" variant="text" onClick={notice.controller.skip}>跳过此版本</Button>

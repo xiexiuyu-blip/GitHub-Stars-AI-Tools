@@ -5,21 +5,16 @@ import { TrialNoticeToast } from '@/components/trial-notice';
 import { AppLayout } from '@/components/app-layout';
 import { CommandPalette } from '@/components/command-palette';
 import { SubTabs } from '@/components/sub-tabs';
-import { Icon } from '@/components/ui/icon';
 import { subTabsFor } from '@/lib/nav';
 import { useInboxSession } from '@/hooks/use-inbox-session';
 import { useLibraryNavigation } from '@/hooks/use-library-navigation';
 import { WelcomeFlow } from '@/components/welcome-flow';
 import { WorkspaceProvider, useWorkspace } from '@/providers/workspace-provider';
 import { SettingsProvider, useAppSettings } from '@/providers/settings-provider';
-import { AppUpdateProvider, useAppUpdate } from '@/providers/app-update-provider';
 import { shouldFlushAiApiKey } from '@/lib/ai-config';
 import type { SettingsTab } from '@/pages/settings';
 import type { AppPage } from '@/types';
 
-const AppUpdateDialog = lazy(() =>
-  import('@/components/app-update-panel').then((module) => ({ default: module.AppUpdateDialog })),
-);
 const SettingsPage = lazy(() => import('@/pages/settings').then((module) => ({ default: module.SettingsPage })));
 const TodayPage = lazy(() => import('@/pages/v2/today').then((module) => ({ default: module.TodayPage })));
 const V2LibraryPage = lazy(() => import('@/pages/v2/library').then((module) => ({ default: module.LibraryPage })));
@@ -30,7 +25,6 @@ const DiscoverPage = lazy(() => import('@/pages/v2/discover').then((module) => (
 function AppContent() {
   const workspace = useWorkspace();
   const settingsHook = useAppSettings();
-  const appUpdate = useAppUpdate();
   const trialNotice = useTrialNotice();
   const [currentPage, setCurrentPage] = useState<AppPage>('today');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('github');
@@ -44,8 +38,6 @@ function AppContent() {
   }, [currentPage]);
   const [showWelcome, setShowWelcome] = useState(false);
   const [hasDismissedWelcome, setHasDismissedWelcome] = useState(false);
-  const [hasDismissedUpdateNotice, setHasDismissedUpdateNotice] = useState(false);
-  const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState(false);
   const isWelcomeDecisionPending = settingsHook.isLoading || workspace.isLoadingAuth;
   const shouldShowWelcome = showWelcome || (
     !isWelcomeDecisionPending &&
@@ -56,12 +48,6 @@ function AppContent() {
   const hasTriggeredAutoSyncRef = useRef(false);
   const autoSyncAccountIdRef = useRef<string | null>(null);
   const isSyncingStarsRef = useRef(false);
-
-  useEffect(() => {
-    if (appUpdate.status === 'available') {
-      setHasDismissedUpdateNotice(false);
-    }
-  }, [appUpdate.availableVersion, appUpdate.status]);
 
   useEffect(() => {
     isSyncingStarsRef.current = workspace.isSyncingStars;
@@ -312,11 +298,6 @@ function AppContent() {
     );
   }
 
-  function handleOpenUpdateDialog() {
-    setIsUpdateDialogOpen(true);
-    setHasDismissedUpdateNotice(true);
-  }
-
   return (
     <>
       <AppLayout
@@ -353,18 +334,6 @@ function AppContent() {
         </Suspense>
       </AppLayout>
       <TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />
-      {appUpdate.status === 'available' && appUpdate.availableVersion && !hasDismissedUpdateNotice && (
-        <StartupUpdateNotice
-          version={appUpdate.availableVersion}
-          onOpenUpdate={handleOpenUpdateDialog}
-          onDismiss={() => setHasDismissedUpdateNotice(true)}
-        />
-      )}
-      {isUpdateDialogOpen && (
-        <Suspense fallback={null}>
-          <AppUpdateDialog appUpdate={appUpdate} onClose={() => setIsUpdateDialogOpen(false)} />
-        </Suspense>
-      )}
       <CommandPalette
         key={revision}
         open={commandPaletteOpen}
@@ -377,50 +346,6 @@ function AppContent() {
         onSync={() => void workspace.handleSyncStars()}
       />
     </>
-  );
-}
-
-function StartupUpdateNotice(props: { version: string; onOpenUpdate: () => void; onDismiss: () => void }) {
-  return (
-    <div className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-lg border border-border bg-card p-4 shadow-lg max-[900px]:bottom-[72px]">
-      <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Icon name="system_update_alt" size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-body-md text-sm font-semibold text-on-surface">发现新版本 {props.version}</p>
-          <p className="mt-1 font-body-md text-xs leading-relaxed text-on-surface-variant">
-            可直接查看更新说明并安装，当前操作不会被打断。
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={props.onOpenUpdate}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-body-md text-xs font-medium text-white transition-colors hover:brightness-110"
-            >
-              <Icon name="system_update_alt" size={14} />
-              查看更新
-            </button>
-            <button
-              type="button"
-              onClick={props.onDismiss}
-              className="rounded-lg border border-card-border bg-surface-container-low px-3 py-1.5 font-body-md text-xs text-on-surface transition-colors hover:bg-surface-container-high"
-            >
-              稍后
-            </button>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={props.onDismiss}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface"
-          title="关闭更新提示"
-          aria-label="关闭更新提示"
-        >
-          <Icon name="close" size={16} />
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -594,7 +519,6 @@ function getFailureRepositoryIds(failures: { repositoryId: string }[] | undefine
 export function App() {
   return (
     <SettingsProvider>
-      <AppUpdateProvider>
         <TrialNoticeProvider>
           <WorkspaceProvider>
             <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
@@ -602,7 +526,6 @@ export function App() {
             </div>
           </WorkspaceProvider>
         </TrialNoticeProvider>
-      </AppUpdateProvider>
     </SettingsProvider>
   );
 }

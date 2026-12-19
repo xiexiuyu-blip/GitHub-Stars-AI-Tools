@@ -19,14 +19,14 @@ const TIMED_OUT: &str = "检查更新超时，请稍后再试。";
 const RATE_LIMITED: &str = "检查过于频繁，请稍后再试。";
 const UNAVAILABLE: &str = "更新来源暂不可用，请稍后再试。";
 
-type Pending = OnceCell<NoticeResult<Vec<u8>>>;
+pub(super) type Pending = OnceCell<NoticeResult<Vec<u8>>>;
 
 // 仅共享重叠的读取，不持久化成功或失败；手动重查不受上次结果影响。
 #[derive(Default)]
-struct Flight(Mutex<Weak<Pending>>);
+pub(super) struct Flight(pub(super) Mutex<Weak<Pending>>);
 
 impl Flight {
-    async fn run<F, Fut>(&self, fetch: F) -> NoticeResult<Vec<u8>>
+    pub(super) async fn run<F, Fut>(&self, fetch: F) -> NoticeResult<Vec<u8>>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = NoticeResult<Vec<u8>>>,
@@ -45,7 +45,9 @@ impl Flight {
     }
 }
 
-fn public_addresses(answers: impl Iterator<Item = SocketAddr>) -> NoticeResult<Vec<SocketAddr>> {
+pub(super) fn public_addresses(
+    answers: impl Iterator<Item = SocketAddr>,
+) -> NoticeResult<Vec<SocketAddr>> {
     let mut pinned = Vec::new();
     for address in answers {
         let ip = address.ip();
@@ -79,7 +81,7 @@ fn public_addresses(answers: impl Iterator<Item = SocketAddr>) -> NoticeResult<V
 fn client_builder() -> ClientBuilder {
     Client::builder()
         .https_only(true)
-        .no_proxy()
+        .proxy(reqwest::Proxy::custom(|_| None::<Url>))
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .no_gzip()

@@ -72,13 +72,14 @@ const LINK = /\/\/|https?:|www\.|mailto:|file:|data:|javascript:|\]\s*[(\[]/i;
 
 function reviewRelease(value: unknown, identity: Identity): NoticeRelease | null {
   if ((identity.architecture !== 'aarch64' && identity.architecture !== 'x86_64')
-    || !object(value) || !exactFields(value, ['version', 'date', 'summary'])) return null;
+    || !object(value) || !exactFields(value, ['version', 'date', 'summary', ...(value.tag === undefined ? [] : ['tag'])])) return null;
   const { version, date, summary } = value;
   if (typeof version !== 'string' || !newerForReview(version, identity.currentVersion)
     || typeof date !== 'string' || !calendarDate(date)
     || typeof summary !== 'string' || summary.length > 560 || [...summary].length > 280
     || !HAN.test(summary) || UNSAFE_TEXT.test(summary) || LINK.test(summary)) return null;
-  return { version, date, summary };
+  if (value.tag !== undefined && value.tag !== version && value.tag !== 'v'+version) return null;
+  return { version, date, summary, ...(typeof value.tag === 'string' && {tag:value.tag}) };
 }
 
 const CACHE_FIELDS = ['scope', 'lastCheckedAt', 'snoozedAt', 'release'];
@@ -124,7 +125,22 @@ export function openNoticeStorage(storage: NoticeStorage, key: string, identity:
   let prefs = history(record, key, identity, now);
   const scope = JSON.stringify([identity.sourceKey, identity.architecture]);
   const autoKey = 'fsl.trial-notice.auto.v1:' + scope;
-  const savedAuto = get(storage, autoKey);
+  let savedAuto = get(storage, autoKey);
+  if (savedAuto === null && identity.sourceKey === 'github-releases-v1') {
+    try {
+      if (storage.length > 4096) savedAuto = 'off';
+      for (let i=0; i<Math.min(storage.length,4096); i++) {
+        const old=storage.key(i);
+        if (!old || !old.includes('friends-macos-v1:') || !old.includes(identity.architecture)) continue;
+        if ((old.startsWith('fsl.trial-notice.auto.v1:') && get(storage,old)==='off') ||
+          (old.startsWith('fsl.trial-notice.v1:') && parseRecord(get(storage,old),old)?.auto===false)) {
+          saveAutoOff();
+          break;
+        }
+      }
+    } catch { savedAuto = 'off'; }
+    function saveAutoOff() { savedAuto = 'off'; put(storage,autoKey,'off'); }
+  }
   let auto = (raw === null || record !== null) && (savedAuto === 'on' ||
     (savedAuto === null && record?.auto !== false && legacyAllowsAuto(storage, scope, key)));
   let unsavedAuto = false;

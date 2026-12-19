@@ -1,9 +1,9 @@
 import { freshNoticeTime, NOTICE_DAY as DAY, noticeKey, openNoticeStorage, type NoticeStorage } from './trial-notice-storage';
 
 export type NoticeMode = 'config' | 'check';
-export type NoticeRelease = { version: string; date: string; summary: string };
+export type NoticeRelease = { version: string; date: string; summary: string; tag?: string };
 export type NoticeReply = {
-  status: 'unsupported' | 'unconfigured' | 'configured' | 'current' | 'available';
+  status: 'unsupported' | 'unconfigured' | 'configured' | 'current' | 'available' | 'missing';
   currentVersion: string;
   architecture: string;
   sourceKey: string | null;
@@ -30,6 +30,7 @@ const SKIPPED = '已跳过此版本的自动提醒，仍可在这里查看。';
 function checkError(reason: unknown) {
   // 只识别错误类别，不把底层地址、路径或原始响应带到面板。
   const text = (typeof reason === 'string' ? reason : reason instanceof Error ? reason.message : '').slice(0, 256);
+  if (text === '暂时无法检查更新') return '暂时无法检查更新，请稍后重试。';
   if (/超时|timeout/i.test(text)) return '检查更新超时，请稍后重试。';
   if (/限流|频繁|429/.test(text)) return '检查过于频繁，请稍后重试。';
   if (/断网|离线|网络|连接|offline|network/i.test(text)) return '无法连接更新来源，请检查网络后重试。';
@@ -167,6 +168,11 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
         return;
       }
       if (!intent.manual && intent.muted) return;
+      if (reply.status === 'missing') {
+        stamp(now());
+        publish({ ...EMPTY, message: '近期未找到本机可用的安装包。' });
+        return;
+      }
       if (reply.status === 'current') {
         stamp(now());
         publish({ ...EMPTY, message: '暂无适配本机的试用新版。' });
@@ -183,7 +189,7 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
       // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
       const prompt = badge && !intent.manual && choice !== 'seen';
-      const details = { version: r.version, date: r.date, summary: r.summary };
+      const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
       const receivedAt = now();
       active.remember(details, receivedAt);
       stamp(receivedAt);

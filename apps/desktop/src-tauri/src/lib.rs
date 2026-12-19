@@ -26,6 +26,7 @@ mod library_view;
 mod local_api;
 mod local_scan;
 mod macos_notice;
+mod mcp_setup;
 mod pack_guard;
 mod packs;
 mod ranking_query;
@@ -7735,8 +7736,6 @@ fn enforce_dev_data_isolation(app: &tauri::AppHandle) -> Result<(), Box<dyn std:
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             enforce_dev_data_isolation(app.handle())?;
             // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
@@ -7800,6 +7799,7 @@ pub fn run() {
             set_ai_daily_budget,
             get_ai_queue_status,
             get_local_api_status,
+            mcp_setup::mcp_setup_status,
             set_local_api_enabled,
             get_local_api_token,
             rotate_local_api_token,
@@ -8125,6 +8125,8 @@ mod tests {
         assert!(permissions.contains("\"copy_item_for_codex\""));
         let manifest = include_str!("../gen/schemas/acl-manifests.json");
         assert!(manifest.contains("\"open_data_directory\""));
+        assert!(permissions.contains("\"mcp_setup_status\""));
+        assert!(manifest.contains("\"mcp_setup_status\""));
         assert!(manifest.contains("\"build_reference_pack_v2\""));
         assert!(manifest.contains("\"copy_item_for_codex\""));
     }
