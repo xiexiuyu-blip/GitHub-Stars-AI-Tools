@@ -2,7 +2,7 @@
 
 适用于[升级任务](ROADMAP.md)、每次缺陷修复和后续新需求。验收回答四个问题。用户能否完成任务，失败能否恢复，数据与花费是否正确，旧版本能否安全过渡。结果必须指向本次提交、环境、输入与实际输出。
 
-本轮见[试用包与 CAP-02 分工](plans/next-cycle.md)。R1–R4 核对跨机试用条件，[试用单](release/mac-trial-checklist.md)收集手动结果。自用机、隔离副本和外部试机分别记录。
+本轮按[体验、发布、收集与性能分工](plans/next-cycle.md)测试。维护者验证[GitHub 发布](release/macos-trial-notice.md)和数据保留，使用者按[安装说明](release/mac-trial-checklist.md)自行下载。
 
 ## 1　AI 从这里开始
 
@@ -47,15 +47,16 @@ tools/cards/run.sh verify all
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
-| UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 见下文窗口矩阵。补设置六页签、焦点、错误恢复、同步中可继续浏览 |
+| UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 按窗口矩阵复验六页签、焦点和错误恢复 |
+| UX-02 | [待补的体验用例](quality/cases.md#ux-02-日常操作与交接) | 用断开账号、暂停、零额度和有重叠的队列测状态。探测与生成分开核对用量，检查页跳转零写入。逐项验普通用户交接和 Mac 安装环境 |
 | PERF-01 | 当前无稳定性能门槛 | 补下文固定规模对照，存调用数、读行数、p50/p95 和环境，分开冷启动与热查询 |
-| CAP-02 | 原 24、25 与收集组件测试 | [CAP-02.1–4](quality/cases.md#cap-02-无账号收集与本机留存) 覆盖无账号、候选和重放。按[本机归属](plans/next-cycle.md#ownership)补断开旧账号、保存失败、重开及恢复、外部读取零泄漏，复验 [CAP-01.5](quality/cases.md#cap-01-ui) |
+| CAP-02 | 原 24、25 与收集组件测试 | [CAP-02.1–6](quality/cases.md#cap-02-无账号收集与本机留存) 覆盖无账号、候选和重放。按[本机归属](plans/next-cycle.md#ownership)补断开旧账号、保存失败、重开及恢复、外部读取零泄漏，复验 [CAP-01.5](quality/cases.md#cap-01-ui) |
 | DISC-01 | 原 21、22，Rust `discover` | 专项 DISC-01。补同仓两次快照差值、缺基期、失败保留缓存与实际时间 |
 | PICK-01 | 原 08、09、14 仅覆盖部分选中逻辑 | 两项、三项、第四项上限，未知项明确。模拟两个客户端共用一安装目录，去重且无写操作。试用一句话重开仍在 |
 | IN-01 | Rust `local_api` 覆盖本机投递 | 收件替身按 1、2、2、3 投递，第二次写入中断再开，三条各一份，游标只前进到已提交处。失效授权可恢复 |
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
-| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`（171–176、187、193）、原生主窗口 ACL | .9→.10、同旧版、草稿、错产品/渠道/架构、无包、解析或网络失败、重开、24 小时、稍后与跳过的面板状态及来源和架构隔离。未配源不联网，手动与自动去重，不调用安装器。正式 URL、真机及试用包另验 |
-| REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | DATA-01.2–4 与目标平台原生验收，记录构建、签名、恢复点校验。未启用更新的版本应保持关闭 |
+| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`、`ui-test --macos-notice-wire`、原生主窗口权限 | [REL-02.1–7](quality/cases.md#rel-02-试用新版提醒)。保留无源、24 小时、稍后、跳过与升级偏好。补 GitHub 附件识别、限流、代理、手动入口和更新按钮。应用只打开浏览器 |
+| REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | 增加单平台打包检查。发布前核对安装包与恢复点，发布后复核匿名下载、文件摘要及版本。多平台工作流不作为本轮前提 |
 
 <a id="m1-check"></a>
 
@@ -98,5 +99,5 @@ tools/cards/run.sh verify all
 
 1. **改前**保留同输入的失败证据。**改后**先跑目标测试，再按范围验证。定位可用 `tools/cards/run.sh rust-test full_scan` 或 `tools/cards/run.sh web-test library-session`。核对测试名和命中数。禁止循环重跑直到碰巧通过。
 2. **合入**要原有校验无新增失败、本卡正反例全过、相关升级缺陷转绿、没有待处理的 P0/P1 回归。已有无关失败写明基线编号、影响和责任卡，不篡改总体失败状态。UI-01 至 UI-05 已全部纳入日常 CI 必过检查。新增回归时同步更新 `tools/cards/verify.py` 预期编号与对应测试，升级与日常共用断言。
-3. **发布**另验目标平台、迁移回滚、权限与本批关键旅程。与发布路径相关的阻断缺陷或未验证高风险项仍在时暂缓该范围。签名包、真实账号、付费、原生设备未测须明示。
+3. **发布**由维护者核对平台、权限、升级和回退。GitHub Release 附件与测试通过的 DMG 应一致，固定入口应能下载。明示未测系统与真实服务边界，不要求朋友逐台签收。
 4. **回报**每项列任务 ID、环境与提交、命令、预期、实际、证据、通过/失败/阻塞/未测、下一步。可用[交付模板](../.github/PULL_REQUEST_TEMPLATE.md)。初始实测见[基线记录](quality/baseline.md)，不以历史结果替代新执行。

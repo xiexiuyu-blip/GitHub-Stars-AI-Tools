@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) and human/AI contrib
 
 ## 项目概述
 
-Fox Stars Lab（开发候选 `2.2.0-fox.1`，已发布标签 `v2.1.1-fox.1`）是一个基于 Tauri 2 + React 19 + Rust + SQLite 的本地优先 GitHub Stars 开源项目情报库与 AI 工具选型工作台，采用 pnpm monorepo 架构。完整产品设计与边界见 [docs/PRODUCT.md](docs/PRODUCT.md)。
+Fox Stars Lab（开发候选 `2.2.0-fox.1`，历史标签 `v2.1.1-fox.1`）是一个基于 Tauri 2 + React 19 + Rust + SQLite 的本地优先 GitHub Stars 开源项目情报库与 AI 工具选型工作台，采用 pnpm monorepo 架构。完整产品设计与边界见 [docs/PRODUCT.md](docs/PRODUCT.md)。
 
 ---
 
@@ -102,7 +102,7 @@ packages/{ai,domain,github,search,storage,worker}/
 
 ## 当前演进入口
 
-- 开发候选：`2.2.0-fox.1`（本机离线升级及两次启动已验，跨机试用待验，见 [下一轮计划](docs/plans/next-cycle.md)）。已发布标签：`v2.1.1-fox.1`，默认主分支为 `main`。
+- 开发候选：`2.2.0-fox.1`（本机离线升级及两次启动已验，尚未公开发布，见 [GitHub 发版方式](docs/release/macos-trial-notice.md)）。历史标签：`v2.1.1-fox.1`，默认主分支为 `main`。
 - 产品全景：[docs/PRODUCT.md](docs/PRODUCT.md)
 - 后续开发计划：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 开发者交接清单：[docs/HANDOFF.md](docs/HANDOFF.md)

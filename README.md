@@ -11,7 +11,7 @@
   </p>
 </div>
 
-> **当前开发候选**：`2.2.0-fox.1`（已完成本机升级，未对外发布） ｜ **已发布标签**：`v2.1.1-fox.1` ｜ **默认主分支**：`main`（日常开发与发版基线）
+> **当前开发候选**：`2.2.0-fox.1`（已完成本机升级，未对外发布） ｜ **历史标签**：`v2.1.1-fox.1` ｜ **默认主分支**：`main`（日常开发与发版基线）
 
 Fox Stars Lab 基于 Tauri 2 + React 19 + Rust + SQLite 构建，围绕真实研发与效率选型场景演进，把“随手点的 GitHub Stars 和群聊/网页链接”沉淀为可检索、可对比、可直接生成 AI 助手交接单的本机情报库。
 
@@ -64,9 +64,9 @@ Fox Stars Lab 基于 Tauri 2 + React 19 + Rust + SQLite 构建，围绕真实研
 
 ### 桌面端使用（最终用户）
 
-- 本轮个人试用只准备 Apple 芯片的 Mac。当前自用包内置组件要求至少 macOS 14，实际兼容范围以逐机验证结果为准。试用安排见 [Mac 个人试用单](docs/release/mac-trial-checklist.md)。
-- 可以先浏览今日、资料库和设置。需要同步时，在「设置 → 账号与同步」连接自己的 GitHub 账号。AI 整理由本人按需开启，使用前先核对费用与每日额度。
-- 当前自用包使用本机临时签名，未经 Apple 公证。若系统无法验证开发者或提示损坏，请暂停安装，核对来源并联系发包人。参见 [Apple 的 Mac 安全打开说明](https://support.apple.com/zh-cn/102445)。
+- [GitHub 最新版](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest) · [全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases) · [Mac 一分钟安装与更新](docs/release/mac-trial-checklist.md)。本轮面向 Apple 芯片的 Mac，当前内置组件要求至少 macOS 14。以发布页实际提供的 `.dmg` 和系统说明为准。
+- 在「设置 → 账号与同步」连接自己的 GitHub 账号并同步收藏。需要 AI 功能时使用自己的服务商和密钥，按需设置额度。
+- 安装和更新都将应用拖入「应用程序」。升级前先退出，选择「替换」即可。未公证的版本首次打开可能出现提示，按[安装说明](docs/release/mac-trial-checklist.md)确认来源后处理。
 
 ### 开发者本地运行与验证
 
