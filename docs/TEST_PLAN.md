@@ -46,21 +46,37 @@ tools/cards/run.sh verify all
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
 | INBOX-01 | [143–159 内部页签](../tools/dev-ui/inbox-pagination.mjs)、[160–161 导航往返](../tools/dev-ui/inbox-navigation.mjs) | 复验 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
 | LIB-02 | [162–163 进度与翻页](../tools/dev-ui/library-progress-pages.mjs)、[单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 | 复验 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
-| ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[136 的同样本对照](SYNC_COMMANDS.md#reads) | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
-| ARCH-03 | Rust 存储及各域测试 | 同一临时库比较改造前后查询结果、错误与事件顺序，注入事务中途失败无半写。移除旧命令前按 ARCH-01 回查 |
+| ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[用例 136](SYNC_COMMANDS.md#reads) | Step 1 恢复提前删除的 237 行，确认 Hook 对基线无差异。Step 4 做 B018 时再清理，复用同样本检查未打开旧页面时，启动和同步读取旧列表各 0 次、0 行。复验 Gist、设置计数、重试目标和缓存失效 |
+| ARCH-03 | ARCH-01 命令清单、用例 136、按[职责分批](plans/next-cycle.md#after-mac)回归 | `lib.rs` 正文 ≤ 800 行，命令、权限、返回值、错误和事件顺序不变。收集正文与短链、榜单、网页抓取共四处不再启动外部 `curl`，保留逐跳地址、超时和体积校验。后续分别验参数化存储的排序与事务回滚、AI 费用与停止、前端重连切页和迟到响应。拆出同域测试前后核对用例发现、运行及覆盖 |
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
 | UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 按窗口矩阵复验六页签、焦点和错误恢复 |
-| UX-02 | [待补的体验用例](quality/cases.md#ux-02-日常操作与交接) | 用断开账号、暂停、零额度和有重叠的队列测状态。探测与生成分开核对用量，检查页跳转零写入。逐项验普通用户交接和 Mac 安装环境 |
-| PERF-01 | 当前无稳定性能门槛 | 补下文固定规模对照，存调用数、读行数、p50/p95 和环境，分开冷启动与热查询 |
+| UX-02 | [日常操作与交接](quality/cases.md#ux-02-日常操作与交接)、[Step 1 现场](plans/next-cycle.md#governance) | 复验 `batchAiSummary` 构建、`fullScanPanel` 断言和 Rust 状态序列化。欢迎页、诊断、顶栏重试触发旧批量生成 0 次。测断号、暂停、零额度、队列重叠、探测与生成计费分开。检查页跳转零写入。仅连 GitHub 时可读原始简介、筛选、收集、找方案，无配置 AI 弹窗。另验普通用户交接和 Mac 安装 |
+| PERF-01 | `7a4fa97` 用例 136 和四档[改前样本](plans/next-cycle.md#governance) | Step 4 同机同条件复测，分列浏览器与 SQLite、请求数、行数、p50/p95 及内存。空库跳过翻页。验证并发、失败与中断后只回收本轮临时库和旁文件 |
 | CAP-02 | 原 24、25 与收集组件测试 | [CAP-02.1–6](quality/cases.md#cap-02-无账号收集与本机留存) 覆盖无账号、候选和重放。按[本机归属](plans/next-cycle.md#ownership)补断开旧账号、保存失败、重开及恢复、外部读取零泄漏，复验 [CAP-01.5](quality/cases.md#cap-01-ui) |
 | DISC-01 | 原 21、22，Rust `discover` | 专项 DISC-01。补同仓两次快照差值、缺基期、失败保留缓存与实际时间 |
 | PICK-01 | 原 08、09、14 仅覆盖部分选中逻辑 | 两项、三项、第四项上限，未知项明确。模拟两个客户端共用一安装目录，去重且无写操作。试用一句话重开仍在 |
 | IN-01 | Rust `local_api` 覆盖本机投递 | 收件替身按 1、2、2、3 投递，第二次写入中断再开，三条各一份，游标只前进到已提交处。失效授权可恢复 |
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
-| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`、`ui-test --macos-notice-wire`、原生主窗口权限 | [REL-02.1–7](quality/cases.md#rel-02-试用新版提醒)。保留无源、24 小时、稍后、跳过与升级偏好。补 GitHub 附件识别、限流、代理、手动入口和更新按钮。应用只打开浏览器 |
-| REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | 增加单平台打包检查。发布前核对安装包与恢复点，发布后复核匿名下载、文件摘要及版本。多平台工作流不作为本轮前提 |
+| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`、`ui-test --macos-notice-wire`、原生主窗口权限 | [REL-02.1–7](quality/cases.md#rel-02-试用新版提醒)。保留 24 小时、稍后、跳过、关停和手动入口。补[国内网络与选包](#update-network)，分别标注替身结果和真机实测 |
+| REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | Mac 单包挂载、脱敏、许可、随包资源与同路径不同 CDHash 覆盖。用隔离测试凭据分别验证 GitHub 和 AI 的读取、拒绝与恢复。记录真实弹窗和模拟分支。公开后匿名核对附件、摘要及版本 |
+| WIN-01 | Mac 首发后，`lib.rs` 拆分和外部 `curl` 退役两项通过即可开始 | 干净 Windows x64 无开发工具及预装目标 VC++ 运行库。检查 `zvec_c_api.dll` 与实际 ONNX 库对 `VCRUNTIME140.dll`、`MSVCP140.dll` 的依赖。缺失时 NSIS 安装或引导补齐，验证首次启动。连续收集 20 条链接、展开短链、刷新榜单无黑框。测中文路径、实际选包下载、覆盖重开与凭据、旧库恢复、卸载保留和回退 |
+
+<a id="update-network"></a>
+
+### B013　国内网络与选包
+
+按[更新协议](release/macos-trial-notice.md#network)逐条核对。Step 2 用 Mac 验证包及合成的 Windows 附件，WIN-01 再用实际安装包复测。
+
+| 场景 | 复验与预期 |
+|---|---|
+| 访达双击 | 确认 GUI 未继承终端代理变量，按 macOS 系统设置走 HTTPS 代理。用替身令本机目标 DNS 失败，API、网页、附件各跳仍能由代理按域名 CONNECT。对选中代理的目标，`lookup_host`、`resolve_to_addrs` 调用均为 0 |
+| 直连与 TUN | 直连和 `198.18.0.0/15` Fake-IP 分别验证。只有固定更新目标适用兼容规则，证书和主机名仍须有效，普通网页抓取限制不变 |
+| 缓存与限流 | 匿名 `releases?per_page=5` 返回 200，重启后带 ETag 收到 304，按本机版本重新比较。缓存缺失或损坏时无条件重取一次。403、429 和接口不可达均回退至本仓库 `releases/latest`，只接受 302 指向本仓库有效标签页 |
+| 附件有效 | 用预期文件名探测下载地址。分别验直接响应和 302 至 `objects.githubusercontent.com`、`release-assets.githubusercontent.com` 的 HTTPS 443。HEAD 正长度或 `Range: bytes=0-0` 返回有效 206 且总量为正才可提示 |
+| 附件异常 | 错仓库、伪造子域、非 HTTPS 或异常端口、空包、HTML、无效范围和超时均不能触发更新。两路失败提示暂时无法检查，保留手动入口 |
+| 两端各自发版 | 最新一条只有另一平台、当前平台在较早一条时，按 `(os, arch)` 选最近 5 条内最高的匹配正式版。排除错架构、预发布及无包，只有高于本机才提醒，只打开命中的本仓库版本页。全无匹配时可看全部发布，不报已是最新 |
 
 <a id="m1-check"></a>
 
