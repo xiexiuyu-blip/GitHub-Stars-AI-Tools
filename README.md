@@ -43,7 +43,7 @@
 
 ## 三、开发与维护
 
-从[项目入口](docs/README.md)查资料和目录用途。接手先读[协作守则](AGENTS.md)与[环境说明](docs/HANDOFF.md)。提需求按[开发流程](docs/WORKFLOW.md)，查调用看[技术架构](docs/ARCHITECTURE.md)，按[测试计划](docs/TEST_PLAN.md)验证。提交前阅读[贡献指南](CONTRIBUTING.md)，敏感问题按[安全策略](SECURITY.md)反馈。
+从[项目入口](docs/README.md)查资料和目录用途。接手先读[协作守则](AGENTS.md)与[环境说明](docs/HANDOFF.md)。新想法先查[需求池](docs/backlog/README.md)，按[开发流程](docs/WORKFLOW.md#intake)记录和评估，查调用看[技术架构](docs/ARCHITECTURE.md)，按[测试计划](docs/TEST_PLAN.md)验证。提交前阅读[贡献指南](CONTRIBUTING.md)，敏感问题按[安全策略](SECURITY.md)反馈。
 
 ---
 

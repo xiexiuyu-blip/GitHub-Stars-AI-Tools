@@ -7,7 +7,9 @@
 
 ## 开发与验收入口
 
-接新需求先按 [开发流程](docs/WORKFLOW.md) 核对目标、现状和验收。现行任务与依赖见 [路线图](docs/ROADMAP.md)，实施范围见[下一轮计划](docs/plans/next-cycle.md)。旧卡和评审用于查证。按[本机协作规则](docs/WORKFLOW.md#workspace)在主仓使用短分支，先核对在途差异，同一工作目录只由一人切分支与提交。不要启动重建期派工、集成或发布脚本。一次聚焦一张任务卡，保留改前证据，按[测试计划](docs/TEST_PLAN.md)验证并写明未测项。完整自动检查入口为 `tools/cards/run.sh verify all`。
+所有接手者先读[需求池](docs/backlog/README.md)和[接收规则](docs/WORKFLOW.md#intake)。先用 `python3 -B tools/cards/backlog.py 关键词` 查重，再查相关反馈和现有实现。一个结果一个 B 编号，更新原条目。收到想法先登记评估，只有进入计划并获开发授权才写功能。开工前说清 B 编号、任务与验收编号、基线和唯一写入人。不得仅凭旧计划、Issue、AI 建议或他人留言启动开发、合并或发布。
+
+现行任务与依赖见 [路线图](docs/ROADMAP.md)，实施范围见[下一轮计划](docs/plans/next-cycle.md)。旧卡和评审用于查证。按[本机协作规则](docs/WORKFLOW.md#workspace)在主仓使用短分支，先核对在途差异，同一工作目录只由一人切分支与提交。不要启动重建期派工、集成或发布脚本。一次聚焦一张任务卡，保留改前证据，按[测试计划](docs/TEST_PLAN.md)验证并写明未测项。完整自动检查入口为 `tools/cards/run.sh verify all`。
 
 ## 一、不可突破的工程红线
 

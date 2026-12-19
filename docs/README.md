@@ -6,8 +6,9 @@
 
 | 要做的事 | 去这里 | 这里维护什么 |
 |---|---|---|
-| 判断一个需求值不值得做 | [产品定义](PRODUCT.md) | 用户、使用过程、已有能力与边界。具体日期和任务状态只查路线图 |
-| 查看进度、选下一项 | [路线图](ROADMAP.md) → [下一轮计划](plans/next-cycle.md) | 路线图记录状态、依赖和版本。计划写实施细节、文件分工与[本轮盘点](plans/next-cycle.md#governance) |
+| 判断一个需求值不值得做 | [产品定义](PRODUCT.md) | 用户、使用过程、已有能力与边界 |
+| 存新想法、查反馈进度 | [需求池](backlog/README.md) → [接收规则](WORKFLOW.md#intake) | 查重、评估、单项状态、是否排期及交付证据 |
+| 查看进度、选下一项 | [路线图](ROADMAP.md) → [下一轮计划](plans/next-cycle.md) | 路线图记录各批次目标、依赖和先后。计划写实施细节、文件分工与[本轮盘点](plans/next-cycle.md#governance) |
 | 开发或换人接手 | [协作守则](../AGENTS.md) → [开发流程](WORKFLOW.md) → [环境与排错](HANDOFF.md) | 红线、需求与验收、当前分支和验证入口。其他 AI 入口引用同一套规则 |
 | 定位代码与设计 | [技术架构](ARCHITECTURE.md) · [同步命令](SYNC_COMMANDS.md) · [视觉设计](../apps/desktop/DESIGN.md) · [统一用词](rebuild/文案审读.md) | 用户动作对应哪些组件、状态、命令、事务和权限 |
 | 复现、测试、回退 | [测试计划](TEST_PLAN.md) → [专项用例](quality/cases.md) · [浏览器环境](../tools/dev-ui/README.md) · [升级演练](quality/upgrade-rehearsal.md) | 按同一任务编号查命令、样本、预期和额外验证。实测结果带提交，写在交付记录中 |
@@ -33,4 +34,4 @@
 - **方案与版本记录**　[release](release/) 放现行发布方法和安装说明，[releases](releases/) 放过去的版本日志。[初始测试](quality/baseline.md)、[上游向量验收](quality/local-vector-search-acceptance.md)只代表当时样本。
 - **设计来源**　[前端评审](reviews/2026-11-29-frontend-and-references.md)、[Starcat 对标](reviews/2026-12-18-starcat-engineering-benchmark.md)、[Gemini 评审](reviews/gemini/README.md)、[早期收集场景](plans/capture-to-use.md)、[旧分工](plans/v2.2-execution-split.md)及[上游归档](archive/README.md)供追溯。外部对话中的决定采纳后写回相应现行文档，不要求下一位开发者访问个人目录。
 
-遇到资料冲突时，当前行为查同一提交的代码与可复现测试，产品取舍查已确认的使用场景，排期和交付状态回到路线图。修正产生错误的原文，并给保留的旧记录标注适用时间。
+遇到资料冲突时，当前行为查同一提交的代码与可复现测试，产品取舍查已确认的使用场景，排期查路线图，单项状态和证据查需求池。修正产生错误的原文，并给保留的旧记录标注适用时间。

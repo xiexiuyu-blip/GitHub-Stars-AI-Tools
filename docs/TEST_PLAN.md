@@ -6,6 +6,8 @@
 
 ## 1　AI 从这里开始
 
+**先核对需求。** 从[需求池](backlog/README.md)的 B 编号找到用户目标、依赖和失败恢复条件。按路线图任务到下表查测试，保留实际结果及未测项。`tools/cards/run.sh script-test` 离线检查编号、状态、所属主题、来源、双向链接和任务验收映射。评审时另核对真实场景与验收质量。
+
 **先选验证范围。** 文档和治理调整先查相对链接、引用和 `tools/cards/run.sh script-test`，脚本行为变化另补隔离反例。应用改动先跑对应专项，再按下表核验组合。文档检查、浏览器、原生窗口、真机升级和发布下载分别报告结果。
 
 先读 [AGENTS.md](../AGENTS.md)。按[接手指南](HANDOFF.md)准备依赖。使用仓库根目录、合成数据、临时 SQLite、模型和网络替身。浏览器需 Node 版 Playwright 与兼容浏览器，本机包不在 Node 搜索路径时设置 `FSL_PLAYWRIGHT_PATH` 指向该包目录，使用系统 Chrome 时设置 `FSL_BROWSER_CHANNEL=chrome`。详见[环境与夹具](../tools/dev-ui/README.md)。

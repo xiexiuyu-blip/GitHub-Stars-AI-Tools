@@ -45,6 +45,7 @@ class PlanTests(unittest.TestCase):
         ]
         guides.extend(docs.glob("*.md"))
         guides.extend(docs.glob("release/*.md"))
+        guides.extend(docs.glob("backlog/*.md"))
         guides.extend([docs / "plans/next-cycle.md", ROOT / "tools/dev-ui/README.md"])
         sections = {}
         for guide in guides:
