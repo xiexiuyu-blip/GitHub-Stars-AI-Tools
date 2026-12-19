@@ -356,13 +356,16 @@ export function useStarsWorkspace() {
     }
   }
 
-  async function loadRepositoryPage(accountId: string, filters: RepositoryFilters, offset: number) {
+  async function loadRepositoryPage(
+    accountId: string, filters: RepositoryFilters, offset: number, match: 'search' | 'fullName' = 'search',
+  ) {
     return invoke<RepositoryListPage>('list_repositories', {
       request: {
         limit: REPOSITORY_PAGE_SIZE,
         offset,
         accountId,
         keyword: optionalRequestText(filters.keyword),
+        ...(match === 'fullName' ? { exactFullName: true } : {}),
         language: optionalRequestText(filters.language),
         tagId: optionalRequestText(filters.tagId),
         readingStatus: optionalRequestText(filters.readingStatus),
@@ -1196,7 +1199,7 @@ export function useStarsWorkspace() {
     let repository = selectedRepository;
     try {
       if (repository?.accountId !== accountId || repository.fullName !== name) {
-        const page = await loadRepositoryPage(accountId, { ...emptyRepositoryFilters, keyword: name }, 0);
+        const page = await loadRepositoryPage(accountId, { ...emptyRepositoryFilters, keyword: name }, 0, 'fullName');
         if (connection !== connectionEpoch.current) return;
         repository = page.items.find(row => row.accountId === accountId && row.fullName === name) ?? null;
         if (!repository) throw new Error('未找到对应项目，请回资料库确认后再试。');

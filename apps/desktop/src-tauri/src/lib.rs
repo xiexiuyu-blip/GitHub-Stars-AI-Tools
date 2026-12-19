@@ -521,6 +521,8 @@ struct GistRepositoryLibraryImportSummary {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RepositoryListRequest {
+    #[serde(default)]
+    exact_full_name: bool,
     limit: Option<usize>,
     offset: Option<usize>,
     account_id: String,
@@ -4966,7 +4968,19 @@ fn list_repositories(
     request: RepositoryListRequest,
 ) -> Result<storage::RepositoryListPage, String> {
     let storage = AppStorage::from_app_handle(&app_handle)?;
+    query_repository_page(&storage, request)
+}
 
+fn query_repository_page(
+    storage: &AppStorage,
+    request: RepositoryListRequest,
+) -> Result<storage::RepositoryListPage, String> {
+    if request.exact_full_name {
+        return storage.repository_by_full_name(
+            &request.account_id,
+            request.keyword.as_deref().unwrap_or_default(),
+        );
+    }
     storage.list_repository_page(
         request.limit.unwrap_or(1000),
         request.offset.unwrap_or(0),
