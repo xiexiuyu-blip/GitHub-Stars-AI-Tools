@@ -17,10 +17,11 @@ type ToastApi = {
 
 const ToastContext = createContext<ToastApi | null>(null);
 const ToastVisibility = createContext(false);
-const ToastDockRef = createContext<((node: HTMLDivElement | null) => void) | null>(null);
+type DockPosition = 'page' | 'dialog';
+const ToastDockRef = createContext<Record<DockPosition, (node: HTMLDivElement | null) => void> | null>(null);
 
-export function ToastDock() {
-  const ref = useContext(ToastDockRef);
+export function ToastDock({ position = 'page' }: { position?: DockPosition }) {
+  const ref = useContext(ToastDockRef)?.[position];
   return <div ref={ref} className="max-h-[30vh] shrink-0 overflow-y-auto empty:hidden" />;
 }
 
@@ -33,7 +34,10 @@ export function useToast(): ToastApi {
 }
 
 export function ToastProvider(props: { children: ReactNode }) {
-  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [pageDock, setPageDock] = useState<HTMLDivElement | null>(null);
+  const [dialogDock, setDialogDock] = useState<HTMLDivElement | null>(null);
+  const dockRefs = useMemo(() => ({ page: setPageDock, dialog: setDialogDock }), []);
+  const dock = dialogDock ?? pageDock;
   const [items, setItems] = useState<ToastRecord[]>([]);
   const itemsRef = useRef<ToastRecord[]>([]);
   const timersRef = useRef(new Map<string, number>());
@@ -125,7 +129,7 @@ export function ToastProvider(props: { children: ReactNode }) {
   );
   return (
     <ToastContext.Provider value={api}>
-      <ToastDockRef.Provider value={setDock}>
+      <ToastDockRef.Provider value={dockRefs}>
         <ToastVisibility.Provider value={items.length > 0}>{props.children}</ToastVisibility.Provider>
       </ToastDockRef.Provider>
       {dock ? createPortal(rack, dock) : rack}

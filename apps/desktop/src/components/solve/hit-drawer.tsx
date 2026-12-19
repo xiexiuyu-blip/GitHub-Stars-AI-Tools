@@ -7,6 +7,7 @@ import { useItemCopy } from '@/hooks/use-item-copy';
 import { useLibraryDetail } from '@/hooks/use-library-detail';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { Button, useToast } from '@/components/kit';
+import { ToastDock } from '@/components/kit/toast';
 import { ItemDetail } from '@/components/library';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
@@ -100,6 +101,7 @@ export function HitDrawer(props: {
             {...itemCopy}
           />
         </div>
+        <ToastDock position="dialog" />
       </aside>
     </div>
   );
