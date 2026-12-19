@@ -31,6 +31,7 @@ import { useRegenerate } from '@/hooks/use-regenerate';
 import { useListKeys } from '@/hooks/use-list-keys';
 import type { SolveDraftStore } from '@/lib/solve-draft';
 import { Button, Card, EmptyState, Kbd, PageHeader, StatCard, useToast } from '@/components/kit';
+import { DetailBack } from '@/components/library/detail-back';
 import { AutomationBanner, ItemDetail, ItemRow, PickCard, scenarioChipsOf } from '@/components/library';
 import { cn } from '@/lib/utils';
 
@@ -325,6 +326,7 @@ export function TodayPage(props: TodayPageProps) {
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
+      {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} />}
       <PageHeader title={name ? `${greeting}，${name}` : greeting} subtitle={subtitle} />
       {props.disconnected && <Card className="flex shrink-0 items-center gap-3 p-4 text-sm">{LOCAL_HELP}
         <Button size="sm" onClick={props.onOpenCapture}>去收集</Button>
@@ -345,7 +347,7 @@ export function TodayPage(props: TodayPageProps) {
       {/* 窗口矮的时候整页滚动，不要把列表和详情压成一条缝：下面这一块至少 420px 高 */}
       <div className="grid min-h-[420px] flex-1 grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(340px,460px)_minmax(0,1fr)]">
         <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideList && 'hidden')}>
-          <div ref={listScrollRef} className="min-h-0 flex-1 overflow-auto py-1">
+          <div ref={listScrollRef} tabIndex={-1} className="min-h-0 flex-1 overflow-auto py-1">
             {renderListBody()}
           </div>
           <div className="flex shrink-0 flex-wrap gap-2.5 border-t border-muted px-4 py-2.5 text-xs text-on-surface-variant">
@@ -362,7 +364,6 @@ export function TodayPage(props: TodayPageProps) {
             loading={detailLoading}
             error={detailError}
             scenarios={scenarios}
-            onBack={narrow ? () => setDetailOpen(false) : undefined}
             onRetry={() => select(selectedId)}
             onReadingChange={(group) => { if (selectedId) void changeReading(selectedId, group); }}
             onConfirm={() => { if (selectedId) void confirmCard(selectedId); }}

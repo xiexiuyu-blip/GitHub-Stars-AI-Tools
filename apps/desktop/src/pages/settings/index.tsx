@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWorkspace } from '@/providers/workspace-provider';
 import { useAppSettings } from '@/providers/settings-provider';
 import { Icon } from '@/components/ui/icon';
@@ -26,10 +26,21 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   useEffect(() => setActiveTab(initialTab), [initialTab]);
 
+  const pageRef = useRef<HTMLDivElement>(null);
+  const previousTab = useRef(activeTab);
+  useLayoutEffect(() => {
+    if (previousTab.current === activeTab) return;
+    previousTab.current = activeTab;
+    const page = pageRef.current;
+    if (!page) return;
+    page.scrollTop = 0;
+    page.querySelector<HTMLButtonElement>('nav button[aria-current="page"]')?.focus({ preventScroll: true });
+  }, [activeTab]);
+
   const activeTabLabel = TABS.find((tab) => tab.key === activeTab)?.label ?? '设置';
 
   return (
-    <div className="settings-page flex h-full min-h-0 flex-col overflow-y-auto p-4 sm:p-5 lg:p-margin-page">
+    <div ref={pageRef} className="settings-page flex h-full min-h-0 flex-col overflow-y-auto p-4 sm:p-5 lg:p-margin-page">
       <header className="mx-auto mb-5 flex w-full max-w-6xl items-baseline justify-between gap-4">
         <div>
           <h2 className="font-headline-md text-headline-md text-on-surface">设置</h2>
@@ -50,7 +61,7 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
               title={tab.label}
               aria-label={tab.label}
               aria-current={activeTab === tab.key ? 'page' : undefined}
-              className={`flex min-h-10 min-w-0 items-center justify-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors focus:ring-2 focus:ring-primary/35 focus:outline-none lg:justify-start ${
+              className={`flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 lg:gap-2.5 lg:px-3 text-left transition-colors focus:ring-2 focus:ring-primary/35 focus:outline-none lg:justify-start ${
                 activeTab === tab.key
                   ? 'bg-primary/10 text-primary'
                   : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
@@ -73,7 +84,8 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
               workspace={workspace}
               settingsHook={settingsHook}
               onOpenAiSettings={() => setActiveTab('ai')}
-              onOpenOrganize={() => setActiveTab('organize')}            />
+              onOpenOrganize={() => setActiveTab('organize')}
+            />
           )}
           {activeTab === 'ai' && (
             <AISettings

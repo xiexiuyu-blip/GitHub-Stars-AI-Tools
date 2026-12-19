@@ -1,3 +1,4 @@
+import { dailyViewport } from './daily-viewport.mjs';
 import { solveLayout } from './collection-layout.mjs';
 import assert from 'node:assert/strict';
 import { button } from './flow-helpers.mjs';
@@ -22,6 +23,7 @@ function prepare(name) {
   };
 }
 export async function runDaily({run,nav,find,copyButton,output}) {
+  await dailyViewport({run,nav,output});
   await solveLayout({run,find,copyButton,output});
   const settings=async(p,tab)=>{await nav(p,'打开设置');if(tab)await nav(p,tab);};
   const opts={prepare,viewport:{width:720,height:560}};
