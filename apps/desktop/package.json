@@ -17,7 +17,7 @@
     "test": "vitest run src",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
-    "package:dmg:macos": "python3 -B ../../tools/cards/mac_trial.py",
+    "package:dmg:macos": "python3 -B ../../tools/cards/mac_trial.py --candidate",
     "package:dmg": "node scripts/package-dmg.mjs"
   },
   "dependencies": {
