@@ -39,6 +39,14 @@ class BacklogTests(unittest.TestCase):
         self.assertEqual(self.read(entry, "")[0].key, "B001")
         self.assertEqual(self.read()[0].task, "CAP-02")
 
+    def test_released_entries_can_fold_out_of_active_roadmap(self):
+        released = (
+            ENTRY.replace("本轮计划", "已发布")
+            + "- **交付**　PR #99，隔离验收通过\n"
+            + "- **发布**　v2.2.0 匿名下载核验一致\n"
+        )
+        self.assertEqual(self.read(released, "| CAP-02 | 已发布 v2.2.0 |")[0].status, "已发布")
+
     def test_reject_duplicate_or_incomplete_entries(self):
         for broken in (
             ENTRY + "\n" + ENTRY,
