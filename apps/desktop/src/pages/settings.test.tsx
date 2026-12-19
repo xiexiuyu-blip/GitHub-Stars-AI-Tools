@@ -16,7 +16,7 @@ function selectedTab(initialTab?: SettingsTab) {
   const html = renderToStaticMarkup(<SettingsPage initialTab={initialTab} />);
   const selected = html.match(/<button\b[^>]*aria-current="page"[^>]*>/g) ?? [];
   expect(selected).toHaveLength(1);
-  return selected[0].match(/aria-label="([^"]+)"/)?.[1];
+  return selected[0]?.match(/aria-label="([^"]+)"/)?.[1];
 }
 
 describe('设置入口', () => {
