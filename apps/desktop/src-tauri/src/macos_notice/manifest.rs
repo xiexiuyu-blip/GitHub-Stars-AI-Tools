@@ -3,9 +3,11 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize)]
 pub(super) struct Release {
-    version: String,
-    date: String,
-    summary: String,
+    pub(super) version: String,
+    pub(super) date: String,
+    pub(super) summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) tag: Option<String>,
 }
 
 // 默认的 struct 解码器还接受位置数组。flatten 包装要求外层为对象，
@@ -38,7 +40,7 @@ struct Package {
 
 // 同一核心版本的正式版排在 fox.N 之后。只接受这两类版本，不把其他候选当正式版。
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Revision {
+pub(super) enum Revision {
     Fox(u64),
     Stable,
 }
@@ -53,7 +55,7 @@ fn number(s: &str) -> Option<u64> {
     s.parse().ok()
 }
 
-fn version(s: &str) -> Option<([u64; 3], Revision)> {
+pub(super) fn version(s: &str) -> Option<([u64; 3], Revision)> {
     if s.len() > 64 {
         return None;
     }
@@ -70,7 +72,7 @@ fn version(s: &str) -> Option<([u64; 3], Revision)> {
     parts.next().is_none().then_some((core, revision))
 }
 
-fn calendar_date(s: &str) -> Option<time::Date> {
+pub(super) fn calendar_date(s: &str) -> Option<time::Date> {
     if s.len() != 10
         || !s.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 4 | 7) {
@@ -134,6 +136,7 @@ pub(super) fn eligible_release(
     }
     Ok(Some(Release {
         version: doc.version,
+        tag: None,
         date: doc.date,
         summary: doc.summary.trim().to_owned(),
     }))

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '@/providers/workspace-provider';
 import { useAppSettings } from '@/providers/settings-provider';
-import { useAppUpdate } from '@/providers/app-update-provider';
 import { Icon } from '@/components/ui/icon';
 import { GitHubSettings } from './github-section';
 import { AISettings } from './ai-section';
@@ -24,7 +23,6 @@ const TABS: Array<{ key: SettingsTab; icon: string; label: string }> = [
 export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsTab } = {}) {
   const workspace = useWorkspace();
   const settingsHook = useAppSettings();
-  const appUpdate = useAppUpdate();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   useEffect(() => setActiveTab(initialTab), [initialTab]);
 
@@ -92,7 +90,6 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
             <GeneralAboutSection
               settingsHook={settingsHook}
               workspace={workspace}
-              appUpdate={appUpdate}
               onOpenBackup={() => setActiveTab('backup')}
             />
           )}

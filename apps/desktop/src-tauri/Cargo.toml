@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+hyper-util = { version = "0.1.20", features = ["client-proxy-system"] }
 base64 = "0.22.1"
 encoding_rs = "0.8"
 fastembed = { version = "=5.17.3", default-features = false, features = ["ort-download-binaries-rustls-tls"] }

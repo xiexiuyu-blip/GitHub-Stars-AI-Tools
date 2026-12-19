@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { useAppSettings } from '@/providers/settings-provider';
 import type { useWorkspace } from '@/providers/workspace-provider';
-import type { AppUpdateContextValue } from '@/providers/app-update-provider';
-import { AppUpdatePanel } from '@/components/app-update-panel';
+import { useTrialNotice } from '@/providers/trial-notice-provider';
+import { TrialNoticePanel } from '@/components/trial-notice';
 import { Button, Kbd, useToast } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
 import {
@@ -40,14 +40,13 @@ const SHORTCUT_ITEMS: Array<{ keys: string[]; label: string }> = [
 export function GeneralAboutSection({
   settingsHook,
   workspace,
-  appUpdate,
   onOpenBackup,
 }: {
   settingsHook: ReturnType<typeof useAppSettings>;
   workspace: ReturnType<typeof useWorkspace>;
-  appUpdate: AppUpdateContextValue;
   onOpenBackup: () => void;
 }) {
+  const currentVersion = useTrialNotice()?.state.currentVersion;
   const toast = useToast();
   const [isClearingAllLocalData, setIsClearingAllLocalData] = useState(false);
   const [isClearDataConfirmOpen, setIsClearDataConfirmOpen] = useState(false);
@@ -214,7 +213,7 @@ export function GeneralAboutSection({
               <h4 className="font-body-lg min-w-0 font-semibold text-on-surface">Fox Stars Lab</h4>
             </div>
             <dl className="mt-4 grid gap-x-4 gap-y-3 text-sm md:grid-cols-2">
-              <IdentityField label="版本号" value={appUpdate.currentVersion || '读取中'} />
+              <IdentityField label="版本号" value={currentVersion || '读取中'} />
               <IdentityField
                 label="本机数据目录"
                 value={appIdentity?.dataDir ?? (appIdentityError ? '没读出来。你的资料都还在。' : '正在读取…')}
@@ -237,7 +236,7 @@ export function GeneralAboutSection({
             </div>
             <HandoffProfile />
           </div>
-          <AppUpdatePanel appUpdate={appUpdate} />
+          <TrialNoticePanel fallbackVersion={currentVersion ?? ""} />
         </div>
       </section>
 

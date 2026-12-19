@@ -1753,6 +1753,7 @@ dependencies = [
  "flate2",
  "getrandom 0.3.4",
  "hf-hub",
+ "hyper-util",
  "keyring",
  "keyring-core",
  "reqwest 0.13.4",

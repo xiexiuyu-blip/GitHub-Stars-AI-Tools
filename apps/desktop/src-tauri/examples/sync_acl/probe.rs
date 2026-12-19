@@ -13,31 +13,16 @@ fn arch_sync_forbidden_probe() {
     HITS.fetch_add(1, Ordering::SeqCst);
 }
 
-// 配置来自构建环境；隔离窗口进程无这两个环境变量，且始终禁止外网。
+// 只读取固定来源配置，原生隔离测试不联网。
 fn notice_passed(result: &Value, version: &str) -> bool {
-    let origin = option_env!("FSL_MACOS_NOTICE_ORIGIN").filter(|v| !v.is_empty());
-    let endpoint = option_env!("FSL_MACOS_NOTICE_URL").filter(|v| !v.is_empty());
-    let (status, key) = match (origin, endpoint) {
-        (None, None) => ("unconfigured", None),
-        (Some(_), Some(_)) => {
-            let Some(key) = result["noticeConfig"]["sourceKey"].as_str() else {
-                return false;
-            };
-            if key.is_empty() || key.contains('/') {
-                return false;
-            }
-            ("configured", Some(key))
-        }
-        _ => return false,
+    let (status, key) = if std::env::consts::ARCH == "aarch64" {
+        ("configured", Some("github-releases-v1"))
+    } else {
+        ("unsupported", None)
     };
-    let expected = json!({"status":status,"currentVersion":version,
-        "architecture":std::env::consts::ARCH,"sourceKey":key,"release":null});
-    result["noticeConfig"] == expected
-        && if key.is_some() {
-            result.get("noticeCheck").is_none()
-        } else {
-            result["noticeCheck"] == expected
-        }
+    result["noticeConfig"]
+        == json!({"status":status,"currentVersion":version,"architecture":std::env::consts::ARCH,"sourceKey":key,"release":null})
+        && result.get("noticeCheck").is_none()
 }
 
 fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {

@@ -6,11 +6,15 @@ pub const PRODUCTION_CREDENTIAL_SERVICE: &str = "fox-stars-lab";
 pub const DEV_CREDENTIAL_SERVICE: &str = "fox-stars-lab-dev";
 
 pub fn is_dev_identifier(identifier: &str) -> bool {
-    identifier == DEV_BUNDLE_ID || identifier.ends_with(".dev")
+    identifier == "com.foxwork.fox-stars-lab.verify"
+        || identifier == DEV_BUNDLE_ID
+        || identifier.ends_with(".dev")
 }
 
 pub fn credential_service_for(identifier: &str) -> &'static str {
-    if is_dev_identifier(identifier) {
+    if identifier == "com.foxwork.fox-stars-lab.verify" {
+        "fox-stars-lab-verify"
+    } else if is_dev_identifier(identifier) {
         DEV_CREDENTIAL_SERVICE
     } else {
         PRODUCTION_CREDENTIAL_SERVICE
