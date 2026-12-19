@@ -2,7 +2,13 @@
 
 适用于[升级任务](ROADMAP.md)、每次缺陷修复和后续新需求。验收回答四个问题。用户能否完成任务，失败能否恢复，数据与花费是否正确，旧版本能否安全过渡。结果必须指向本次提交、环境、输入与实际输出。
 
+本轮按[体验、发布、收集与性能分工](plans/next-cycle.md)测试。维护者验证[GitHub 发布](release/macos-trial-notice.md)和数据保留，使用者按[安装说明](release/mac-trial-checklist.md)自行下载。
+
 ## 1　AI 从这里开始
+
+**先核对需求。** 从[需求池](backlog/README.md)的 B 编号找到用户目标、依赖和失败恢复条件。按路线图任务到下表查测试，保留实际结果及未测项。`tools/cards/run.sh script-test` 离线检查编号、状态、所属主题、来源、双向链接和任务验收映射。评审时另核对真实场景与验收质量。
+
+**先选验证范围。** 文档和治理调整先查相对链接、引用和 `tools/cards/run.sh script-test`，脚本行为变化另补隔离反例。应用改动先跑对应专项，再按下表核验组合。文档检查、浏览器、原生窗口、真机升级和发布下载分别报告结果。
 
 先读 [AGENTS.md](../AGENTS.md)。按[接手指南](HANDOFF.md)准备依赖。使用仓库根目录、合成数据、临时 SQLite、模型和网络替身。浏览器需 Node 版 Playwright 与兼容浏览器，本机包不在 Node 搜索路径时设置 `FSL_PLAYWRIGHT_PATH` 指向该包目录，使用系统 Chrome 时设置 `FSL_BROWSER_CHANNEL=chrome`。详见[环境与夹具](../tools/dev-ui/README.md)。
 
@@ -36,39 +42,49 @@ tools/cards/run.sh verify all
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
 | SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
-| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。Draft #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
+| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。按已合入的 #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
-| INBOX-01 | #18 内部页签用例 143–159；另有临时组件对照 | 补 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
-| LIB-02 | [单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 分别覆盖进度、阅读分页 | 补 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
+| INBOX-01 | [143–159 内部页签](../tools/dev-ui/inbox-pagination.mjs)、[160–161 导航往返](../tools/dev-ui/inbox-navigation.mjs) | 复验 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
+| LIB-02 | [162–163 进度与翻页](../tools/dev-ui/library-progress-pages.mjs)、[单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 | 复验 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
 | ARCH-02 | `use-stars-workspace.test.ts`、原 01、05、10、[136 的同样本对照](SYNC_COMMANDS.md#reads) | 记录 IPC 调用，未打开旧页面时旧列表全量读取 0 次。补 Gist、设置计数、重试目标和缓存失效 |
 | ARCH-03 | Rust 存储及各域测试 | 同一临时库比较改造前后查询结果、错误与事件顺序，注入事务中途失败无半写。移除旧命令前按 ARCH-01 回查 |
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
-| UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 见下文窗口矩阵。补设置六页签、焦点、错误恢复、同步中可继续浏览 |
+| UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 按窗口矩阵复验六页签、焦点和错误恢复 |
+| UX-02 | [待补的体验用例](quality/cases.md#ux-02-日常操作与交接) | 用断开账号、暂停、零额度和有重叠的队列测状态。探测与生成分开核对用量，检查页跳转零写入。逐项验普通用户交接和 Mac 安装环境 |
 | PERF-01 | 当前无稳定性能门槛 | 补下文固定规模对照，存调用数、读行数、p50/p95 和环境，分开冷启动与热查询 |
-| CAP-02 | 原 24、25 与收集组件测试 | 专项 CAP-02。先从仓库行验 [CAP-01.5](quality/cases.md#cap-01-ui)；再补无账号冷启、跨渠道重复、平台与来源标签、主动 Star 及仅本机留存 |
+| CAP-02 | 原 24、25 与收集组件测试 | [CAP-02.1–6](quality/cases.md#cap-02-无账号收集与本机留存) 覆盖无账号、候选和重放。按[本机归属](plans/next-cycle.md#ownership)补断开旧账号、保存失败、重开及恢复、外部读取零泄漏，复验 [CAP-01.5](quality/cases.md#cap-01-ui) |
 | DISC-01 | 原 21、22，Rust `discover` | 专项 DISC-01。补同仓两次快照差值、缺基期、失败保留缓存与实际时间 |
 | PICK-01 | 原 08、09、14 仅覆盖部分选中逻辑 | 两项、三项、第四项上限，未知项明确。模拟两个客户端共用一安装目录，去重且无写操作。试用一句话重开仍在 |
 | IN-01 | Rust `local_api` 覆盖本机投递 | 收件替身按 1、2、2、3 投递，第二次写入中断再开，三条各一份，游标只前进到已提交处。失效授权可恢复 |
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
-| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`（171–176、187、193）、原生主窗口 ACL | .9→.10、同旧版、草稿、错产品/渠道/架构、无包、解析或网络失败、重开、24 小时、稍后与跳过的面板状态及来源和架构隔离。未配源不联网，手动与自动去重，不调用安装器。正式 URL、真机及试用包另验 |
-| REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | DATA-01.2–4 与目标平台原生验收，记录构建、签名、恢复点校验。未启用更新的版本应保持关闭 |
+| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`、`ui-test --macos-notice-wire`、原生主窗口权限 | [REL-02.1–7](quality/cases.md#rel-02-试用新版提醒)。保留无源、24 小时、稍后、跳过与升级偏好。补 GitHub 附件识别、限流、代理、手动入口和更新按钮。应用只打开浏览器 |
+| REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | 增加单平台打包检查。发布前核对安装包与恢复点，发布后复核匿名下载、文件摘要及版本。多平台工作流不作为本轮前提 |
 
 <a id="m1-check"></a>
 
 ### M1 补测与候选复验
 
-- **先固定失败。** [收集页重进](quality/cases.md#inbox-01)和[资料库分页](quality/cases.md#lib-02)是待补回归，不在旧的全量通过结果内。将临时组件用例的动作和断言移入仓内，用实际导航和可控响应复测。保留旧版失败记录；新候选按场景逐一通过，不把两版对照合计数当作新候选门槛。
-- **开发自验。** 从根目录运行 `tools/cards/run.sh web-test`、`tools/cards/run.sh web-build`，再跑 `tools/cards/run.sh ui-test --item-progress` 和包含 #18 时的 `tools/cards/run.sh ui-test --inbox`。新增旅程同时接入日常与对应专项、更新编号检查。基线 `fb9b90d` 为 147 项；#18 `875e636` 增加 143–159 共 17 项，合计 164，已含 UI-01–05。新提交逐项比对当轮报告和 [verify.py](../tools/cards/verify.py) 的预期编号，缺号、重号或失败都不能通过。
+- **复现与回归。** [收集页重进](quality/cases.md#inbox-01)和[资料库分页](quality/cases.md#lib-02)已纳入日常用例。保留旧版失败作为对照。用实际导航和可控响应复测，核对顺序、写入次数和目标 ID。
+- **开发自验。** 先跑 `tools/cards/run.sh web-test` 和 `tools/cards/run.sh web-build`，再按范围用 `tools/cards/run.sh ui-test --item-progress`、`tools/cards/run.sh ui-test --inbox` 定位。新旅程同时接入日常与对应专项。完整验收以该提交的 [verify.py](../tools/cards/verify.py) 为准，缺号、重号或失败均不通过。
 - **独立复验。** 核对新组合及合入后的干净候选，各自重跑 `tools/cards/run.sh verify all` 和 macOS `tools/cards/run.sh sync-native`。按同一输入核对页面和真实 Rust 临时库读写，确认取消、过期不启动整理，有效确认只提交一次固定的 `previewId`。记录忽略、过滤和未执行项；权限清单数量不代表逐个功能都已实操。
 - **PRIV-01 防复发。** 用 `script-test` 和[提交前隐私检查](CI_GUIDE.md#新增内容的隐私检查)覆盖暂存区、提交范围、首次推送、合并及先加后删。Bearer、Basic、token 和 X-API-Key 实值应拦截，变量和空示例应放行，报告只显示位置。
 - **仅含相应工具的提交。** #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py`。#20 在干净候选按[交接指南](HANDOFF.md)用 `release_readiness.py` 复核本轮报告、完整 SHA、版本、迁移、旧版基线和产物摘要。离线核验不替代真实副本和安装版；设备结果按平台单列。
-- **整合 #20 时。** 核对本页开头没有沿用 `e140c7c` 引用的 #18 首轮计数。确认 #18 的 143–159 全部保留在日常套件中，且 #20 的报告核验仍生效。从 `docs/plans/first-cycle.md` 的 REL-01 跳转到 `../HANDOFF.md#rel-01`，不能指向 `plans/` 子目录。
 
 ## 3　固定样本和执行方法
 
-**浏览器。** [原 25 条](../tools/dev-ui/acceptance.mjs)覆盖今日、资料库、设置、单张重做、快捷搜索、交接单竞态、README、发现、收集等。日常另含 [26–43](../tools/dev-ui/sync.mjs)、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、[131–132](../tools/dev-ui/sync-contract.mjs)、[133–135](../tools/dev-ui/sync-entries.mjs)、[136](../tools/dev-ui/sync-reads.mjs)、[137–142](../tools/dev-ui/item-progress.mjs) 和[全部五项升级用例](../tools/dev-ui/upgrade.mjs)。日常和独立升级使用同一套断言、生产前端构建和[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器里的 Rust、系统剪贴板、网络写入由替身提供。
+**浏览器。** 日常套件与单独升级共用生产前端构建及[隔离夹具](../tools/dev-ui/acceptance-fixture.js)。每条新建上下文，拦截外部请求，验证渲染结果、选中 ID 或实际复制文本。浏览器内的 Rust、系统剪贴板、网络写入由替身提供。另用 Rust 临时库、回环服务与原生窗口验证真实行为。
+
+| 领域 | 在哪里查实际用例 |
+|---|---|
+| 基本流程与升级 | [01–25](../tools/dev-ui/acceptance.mjs) · [UI-01 至 UI-05](../tools/dev-ui/upgrade.mjs) |
+| 同步与交接 | [26–43](../tools/dev-ui/sync.mjs) · [44–59](../tools/dev-ui/flow.mjs) · [60–83](../tools/dev-ui/flow-session.mjs) |
+| 资料库导航和阅读 | [84–92](../tools/dev-ui/library-navigation.mjs) · [93–113](../tools/dev-ui/library-reading.mjs) · [114–120、128](../tools/dev-ui/library-target.mjs) · [121–127、129–130](../tools/dev-ui/library-receipts.mjs) |
+| 命令与进度 | [131–132](../tools/dev-ui/sync-contract.mjs) · [133–135](../tools/dev-ui/sync-entries.mjs) · [136](../tools/dev-ui/sync-reads.mjs) · [137–142](../tools/dev-ui/item-progress.mjs) |
+| 翻页与状态恢复 | [143–159](../tools/dev-ui/inbox-pagination.mjs) · [160–161](../tools/dev-ui/inbox-navigation.mjs) · [162–163](../tools/dev-ui/library-progress-pages.mjs) |
+| 单仓与操作提示 | [164–167](../tools/dev-ui/inbox-star.mjs) · [168–170](../tools/dev-ui/inbox-star-recovery.mjs) · [177–186](../tools/dev-ui/inbox-recheck.mjs) · [188–192、194](../tools/dev-ui/trial-inbox.mjs) |
+| 版本提醒 | [171–176、187、193](../tools/dev-ui/macos-notice.mjs) |
 
 | 用例 | 复现 | 唯一可接受的核心结果 |
 |---|---|---|
@@ -96,5 +112,5 @@ tools/cards/run.sh verify all
 
 1. **改前**保留同输入的失败证据。**改后**先跑目标测试，再按范围验证。定位可用 `tools/cards/run.sh rust-test full_scan` 或 `tools/cards/run.sh web-test library-session`。核对测试名和命中数。禁止循环重跑直到碰巧通过。
 2. **合入**要原有校验无新增失败、本卡正反例全过、相关升级缺陷转绿、没有待处理的 P0/P1 回归。已有无关失败写明基线编号、影响和责任卡，不篡改总体失败状态。UI-01 至 UI-05 已全部纳入日常 CI 必过检查。新增回归时同步更新 `tools/cards/verify.py` 预期编号与对应测试，升级与日常共用断言。
-3. **发布**另验目标平台、迁移回滚、权限与本批关键旅程。与发布路径相关的阻断缺陷或未验证高风险项仍在时暂缓该范围。签名包、真实账号、付费、原生设备未测须明示。
+3. **发布**由维护者核对平台、权限、升级和回退。GitHub Release 附件与测试通过的 DMG 应一致，固定入口应能下载。明示未测系统与真实服务边界，不要求朋友逐台签收。
 4. **回报**每项列任务 ID、环境与提交、命令、预期、实际、证据、通过/失败/阻塞/未测、下一步。可用[交付模板](../.github/PULL_REQUEST_TEMPLATE.md)。初始实测见[基线记录](quality/baseline.md)，不以历史结果替代新执行。

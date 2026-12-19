@@ -2,14 +2,15 @@
 
 本目录包含 **2.0 架构重建阶段** 沉淀的设计与工程资产。为保证构建依赖与运维溯源完整，目录整体保留，其中**现行有效文件**与**历史归档文件**边界如下。
 
-## 现行有效文件（Active）
+## 仍在使用的资源与旧操作说明
 
-| 路径 | 作用与约束 |
+| 路径 | 今天怎么用 |
 |---|---|
-| [`spec/`](spec/) | 编译期内嵌规则与种子文件（`ai_card.schema.json`、`discover_queries.json`、`scenarios_seed.json`、`taxonomy_seed.json`），被 Rust 后端通过 `include_str!` 直接编入二进制，**禁止移动路径** |
-| [`切库清单.md`](切库清单.md) | 现行正式版 **D2 原地升级固定流程**与每次正式库升级实录 |
-| [`文案审读.md`](文案审读.md) | 应用内统一中文用词表与多轮文案审读台账 |
-| [`微信联动接入.md`](微信联动接入.md) | 外部工具通过本地 HTTP API `POST /v1/capture` 投递链接的接入说明 |
+| [spec](spec/) | 四份内嵌 JSON 分别由 `card_pipeline.rs`、`discover.rs`、`scenarios.rs` 和 `v2_ops.rs` 引用。禁止移动 |
+| [文案审读](文案审读.md) | 使用统一用词表，页面细节结合[设计规范](../../apps/desktop/DESIGN.md)和当前产品确认。审读台账记录当时判断 |
+| [微信联动接入](微信联动接入.md) | 旧版链接投递示例。当前 v1/v2 收集、权限和重放规则查[本机接口](../ARCHITECTURE.md#local-api) |
+| [切库清单](切库清单.md) | 保留 D2 操作来历与当时结果。当前发布、升级与恢复先看[交接指南](../HANDOFF.md#rel-01)，历史路径和授权不可沿用 |
+| [migrations](migrations/) | 旧版 SQL 设计稿。正式迁移编写和编号见[桌面迁移](../../packages/storage/migrations/fox/) |
 
 ## 历史过程记录（Historical）
 

@@ -4,7 +4,7 @@
 
 ---
 
-新需求与修复按[需求和开发流程](docs/WORKFLOW.md)记录，范围对照[任务清单](docs/ROADMAP.md)，验收按[测试计划](docs/TEST_PLAN.md)。
+新需求与修复先查[需求池](docs/backlog/README.md)，按[接收流程](docs/WORKFLOW.md#intake)去重并评估。维护者把同类反馈归并到一个 B 编号。选入开发后在[路线图](docs/ROADMAP.md)和[测试计划](docs/TEST_PLAN.md)关联同一任务。提出反馈只需描述场景。
 
 ## 一、协作分支与提交流程
 
@@ -17,18 +17,19 @@
    - `test/<简短主题>`：测试补充与用例加固
 3. **Commit 信息规范**：采用 Conventional Commits 风格，正文可使用简体中文：
    - `feat(discover): ...` / `fix(solve): ...` / `docs: ...` / `test: ...` / `chore: ...`
-4. **保持 PR 聚焦**：一次 PR 只解决一个清晰目标；若同时修改 Rust 后端与前端契约，确保类型与单测同步提交。
+4. **保持 PR 聚焦**　功能和修复写 B 编号、任务编号、用例与关联反馈。纯治理、勘误和例行维护可直接写目的与验证方法。一次 PR 对应一个清晰目标。跨端契约和回归一起交付。先开 Draft，附改前改后、未测项与撤回方式。独立复核最新差异和检查结果后，维护者按授权合入。保留普通合并提交和原提交号，方便按历史定位与撤回。
+5. **本机协作**　遵守[单仓分工和收尾](docs/WORKFLOW.md#workspace)。对齐主线用普通 `git merge origin/main`。提交和推送前按[隐私检查](docs/CI_GUIDE.md)核对新增内容和署名。
 
 ---
 
 ## 二、高风险改动必查规范
 
-涉及以下目录或逻辑时，须由对应模块维护者（见 [.github/CODEOWNERS](.github/CODEOWNERS)）审阅通过：
+涉及以下范围，按 [.github/CODEOWNERS](.github/CODEOWNERS) 定位维护者并保留独立复核结果。单维护者项目由维护者决定合入，GitHub 检查以实际配置为准。
 
 ### 1. SQLite 数据库迁移（`packages/storage/migrations/fox/`）
-- **严禁修改 `001–040` 已有迁移文件**，也禁止改名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
+- **严禁修改已合入的迁移文件，当前到 041**，也禁止改名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
 - 新增表或列须同步最新 `main` 后按顺序追加编号（以最新主线实际编号为准），并在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 中登记与补充迁移测试。
-- **并发编号冲突处理**：若两名协作者在同一时间基于 `main` 追加了相同编号的迁移文件，后合并的 PR 须先 `rebase main` 并顺延迁移编号后再重跑测试。
+- **并发编号冲突处理**：若两名协作者在同一时间基于 `main` 追加了相同编号的迁移文件，后合并的 PR 先合入最新 `origin/main`，只顺延尚未合入的迁移编号，更新登记、兼容用例与文档后重跑测试。
 
 ### 2. AI 额度闸门与费用安全（`spend_guard.rs` / `jobs.rs`）
 - 任何调用对话/生成模型的路径都必须走后台队列（`jobs.rs`）或经过 `spend_guard.rs`，不得新增绕过 `dailyBudgetTokens` 的自动调用。
@@ -61,7 +62,7 @@ tools/cards/run.sh script-test   # 门禁脚本测试
 
 ---
 
-## 四、团队内部协同与开源许可说明
+## 四、分发与贡献授权
 
-- **公司内部仓与 GitHub 同步原则**：公司内部开发与 GitHub 开源共享统一 `main` 主线。内部开发同样禁止在文档、测试与提交记录中残留内网地址、私人账号路径或敏感配置。
+- **分发**　日常开发以 `main` 为主线，Mac 安装包按[发布方案](docs/release/macos-trial-notice.md)提供。内部镜像按实际授权同步。提交中不得留下内网地址、私人账号路径或敏感配置。
 - **许可证与贡献授权**：本仓库采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。向本仓库提交 Pull Request，即表示你确认所提交内容为本人原创或具备合法公开授权（不含未授权专有代码或商业机密），并同意你的贡献以仓库现行许可证条款发布。

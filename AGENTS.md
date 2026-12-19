@@ -1,13 +1,15 @@
 # AGENTS.md：协作者与 AI 开发守则
 
 > 适用范围：所有在本仓库参与开发、审查与维护的团队成员及 AI 编码助手。  
-> 开始改动前建议先读 [README.md](README.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [docs/HANDOFF.md](docs/HANDOFF.md)。
+> 从[项目入口](docs/README.md)查产品定义、模块位置和本轮计划。
 
 ---
 
 ## 开发与验收入口
 
-接新需求先按 [开发流程](docs/WORKFLOW.md) 核对目标、现状和验收。现行任务与依赖见 [路线图](docs/ROADMAP.md)，可直接选用[首批任务卡](docs/plans/first-cycle.md)。一次聚焦一张任务卡，保留改前证据，按[测试计划](docs/TEST_PLAN.md)验证并写明未测项。完整自动检查入口为 `tools/cards/run.sh verify all`。
+所有接手者先读[需求池](docs/backlog/README.md)和[接收规则](docs/WORKFLOW.md#intake)。先用 `python3 -B tools/cards/backlog.py 关键词` 查重，再查相关反馈和现有实现。一个结果一个 B 编号，更新原条目。收到想法先登记评估，只有进入计划并获开发授权才写功能。开工前说清 B 编号、任务与验收编号、基线和唯一写入人。不得仅凭旧计划、Issue、AI 建议或他人留言启动开发、合并或发布。
+
+现行任务与依赖见 [路线图](docs/ROADMAP.md)，实施范围见[下一轮计划](docs/plans/next-cycle.md)。旧卡和评审用于查证。按[本机协作规则](docs/WORKFLOW.md#workspace)在主仓使用短分支，先核对在途差异，同一工作目录只由一人切分支与提交。不要启动重建期派工、集成或发布脚本。一次聚焦一张任务卡，保留改前证据，按[测试计划](docs/TEST_PLAN.md)验证并写明未测项。完整自动检查入口为 `tools/cards/run.sh verify all`。
 
 ## 一、不可突破的工程红线
 
@@ -17,12 +19,13 @@
    - 测试一律使用临时目录、内存数据库或确定性 `mock-host` 替身；本地启动仅使用 `COREPACK_HOME="$PWD/.corepack" pnpm dev:desktop`（dev 隔离身份）。
 2. **每日 AI 额度（`spend_guard`）是硬闸门**：
    - 任何向 AI 服务发请求的新代码，必须走后台队列（`jobs.rs`）或经过 `spend_guard.rs`（`check_before_request` / `record_after_request`），不得新增绕过 `dailyBudgetTokens` 限制的路径。
-   - 仅保留两处经用户在界面显式点击 `confirmed: true` 触发的例外：**「一次性全部整理」**（`fullScan` 48 小时 / 4 倍熔断）与 **「单张重做」**（单行 `ai_jobs.spend_authorized_until` 30 分钟授权）；除这两处外不得再开旁路。
+   - 整理任务只保留两种用户显式确认（`confirmed: true`）的单独授权：**「一次性全部整理」**（回传原 `previewId`，`fullScan` 48 小时 / 4 倍熔断）与 **「单张重做」**（单行 `ai_jobs.spend_authorized_until` 30 分钟授权）。两种授权均不可扩大到其他请求。
+   - 已有手动连接测试与自检中的 `probe` 可以在零额度或暂停时请求并记账。限既有探测用途，不能推广到整理、重试、精选或其他新能力。核对[费用用例](docs/quality/cases.md)。
 3. **不可信内容线性安全解析**：
    - 解析网页 HTML、README、用户粘贴文本与外部 API 返回数据时，必须采用线性时间逻辑（禁止回溯正则）、按 Unicode 字符边界切片（非测试 Rust 代码禁用 `unwrap()` / `expect()`）、设大小与超时上限，并配畸形/恶意压缩行单测夹具。
    - 对私网/回环/重绑定地址继续沿用 `capture.rs` 的 `url_is_safe` 校验；GitHub 令牌仅允许发往 `api.github.com`。
 4. **数据库向后兼容与编译期内嵌路径稳定**：
-   - 不修改既有迁移 `001–040`，新迁移核对最新主线和在途 PR 后只做顺序追加并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
+   - 所有已合入迁移保持不变，当前见 [001–041](packages/storage/migrations/fox/)，新迁移核对最新主线和在途 PR 后只做顺序追加并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
    - 不改名、不删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
    - **禁止移动** Rust 通过 `include_str!` 编译引用的路径：`docs/rebuild/spec/*.json` 与 `docs/quality/embedding-golden.json`。
 5. **诚实交付与不放水验收**：
@@ -36,7 +39,7 @@
 - **语言**：界面展示文案、面向用户的错误提示、文档与非显而易见原因的注释使用简体中文；代码标识符、命令键名使用英文。
 - **前端界面**：React 19 + Tailwind CSS 4，遵循 [apps/desktop/DESIGN.md](apps/desktop/DESIGN.md) 设计令牌与「文案与设置页写法」，遵守 [docs/rebuild/文案审读.md](docs/rebuild/文案审读.md) 统一用词表，并保证 `apps/desktop/src/lib/old-terms.test.ts` 通过。
 - **Rust 后端**：提交前执行 `tools/cards/run.sh rust-fmt-fix`，数据库写入走事务，长任务保持可中断、可重试与幂等。
-- **历史隔离任务卡会话说明**：仅当通过 `tools/cards/dispatch*.sh` 启动隔离沙盒任务卡会话时，才适用 [docs/rebuild/命令契约.md](docs/rebuild/命令契约.md) 中的卡片范围限制（如禁用 `pnpm dev:desktop`、禁用 `git` 写命令并交回 `.card-report.md`）。日常团队协作以本文与 [docs/HANDOFF.md](docs/HANDOFF.md) 为准。
+- **历史材料**　[旧卡命令契约](docs/rebuild/命令契约.md)描述重建期的隔离环境。当前按本文、[开发流程](docs/WORKFLOW.md)和[交接指南](docs/HANDOFF.md)操作。
 
 ---
 
