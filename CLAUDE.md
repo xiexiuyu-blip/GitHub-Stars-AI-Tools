@@ -90,7 +90,7 @@ packages/{ai,domain,github,search,storage,worker}/
 
 ### 2. Schema 与迁移 discipline
 
-- `packages/storage/migrations/fox/001–040` 为历史冻结基线，**严禁修改**。当前已按顺序追加至 **`041_capture_reconcile_v2.sql`**，统一登记在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 数组中。
+- `packages/storage/migrations/fox/001–040` 为历史冻结基线，**严禁修改**。当前已按顺序追加至 **`041_capture_inbox_star.sql`**，统一登记在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 数组中。
 - 新增表或字段只能在 `packages/storage/migrations/fox/` 顺序追加（核对主线和在途编号），并在 `MIGRATIONS` 中登记、补测试。启动迁移自动备份并校验 `PRAGMA integrity_check`。
 - 保持 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 现有列与 `v_public_*` 视图向后兼容（不改名、不删除）。
 
