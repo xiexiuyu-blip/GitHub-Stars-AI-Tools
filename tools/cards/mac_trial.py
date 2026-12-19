@@ -129,6 +129,7 @@ exec "$@"
     env = dict({k:os.environ[k] for k in ('HOME','PATH','TMPDIR','LANG','ORT_LIB_PATH','RUSTUP_HOME',
                'CARGO_HOME','DEVELOPER_DIR','SDKROOT','COREPACK_HOME') if k in os.environ}, RUSTC_WRAPPER=str(wrapper), CARGO_TARGET_DIR=str(target), CARGO_NET_OFFLINE='true',
                MACOSX_DEPLOYMENT_TARGET='14.0', COREPACK_ENABLE_NETWORK='0', CI='true',
+               npm_config_verify_deps_before_run='false', pnpm_config_verify_deps_before_run='false',
                RUSTFLAGS=f'--remap-path-prefix={Path.home()}=/build --remap-path-prefix={target}=/target')
     if not env.get('ORT_LIB_PATH'):
         paths = {p.parent for p in (Path.home() / 'Library/Caches/ort.pyke.io/dfbin' / TARGET).rglob('libonnxruntime.a')}

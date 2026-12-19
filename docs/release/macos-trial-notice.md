@@ -16,7 +16,7 @@
 4. 获发布授权后创建指向验收提交的 Release 草稿，上传同一制品并核对文件名和摘要。Mac 首发公开并设为 Latest，再匿名下载核对。后续单端补丁可以独立发布，按该版本标签页核对附件，无需等待另一平台出包。保留 Mac 首次下载入口，Windows 独发时可不改 Latest。见 [GitHub 发布方法](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)与[固定入口](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)。
 5. 若打包成功但发布失败，保留原有最新版本，重试同一草稿。已发布的有问题版本停止推荐，恢复可用版本入口，修复后递增版本。涉及资料结构时，不引导旧程序直接打开新库。
 
-从干净候选根目录运行 `pnpm package:desktop:dmg`。正式标识为 `com.foxwork.fox-stars-lab`。完整性检查通过后，`target/verification/candidate-mac-*/` 中才会写入候选 DMG、SHA256SUMS、文件清单与检查记录。使用 `python3 -B tools/cards/mac_trial.py` 仅构建 `.verify` 身份、带 `VERIFY` 文件名的隔离包。两个模式共享[构建和挂载检查](../../tools/cards/mac_trial.py)，均不发布。[release.yml](../../.github/workflows/release.yml) 只校验配置。
+从干净候选根目录运行 `python3 -B tools/cards/mac_trial.py --candidate`。正式标识为 `com.foxwork.fox-stars-lab`。完整性检查通过后，`target/verification/candidate-mac-*/` 中才会写入候选 DMG、SHA256SUMS、文件清单与检查记录。使用 `python3 -B tools/cards/mac_trial.py` 仅构建 `.verify` 身份、带 `VERIFY` 文件名的隔离包。两个模式共享[构建和挂载检查](../../tools/cards/mac_trial.py)，均不发布。[release.yml](../../.github/workflows/release.yml) 只校验配置。
 
 **待真机确认**　首次打开与系统提示、访达启动的真实代理、跨签名钥匙串读取和拒绝后重填、升级后重开两次。匿名下载和真实附件提醒须等公开发布。测试进程的断网与临时库演练单列。
 
