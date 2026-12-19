@@ -66,7 +66,7 @@ class ReadinessTests(unittest.TestCase):
         candidate = rel.read(rel.ROOT / "package.json")["version"]
         self.assertTrue(candidate)
         rel.check_version(candidate)
-        self.assertEqual(rel.migration(rel.REGISTRY.read_text()), ("042", "local_captures"))
+        self.assertEqual(rel.migration(rel.REGISTRY.read_text()), ("043", "local_project_identity"))
         rel.check_updates([], "export const IN_APP_UPDATES_ENABLED: boolean = false;")
         for urls, source in [(["enabled"], "export const IN_APP_UPDATES_ENABLED: boolean = false;"),
                              ([], "export const IN_APP_UPDATES_ENABLED: boolean = true;"), ([], "")]:

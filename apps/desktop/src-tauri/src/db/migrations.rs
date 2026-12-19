@@ -264,6 +264,13 @@ const MIGRATIONS: &[Migration] = &[
         name: "local_captures",
         sql: include_str!("../../../../../packages/storage/migrations/fox/042_local_captures.sql"),
     },
+    Migration {
+        version: "043",
+        name: "local_project_identity",
+        sql: include_str!(
+            "../../../../../packages/storage/migrations/fox/043_local_project_identity.sql"
+        ),
+    },
 ];
 
 pub fn latest_migration() -> &'static Migration {
@@ -587,13 +594,13 @@ mod tests {
         let path = temp_db("web-content");
         let report = migrate_database(&path).expect("空库应能迁到 031");
         assert_eq!(report.applied.len(), MIGRATIONS.len());
-        assert_eq!(MIGRATIONS.len(), 42);
+        assert_eq!(MIGRATIONS.len(), 43);
         assert!(report
             .applied
             .iter()
             .any(|item| item == "039 discover_feeds"));
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
         assert!(report.applied.iter().any(|item| item == "031 web_content"));
         assert!(report.applied.iter().any(|item| item == "032 repo_license"));
         assert!(report.applied.iter().any(|item| item == "033 inbox_fetch"));
@@ -847,8 +854,8 @@ INSERT INTO ai_task_items(id, run_id, repository_id, full_name, status, reason) 
             .applied
             .iter()
             .any(|item| item == "039 discover_feeds"));
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
         let columns = license_columns(&path);
         assert_eq!(columns.len(), 2);
         for name in ["license_spdx", "license_name"] {
@@ -893,7 +900,7 @@ INSERT INTO repositories(id, account_id, owner, name, full_name, topics_json, ht
             assert_eq!(count_query(&path, "SELECT COUNT(*) FROM repositories"), 2);
         }
 
-        let report = migrate_database(&path).expect("031 库应能升到 042");
+        let report = migrate_database(&path).expect("031 库应能升到 043");
         assert_eq!(
             report.applied,
             vec![
@@ -908,6 +915,7 @@ INSERT INTO repositories(id, account_id, owner, name, full_name, topics_json, ht
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
         assert_eq!(count_query(&path, "SELECT COUNT(*) FROM repositories"), 2);
@@ -979,10 +987,11 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
         assert!(MIGRATIONS
             .iter()
             .any(|migration| migration.version == "033" && migration.name == "inbox_fetch"));
@@ -1106,10 +1115,11 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
         assert!(MIGRATIONS
             .iter()
             .any(|migration| { migration.version == "034" && migration.name == "inbox_repos" }));
@@ -1217,11 +1227,12 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
         assert_eq!(cache_table(&from_034), 1);
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
         let connection = Connection::open(&from_034).expect("应能打开升级后的库");
         connection
             .execute(
@@ -1257,7 +1268,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 )
                 .expect("应能记上 035");
         }
-        let report_035 = migrate_database(&from_035).expect("035 库应能升到 042");
+        let report_035 = migrate_database(&from_035).expect("035 库应能升到 043");
         assert_eq!(
             report_035.applied,
             vec![
@@ -1268,6 +1279,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
         assert_eq!(cache_table(&from_035), 1);
@@ -1279,7 +1291,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 |row| row.get(0),
             )
             .expect("应能读到最新迁移");
-        assert_eq!(version, "042");
+        assert_eq!(version, "043");
 
         for path in [&from_034, &from_035] {
             let _ = fs::remove_file(path);
@@ -1336,7 +1348,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
             );
         }
 
-        let report = migrate_database(&path).expect("036 库应能升到 042");
+        let report = migrate_database(&path).expect("036 库应能升到 043");
         assert_eq!(
             report.applied,
             vec![
@@ -1346,10 +1358,11 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
         assert!(MIGRATIONS.iter().any(|migration| {
             migration.version == "037" && migration.name == "ai_job_spend_authorization"
         }));
@@ -1436,7 +1449,7 @@ INSERT INTO repositories(
             before
         };
 
-        let report = migrate_database(&path).expect("037 库应能升到 042");
+        let report = migrate_database(&path).expect("037 库应能升到 043");
         assert_eq!(
             report.applied,
             vec![
@@ -1445,6 +1458,7 @@ INSERT INTO repositories(
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
         assert!(
@@ -1454,8 +1468,8 @@ INSERT INTO repositories(
                 .is_some_and(|backup| backup.exists()),
             "有数据的库迁移前必须先备份"
         );
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
 
         let connection = Connection::open(&path).expect("应能打开升级后的库");
         let column: (String, i64, Option<String>) = connection
@@ -1582,10 +1596,11 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "042");
-        assert_eq!(latest_migration().name, "local_captures");
+        assert_eq!(latest_migration().version, "043");
+        assert_eq!(latest_migration().name, "local_project_identity");
         assert!(MIGRATIONS
             .iter()
             .any(|migration| { migration.version == "035" && migration.name == "readme_basis" }));
@@ -1669,7 +1684,7 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 .expect("应能写入测试账号");
         }
 
-        let report = migrate_database(&path).expect("038 库应能升到 042");
+        let report = migrate_database(&path).expect("038 库应能升到 043");
         assert_eq!(
             report.applied,
             vec![
@@ -1677,6 +1692,7 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 "040 capture_sources_v2".to_owned(),
                 "041 capture_reconcile_v2".to_owned(),
                 "042 local_captures".to_owned(),
+                "043 local_project_identity".to_owned(),
             ]
         );
         assert!(
@@ -1735,7 +1751,8 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
             [
                 "040 capture_sources_v2",
                 "041 capture_reconcile_v2",
-                "042 local_captures"
+                "042 local_captures",
+                "043 local_project_identity"
             ]
         );
         assert!(report
@@ -1785,7 +1802,11 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
         let report = migrate_database(&path).unwrap();
         assert_eq!(
             report.applied,
-            ["041 capture_reconcile_v2", "042 local_captures"]
+            [
+                "041 capture_reconcile_v2",
+                "042 local_captures",
+                "043 local_project_identity"
+            ]
         );
         assert!(report
             .backup_path

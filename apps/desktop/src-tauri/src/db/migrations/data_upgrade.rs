@@ -65,7 +65,7 @@ impl Lab {
           ('member','acct','summarize','succeeded','spend-member:v1:2026-01-01:one','{"repo":"acct:42","job":"one"}'),
           ('rename','acct','sync_stars','succeeded','stars-rename:v1:42','{"released":{"acct:42":"fox/old"}}'),
           ('old','acct','sync_stars','pending','old-work','{}');"#).unwrap();
-        if version == "041" {
+        if version >= "041" {
             c.execute_batch(
                 "UPDATE repositories SET github_starred=1 WHERE id='acct:42';
             INSERT INTO repository_renames VALUES('stars-rename:v1:42','acct','acct:42','fox/old');
@@ -107,7 +107,7 @@ fn data_upgrade_rejects_foreign_041_backup() {
     c.execute_batch("UPDATE schema_migrations SET name='capture_inbox_star' WHERE version='041'")
         .unwrap();
     let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
-    assert!(backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 42).is_err());
+    assert!(backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).is_err());
     assert!(!lab.0.join("pending-restore.json").exists());
 }
 
@@ -129,7 +129,7 @@ fn data_upgrade_failure_at_041_rolls_back_040() {
         0
     );
     c.execute_batch("DROP TRIGGER stop_upgrade").unwrap();
-    assert_eq!(migrate_database(&lab.path()).unwrap().applied.len(), 3);
+    assert_eq!(migrate_database(&lab.path()).unwrap().applied.len(), 4);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn data_upgrade_restored_receipt_is_history_only() {
     jobs::set_daily_budget(&control, 100000).unwrap();
     jobs::begin_full_scan(&control, &jobs::now_db_time(), 1).unwrap();
     let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
-    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 42).unwrap();
+    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).unwrap();
     let report = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
         jobs::reset_spending_authorization(&control)
     })
@@ -230,7 +230,7 @@ fn data_upgrade_wal_preimage_and_second_run_preserve_each_field() {
                 > 32
         );
         let report = migrate_database(&lab.path()).unwrap();
-        assert_eq!(report.applied.len(), if version == "039" { 3 } else { 2 });
+        assert_eq!(report.applied.len(), if version == "039" { 4 } else { 3 });
         let saved = Connection::open_with_flags(
             report.backup_path.unwrap(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -249,7 +249,7 @@ fn data_upgrade_wal_preimage_and_second_run_preserve_each_field() {
             let c = lab.conn();
             assert_eq!(
                 text(&c, "SELECT max(version) FROM schema_migrations"),
-                "042"
+                "043"
             );
             assert_eq!(
                 text(
@@ -306,7 +306,7 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
     lab.conn()
         .execute_batch("UPDATE annotations SET note_md='恢复前新增'")
         .unwrap();
-    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 42).unwrap();
+    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).unwrap();
     let err =
         backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("撤销失败不能启动消费者"))
             .unwrap_err();

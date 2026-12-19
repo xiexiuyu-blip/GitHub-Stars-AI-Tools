@@ -1,4 +1,4 @@
-//! 只生成合成演练数据。配套旧代码在独立目录运行，绝不把 042 传给旧版。
+//! 只生成合成演练数据。配套旧代码在独立目录运行，绝不把 043 传给旧版。
 use super::*;
 
 fn export_copy(path: &Path, version: &str, label: &str) {
@@ -34,24 +34,27 @@ fn clean_install_and_reopen() {
     assert!(migrate_database(&lab.path()).unwrap().applied.is_empty());
     assert_eq!(
         text(&lab.conn(), "SELECT max(version) FROM schema_migrations"),
-        "042"
+        "043"
     );
     assert_eq!(int(&lab.conn(), "SELECT count(*) FROM repositories"), 0);
 }
 
 #[test]
 fn paired_preimage_and_preserved_writes() {
-    for version in ["039", "040", "041"] {
+    for version in ["039", "040", "041", "042"] {
         let lab = Lab::old(version);
         lab.seed(version);
+        if version == "042" {
+            crate::local_captures::seed_for_restore(&lab.path());
+        }
         let has_source = version >= "040";
         lab.conn().execute_batch("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type,repository_id,user_note)
             VALUES ('mine','acct','https://github.com/fox/new','https://github.com/fox/new','fox/new','github_repository','acct:42','个人标记')").unwrap();
 
         // 在最后一个迁移中断，先用原结构校验，再重新启动完成迁移。
-        lab.conn().execute_batch("CREATE TRIGGER interrupt BEFORE INSERT ON schema_migrations WHEN NEW.version='042' BEGIN SELECT RAISE(ABORT,'模拟中断'); END").unwrap();
+        lab.conn().execute_batch("CREATE TRIGGER interrupt BEFORE INSERT ON schema_migrations WHEN NEW.version='043' BEGIN SELECT RAISE(ABORT,'模拟中断'); END").unwrap();
         assert!(migrate_database(&lab.path()).is_err());
-        verify_fields(&lab.conn(), has_source, version == "041");
+        verify_fields(&lab.conn(), has_source, version >= "041");
         assert_eq!(
             text(&lab.conn(), "SELECT max(version) FROM schema_migrations"),
             version
@@ -60,7 +63,7 @@ fn paired_preimage_and_preserved_writes() {
         let pre = migrate_database(&lab.path()).unwrap().backup_path.unwrap();
         let before =
             Connection::open_with_flags(&pre, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        verify_fields(&before, has_source, version == "041");
+        verify_fields(&before, has_source, version >= "041");
         assert_eq!(
             text(&before, "SELECT max(version) FROM schema_migrations"),
             version
@@ -83,6 +86,10 @@ fn paired_preimage_and_preserved_writes() {
             .iter()
             .any(|s| s.user_note == "个人标记"));
 
+        if version == "042" {
+            assert_eq!(int(&lab.conn(),"SELECT count(*) FROM local_project_urls WHERE url='https://github.com/fox/canonical'"),1);
+            crate::local_captures::check_restored(&lab.path());
+        }
         crate::local_captures::seed_for_restore(&lab.path());
         let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
         export_copy(&lab.backups().join(&saved.file_name), version, "upgraded");
@@ -99,12 +106,12 @@ fn paired_preimage_and_preserved_writes() {
         jobs::begin_full_scan(&control, &jobs::now_db_time(), 1).unwrap();
         fs::write(lab.backups().join("damaged.sqlite3"), b"broken").unwrap();
         assert!(
-            backup::request_restore(&lab.0, &lab.backups(), "damaged.sqlite3", 42)
+            backup::request_restore(&lab.0, &lab.backups(), "damaged.sqlite3", 43)
                 .unwrap_err()
                 .contains("损坏")
         );
         assert!(!lab.0.join("pending-restore.json").exists());
-        backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 42).unwrap();
+        backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).unwrap();
         let result = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
             jobs::reset_spending_authorization(&control)?;
             backup::sync_authorization_file(&control)
