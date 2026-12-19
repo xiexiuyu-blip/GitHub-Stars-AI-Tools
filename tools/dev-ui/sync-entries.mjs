@@ -21,6 +21,7 @@ function legacyWorkspace(name) {
     if (command === 'get_github_auth_state' && welcome) return { hasToken: false, user: null };
     if (command === 'get_app_settings' && welcome) { result.general.showWelcomeOnStartup = true; result.ai.enableAutoSummary = true; }
     if (command === 'save_github_token') welcome = false;
+    if (command === 'import_repository_library_gist') return {createdRepositoryCount:2,updatedRepositoryCount:1,tagCount:1};
     if (command === 'get_dashboard_stats') return { totalRepos: 1, totalReadmes: 0, totalAiSummaries: 0 };
     if (command === 'list_repositories') {
       const item = { ...f.items[0], id: 'legacy:1', fullName: 'fixture/old', accountId: '1' };
@@ -60,7 +61,17 @@ export async function runSyncEntries({ run }) {
     for (const key of ['get_backup_status', 'list_backups']) assert((await calls(page, key)).length >= 2);
     for (const key of ['request_restore_backup', 'export_annotation_gist', readmes]) assert.equal((await calls(page, key)).length, 0);
     assert.equal((await calls(page, sync)).length, 3);
-    return { ids, localBackup: 1 };
+    await page.getByPlaceholder('粘贴 Gist ID').fill('fixture-only');
+    await button(page,'导入整个清单').click();
+    await page.getByRole('main').getByText(/清单已导入：新增 2 个工具/).waitFor();
+    assert.deepEqual(await calls(page,'import_repository_library_gist'),[{request:{gistId:'fixture-only'}}]);
+    await button(page,'账号与同步').click();
+    await runSettings(page, '同步收藏').getByRole('button', { name: '重新同步', exact: true }).waitFor();
+    const counts=await calls(page,'get_dashboard_stats');
+    assert.ok(counts.length>=3 && counts.every(c=>c.request.accountId==='1'));
+    for(const key of ['list_repositories','get_repository_annotation','generate_ai_tag_network',
+      'batch_generate_repository_ai_documents','export_repository_library_gist']) assert.equal((await calls(page,key)).length,0);
+    return { ids, localBackup: 1, settingsReads:counts.length };
   }, { prepare: legacyWorkspace });
 
   await run('134-sync-welcome', async (page) => {
@@ -84,7 +95,9 @@ export async function runSyncEntries({ run }) {
   }, { prepare: legacyWorkspace, welcome: true });
 
   await run('135-sync-single-readme-retry', async (page) => {
-    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((c) => c.command === 'get_repository_annotation'));
+    await button(page, '同步').waitFor();
+    assert.equal((await calls(page, 'get_repository_annotation')).length, 0);
+    assert.equal((await calls(page, 'list_repositories')).length, 0);
     const failure = (taskId) => page.evaluate((taskId) => window.__FSL_ACCEPTANCE__.emit('task-progress', {
       taskId, taskType: 'readme', status: 'failed', stage: 'error', current: 0, total: 1,
       message: '隔离测试下载失败', repositoryName: 'fixture/old',
@@ -94,6 +107,12 @@ export async function runSyncEntries({ run }) {
     assert.equal(await button(page, '重试当前项目说明').count(), 0);
     await failure('fetch-repository-readme');
     await button(page, '重试当前项目说明').click();
+    await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some(c => c.command === 'fetch_repository_readme'));
+    const lookups = await calls(page,'list_repositories');
+    assert.equal(lookups.length,1);
+    assert.deepEqual(lookups[0].request.keyword,'fixture/old');
+    assert.equal(lookups[0].request.accountId,'1');
+    assert.equal(lookups[0].request.limit,80);
     const retry = await calls(page, 'fetch_repository_readme');
     assert.deepEqual(retry, [{ request: { repositoryId: 'legacy:1', accountId: '1' } }]);
     for (const key of [sync, readmes, 'generate_repository_ai_document']) assert.equal((await calls(page, key)).length, 0);

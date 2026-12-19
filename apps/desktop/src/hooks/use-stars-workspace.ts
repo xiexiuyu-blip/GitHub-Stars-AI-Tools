@@ -11,8 +11,6 @@ import { optionalRequestText } from '@/lib/format';
 import type {
   AISettings,
   AiStreamEvent,
-  AiTagNetworkSummary,
-  BatchAiDocumentSummary,
   BackendStatus,
   GistAnnotationExportSummary,
   GistAnnotationImportSummary,
@@ -20,7 +18,6 @@ import type {
   GistRepositoryLibraryImportSummary,
   GitHubAuthState,
   GitHubUser,
-  GithubRecommendationPage,
   GithubRecommendationResponse,
   ReadmeFetchSummary,
   ReadingStatus,
@@ -41,7 +38,7 @@ const initialAuthState: GitHubAuthState = {
   user: null,
 };
 
-const REPOSITORY_PAGE_SIZE = 5000;
+const REPOSITORY_PAGE_SIZE = 80;
 
 const emptyRepositoryPage: RepositoryListPage = {
   items: [],
@@ -88,6 +85,9 @@ export type StarsRevision = {
 };
 
 export function useStarsWorkspace() {
+  // 当前资料库自己按需分页。仅旧筛选入口显式打开后，才维护它的当前页。
+  const legacyActive = useRef(false);
+  const [importRevision, setImportRevision] = useState(0);
   const repositoryLoadSequence = useRef(0);
   const annotationLoadSequence = useRef(0);
   const selectedRepositoryIdRef = useRef<string | null>(null);
@@ -118,11 +118,8 @@ export function useStarsWorkspace() {
   const [isSavingTag, setIsSavingTag] = useState(false);
   const [isFetchingRepositoryReadme, setIsFetchingRepositoryReadme] = useState(false);
   const [isGeneratingAiDocument, setIsGeneratingAiDocument] = useState(false);
-  const [isBatchGeneratingAiDocuments, setIsBatchGeneratingAiDocuments] = useState(false);
-  const [isGeneratingTagNetwork, setIsGeneratingTagNetwork] = useState(false);
   const [isFindingSimilarRepositories, setIsFindingSimilarRepositories] = useState(false);
   const [isStarringRecommendationCandidate, setIsStarringRecommendationCandidate] = useState(false);
-  const [batchAiSummary, setBatchAiSummary] = useState<BatchAiDocumentSummary | null>(null);
   const [githubRecommendationResponse, setGithubRecommendationResponse] = useState<GithubRecommendationResponse | null>(null);
   const [githubRecommendationError, setGithubRecommendationError] = useState<string | null>(null);
   const [lastGithubRecommendationRepositoryIds, setLastGithubRecommendationRepositoryIds] = useState<string[]>([]);
@@ -161,13 +158,19 @@ export function useStarsWorkspace() {
 
   function discardConnection() {
     connectionEpoch.current++;
+    legacyActive.current = false;
+    repositoryLoadSequence.current++;
+    annotationLoadSequence.current++;
+    setRepositoryPage(emptyRepositoryPage);
+    setIsLoadingRepositories(false);
+    setSelectedRepositoryId(null);
+    setTaskProgress(p => p?.taskId === 'sync-stars' || p?.taskId === 'fetch-repository-readme' ? null : p);
     solveSession.reset();
     activeSync.current = null;
     setIsSyncingStars(false);
     setSyncSummary(null);
     setStarsRevision(null);
     setLastSyncedAt(null);
-    setTaskProgress((progress) => progress?.taskId === 'sync-stars' ? null : progress);
   }
 
   function setAuthState(next: GitHubAuthState) {
@@ -259,9 +262,6 @@ export function useStarsWorkspace() {
       .catch((reason: unknown) => { if (connectionEpoch.current === initialConnection) setError(toErrorMessage(reason)); })
       .finally(() => setIsLoadingAuth(false));
 
-    loadRepositories(emptyRepositoryFilters);
-    loadRepositoryLanguages();
-
     return () => {
       void scenariosListener.then((unlisten) => unlisten?.());
       unlistenProgress?.();
@@ -328,11 +328,8 @@ export function useStarsWorkspace() {
     loadAnnotationWorkspace(selectedRepository);
   }, [selectedRepository?.id, selectedRepository?.accountId]);
 
-  useEffect(() => {
-    void refreshRepositoryWorkspace();
-  }, [authState.user?.id]);
-
   async function loadRepositories(nextFilters = repositoryFilters, accountIdOverride?: string) {
+    if (!legacyActive.current) return;
     const requestId = ++repositoryLoadSequence.current;
     setIsLoadingRepositories(true);
     const accountId = accountIdOverride ?? (authState.user ? String(authState.user.id) : undefined);
@@ -346,33 +343,8 @@ export function useStarsWorkspace() {
     }
 
     try {
-      let page = await loadRepositoryPage(accountId, nextFilters, 0);
-      if (requestId === repositoryLoadSequence.current) {
-        setRepositoryPage(page);
-      }
-
-      let nextOffset = page.offset + page.items.length;
-      while (
-        requestId === repositoryLoadSequence.current &&
-        page.items.length > 0 &&
-        nextOffset < page.totalCount
-      ) {
-        const nextPage = await loadRepositoryPage(accountId, nextFilters, nextOffset);
-        if (requestId !== repositoryLoadSequence.current) {
-          return;
-        }
-        if (nextPage.items.length === 0) {
-          break;
-        }
-        page = {
-          ...nextPage,
-          items: [...page.items, ...nextPage.items],
-          limit: REPOSITORY_PAGE_SIZE,
-          offset: 0,
-        };
-        setRepositoryPage(page);
-        nextOffset += nextPage.items.length;
-      }
+      const page = await loadRepositoryPage(accountId, nextFilters, 0);
+      if (requestId === repositoryLoadSequence.current) setRepositoryPage(page);
     } catch (reason) {
       if (requestId === repositoryLoadSequence.current) {
         setError(toErrorMessage(reason));
@@ -432,55 +404,22 @@ export function useStarsWorkspace() {
   }
 
   async function applyRepositoryFilters(nextFilters: RepositoryFilters) {
+    legacyActive.current = true;
     setRepositoryFilters(nextFilters);
-    await loadRepositories(nextFilters);
+    await refreshRepositoryWorkspace(undefined, nextFilters);
   }
 
   async function resetRepositoryFilters() {
-    setRepositoryFilters(emptyRepositoryFilters);
-    await loadRepositories(emptyRepositoryFilters);
+    await applyRepositoryFilters(emptyRepositoryFilters);
   }
 
-  async function refreshRepositoryWorkspace(accountIdOverride?: string) {
+  async function refreshRepositoryWorkspace(accountIdOverride?: string, filters = repositoryFilters) {
+    if (!legacyActive.current) return;
     await Promise.all([
-      loadRepositories(repositoryFilters, accountIdOverride),
+      loadRepositories(filters, accountIdOverride),
       loadRepositoryLanguages(accountIdOverride),
       loadTags(accountIdOverride),
-      loadGithubRecommendationCandidates(accountIdOverride),
     ]);
-  }
-
-  async function loadGithubRecommendationCandidates(accountId = authState.user ? String(authState.user.id) : undefined) {
-    if (!accountId) {
-      setGithubRecommendationResponse(null);
-      setGithubRecommendationError(null);
-      return;
-    }
-
-    try {
-      const page = await invoke<GithubRecommendationPage>('list_github_recommendation_candidates', {
-        request: {
-          accountId,
-          limit: 12,
-          offset: 0,
-        },
-      });
-      setGithubRecommendationResponse(page.results.length > 0 ? {
-        rationaleZh: page.rationaleZh,
-        queries: page.queries,
-        searchFailures: [],
-        results: page.results,
-      } : null);
-      setGithubRecommendationError(null);
-    } catch (reason) {
-      setGithubRecommendationError('上次找到的候选没读出来。你的资料都还在。再找一次；还不行就重启应用，再不行把这条截图发给开发者。');
-    }
-  }
-
-  function refreshRepositoryWorkspaceInBackground(accountId: string) {
-    void refreshRepositoryWorkspace(accountId).catch((reason) => {
-      setError('GitHub 已连接，但这台电脑上的资料没读出来。你的资料都还在。点「同步」再试；还不行就重启应用，再不行把这条截图发给开发者。');
-    });
   }
 
   function setAiSearchRetryAction(action: (() => Promise<void>) | null) {
@@ -553,7 +492,6 @@ export function useStarsWorkspace() {
       const user = await invoke<GitHubUser>('save_github_token', { token });
       setAuthState({ hasToken: true, user });
       setToken('');
-      refreshRepositoryWorkspaceInBackground(String(user.id));
       setAuthMessage('GitHub 账号已连接，可以同步收藏。');
       setTaskProgress(buildSucceededTaskProgress('connect-github', 'auth', `GitHub 账号 @${user.login} 已连接。`));
     } catch (reason) {
@@ -590,7 +528,6 @@ export function useStarsWorkspace() {
       const user = await invoke<GitHubUser>('save_github_token', { token: trimmed });
       setAuthState({ hasToken: true, user });
       setToken('');
-      refreshRepositoryWorkspaceInBackground(String(user.id));
       setAuthMessage('GitHub 账号已连接，可以同步收藏。');
       setTaskProgress(buildSucceededTaskProgress('connect-github', 'auth', `GitHub 账号 @${user.login} 已连接。`));
       return user;
@@ -657,7 +594,6 @@ export function useStarsWorkspace() {
       setSyncSummary(null);
       setLastSyncedAt(null);
       setReadmeSummary(null);
-      setBatchAiSummary(null);
       setGithubRecommendationResponse(null);
       setGithubRecommendationError(null);
       setLastGithubRecommendationRepositoryIds([]);
@@ -761,7 +697,6 @@ export function useStarsWorkspace() {
     setToken('');
     setSyncSummary(null);
     setReadmeSummary(null);
-    setBatchAiSummary(null);
     setGithubRecommendationResponse(null);
     setGithubRecommendationError(null);
     setLastGithubRecommendationRepositoryIds([]);
@@ -791,9 +726,6 @@ export function useStarsWorkspace() {
   }
 
   async function handleFetchReadmes(options?: {
-    aiConfig?: AISettings;
-    autoGenerateAi?: boolean;
-    aiLimit?: number;
     onlyMissing?: boolean;
     repositoryIds?: string[];
     throwOnFailure?: boolean;
@@ -814,7 +746,7 @@ export function useStarsWorkspace() {
       if (connection !== connectionEpoch.current) return null;
       setReadmeSummary(summary);
       await refreshRepositoryWorkspace();
-      // 跨连接的旧下载不能继续触发新连接的批量整理。
+      // 断开或切换账号后不回填旧任务的结果。
       if (connection !== connectionEpoch.current) return null;
       const readmeMessage = `项目说明已处理 ${summary.totalCount} 个：更新 ${summary.fetchedCount}，跳过 ${summary.skippedCount}，缺失 ${summary.missingCount}，失败 ${summary.failedCount}。`;
       setAuthMessage(readmeMessage);
@@ -831,51 +763,6 @@ export function useStarsWorkspace() {
           throw new ReadmePostProcessWarning(readmeFailureMessage);
         }
       }
-
-      if (options?.autoGenerateAi) {
-        const aiConfig = options.aiConfig;
-        if (!aiConfig) {
-          const message = '请先到「设置 → AI 设置」选一个服务商。';
-          const warningMessage = `项目说明已下载，但还没开始整理：${message}`;
-          setError(message);
-          setTaskProgress(buildFailedTaskProgress('batch-generate-ai-documents', 'ai', message));
-          setAuthMessage(`${readmeMessage} 还没开始整理：${message}`);
-          if (options.throwOnFailure) {
-            throw new ReadmePostProcessWarning(warningMessage);
-          }
-          return summary;
-        }
-
-        const aiConfigMessage = getAiConfigMessage(aiConfig);
-        if (aiConfigMessage) {
-          const warningMessage = `项目说明已下载，但还没开始整理：${aiConfigMessage}`;
-          setError(aiConfigMessage);
-          setTaskProgress(buildFailedTaskProgress('batch-generate-ai-documents', 'ai', aiConfigMessage));
-          setAuthMessage(`${readmeMessage} 还没开始整理：${aiConfigMessage}`);
-          if (options.throwOnFailure) {
-            throw new ReadmePostProcessWarning(warningMessage);
-          }
-          return summary;
-        }
-
-        try {
-          await handleBatchGenerateAiDocuments(aiConfig, {
-            limit: options.aiLimit,
-            onlyMissing: options.onlyMissing ?? true,
-            repositoryIds: options.repositoryIds,
-          });
-        } catch (reason) {
-          if (connection !== connectionEpoch.current) return null;
-          const message = toErrorMessage(reason);
-          const warningMessage = `项目说明已下载，但这次没整理成功。你的资料都还在。点「重试」；还不行就重启应用，再不行把这条截图发给开发者。`;
-          setError(warningMessage);
-          setAuthMessage(`${readmeMessage} 这次没整理成功。你的资料都还在。`);
-          if (options.throwOnFailure) {
-            throw new ReadmePostProcessWarning(warningMessage);
-          }
-        }
-      }
-
       return summary;
     } catch (reason) {
       const message = handleGitHubCredentialFailure(connection, reason);
@@ -981,6 +868,8 @@ export function useStarsWorkspace() {
       const summary = await invoke<GistAnnotationImportSummary>('import_annotation_gist', {
         request: { gistId },
       });
+      if (connection !== connectionEpoch.current) return;
+      setImportRevision(n => n + 1);
       await refreshRepositoryWorkspace();
       if (selectedRepository) {
         await loadAnnotationWorkspace(selectedRepository);
@@ -1027,6 +916,8 @@ export function useStarsWorkspace() {
       const summary = await invoke<GistRepositoryLibraryImportSummary>('import_repository_library_gist', {
         request: { gistId },
       });
+      if (connection !== connectionEpoch.current) return;
+      setImportRevision(n => n + 1);
       await refreshRepositoryWorkspace();
       if (selectedRepository) {
         await loadAnnotationWorkspace(selectedRepository);
@@ -1283,11 +1174,13 @@ export function useStarsWorkspace() {
     }
   }
 
+  // 单仓重试不依赖启动时默认选中的第一条。只在点击时按当前账号和完整名称核对。
   async function handleFetchRepositoryReadme() {
     const connection = connectionEpoch.current;
-    if (!selectedRepository) {
-      return;
-    }
+    const accountId = currentUser.current?.id.toString();
+    const name = taskProgress?.taskId === 'fetch-repository-readme'
+      ? taskProgress.repositoryName : selectedRepository?.fullName;
+    if (!accountId || !name || isFetchingRepositoryReadme) return;
 
     setIsFetchingRepositoryReadme(true);
     setError(null);
@@ -1296,18 +1189,26 @@ export function useStarsWorkspace() {
     setTaskProgress(buildRunningTaskProgress(
       'fetch-repository-readme',
       'readme',
-      `正在准备下载 ${selectedRepository.fullName} 的项目说明`,
-      selectedRepository.fullName,
+      `正在准备下载 ${name} 的项目说明`,
+      name,
     ));
 
+    let repository = selectedRepository;
     try {
+      if (repository?.accountId !== accountId || repository.fullName !== name) {
+        const page = await loadRepositoryPage(accountId, { ...emptyRepositoryFilters, keyword: name }, 0);
+        if (connection !== connectionEpoch.current) return;
+        repository = page.items.find(row => row.accountId === accountId && row.fullName === name) ?? null;
+        if (!repository) throw new Error('未找到对应项目，请回资料库确认后再试。');
+      }
       const nextRepositoryDetail = await invoke<RepositoryDetailView>('fetch_repository_readme', {
         request: {
-          repositoryId: selectedRepository.id,
-          accountId: selectedRepository.accountId,
+          repositoryId: repository.id,
+          accountId,
         },
       });
-      setRepositoryDetail(nextRepositoryDetail);
+      if (connection !== connectionEpoch.current) return;
+      if (repository.id === selectedRepositoryIdRef.current) setRepositoryDetail(nextRepositoryDetail);
       await refreshRepositoryWorkspace();
       setRepositoryReadmeError(null);
       setAnnotationMessage('项目说明已下载。');
@@ -1315,8 +1216,8 @@ export function useStarsWorkspace() {
       const message = handleGitHubCredentialFailure(connection, reason);
       if (message === null) throw reason;
       setError(message);
-      setRepositoryReadmeError({ repositoryId: selectedRepository.id, message });
-      setTaskProgress(buildFailedTaskProgress('fetch-repository-readme', 'readme', message, selectedRepository.fullName));
+      if (repository) setRepositoryReadmeError({ repositoryId: repository.id, message });
+      setTaskProgress(buildFailedTaskProgress('fetch-repository-readme', 'readme', message, name));
       throw reason;
     } finally {
       setIsFetchingRepositoryReadme(false);
@@ -1388,105 +1289,6 @@ export function useStarsWorkspace() {
       throw reason;
     } finally {
       setIsGeneratingAiDocument(false);
-    }
-  }
-
-  async function handleBatchGenerateAiDocuments(aiConfig: AISettings, options?: { limit?: number; onlyMissing?: boolean; repositoryIds?: string[] }) {
-    const connection = connectionEpoch.current;
-    const aiConfigMessage = getAiConfigMessage(aiConfig);
-    if (aiConfigMessage) {
-      setError(aiConfigMessage);
-      setTaskProgress(buildFailedTaskProgress('batch-generate-ai-documents', 'ai', aiConfigMessage));
-      throw new Error(aiConfigMessage);
-    }
-
-    setIsBatchGeneratingAiDocuments(true);
-    setError(null);
-    setAuthMessage(null);
-    setTaskProgress(buildRunningTaskProgress('batch-generate-ai-documents', 'ai', '正在检查还没有中文说明的收藏'));
-
-    try {
-      const summary = await invoke<BatchAiDocumentSummary>('batch_generate_repository_ai_documents', {
-        request: {
-          aiConfig: toBackendAiRequestConfig(aiConfig),
-          limit: options?.limit,
-          onlyMissing: options?.onlyMissing ?? true,
-          repositoryIds: options?.repositoryIds,
-        },
-      });
-      setBatchAiSummary(summary);
-      await refreshRepositoryWorkspace();
-      if (selectedRepository) {
-        await loadAnnotationWorkspace(selectedRepository);
-      }
-      setAuthMessage(summary.totalCount === 0
-        ? '中文说明已经是最新的，不用再整理。'
-        : `整理完成：写好 ${summary.generatedCount} 个，跳过 ${summary.skippedCount} 个，还没有项目说明 ${summary.missingReadmeCount} 个，失败 ${summary.failedCount} 个。`);
-      const batchAiFailureMessage = buildBatchAiFailureMessage(summary);
-      if (batchAiFailureMessage) {
-        setError(batchAiFailureMessage);
-        setTaskProgress(buildPartialTaskProgress(
-          'batch-generate-ai-documents',
-          'ai',
-          batchAiFailureMessage,
-          summary.totalCount,
-        ));
-      }
-      return summary;
-    } catch (reason) {
-      const message = handleGitHubCredentialFailure(connection, reason);
-      if (message === null) throw reason;
-      setError(message);
-      setTaskProgress(buildFailedTaskProgress('batch-generate-ai-documents', 'ai', message));
-      throw reason;
-    } finally {
-      setIsBatchGeneratingAiDocuments(false);
-    }
-  }
-
-  async function handleGenerateAiTagNetwork(aiConfig: AISettings) {
-    const connection = connectionEpoch.current;
-    const accountId = authState.user ? String(authState.user.id) : null;
-    if (!accountId) {
-      const message = '请先在设置中连接 GitHub 账号。';
-      setError(message);
-      setTaskProgress(buildFailedTaskProgress('generate-ai-tag-network', 'ai', message));
-      throw new Error(message);
-    }
-
-    const aiConfigMessage = getAiConfigMessage(aiConfig);
-    if (aiConfigMessage) {
-      setError(aiConfigMessage);
-      setTaskProgress(buildFailedTaskProgress('generate-ai-tag-network', 'ai', aiConfigMessage));
-      throw new Error(aiConfigMessage);
-    }
-
-    setIsGeneratingTagNetwork(true);
-    setError(null);
-    setAuthMessage(null);
-    setTaskProgress(buildRunningTaskProgress('generate-ai-tag-network', 'ai', '正在准备整理标签'));
-
-    try {
-      const summary = await invoke<AiTagNetworkSummary>('generate_ai_tag_network', {
-        request: {
-          accountId,
-          aiConfig: toBackendAiRequestConfig(aiConfig),
-        },
-      });
-      await refreshRepositoryWorkspace();
-      const partialFailureMessage = summary.failedBatchCount > 0
-        ? `其中 ${summary.failedBatchCount} 批没成功，已经写好的标签还在，可以稍后再试。`
-        : '';
-      setAuthMessage(`标签已整理：${summary.tagCount} 个标签，关联了 ${summary.linkedCount} 个工具。${partialFailureMessage}`);
-      return summary;
-    } catch (reason) {
-      const message = handleGitHubCredentialFailure(connection, reason);
-      if (message === null) throw reason;
-      setError(message);
-      setTaskProgress(buildFailedTaskProgress('generate-ai-tag-network', 'ai', message));
-      throw reason;
-    } finally {
-      setIsGeneratingTagNetwork(false);
     }
   }
 
@@ -1633,10 +1435,10 @@ export function useStarsWorkspace() {
     applyRepositoryFilters,
     authMessage,
     authState,
-    batchAiSummary,
     connectWithToken,
     error,
     gistIdDraft,
+    importRevision,
     githubRecommendationError,
     githubRecommendationResponse,
     handleClearToken,
@@ -1647,9 +1449,7 @@ export function useStarsWorkspace() {
     handleExportRepositoryLibrary,
     handleFetchReadmes,
     handleFetchRepositoryReadme,
-    handleBatchGenerateAiDocuments,
     handleFindSimilarRepositories,
-    handleGenerateAiTagNetwork,
     handleGenerateAiDocument,
     handleApplySuggestedTag,
     handleImportAnnotations,
@@ -1668,10 +1468,8 @@ export function useStarsWorkspace() {
     isExportingRepositoryLibrary,
     isFetchingReadmes,
     isFetchingRepositoryReadme,
-    isBatchGeneratingAiDocuments,
     isFindingSimilarRepositories,
     isGeneratingAiDocument,
-    isGeneratingTagNetwork,
     isImportingAnnotations,
     isImportingRepositoryLibrary,
     isLoadingAuth,
@@ -1763,14 +1561,6 @@ function buildReadmeFailureMessage(summary: ReadmeFetchSummary) {
   }
 
   return `有 ${summary.failedCount} 个项目说明没读出来。你的资料都还在。点「重试」；还不行就重启应用，再不行把这条截图发给开发者。`;
-}
-
-function buildBatchAiFailureMessage(summary: BatchAiDocumentSummary) {
-  if (summary.failedCount <= 0) {
-    return null;
-  }
-
-  return `有 ${summary.failedCount} 个没整理成功，已整理好的都保留着。可以稍后再点一次，或到「设置 → AI 设置」换一个能处理长文章的模型。`;
 }
 
 function buildFailedTaskProgress(

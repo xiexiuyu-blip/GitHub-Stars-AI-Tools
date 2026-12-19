@@ -27,8 +27,8 @@ import { runMacosNotice } from './macos-notice.mjs';
 import { runUpgrade } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire]');
+if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -134,6 +134,7 @@ try {
   else if (args[0] === '--macos-notice-wire') await runNativeNotice({run,output});
   else if (args[0] === '--macos-notice') await runMacosNotice({run,nav,output});
   else if (args[0] === '--item-progress') await runItemProgress({run, nav, output});
+  else if (args[0] === '--sync-entries') await runSyncEntries({run});
   else if (args[0] === '--sync-reads') {
     for (let i = 1; i <= 5; i++) await runSyncReads({ run, nav }, `136-sync-reads-${i}`);
   } else {
