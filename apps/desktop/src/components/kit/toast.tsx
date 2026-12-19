@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { Button } from './button';
 import {
@@ -11,10 +11,13 @@ import {
 } from './toast-state';
 
 type ToastApi = {
-  show: (input: ToastInput) => void;
+  show: (input: ToastInput) => () => void;
 };
 
 const ToastContext = createContext<ToastApi | null>(null);
+const ToastVisibility = createContext(false);
+
+export const useToastVisible = () => useContext(ToastVisibility);
 
 export function useToast(): ToastApi {
   const api = useContext(ToastContext);
@@ -51,10 +54,11 @@ export function ToastProvider(props: { children: ReactNode }) {
     setItems(next);
 
     const duration = toastDuration(input);
-    if (duration > 0) {
+    if (duration > 0 && keep.has(id)) {
       const timer = window.setTimeout(() => dismiss(id), duration);
       timersRef.current.set(id, timer);
     }
+    return () => { if (itemsRef.current.some(item => item.id === id)) dismiss(id); };
   }, [dismiss]);
 
   // 鼠标放上去就暂停计时，移开后再留一小会儿
@@ -76,11 +80,12 @@ export function ToastProvider(props: { children: ReactNode }) {
     };
   }, []);
 
+  const api = useMemo(() => ({ show }), [show]);
   return (
-    <ToastContext.Provider value={{ show }}>
-      {props.children}
-      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[70] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-2">
-        {items.map((item) => (
+    <ToastContext.Provider value={api}>
+      <ToastVisibility.Provider value={items.length > 0}>{props.children}</ToastVisibility.Provider>
+      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[70] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-2 [@media(max-width:900px)]:bottom-[72px]">
+        {[...items.filter(item => !item.undo), ...items.filter(item => item.undo)].map((item) => (
           <div
             key={item.id}
             role="status"
@@ -89,7 +94,7 @@ export function ToastProvider(props: { children: ReactNode }) {
             onMouseLeave={() => resume(item.id)}
           >
             <Icon name="check_circle" size={18} className="shrink-0 text-accent-foreground" />
-            <div className="min-w-0">
+            <div className="min-w-0 wrap-anywhere">
               {item.title}
               {item.sub ? <span className="ml-1.5 text-xs text-on-surface-variant">{item.sub}</span> : null}
             </div>

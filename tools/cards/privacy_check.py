@@ -21,12 +21,14 @@ KEY_FORMAT = re.compile(
 PRIVATE_KEY = re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA |ENCRYPTED )?" r"PRIVATE KEY-----")
 ASSIGNMENT = re.compile(
     r'''["']?\b(?:[A-Z0-9]+_)*(?:api[_-]?key|token|password|passwd|client[_-]?secret|'''
-    r'''access[_-]?key|private[_-]?key|secret|authorization)["']?\s*[:=]\s*'''
+    r'''access[_-]?key|private[_-]?key|secret|(?P<authorization>authorization))["']?\s*[:=]\s*'''
     r'''(?:["'](?P<quoted>[^"'\r\n]+)["']|(?P<bare>[A-Za-z0-9+/_.-]{8,})(?![A-Za-z0-9+/_.-]|\s*\())''', re.I
 )
-BEARER_HEADER = re.compile(
-    r'''(?i)\bauthorization["']?[ \t]*:[ \t]*["']?Bearer[ \t]+'''
-    r'''([A-Za-z0-9._~+/-]{8,}={0,2})(?![A-Za-z0-9._~+/=-])'''
+AUTH_SCHEME = r"(?:Bearer|Basic|token)"
+AUTH_VALUE_PREFIX = re.compile(rf"^{AUTH_SCHEME}(?:[ \t]+|$)", re.I)
+AUTH_HEADER = re.compile(
+    rf'''\bAuthorization["']?[ \t]*:[ \t]*["']?(?P<scheme>{AUTH_SCHEME})[ \t]+'''
+    r'''(?P<value>[A-Za-z0-9._~+/-]+={0,2})(?![A-Za-z0-9._~+/=-])''', re.I
 )
 CODE_BINDING = re.compile(r"\b(?:let(?:\s+mut)?|const|var)\s*$")
 FIELD_REFERENCE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
@@ -59,7 +61,12 @@ def assigned_literals(line):
         if (match["bare"] and FIELD_REFERENCE.fullmatch(match["bare"])
                 and CODE_BINDING.search(line[:match.start()])):
             continue
-        yield match["quoted"] or match["bare"]
+        value = match["quoted"] or match["bare"]
+        if match["authorization"]:
+            value = AUTH_VALUE_PREFIX.sub("", value.strip(), count=1)
+            if not value:
+                continue
+        yield value
 
 
 def rules(path, line):
@@ -73,7 +80,9 @@ def rules(path, line):
         if any(not example_domain(m[0].rsplit("@", 1)[1]) for m in EMAIL.finditer(URL_USERNAME.sub("", line))):
             yield "non-example-email"
     if (PRIVATE_KEY.search(line) or any(not placeholder(m[0]) for m in KEY_FORMAT.finditer(line))
-            or any(not placeholder(m[1]) for m in BEARER_HEADER.finditer(line))
+            or any(not placeholder(m["value"]) and
+                   (m["scheme"].lower() != "bearer" or len(m["value"].rstrip("=")) >= 8)
+                   for m in AUTH_HEADER.finditer(line))
             or any(not placeholder(v) for v in assigned_literals(line))
             or any(not example_domain(m[1]) for m in CREDENTIAL_URL.finditer(line))):
         yield "credential-literal"

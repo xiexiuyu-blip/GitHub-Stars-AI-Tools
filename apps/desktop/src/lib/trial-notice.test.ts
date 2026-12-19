@@ -7,7 +7,7 @@ const config: NoticeReply = {
 };
 const release = { version: '2.2.0-fox.10', date: '2026-12-18', summary: '修正收藏计数。' };
 const quiet = { badge: false, prompt: false };
-const empty = { ...quiet, release: null };
+const empty = { ...quiet, release: null, choice: null };
 
 function fixture() {
   const values = new Map<string, string>();
@@ -84,6 +84,20 @@ describe('REL-02 本机试用新版提醒', () => {
     await f.notice.foreground();
     expect(f.check).toHaveBeenCalledTimes(2);
     expect(f.notice.getSnapshot()).toMatchObject({ release, badge: true, prompt: false });
+  });
+
+  it('等实际展示才记下本版提示，过期或其他版本的展示回执无效', async () => {
+    const f = fixture();
+    await f.notice.start();
+    expect([...f.values.values()]).not.toContain('seen');
+    f.notice.presented('2.2.0-fox.11');
+    expect([...f.values.values()]).not.toContain('seen');
+    f.notice.presented(release.version);
+    expect([...f.values.values()]).toContain('seen');
+    expect(f.notice.getSnapshot().prompt).toBe(true);
+    f.clock.time += DAY;
+    await f.notice.foreground();
+    expect(f.notice.getSnapshot().prompt).toBe(false);
   });
 
   it('手动不受频率限制；并发的配置探测与慢检查均只读一次', async () => {
@@ -177,13 +191,13 @@ describe('REL-02 本机试用新版提醒', () => {
     f.host.config = { ...config, ...changed };
     await f.notice.foreground();
     expect(f.check).toHaveBeenCalledTimes(2);
-    expect(f.notice.getSnapshot()).toMatchObject({ release, auto: true, badge: true, prompt: true });
+    expect(f.notice.getSnapshot()).toMatchObject({ release, choice: null, auto: true, badge: true, prompt: true });
     f.host.config = { ...config };
     await f.notice.foreground();
     expect(f.check).toHaveBeenCalledTimes(2);
     expect(f.notice.getSnapshot()).toMatchObject({ ...empty, auto: false });
     await f.notice.check();
-    expect(f.notice.getSnapshot()).toMatchObject({ ...quiet, release });
+    expect(f.notice.getSnapshot()).toMatchObject({ ...quiet, release, choice: 'skipped' });
   });
 
   it('安装版从 .1 升到 .2，只继承开关；手查照常，时间、说明和跳过不串版', async () => {
@@ -333,16 +347,57 @@ describe('REL-02 本机试用新版提醒', () => {
     } finally { stop(); }
   });
 
-  it('设置里点稍后或跳过有明确反馈，手动核实后仍可查看说明', async () => {
+  it('面板暂缓不能被查看或重复选择重置，手查和重开保留跳过状态', async () => {
     const f = fixture();
-    await f.notice.check(); // 面板里的手动检查没有轻提示可供关闭。
-    f.notice.later();
-    expect(f.notice.getSnapshot().message).toMatch(/稍后|暂缓/);
-    f.notice.skip();
-    expect(f.notice.getSnapshot().message).toMatch(/跳过/);
     await f.notice.check();
-    expect(f.notice.getSnapshot()).toMatchObject({ ...quiet, release });
-    expect(f.notice.getSnapshot().message).toMatch(/跳过/);
+    f.notice.later();
+    expect(f.notice.getSnapshot()).toMatchObject({ ...quiet, release, choice: 'later' });
+    expect(f.notice.getSnapshot().message).toContain('24 小时');
+    f.clock.time += 100;
+    f.notice.view();
+    f.storage.setItem.mockClear();
+    f.notice.later();
+    expect(f.storage.setItem).not.toHaveBeenCalled();
+
+    const again = f.open();
+    await again.start();
+    expect(again.getSnapshot()).toMatchObject({ ...quiet, release, choice: 'later' });
+    await again.check();
+    expect(again.getSnapshot()).toMatchObject({ ...quiet, release, choice: 'later' });
+    again.skip();
+    expect(again.getSnapshot()).toMatchObject({ ...quiet, release, choice: 'skipped' });
+    f.storage.setItem.mockClear();
+    again.later();
+    again.skip();
+    expect(f.storage.setItem).not.toHaveBeenCalled();
+    const reopened = f.open();
+    await reopened.check();
+    expect(reopened.getSnapshot()).toMatchObject({ ...quiet, release, choice: 'skipped' });
+    expect(reopened.getSnapshot().message).toMatch(/跳过/);
+  });
+
+  it('从点击算满 24 小时恢复稍后按钮，保留到期前重新核实过的说明', async () => {
+    vi.useFakeTimers();
+    const f = fixture(), changed = vi.fn(), stop = f.notice.subscribe(changed);
+    try {
+      await f.notice.start();
+      f.notice.later();
+      f.clock.time += 100;
+      vi.advanceTimersByTime(100);
+      await f.notice.check();
+      changed.mockClear();
+      f.clock.time += DAY - 101;
+      vi.advanceTimersByTime(DAY - 101);
+      expect(f.notice.getSnapshot().choice).toBe('later');
+      expect(changed).not.toHaveBeenCalled();
+
+      f.clock.time++;
+      vi.advanceTimersByTime(1);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(f.notice.getSnapshot()).toMatchObject({ ...quiet, release, choice: null });
+      expect(f.notice.getSnapshot().message).not.toContain('暂缓');
+      expect(f.check).toHaveBeenCalledTimes(2);
+    } finally { stop(); vi.useRealTimers(); }
   });
 
   it('打开着的页面到期会收到撤下结果的通知，不靠下一次点击，也不后台轮询', async () => {

@@ -7,17 +7,19 @@ import {
 import type { InboxReceipt, InboxStatusSession } from '@/lib/inbox-status-session';
 import { repositoryError, repositoryView, type RepositoryOperation, type RepositoryReceipt } from '@/lib/inbox-repository-action';
 import { useToast } from '@/components/kit';
+import { inboxFeedback, isInboxFeedbackVisible } from '@/lib/inbox-feedback';
 
 const INBOX_PAGE_SIZE = 100;
 
 export function useInboxWindow(
-  runFetchRef: RefObject<() => Promise<void>>, session: InboxStatusSession,
+  runFetchRef: RefObject<() => Promise<void>>, session: InboxStatusSession, viewportRef: RefObject<HTMLElement | null>,
   onOpenRepository?: (repositoryId: string, itemId: string) => void,
 ) {
   const toast = useToast();
   const { writes } = session;
   const mountedRef = useRef(true);
   const loadingMoreRef = useRef(false);
+  const dismissFeedback = useRef<(() => void) | undefined>(undefined);
   const [filter, renderFilter] = useState<InboxFilter>('pending');
   const receipts = useSyncExternalStore(session.watchReceipts, session.getReceipts, session.getReceipts);
   const listOwner = useRef(session);
@@ -36,7 +38,15 @@ export function useInboxWindow(
   const restoreSize = useRef(0);
   const busyRef = useRef<string | null>(null);
   const filterRef = useRef(filter);
+  const openRepositoryRef = useRef(onOpenRepository);
+  openRepositoryRef.current = onOpenRepository;
+  function clearRepositoryFeedback() {
+    dismissFeedback.current?.();
+    dismissFeedback.current = undefined;
+  }
   function setFilter(next: InboxFilter) {
+    // 回执入口只在发起操作的页签有效。归档撤销由会话独立保留。
+    if (next !== filterRef.current) clearRepositoryFeedback();
     filterRef.current = next;
     renderFilter(next);
   }
@@ -53,6 +63,7 @@ export function useInboxWindow(
     const unsubscribe = session.subscribe(receive);
     return () => {
       mountedRef.current = false;
+      clearRepositoryFeedback();
       unsubscribe();
     };
   }, [session]);
@@ -213,6 +224,14 @@ export function useInboxWindow(
     const page = inboxRef.current;
     const size = Math.max(restoreSize.current, page?.items.length ?? 0);
     if ('repository' in receipt) {
+      const result = receipt.repository;
+      if (result.filter === filterRef.current && !isInboxFeedbackVisible(viewportRef.current, result)) {
+        clearRepositoryFeedback();
+        const { title, repositoryId } = inboxFeedback(result);
+        dismissFeedback.current = toast.show({ title, sub: result.view.fullName,
+          actions: repositoryId && openRepositoryRef.current
+            ? [{ label: '查看资料库', onClick: () => openRepositoryInFilter(repositoryId, result.id, result.filter) }] : undefined });
+      }
       firstPending.current = false;
       restoreSize.current = Math.max(INBOX_PAGE_SIZE, size);
       void refreshSilently(restoreSize.current);
@@ -251,13 +270,16 @@ export function useInboxWindow(
     void session.repository(item, operation, filter, expected);
   }, [session, filter]);
 
-  const openRepository = useCallback((repositoryId: string, itemId: string) => {
+  function openRepositoryInFilter(repositoryId: string, itemId: string, filter: InboxFilter) {
     if (!mountedRef.current || !session.connected || !session.accountId || filter !== filterRef.current) return;
     const row = inboxRef.current?.items.find(item => item.id === itemId);
     const receipt = session.getReceipts().get(itemId);
     const view = row ? repositoryView(row, receipt) : receipt?.filter === filter ? receipt.view : null;
-    if (repositoryId && repositoryId === view?.repositoryId) onOpenRepository?.(repositoryId, itemId);
-  }, [session, filter, onOpenRepository]);
+    if (repositoryId && repositoryId === view?.repositoryId) openRepositoryRef.current?.(repositoryId, itemId);
+  }
+
+  const openRepository = useCallback((repositoryId: string, itemId: string) =>
+    openRepositoryInFilter(repositoryId, itemId, filter), [session, filter]);
 
   function retryRepositoryRead() {
     firstPending.current = false;

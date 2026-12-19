@@ -32,6 +32,7 @@ tools/cards/run.sh verify all
 | COST-01 | Rust `cost_contract`、`jobs`、`spend_guard`、`card_handler` 与 `spend-contract.test.ts` | COST-01.1–5 共用估算样本，`sync-native` 验证旧调用、回传预览、停止和重放，模型只用替身 |
 | CAP-01 | Rust `capture_inbox`、`repository_snapshot_tests`、`collision` 和原生 ACL | [已合入 #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12)，CAP-01.1–4、SYNC-02.4。核对两次补同步零写入及换主后的出处。Draft #18 增验归档与撤销交叠分页、旧页迟到、切换和失败恢复，最终有序 ID 与 SQLite 一致 |
 | CAP-01.5 / UX-01 | `rust-test capture_inbox`、`web-test`、`ui-test --inbox-star`（164–170、177–186） | 无绑定先核实稳定 ID；分别记录真实回环 PUT 和浏览器 IPC。复验已入库、归档、账号重连、215 条窗口与详情返回。真机另验，不对真实账号做 Star |
+| CAP-01.5 试用小修 | `ui-test --trial-inbox`（188–192、194） | 从长列表第 18 条收藏，核对回执、结果分流和仓库定位。切换筛选后旧提示消失，仍可撤销归档和打开正确仓库。分别用窄窗和桌面验证撤销、导航及新版提示的真实点击与键盘操作。复验紧凑空预览和目标换主警示 |
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
 | SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
@@ -51,7 +52,7 @@ tools/cards/run.sh verify all
 | PICK-01 | 原 08、09、14 仅覆盖部分选中逻辑 | 两项、三项、第四项上限，未知项明确。模拟两个客户端共用一安装目录，去重且无写操作。试用一句话重开仍在 |
 | IN-01 | Rust `local_api` 覆盖本机投递 | 收件替身按 1、2、2、3 投递，第二次写入中断再开，三条各一份，游标只前进到已提交处。失效授权可恢复 |
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
-| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`（171–176、187）、原生主窗口 ACL | .9→.10、同旧版、草稿、错产品/渠道/架构、无包、解析或网络失败、重开、24h、稍后/跳过。未配源不联网，手动与自动去重，不调用安装器。正式 URL、真机及试用包另验 |
+| REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`（171–176、187、193）、原生主窗口 ACL | .9→.10、同旧版、草稿、错产品/渠道/架构、无包、解析或网络失败、重开、24 小时、稍后与跳过的面板状态及来源和架构隔离。未配源不联网，手动与自动去重，不调用安装器。正式 URL、真机及试用包另验 |
 | REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | DATA-01.2–4 与目标平台原生验收，记录构建、签名、恢复点校验。未启用更新的版本应保持关闭 |
 
 <a id="m1-check"></a>
@@ -61,6 +62,7 @@ tools/cards/run.sh verify all
 - **先固定失败。** [收集页重进](quality/cases.md#inbox-01)和[资料库分页](quality/cases.md#lib-02)是待补回归，不在旧的全量通过结果内。将临时组件用例的动作和断言移入仓内，用实际导航和可控响应复测。保留旧版失败记录；新候选按场景逐一通过，不把两版对照合计数当作新候选门槛。
 - **开发自验。** 从根目录运行 `tools/cards/run.sh web-test`、`tools/cards/run.sh web-build`，再跑 `tools/cards/run.sh ui-test --item-progress` 和包含 #18 时的 `tools/cards/run.sh ui-test --inbox`。新增旅程同时接入日常与对应专项、更新编号检查。基线 `fb9b90d` 为 147 项；#18 `875e636` 增加 143–159 共 17 项，合计 164，已含 UI-01–05。新提交逐项比对当轮报告和 [verify.py](../tools/cards/verify.py) 的预期编号，缺号、重号或失败都不能通过。
 - **独立复验。** 核对新组合及合入后的干净候选，各自重跑 `tools/cards/run.sh verify all` 和 macOS `tools/cards/run.sh sync-native`。按同一输入核对页面和真实 Rust 临时库读写，确认取消、过期不启动整理，有效确认只提交一次固定的 `previewId`。记录忽略、过滤和未执行项；权限清单数量不代表逐个功能都已实操。
+- **PRIV-01 防复发。** 用 `script-test` 和[提交前隐私检查](CI_GUIDE.md#新增内容的隐私检查)覆盖暂存区、提交范围、首次推送、合并及先加后删。Bearer、Basic、token 和 X-API-Key 实值应拦截，变量和空示例应放行，报告只显示位置。
 - **仅含相应工具的提交。** #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py`。#20 在干净候选按[交接指南](HANDOFF.md)用 `release_readiness.py` 复核本轮报告、完整 SHA、版本、迁移、旧版基线和产物摘要。离线核验不替代真实副本和安装版；设备结果按平台单列。
 - **整合 #20 时。** 核对本页开头没有沿用 `e140c7c` 引用的 #18 首轮计数。确认 #18 的 143–159 全部保留在日常套件中，且 #20 的报告核验仍生效。从 `docs/plans/first-cycle.md` 的 REL-01 跳转到 `../HANDOFF.md#rel-01`，不能指向 `plans/` 子目录。
 

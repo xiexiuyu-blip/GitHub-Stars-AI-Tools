@@ -296,6 +296,59 @@ export async function runMacosNotice({ run, nav, output }) {
     assert.equal(await auto(p).isChecked(), false);
     await snapshot(t, 'upgraded-manual');
   });
+  await test('193-macos-notice-choice-panel', 'light', wide, async t => {
+    let p = t.page;
+    const choice = name => button(panel(p), name);
+    const skipped = async () => {
+      await details(p);
+      assert(await choice('已跳过此版本').isDisabled());
+      assert(await choice('稍后提醒').isDisabled());
+    };
+    const actionable = async version => {
+      await details(p, version);
+      assert(await choice('稍后提醒').isEnabled());
+      assert(await choice('跳过此版本').isEnabled());
+    };
+    await offered(p);
+    await button(p, '查看更新').click();
+    await details(p);
+    await choice('稍后提醒').click();
+    assert(await choice('稍后提醒').isDisabled(), '暂缓期间不能重复暂缓');
+    assert.match(await panel(p).getByRole('status').innerText(), /暂缓.*24 小时/);
+    await panel(p).getByText('安装前请先备份资料。', { exact: true }).waitFor();
+    await snapshot(t, 'snoozed');
+    await choice('跳过此版本').click();
+    await skipped();
+    await auto(p).uncheck();
+    await check(p).click();
+    await checks(p, 2);
+    await skipped();
+    p = await reopen(t);
+    await openPanel(p);
+    await skipped();
+    await foreground(p);
+    await checks(p, 0);
+    await quiet(p);
+    await snapshot(t, 'skipped-after-reopen');
+
+    await p.evaluate(() => { window.__REL02_HOST__.release.version = '2.2.0-fox.11'; });
+    await check(p).click();
+    await checks(p, 1);
+    await actionable('2.2.0-fox.11');
+    await choice('跳过此版本').click();
+
+    await p.evaluate(() => { window.__REL02_HOST__.info.sourceKey = 'fixture-other-macos'; });
+    await check(p).click();
+    await checks(p, 2);
+    await actionable('2.2.0-fox.11');
+    await choice('跳过此版本').click();
+
+    await p.evaluate(() => { window.__REL02_HOST__.info.architecture = 'x86_64'; });
+    await check(p).click();
+    await checks(p, 3);
+    await actionable('2.2.0-fox.11');
+    await snapshot(t, 'choice-after-scope-change');
+  });
 }
 
 async function releaseOne(p) {

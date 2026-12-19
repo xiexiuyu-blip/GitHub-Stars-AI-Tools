@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/kit';
+import { useToastVisible } from '@/components/kit/toast';
 import { useTrialNotice } from '@/providers/trial-notice-provider';
 import type { createTrialNotice } from '@/lib/trial-notice';
 
@@ -9,7 +10,8 @@ type BodyProps = {
 };
 
 export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: BodyProps) {
-  const release = state.release;
+  const { release, choice } = state;
+  const skipped = choice === 'skipped';
   return (
     <section aria-label="应用更新" className="space-y-3 rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 text-sm">
       <h4 className="font-body-lg font-semibold">应用更新</h4>
@@ -30,10 +32,10 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
           <h5 className="font-semibold">新版本 {release.version}</h5>
           <time dateTime={release.date} className="text-xs text-on-surface-variant">{release.date}</time>
           <p className="whitespace-pre-line wrap-anywhere">{release.summary}</p>
-          <p className="font-medium">请通过原试用渠道获取新版</p>
+          <p className="font-medium"><span>请通过原试用渠道获取新版</span>，<span>安装前请先备份资料。</span></p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={onLater}>稍后提醒</Button>
-            <Button size="sm" variant="text" onClick={onSkip}>跳过此版本</Button>
+            <Button size="sm" disabled={choice !== null} onClick={onLater}>稍后提醒</Button>
+            <Button size="sm" variant="text" disabled={skipped} onClick={onSkip}>{skipped ? '已跳过此版本' : '跳过此版本'}</Button>
           </div>
         </article>
       )}
@@ -60,10 +62,20 @@ export function TrialNoticePanel({ fallbackVersion }: { fallbackVersion: string 
 
 export function TrialNoticeToast({ onView }: { onView: () => void }) {
   const notice = useTrialNotice();
-  if (!notice?.state.prompt || !notice.state.release) return null;
+  const covered = useToastVisible();
+  const controller = notice?.controller;
+  const version = !covered && notice?.state.prompt ? notice.state.release?.version : undefined;
+  useEffect(() => {
+    if (!version || !controller) return;
+    const presented = () => { if (!document.hidden) controller.presented(version); };
+    presented();
+    document.addEventListener('visibilitychange', presented);
+    return () => document.removeEventListener('visibilitychange', presented);
+  }, [controller, version]);
+  if (!version || !notice) return null;
   return (
     <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg md:bottom-4">
-      <p role="status">有可领取的新版 <strong>{notice.state.release.version}</strong></p>
+      <p role="status">有可领取的新版 <strong>{version}</strong></p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => { notice.openPanel(); onView(); }}>查看更新</Button>
         <Button size="sm" onClick={notice.controller.later}>稍后提醒</Button>

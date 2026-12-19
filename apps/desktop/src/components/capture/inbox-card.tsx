@@ -88,6 +88,7 @@ export function InboxCard(props: RepositoryControls & {
           <Button onClick={props.onRetry}>{props.repositoryReadError ? '重试刷新' : '重试'}</Button>
         </div>
       ) : null}
+      <div data-inbox-receipt-anchor aria-hidden="true" />
       <RepositoryReceipts receipts={props.receipts} items={props.page?.items} filter={props.filter}
         accountLogin={props.accountLogin} onOpenRepository={props.onOpenRepository} onFilter={props.onFilter} />
       {renderBody()}

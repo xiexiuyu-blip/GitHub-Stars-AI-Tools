@@ -10,18 +10,21 @@ export type NoticeReply = {
   release?: NoticeRelease | null;
 };
 
+type NoticeChoice = 'later' | 'skipped';
+
 export type NoticeSnapshot = {
   supported: boolean; configured: boolean; ready: boolean; auto: boolean; busy: boolean;
   currentVersion: string; release: NoticeRelease | null; lastCheckedAt: number | null;
-  message: string; badge: boolean; prompt: boolean;
+  message: string; choice: NoticeChoice | null; badge: boolean; prompt: boolean;
 };
 
 const HISTORY = '上次检查记录，尚未重新核实。';
 const QUIET = { badge: false, prompt: false };
-const EMPTY = { ...QUIET, release: null };
+const EMPTY = { ...QUIET, release: null, choice: null };
 const EXPIRED = '上次检查结果已过期，请重新检查。';
 const VOLATILE = '未能保存这个选择，仅在本次打开时生效。';
-const LATER = '已暂缓自动提醒，仍可在这里查看新版。';
+const AVAILABLE = '有适配本机的试用新版。';
+const LATER = '已暂缓自动提醒 24 小时，仍可在这里查看新版。';
 const SKIPPED = '已跳过此版本的自动提醒，仍可在这里查看。';
 
 function checkError(reason: unknown) {
@@ -33,8 +36,12 @@ function checkError(reason: unknown) {
   return '这次没能检查更新，请稍后重试。';
 }
 
-function suppressionNote(skipped: boolean, snoozed: boolean) {
-  return skipped ? SKIPPED : snoozed ? LATER : '';
+function suppressionNote(choice: NoticeChoice | null) {
+  return choice === 'skipped' ? SKIPPED : choice === 'later' ? LATER : '';
+}
+
+function availableChoice(choice: NoticeChoice | 'seen' | null, snoozed: boolean) {
+  return choice === 'skipped' || (choice === 'later' && snoozed) ? choice : null;
 }
 
 type Intent = { manual: boolean; muted: boolean };
@@ -50,7 +57,7 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
   let flight: { intent: Intent; done: Promise<void> } | null = null;
   const listeners = new Set<() => void>();
 
-  // 面板可回看历史；只有本进程的 check 回执能报新。计时器只撤下到期结果。
+  // 面板可回看历史；只有本进程的 check 回执能报新。计时器更新到期结果和暂缓状态。
   let displayedAt: number | null = null;
   let historical = false;
   const label = (message: string) => historical ? HISTORY + message : message;
@@ -66,14 +73,15 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
   function scheduleExpiry() {
     clearTimeout(timer);
     if (displayedAt === null || !listeners.size) return;
-    const age = now() - displayedAt;
-    timer = setTimeout(() => { publish({}); scheduleExpiry(); }, age < 0 ? 0 : Math.max(0, DAY - age));
+    const at = now();
+    const snoozedAt = state.choice === 'later' ? scope?.prefs.snoozedAt : null;
+    const deadline = Math.min(displayedAt + DAY, snoozedAt == null ? Infinity : snoozedAt + DAY);
+    timer = setTimeout(() => publish({}), at < displayedAt ? 0 : Math.max(0, deadline - at));
   }
   function stamp(at: number | null, fromHistory = false) {
     displayedAt = at;
     historical = fromHistory;
     expired = null;
-    scheduleExpiry();
   }
   function publish(patch: Partial<NoticeSnapshot>) {
     const previous = state;
@@ -81,6 +89,11 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
     if (state !== previous) stamp(null);
     const keys = Object.keys(patch) as (keyof NoticeSnapshot)[];
     if (keys.some(key => state[key] !== patch[key])) state = { ...state, ...patch };
+    if (state.choice === 'later' && !freshNoticeTime(scope?.prefs.snoozedAt, now())) {
+      const message = state.message === label(LATER) ? label(historical ? '' : AVAILABLE) : state.message;
+      state = { ...state, choice: null, message };
+    }
+    scheduleExpiry();
     if (state !== previous) listeners.forEach(listener => listener());
   }
   function clearResult(patch: Partial<NoticeSnapshot>) {
@@ -132,9 +145,9 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       if (!intent.manual && (intent.muted || !auto || recent(lastCheckedAt) || recent(snoozedAt))) {
         // 只在首次配置确认、此次不会联网时回看。不在检查失败、配置撤回或切换后回退到存储。
         if (firstConfig && !intent.muted && previous && freshNoticeTime(lastCheckedAt, at)) {
-          const note = suppressionNote(active.choice(previous.version) === 'skipped', recent(snoozedAt));
+          const choice = availableChoice(active.choice(previous.version), recent(snoozedAt));
           stamp(lastCheckedAt, true);
-          publish({ release: previous, ...QUIET, message: label(note) });
+          publish({ release: previous, choice, ...QUIET, message: label(suppressionNote(choice)) });
         }
         return;
       }
@@ -166,16 +179,16 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       }
 
       const choice = active.choice(r.version);
-      const snoozed = recent(active.prefs.snoozedAt);
+      const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
       const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
-      // 手动结果已在面板内，无需再弹。先记录本版已提示，再通知订阅者。
-      const prompt = badge && !intent.manual && choice !== 'seen' && active.choose(r.version, 'seen');
+      // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
+      const prompt = badge && !intent.manual && choice !== 'seen';
       const details = { version: r.version, date: r.date, summary: r.summary };
       const receivedAt = now();
       active.remember(details, receivedAt);
       stamp(receivedAt);
-      const message = suppressionNote(choice === 'skipped', snoozed) || '有适配本机的试用新版。';
-      publish({ release: details, badge, prompt, message });
+      const selection = availableChoice(choice, snoozed);
+      publish({ release: details, choice: selection, badge, prompt, message: suppressionNote(selection) || AVAILABLE });
     } catch (reason) {
       if (!checking) clearConfig('暂时无法读取更新设置，请稍后重试。');
       else if (intent.manual || !intent.muted) clearResult({ message: checkError(reason) });
@@ -218,11 +231,18 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
     if (!scope || !version) return;
     const previous = scope.choice(version);
     if (previous === 'skipped') return;
+    if (previous === 'later' && freshNoticeTime(scope.prefs.snoozedAt, now())) {
+      if (action === 'seen') publish({ prompt: false });
+      if (action !== 'skipped') return;
+    }
     const savedTime = action !== 'later' || scope.save({ snoozedAt: now() });
     const savedChoice = previous === action || scope.choose(version, action);
-    const note = suppressionNote(action === 'skipped', action === 'later');
-    const message = savedTime && savedChoice ? (note ? label(note) : state.message) : label(VOLATILE);
-    publish({ ...(action === 'seen' ? { prompt: false } : QUIET), message });
+    if (action === 'seen') {
+      publish({ prompt: false, ...(!savedChoice && { message: label(VOLATILE) }) });
+    } else {
+      const message = label(savedTime && savedChoice ? suppressionNote(action) : VOLATILE);
+      publish({ ...QUIET, choice: action, message });
+    }
   }
 
   return {
@@ -236,6 +256,12 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
     foreground: () => request(false),
     check: () => request(true),
     setAuto,
+    presented(version: string) {
+      const visible = getSnapshot();
+      if (scope && visible.prompt && visible.release?.version === version && scope.choice(version) !== 'seen') {
+        scope.choose(version, 'seen');
+      }
+    },
     view: () => choose('seen'),
     later: () => choose('later'),
     skip: () => choose('skipped'),

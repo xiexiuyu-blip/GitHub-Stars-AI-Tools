@@ -10,6 +10,7 @@ import { runReceiptChecks } from './library-receipts.mjs';
 import { runReadingChecks } from './library-reading.mjs';
 import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
+import { runTrialInbox } from './trial-inbox.mjs';
 import { runInboxStar } from './inbox-star.mjs';
 import { runInboxChecks } from './inbox-navigation.mjs';
 import { runItemProgress } from './item-progress.mjs';
@@ -22,8 +23,8 @@ import { runMacosNotice } from './macos-notice.mjs';
 import { runUpgrade } from './upgrade.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--macos-notice', '--macos-notice-wire'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star|--macos-notice|--macos-notice-wire]');
+if (args.length && (args.length !== 1 || !['--upgrade', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--upgrade|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -50,6 +51,28 @@ try {
   const run = async (name, test, options = {}) => {
     const { prepare, prepareData, welcome, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions });
+    const firstClick = name === '01-today-and-library';
+    if (firstClick) {
+      await context.tracing.start({ screenshots: true, snapshots: true });
+      await context.addInitScript(() => {
+        const frames = window.__firstClickFrames = [];
+        let last = -100;
+        function sample(at) {
+          if (at - last > 50) {
+            last = at;
+            const target = document.querySelector('button[aria-label="资料库"]');
+            const box = target?.getBoundingClientRect();
+            frames.push({ at, focused: document.hasFocus(), visibility: document.visibilityState,
+              activeTag: document.activeElement?.tagName, disabled: target?.disabled,
+              bounds: box && [box.x, box.y, box.width, box.height],
+              hit: box && target.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2)) });
+            if (frames.length > 160) frames.shift();
+          }
+          requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+      });
+    }
     if (prepare) {
       // 两个独立 init script 在页面中的执行顺序未定义。只串接仓内固定的夹具函数。
       const id = JSON.stringify(name);
@@ -61,6 +84,7 @@ try {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.setDefaultTimeout(5000);
+    let failure = false;
     try {
       await page.goto(url);
       if (welcome) await page.getByRole('button', { name: '开始设置' }).waitFor();
@@ -69,9 +93,17 @@ try {
       assert.deepEqual(errors, [], '未处理的页面异常');
       results.push({ name, passed: true, evidence });
     } catch (error) {
+      failure = true;
       results.push({ name, passed: false, error: error.message, pageErrors: errors });
       await page.screenshot({ path: path.join(output, `${name}-failed.png`), fullPage: true }).catch(() => {});
-    } finally { await context.close(); }
+      if (firstClick) {
+        const frames = await page.evaluate(() => window.__firstClickFrames).catch(() => []);
+        await writeFile(path.join(output, '01-actionability.json'), JSON.stringify(frames, null, 2));
+      }
+    } finally {
+      if (firstClick) await context.tracing.stop(failure ? { path: path.join(output, '01-trace.zip') } : {}).catch(() => {});
+      await context.close();
+    }
     console.log(`${results.at(-1).passed ? 'PASS' : 'FAIL'} ${name}`);
   };
   const nav = (page, label) => page.getByRole('button', { name: label, exact: true }).first().click();
@@ -83,7 +115,8 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
-  if (args[0] === '--inbox-star') await runInboxStar({run,nav,output});
+  if (args[0] === '--trial-inbox') await runTrialInbox({run,nav,output});
+  else if (args[0] === '--inbox-star') await runInboxStar({run,nav,output});
   else if (args[0] === '--inbox') {
     await runInboxChecks({run,nav});
     await runInboxStar({run,nav,output});
@@ -395,6 +428,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runItemProgress({run,nav,output});
   await runInboxChecks({run,nav});
   await runInboxStar({run,nav,output});
+  await runTrialInbox({run,nav,output});
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });

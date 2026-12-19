@@ -1,11 +1,13 @@
 import { Card } from '@/components/kit';
 import { CAPTURE_SOURCES, type CaptureSource } from '@/lib/capture-view';
+import { cn } from '@/lib/utils';
 
 export function PasteCard(props: {
   text: string;
   source: CaptureSource;
   note: string;
   disabled?: boolean;
+  compact?: boolean;
   onText: (value: string) => void;
   onSource: (value: CaptureSource) => void;
   onNote: (value: string) => void;
@@ -14,7 +16,8 @@ export function PasteCard(props: {
     <Card className="flex flex-col gap-3 p-4">
       <textarea
         aria-label="粘贴内容"
-        className="min-h-[150px] w-full resize-y rounded-lg border border-input bg-card px-3.5 py-3 text-sm leading-relaxed text-foreground placeholder:text-on-surface-variant disabled:opacity-60"
+        className={cn('min-h-[150px] w-full resize-y rounded-lg border border-input bg-card px-3.5 py-3 text-sm leading-relaxed text-foreground placeholder:text-on-surface-variant disabled:opacity-60',
+          props.compact && '[@media(max-width:900px)]:min-h-[88px]')}
         disabled={props.disabled}
         placeholder="粘贴一段聊天记录或帖子"
         value={props.text}
