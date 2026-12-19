@@ -54,7 +54,6 @@ tools/cards/run.sh verify all
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
 | REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`（171–176、187、193）、原生主窗口 ACL | .9→.10、同旧版、草稿、错产品/渠道/架构、无包、解析或网络失败、重开、24 小时、稍后与跳过的面板状态及来源和架构隔离。未配源不联网，手动与自动去重，不调用安装器。正式 URL、真机及试用包另验 |
 | REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | DATA-01.2–4 与目标平台原生验收，记录构建、签名、恢复点校验。未启用更新的版本应保持关闭 |
-| PRIV-01 | `script-test`、[提交前隐私检查](CI_GUIDE.md#新增内容的隐私检查) | 用合成提交核验暂存区、提交范围、首次推送、合并及先加后删。Bearer、Basic、token 和 X-API-Key 实值拦截，变量和空示例放行，报告只显示位置 |
 
 <a id="m1-check"></a>
 
@@ -63,6 +62,7 @@ tools/cards/run.sh verify all
 - **先固定失败。** [收集页重进](quality/cases.md#inbox-01)和[资料库分页](quality/cases.md#lib-02)是待补回归，不在旧的全量通过结果内。将临时组件用例的动作和断言移入仓内，用实际导航和可控响应复测。保留旧版失败记录；新候选按场景逐一通过，不把两版对照合计数当作新候选门槛。
 - **开发自验。** 从根目录运行 `tools/cards/run.sh web-test`、`tools/cards/run.sh web-build`，再跑 `tools/cards/run.sh ui-test --item-progress` 和包含 #18 时的 `tools/cards/run.sh ui-test --inbox`。新增旅程同时接入日常与对应专项、更新编号检查。基线 `fb9b90d` 为 147 项；#18 `875e636` 增加 143–159 共 17 项，合计 164，已含 UI-01–05。新提交逐项比对当轮报告和 [verify.py](../tools/cards/verify.py) 的预期编号，缺号、重号或失败都不能通过。
 - **独立复验。** 核对新组合及合入后的干净候选，各自重跑 `tools/cards/run.sh verify all` 和 macOS `tools/cards/run.sh sync-native`。按同一输入核对页面和真实 Rust 临时库读写，确认取消、过期不启动整理，有效确认只提交一次固定的 `previewId`。记录忽略、过滤和未执行项；权限清单数量不代表逐个功能都已实操。
+- **PRIV-01 防复发。** 用 `script-test` 和[提交前隐私检查](CI_GUIDE.md#新增内容的隐私检查)覆盖暂存区、提交范围、首次推送、合并及先加后删。Bearer、Basic、token 和 X-API-Key 实值应拦截，变量和空示例应放行，报告只显示位置。
 - **仅含相应工具的提交。** #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py`。#20 在干净候选按[交接指南](HANDOFF.md)用 `release_readiness.py` 复核本轮报告、完整 SHA、版本、迁移、旧版基线和产物摘要。离线核验不替代真实副本和安装版；设备结果按平台单列。
 - **整合 #20 时。** 核对本页开头没有沿用 `e140c7c` 引用的 #18 首轮计数。确认 #18 的 143–159 全部保留在日常套件中，且 #20 的报告核验仍生效。从 `docs/plans/first-cycle.md` 的 REL-01 跳转到 `../HANDOFF.md#rel-01`，不能指向 `plans/` 子目录。
 
