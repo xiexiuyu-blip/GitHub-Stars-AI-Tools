@@ -1,4 +1,5 @@
 """核验真实暂存区和提交差异。泄露反例全部由合成文本构造。"""
+import base64
 import contextlib
 import io
 import os
@@ -17,6 +18,12 @@ HOME_PATH_PREFIX = "/" + "Users/"
 SYNTHETIC_VALUE = "0123456789abcdef" * 4
 SYNTHETIC_MAIL = "review-case" + "@" + "outside-domain.net"
 HEADER = "Authorization: Bearer "
+SHORT_BASIC = base64.b64encode(b"u:p").decode("ascii")
+SYNTHETIC_BASIC = base64.b64encode(b"fixture-person:synthetic-test-only").decode("ascii")
+TOKEN_VALUE = "13579bdf" * 5
+BASIC_HEADER = "Authorization" + ": Basic "
+TOKEN_HEADER = "Authorization" + ": token "
+AUTH_SAMPLE = BASIC_HEADER + SYNTHETIC_BASIC + "\n" + TOKEN_HEADER + TOKEN_VALUE + "\n"
 
 
 class RulesTests(unittest.TestCase):
@@ -70,7 +77,7 @@ class RulesTests(unittest.TestCase):
             scan.report("non-example-email", "docs/placeholder" + "@" + "outside-domain.net.log", 9)
         self.assertEqual(out.getvalue(), "non-example-email docs/<email>:9\n")
 
-    def test_keeps_bearer_references_placeholders_and_normal_hashes(self):
+    def test_keeps_auth_references_placeholders_and_normal_hashes(self):
         for line in (
             HEADER + "$ACCESS_TOKEN",
             HEADER + "${{ secrets.API_TOKEN }}",
@@ -79,12 +86,24 @@ class RulesTests(unittest.TestCase):
             HEADER + "YOUR_ACCESS_TOKEN",
             HEADER + "fixture-inbox",
             HEADER + "SYNTHETIC_ONLY",
+            BASIC_HEADER + "$SERVICE_CREDENTIALS",
+            BASIC_HEADER + "YOUR_ACCESS_TOKEN",
+            TOKEN_HEADER + "${ACCESS_TOKEN}",
+            TOKEN_HEADER + "fixture-inbox",
+            'curl --header "' + BASIC_HEADER + '${{ secrets.EXAMPLE_API_TOKEN }}" "$SERVICE"',
+            "curl -H '" + TOKEN_HEADER + "<access-token>' " + '"$SERVICE"',
+            'curl -H "' + BASIC_HEADER.rstrip() + '" "$SERVICE"',
+            'curl -H "' + TOKEN_HEADER.rstrip() + '" "$SERVICE"',
+            '"Authorization": "Basic"',
+            "'authorization': 'token'",
             "sha256=" + SYNTHETIC_VALUE,
             "let token = settings.saved_token;",
             "const token = settings.saved.value;",
         ):
             self.assertEqual(list(scan.rules("integration.md", line)), [])
         self.assertEqual(list(scan.rules("config.yml", "TOKEN" + "=" + "segment.second.third")),
+                         ["credential-literal"])
+        self.assertEqual(list(scan.rules("config.yml", 'TOKEN' + '="Basic ' + SYNTHETIC_BASIC + '"')),
                          ["credential-literal"])
 
 
@@ -131,8 +150,9 @@ class GitInputTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def assert_check(self, result, code, stdout):
-        self.assertNotIn(SYNTHETIC_VALUE, result.stdout + result.stderr)
-        self.assertNotIn(SYNTHETIC_MAIL, result.stdout + result.stderr)
+        values = (SYNTHETIC_VALUE, SYNTHETIC_MAIL, SYNTHETIC_BASIC, TOKEN_VALUE, SHORT_BASIC)
+        for value in values:
+            self.assertNotIn(value, result.stdout + result.stderr)
         self.assertEqual(result.returncode, code)
         self.assertEqual(result.stdout, stdout)
         self.assertEqual(result.stderr, "")
@@ -169,7 +189,7 @@ class GitInputTests(unittest.TestCase):
         self.assertEqual(after.returncode, 0)
         self.assertEqual(after.stdout, "review-image example.jpg:0\n")
 
-    def test_bearer_header_and_curl_are_detected_in_index_and_range(self):
+    def test_authorization_headers_and_curl_are_detected_in_index_and_range(self):
         base = self.git("rev-parse", "HEAD")
         name = "api-notes.md"
         p = self.repo / name
@@ -177,22 +197,48 @@ class GitInputTests(unittest.TestCase):
             HEADER + SYNTHETIC_VALUE,
             "curl --header '" + HEADER + SYNTHETIC_VALUE + "' " + '"$SERVICE"',
             'curl -H "authorization: bearer ' + SYNTHETIC_VALUE + '" "$SERVICE"',
+            BASIC_HEADER + SYNTHETIC_BASIC,
+            BASIC_HEADER + SHORT_BASIC,
+            '"Authorization": "bAsIc ' + SYNTHETIC_BASIC + '"',
+            "curl --header '" + BASIC_HEADER + SYNTHETIC_BASIC + "' " + '"$SERVICE"',
+            TOKEN_HEADER + TOKEN_VALUE,
+            "curl -H 'AUTHORIZATION: ToKeN " + TOKEN_VALUE + "' " + '"$SERVICE"',
+            "'authorization': 'token " + TOKEN_VALUE + "'",
+            'curl -H "X-API-Key' + ': ' + SYNTHETIC_VALUE + '" "$SERVICE"',
         )
-        for line in headers:
-            with self.subTest(style=line.split()[0]):
+        for index, line in enumerate(headers):
+            with self.subTest(case=index):
                 p.write_text("example\n" + line + "\n", encoding="utf-8")
                 self.git("add", "--", name)
                 p.write_text("unstaged example\n", encoding="utf-8")
                 self.assert_check(self.check("--staged"), 1, "credential-literal api-notes.md:2\n")
-        self.git("commit", "-qm", "synthetic Bearer example")
-        self.assert_check(self.check("--base", base), 1, "credential-literal api-notes.md:2\n")
+        self.commit_file(name, "example\n" + "\n".join(headers) + "\n")
+        expected = "".join(f"credential-literal api-notes.md:{line}\n" for line in range(2, len(headers) + 2))
+        self.assert_check(self.check("--base", base), 1, expected)
+        self.assert_check(self.check("--base", "main~1", "--merge-base"), 1, expected)
+
+    def test_placeholder_authorization_headers_pass_in_git(self):
+        base = self.git("rev-parse", "HEAD")
+        name = "public-examples.md"
+        (self.repo / name).write_text(
+            'curl -H "' + BASIC_HEADER + '$USER_AND_PASSWORD" "$SERVICE"\n'
+            'curl -H "' + TOKEN_HEADER + '${{ secrets.EXAMPLE_API_TOKEN }}" "$SERVICE"\n'
+            '"Authorization": "Basic"\n'
+            "const token = settings.saved_token;\n",
+            encoding="utf-8",
+        )
+        self.git("add", name)
+        self.assert_check(self.check("--staged"), 0, "")
+        self.git("commit", "-qm", "safe synthetic headers")
+        self.assert_check(self.check("--base", base), 0, "")
 
     def test_middle_commit_is_detected_before_push_and_by_all_ci_events(self):
         base = self.install_ci_fixture()
         self.git("update-ref", "refs/remotes/origin/main", base)
-        self.commit_file("config.txt", HEADER + SYNTHETIC_VALUE + "\ncontact=" + SYNTHETIC_MAIL + "\n")
+        self.commit_file("config.txt", HEADER + SYNTHETIC_VALUE + "\ncontact=" + SYNTHETIC_MAIL + "\n" + AUTH_SAMPLE)
         self.commit_file("config.txt", "clean in final tree\n")
-        expected = "credential-literal config.txt:1\nnon-example-email config.txt:2\n"
+        expected = ("credential-literal config.txt:1\nnon-example-email config.txt:2\n"
+                    "credential-literal config.txt:3\ncredential-literal config.txt:4\n")
         self.assert_check(self.check("--base", base), 1, expected)
         self.assert_check(self.ci(base=base, event="pull_request"), 1, expected)
         self.assert_check(self.ci(before=base, event="push"), 1, expected)
@@ -226,10 +272,12 @@ class GitInputTests(unittest.TestCase):
         self.git("switch", "-q", "topic")
         with self.assertRaises(subprocess.CalledProcessError):
             self.git("merge", "--no-ff", "--no-edit", "other")
-        self.commit_file("config.txt", "resolved value\n" + HEADER + SYNTHETIC_VALUE + "\n")
+        self.commit_file("config.txt", "resolved value\n" + HEADER + SYNTHETIC_VALUE + "\n" + AUTH_SAMPLE)
         self.assertEqual(len(self.git("rev-list", "--parents", "-n", "1", "HEAD").split()), 3)
         self.commit_file("config.txt", "clean after the merge\n")
-        self.assert_check(self.ci(base=base, event="pull_request"), 1, "credential-literal config.txt:2\n")
+        expected = "".join(f"credential-literal config.txt:{line}\n" for line in range(2, 5))
+        self.assert_check(self.check("--base", base), 1, expected)
+        self.assert_check(self.ci(base=base, event="pull_request"), 1, expected)
 
     def test_merge_does_not_report_existing_content_inherited_from_upstream(self):
         base = self.install_ci_fixture()
