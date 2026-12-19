@@ -17,6 +17,7 @@ class Entry:
     key: str
     title: str
     status: str
+    kind: str
     task: str
     path: Path
     content: str
@@ -56,7 +57,7 @@ def parse_entries(path: Path):
             line = re.findall(rf"(?m)^- \*\*{label}\*\*[ \u3000]*(.*)$", body)
             if len(line) != 1 or not line[0].strip():
                 raise ValueError(f"{where} 需要一行{label}说明")
-        yield Entry(title[1], title[2], state, task, path, body)
+        yield Entry(title[1], title[2], state, kind, task, path, body)
 
 
 def read_pool(docs: Path = DOCS):
@@ -73,22 +74,30 @@ def read_pool(docs: Path = DOCS):
                 raise ValueError(f"{entry.key} 编号重复")
             entries[entry.key] = entry
 
-    # 路线图只能把某一 B 编号挂到同一项任务，任务与测试矩阵由 plan_test.py 核对。
+    # 路线图只能把某一 B 编号挂到同一项任务；已发布条目（或已合入的纯工程项）允许从活跃排期表收折结项。
     expected = {
         row.key: (row.task, f"backlog/{row.path.name}#{row.key.lower()}")
         for row in entries.values() if row.task != "未排期"
     }
+    collapsible = {
+        row.key for row in entries.values()
+        if row.status == "已发布" or (row.status == "已合入" and row.kind == "工程")
+    }
     for line in (docs / "ROADMAP.md").read_text(encoding="utf-8").splitlines():
         if task := re.match(rf"^\| ({TASK}) \|", line):
             links = re.findall(rf"\[({KEY})\]\(([^)]+)\)", line)
-            # 引入需求池前已合入的历史行只保留原 PR 证据。
-            if not links and "已合入" not in line.split("|")[2]:
+            # 引入需求池前已合入的历史行，或所含条目均已结项收折的任务行只保留交付证据。
+            has_collapsible = any(
+                row.task == task[1] and row.key in collapsible for row in entries.values()
+            )
+            if not links and "已合入" not in line.split("|")[2] and not has_collapsible:
                 raise ValueError(f"{task[1]} 缺少关联需求")
             for key, link in links:
                 if expected.pop(key, None) != (task[1], link):
                     raise ValueError(f"{key} 在路线图中重复或与需求池的任务、链接不一致")
-    if expected:
-        raise ValueError("路线图未关联 " + "、".join(sorted(expected)))
+    unlinked_active = sorted(key for key in expected if key not in collapsible)
+    if unlinked_active:
+        raise ValueError("路线图未关联 " + "、".join(unlinked_active))
     return sorted(entries.values(), key=lambda row: int(row.key[1:]))
 
 
