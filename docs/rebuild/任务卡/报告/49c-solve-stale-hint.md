@@ -30,7 +30,7 @@
 - `tools/cards/run.sh web-build` → TypeScript 类型检查、2191 模块构建通过。
 - `CARGO_NET_OFFLINE=true tools/cards/run.sh rust-check` → 通过；仅既有 dead_code 警告。
 - 首次 `CARGO_NET_OFFLINE=true tools/cards/run.sh rust-test solve::tests` → 编译完成，但链接失败：离线 ort-sys 没有定位 ONNX Runtime 的本地静态库。
-- 总控提供现有缓存后核验 `libonnxruntime.a` 存在，以进程环境 `ORT_LIB_PATH=/Users/fox/Library/Caches/ort.pyke.io/dfbin/aarch64-apple-darwin/612739f75438dc0a075461e1fb454226b4a1eb175e60a7271ba966bbbb972cd4`、`CARGO_NET_OFFLINE=true`、取消 `ORT_OFFLINE` 后重跑 `tools/cards/run.sh rust-test solve::tests` → 124 通过、0 失败。
+- 总控提供现有缓存后核验 `libonnxruntime.a` 存在，以进程环境 `ORT_LIB_PATH="$HOME/Library/Caches/ort.pyke.io/dfbin/<平台>/<缓存标识>"`、`CARGO_NET_OFFLINE=true`、取消 `ORT_OFFLINE` 后重跑 `tools/cards/run.sh rust-test solve::tests` → 124 通过、0 失败。
 - 同一离线环境 `tools/cards/run.sh rust-test packs::tests` → 76 通过、0 失败。
 - `tools/cards/run.sh rust-fmt`、`git diff --check` → 通过。
 - 依赖处理：未安装或下载新依赖；只复用总控已准备的项目依赖与本地 ONNX Runtime 静态库。没有修改系统环境或配置。

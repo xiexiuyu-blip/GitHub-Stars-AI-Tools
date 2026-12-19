@@ -38,7 +38,7 @@ function AppContent() {
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
   const inboxSession = useInboxSession(revision, workspace.authState.user?.id);
-  const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'));
+  const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
   useEffect(() => {
     if (currentPage !== 'settings') setSettingsTab('github');
   }, [currentPage]);
@@ -257,7 +257,7 @@ function AppContent() {
       case 'today':
         return renderTodayPage();
       case 'capture':
-        return <CapturePage key={revision} session={inboxSession} />;
+        return null;
       case 'library':
         return (
           <V2LibraryPage
@@ -267,7 +267,8 @@ function AppContent() {
             starsRevision={workspace.starsRevision}
             entry={library.entry}
             reading={library.reading}
-            onReturn={library.returnToList}
+            onReturn={library.returnToInbox ?? library.returnToList}
+            returnLabel={library.viewingInbox ? '返回收集箱' : undefined}
             onOpenSolve={(query) => {
               setSolveQuestion(query);
               setCurrentPage('solve');
@@ -343,6 +344,14 @@ function AppContent() {
         notificationOpenSignal={0}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       >
+        {(currentPage === 'capture' || library.viewingInbox) && (
+          <div className="h-full min-h-0" hidden={currentPage !== 'capture'}>
+            <Suspense fallback={<PageLoadingFallback />}>
+              <CapturePage key={revision} session={inboxSession} accountLogin={workspace.authState.user?.login}
+                onOpenRepository={library.openInboxRepository} />
+            </Suspense>
+          </div>
+        )}
         <Suspense fallback={<PageLoadingFallback />}>
           {renderPage()}
         </Suspense>

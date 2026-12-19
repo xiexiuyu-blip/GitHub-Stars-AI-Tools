@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useLibraryReading } from './use-library-reading';
 import type { LibraryPreset } from '@/lib/library-filters';
-import { captureLibrarySession, initialView, loadLibrarySession, searchEntry, type LibraryEntry } from '@/lib/library-session';
+import { captureLibrarySession, inboxLibraryEntry, initialView, loadLibrarySession, searchEntry, type LibraryEntry } from '@/lib/library-session';
 
 /** 同名搜索也是一次新导航。切换连接后，原请求和返回位置都不能带入新会话。 */
-export function useLibraryNavigation(revision: number, accountId: number | undefined, active: boolean, show: () => void) {
+export function useLibraryNavigation(revision: number, accountId: number | undefined, active: boolean, show: () => void, showInbox: () => void) {
   const reading = useLibraryReading(revision, accountId);
   const [request, setRequest] = useState<{ sequence: number; entry?: LibraryEntry }>({ sequence: 0 });
   const view = request.entry?.view;
@@ -12,9 +12,21 @@ export function useLibraryNavigation(revision: number, accountId: number | undef
   const saved = () => loadLibrarySession(false, accountId, revision);
   const fresh = () => initialView(accountId, revision);
 
-  useEffect(() => {
-    if (!active && request.entry) setRequest({ sequence: request.sequence });
-  }, [active, request]);
+  const trigger = useRef<{ node: HTMLElement | null; itemId?: string; returning: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (active) return;
+    const previous = trigger.current;
+    if (entry?.fromInbox && previous?.returning) {
+      const id = previous.itemId && CSS.escape(previous.itemId);
+      const control = previous.node?.isConnected ? previous.node : id
+        ? document.querySelector<HTMLElement>(`[data-inbox-detail-id="${id}"]`) ?? document.querySelector<HTMLElement>(`[data-inbox-item-id="${id}"]`)
+        : null;
+      control?.focus({ preventScroll: true });
+      control?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    trigger.current = null;
+    if (request.entry) setRequest({ sequence: request.sequence });
+  }, [active, request, entry]);
 
   function open(next: LibraryEntry) {
     setRequest((last) => ({ sequence: last.sequence + 1, entry: next }));
@@ -31,6 +43,18 @@ export function useLibraryNavigation(revision: number, accountId: number | undef
       const current = active || id ? captureLibrarySession(accountId, revision) ?? fresh() : fresh();
       open(searchEntry(current, keyword, id, origin ?? current.origin));
     },
+    viewingInbox: active && Boolean(entry?.fromInbox),
+    openInboxRepository(repositoryId: string, itemId?: string) {
+      if (accountId == null || !repositoryId) return;
+      const focused = document.activeElement;
+      const node = focused instanceof HTMLElement && focused.hasAttribute('data-inbox-detail-id') ? focused : null;
+      trigger.current = { node, itemId: itemId ?? node?.dataset.inboxDetailId, returning: false };
+      open(inboxLibraryEntry(accountId, revision, repositoryId));
+    },
+    returnToInbox: entry?.fromInbox ? () => {
+      if (trigger.current) trigger.current.returning = true;
+      showInbox();
+    } : undefined,
     openPreset(preset?: LibraryPreset) {
       const view = preset ? initialView(accountId, revision, preset) : saved() ?? fresh();
       open({ view, targetId: view.targetId, origin: view.origin });

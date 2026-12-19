@@ -214,14 +214,36 @@ pub fn github_api_post(token: &str, url: &str, accept: &str, body: &str) -> Resu
     Ok(response.body)
 }
 
-pub fn github_api_put_empty(token: &str, url: &str, accept: &str) -> Result<(), String> {
-    let response = github_api_request_with_optional_body(token, url, accept, "PUT", None)?;
+#[derive(Debug)]
+pub(crate) enum PutError {
+    Rejected(String),
+    Unconfirmed(String),
+}
 
-    if !response.status_success {
-        return Err(format_github_http_error_with_rate_limit(&response));
+impl From<PutError> for String {
+    fn from(error: PutError) -> Self {
+        match error {
+            PutError::Rejected(message) | PutError::Unconfirmed(message) => message,
+        }
     }
+}
 
-    Ok(())
+pub(crate) fn github_api_put_empty(token: &str, url: &str, accept: &str) -> Result<(), PutError> {
+    let options = GitHubRequestOptions {
+        max_attempts: 1,
+        ..default_github_request_options()
+    };
+    let response =
+        github_api_request_with_optional_body_options(token, url, accept, "PUT", None, options)
+            .map_err(PutError::Unconfirmed)?;
+    if response.http_code == Some(204) {
+        return Ok(());
+    }
+    let message = format_github_http_error_with_rate_limit(&response);
+    Err(match response.http_code {
+        Some(400 | 401 | 403 | 404 | 422 | 429) => PutError::Rejected(message),
+        _ => PutError::Unconfirmed(message),
+    })
 }
 
 struct GitHubApiResponse {
@@ -301,7 +323,11 @@ fn github_api_request_with_optional_body_options(
         .connect_timeout(Duration::from_secs(GITHUB_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(options.request_timeout_seconds))
         .user_agent("Fox-Stars-Lab");
-    if is_github_api {
+    if method == "PUT" {
+        builder = builder
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never());
+    } else if is_github_api {
         // GitHub 会把已改名仓库的查询指向同源的仓库 ID 地址。
         builder = builder.redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() <= GITHUB_API_MAX_REDIRECTS
@@ -768,6 +794,26 @@ mod tests {
         assert!(lower_request.contains("authorization: bearer test-token"));
         assert!(lower_request.contains("accept: application/vnd.github+json"));
         assert!(!lower_request.contains("content-type: application/json"));
+    }
+
+    #[test]
+    fn uncertain_put_is_not_resent_by_the_http_client() {
+        let (url, server) = spawn_sequence_http_server(vec![
+            ("503 Service Unavailable", "", vec![]),
+            ("204 No Content", "", vec![]),
+        ]);
+        let put = github_api_put_empty("fixture", &url, "application/json");
+        if put.is_err() {
+            github_api_get("fixture", &url, "application/json").unwrap();
+        }
+        let methods: Vec<_> = server
+            .join()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.split_whitespace().next().unwrap().to_owned())
+            .collect();
+        assert_eq!(methods, ["PUT", "GET"]);
+        assert!(put.is_err());
     }
 
     #[test]

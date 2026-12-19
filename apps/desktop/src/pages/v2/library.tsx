@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 type LibraryPageProps = LibraryQueryProps & {
   drafts: SolveDraftStore;
   onReturn?: () => void;
+  returnLabel?: string;
   onOpenSolve?: (query: string) => void;
   /** 去工具箱（开启 / 调整 AI 自动整理） */
   onOpenToolbox?: () => void;
@@ -221,7 +222,7 @@ export function LibraryPage(props: LibraryPageProps) {
             ) : null}
           </div>
         ) : null}
-        {props.onReturn && <Button variant="default" onClick={props.onReturn}>返回原列表</Button>}
+        {props.onReturn && <Button variant="default" onClick={props.onReturn}>{props.returnLabel ?? '返回原列表'}</Button>}
         <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
         {filtersActive ? <Button variant="text" onClick={clearAll}>清除筛选</Button> : null}
         <span className="ml-auto text-xs font-medium text-on-surface-variant">{isRelevanceSort(ui) ? '按相关度排序 · ' : null}{resultCount == null ? '…' : resultCount} 个</span>

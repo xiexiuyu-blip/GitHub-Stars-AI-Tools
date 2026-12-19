@@ -15,6 +15,8 @@ tools/cards/run.sh ui-test
 
 可设置 `FSL_BUILD_DIR` 指向另一份已构建的 `apps/desktop/dist` 来作原版对照。默认查找现有 `playwright` 包与浏览器。输出 `results.json` 以及截图，任一操作失败返回非零退出码。默认执行全部日常旅程，编号以当前提交的 [verify.py](../cards/verify.py) 为准。原 01–25 涵盖主流程和失败恢复。UI-01 至 UI-05 直接调用整组升级验收。[26–43](sync.mjs) 检查同步期间的交互，[44–59](flow.mjs) 检查交接单，[60–83](flow-session.mjs) 检查账号与复制顺序，[84–92](library-navigation.mjs) 检查资料库跳转，[93–113](library-reading.mjs) 检查阅读状态和分页，[114–120、128](library-target.mjs) 检查同步定位与返回，[121–127、129–130](library-receipts.mjs) 检查跨页写入和撤销。UI-01 的 `evidence.reads` 记录列表与详情，26 另记今日读取。43 单独检查 `list_scenarios`，按后端的全场景标记显示「偏少」。
 
+177–186 另由 [收集箱重新核对旅程](inbox-recheck.mjs)检查。运行 `ui-test --inbox-star` 时，本机会先用仓内 Rust 测试从临时 SQLite 生成列表和详情；CI 使用同次 Rust 作业产生的合成数据。需要已完成 `web-build` 并具备 `rust-test` 的离线依赖，不读取个人资料或固定的本地验收文件。
+
 | 日常编号 | 保护的行为 |
 | --- | --- |
 | UI-01、26 | 资料库手动同步、今日启动自动同步。提交先于命令返回，重复通知只刷新一次，详情和焦点保留 |
@@ -162,6 +164,10 @@ python3 tools/dev-ui/mock-host/serve.py 38415 http://127.0.0.1:1422 http://127.0
    cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib review_dump::review_pipeline_rehearsal -- --ignored --nocapture --test-threads=1
    ```
 
+
+### 收集箱单仓操作 164–170
+
+构建后用 `tools/cards/run.sh ui-test --inbox-star` 单跑；`--inbox` 同时覆盖既有分页和撤销。浏览器断言的是发往宿主的命令与参数，不把它当作 GitHub 请求。真实 HTTP 方法、次数和数据库提交另在 `tools/cards/run.sh rust-test capture_inbox` 的回环服务与临时库中验证。
 
 ### 收集箱翻页和跨页签撤销 143–159
 

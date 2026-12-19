@@ -351,9 +351,11 @@
 
 **阶段 2 第一项。** 从[仓库行](../../apps/desktop/src/components/capture/inbox-card.tsx)展示当前账号；明确区分「在 GitHub 上 Star」「补本机同步」「查看资料库」。前端复用 [starInboxRepository 和 reconcileInboxRepository](../../apps/desktop/src/lib/api.ts)，后端复核既有契约、权限与重复操作。仅在明确点击 Star 后允许远端写入。
 
-**回执与恢复。** 按 [InboxStarResult](../../apps/desktop/src/lib/contracts.ts) 区分结果：`imported` 按 `repositoryId` 进入详情；`starred_pending_sync` 提示远端已成功，重开后只补本机同步；`unstarred` 显示远端未收藏，按 `retainedLocally` 说明本机是否留存；`failed` 显示错误，允许重试原动作。补同步失败不得转成 Star，切换账号后旧回执不得更新新页面。
+**回执与恢复。** 按 [InboxStarResult](../../apps/desktop/src/lib/contracts.ts) 区分结果：`imported` 按 `repositoryId` 进入详情；`starred_pending_sync` 提示远端已成功，重开后只补本机同步；再次收藏也必须在远端写前持久标记本条目待核对。同仓另一条已完成链接仍可回看；确认中断后，即使旧页面再次发 Star，也不能在核对前补发 PUT。`unstarred` 不覆盖同一稳定 ID 的最新全量状态；确已取消时按 `retainedLocally` 说明本机是否留存；`failed` 显示错误，允许重试原动作。补同步失败不得转成 Star，切换账号后旧回执不得更新新页面。
 
 **交付。** 按[单仓用例](../quality/cases.md#cap-01-ui)验证入库、待同步、远端取消和失败恢复。重开可续做，已入库的项目可按 ID 找回，保留备注与推荐出处。无批量 Star、无新增付费途径；撤回入口不反向取消远端 Star。无账号本机留存另走 CAP-02。
+
+**候选验证。** `ui-test --inbox-star` 与 `ui-test --inbox` 检查浏览器命令和回看路径，`rust-test capture_inbox` 用临时库及回环服务核实真实请求。先收集再全量同步的未绑定项不能仅凭同名进入资料库；稳定身份不能交叉核实时停止。旧链接本身不能证明过去属于谁；尚未绑定时显示当前候选的数字 ID，由用户确认关联，再按账号、让名记录和只读远端结果核实。详情临时定位不改原资料库筛选，返回时优先恢复原行控件。保留 01–163、UI-01–05 和 REL-01 核验；未操作真实 GitHub 或安装版。
 
 ## 第一批交付演示
 

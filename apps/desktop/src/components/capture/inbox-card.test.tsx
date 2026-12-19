@@ -38,6 +38,9 @@ function render(options: {
 }): string {
   return renderToStaticMarkup(
     <InboxCard
+      accountLogin="synthetic-reader"
+      onRepositoryAction={() => {}}
+      onOpenRepository={() => {}}
       filter={options.filter ?? 'pending'}
       page={options.page}
       phase={options.phase ?? 'ready'}
@@ -70,6 +73,39 @@ function headingOf(html: string): string {
   expect(match, '找不到「收集箱」标题').not.toBeNull();
   return match?.[0] ?? '';
 }
+
+describe('CAP-01.5 行内操作和持久筛选', () => {
+  const url = 'https://github.com/demo/lantern';
+  const repo = { ...item('row-a'), itemType: 'github_repository', normalizedUrl: url, originalUrl: url };
+  const page = (row: InboxItem) => ({ items: [row], totalCount: 1, counts: { ...COUNTS, imported: 3 } });
+
+  it('只在目标行展示明确的首次动作，同时看得见账号和目标全名', () => {
+    const html = render({ page: page(repo) });
+    expect(html).toMatch(/<button[^>]*>在 GitHub 上 Star<\/button>/);
+    expect(textOf(html)).toContain('@synthetic-reader');
+    expect(textOf(html)).toContain('demo/lantern');
+    expect(html).toContain('data-inbox-item-id="row-a"');
+  });
+
+  it('重开后按待补投影只给补同步，不因已有本机 ID 显示已完成', () => {
+    const html = render({ page: page({ ...repo, starImportState: 'starred_pending_sync', repositoryId: 'local-a' }) });
+    expect(html).toMatch(/<button[^>]*>补本机同步<\/button>/);
+    expect(html).not.toMatch(/<button[^>]*>在 GitHub 上 Star<\/button>/);
+    expect(html).not.toContain('data-inbox-detail-id=');
+  });
+
+  it('使用后端已入库计数，持久行及详情控件有独立的焦点锚点', () => {
+    const html = render({ page: page({ ...repo, starImportState: 'imported', githubStarred: true, repositoryId: 'local-a' }), filter: 'imported' });
+    expect(textOf(html)).toContain('已入库 3');
+    expect(html).toMatch(/<button[^>]*data-inbox-detail-id="row-a"[^>]*>查看资料库<\/button>/);
+  });
+
+  it('普通文章与未读取的计数不会伪装成可操作仓库或零条', () => {
+    const html = render({ page: page({ ...repo, itemType: 'webpage' }) });
+    expect(html).not.toMatch(/<button[^>]*>(在 GitHub 上 Star|补本机同步)<\/button>/);
+    expect(textOf(render({ page: null, phase: 'error' }))).not.toMatch(/(待处理|已入库) 0/);
+  });
+});
 
 describe('收集箱：标题不带数字', () => {
   it('标题就是「收集箱」，后面没有数字（那个数字只是当前页签里有几条，放在标题后面像是总数）', () => {

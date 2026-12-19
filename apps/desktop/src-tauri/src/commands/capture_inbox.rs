@@ -133,7 +133,7 @@ trait StarRemote {
         lookup: RepositoryLookup<'_>,
     ) -> Result<github::StarredRepository, String>;
     fn is_starred(&self, full_name: &str) -> Result<bool, String>;
-    fn star(&self, full_name: &str) -> Result<(), String>;
+    fn star(&self, full_name: &str) -> Result<(), auth::PutError>;
 }
 
 struct GitHubStarRemote<'a>(&'a str);
@@ -154,12 +154,14 @@ impl StarRemote for GitHubStarRemote<'_> {
         github::repository_is_starred(self.0, full_name)
     }
 
-    fn star(&self, full_name: &str) -> Result<(), String> {
+    fn star(&self, full_name: &str) -> Result<(), auth::PutError> {
         github::star_repository(self.0, full_name)
     }
 }
 
 struct InboxStarTarget {
+    bound_name: Option<String>,
+    original_url: String,
     normalized_url: String,
     github_id: Option<String>,
     import_state: Option<String>,
@@ -176,14 +178,17 @@ fn load_star_target(
     connection
         .query_row(
             "SELECT i.normalized_url, COALESCE(i.star_github_repository_id,r.github_repository_id), op.state, r.id,
-                    COALESCE(r.retained_locally, 0), COALESCE(r.github_starred, 0)
+                    COALESCE(r.retained_locally, 0), COALESCE(r.github_starred, 0), i.original_url, r.full_name
              FROM inbox_items i
              LEFT JOIN capture_star_imports op
                ON op.account_id = i.account_id AND op.github_repository_id = i.star_github_repository_id
-             LEFT JOIN repositories r ON r.id = i.repository_id AND r.account_id = i.account_id
+             LEFT JOIN repositories r ON r.account_id = i.account_id AND (r.id = i.repository_id OR
+                 (i.repository_id IS NULL AND r.github_repository_id = i.star_github_repository_id))
              WHERE i.account_id = ?1 AND i.id = ?2 AND i.item_type = 'github_repository'",
             params![account, item],
             |row| Ok(InboxStarTarget {
+                original_url: row.get(6)?,
+                bound_name: row.get(7)?,
                 normalized_url: row.get(0)?,
                 github_id: row.get(1)?,
                 import_state: row.get(2)?,
@@ -196,6 +201,8 @@ fn load_star_target(
         .map_err(|error| format!("收集箱仓库读取失败：{error}"))?
         .ok_or_else(|| "当前收集箱中没有这条 GitHub 仓库。".to_owned())
 }
+
+mod identity;
 
 #[cfg(test)]
 fn import_inbox_repository(
@@ -225,16 +232,34 @@ fn reconcile(
         return Err("收集箱账号已切换，请刷新后重试。".to_owned());
     }
     let target = load_star_target(&connection, account, item)?;
-    if action == Action::Reconcile && target.github_id.is_none() {
-        return Err("还没有已确认的仓库 ID，无法补同步。".into());
-    }
     let link = capture::source_url_link(&target.normalized_url)
         .filter(|link| link.kind == "github_repo")
         .ok_or_else(|| "请选择 GitHub 仓库首页。".to_owned())?;
+    if !capture::source_url_link(&target.original_url).is_some_and(|original| {
+        original.kind == "github_repo"
+            && original
+                .normalized_url
+                .eq_ignore_ascii_case(&link.normalized_url)
+    }) {
+        return Err("原始链接不是该 GitHub 仓库的首页。".into());
+    }
     let name = link
         .normalized_url
         .strip_prefix("https://github.com/")
         .ok_or_else(|| "GitHub 仓库地址无效。".to_owned())?;
+    let unbound = target.github_id.is_none();
+    let inferred = if unbound {
+        if target.repository_id.is_some() {
+            return Err("本机条目缺少稳定的 GitHub 仓库 ID。".into());
+        }
+        let candidate = crate::inbox_identity::candidate(&connection, account, item)?;
+        if action == Action::Reconcile && candidate.is_none() {
+            return Err("没有可唯一核实的本机仓库身份，原有资料未改动。".into());
+        }
+        candidate
+    } else {
+        None
+    };
     let lookup = match &target.github_id {
         Some(id) => RepositoryLookup::Id(
             id.parse()
@@ -246,6 +271,15 @@ fn reconcile(
         target.import_state.as_deref(),
         Some("starred_pending_sync" | "follow_up")
     );
+    // 未绑定候选只能核对。中断后的旧 Star 也不能在一次调用内既核对取消又补发 PUT。
+    let action = if inferred.is_some()
+        || pending_sync
+        || target.import_state.as_deref() == Some("pending")
+    {
+        Action::Reconcile
+    } else {
+        action
+    };
     let mut result = StarInboxRepositoryResult {
         status: if pending_sync {
             ImportStatus::StarredPendingSync
@@ -261,6 +295,7 @@ fn reconcile(
         error: None,
     };
 
+    let mut unconfirmed_put = false;
     let operation = (|| {
         let mut repository = remote.repository(account, lookup)?;
         let github_id = repository
@@ -270,32 +305,68 @@ fn reconcile(
                     && target
                         .github_id
                         .as_deref()
+                        .or(inferred.as_deref())
                         .map_or(true, |stored| stored == *id)
+                    && (inferred.is_none() || repository.full_name.eq_ignore_ascii_case(name))
             })
             .ok_or_else(|| "GitHub 返回的仓库 ID 与要收藏的仓库不一致。".to_owned())?
             .to_owned();
         result.github_repository_id = Some(github_id.clone());
         result.full_name = Some(repository.full_name.clone());
-        remember_import_target(&mut connection, account, item, &github_id)?;
-
         let already_starred = remote.is_starred(&repository.full_name)?;
         if v2_ops::account_id(&connection)? != account {
             return Err("账号已切换".into());
         }
-        if !already_starred && action == Action::Reconcile {
-            let tx = write_transaction(&mut connection)?;
-            tx.execute("UPDATE capture_star_imports SET state='unstarred' WHERE account_id=?1 AND github_repository_id=?2",params![account,github_id]).map_err(|e|e.to_string())?;
-            tx.execute("UPDATE repositories SET github_starred=0,sync_status=CASE WHEN retained_locally=1 THEN 'active' ELSE 'removed' END WHERE account_id=?1 AND github_repository_id=?2",params![account,github_id]).map_err(|e|e.to_string())?;
-            tx.execute("UPDATE inbox_items SET star_import_error='' WHERE account_id=?1 AND star_github_repository_id=?2",params![account,github_id]).map_err(|e|e.to_string())?;
-            tx.commit().map_err(|e| e.to_string())?;
+        if action == Action::Reconcile {
+            repository =
+                identity::confirm_after_read(remote, account, &github_id, &repository.full_name)?;
+        }
+        let will_put = action == Action::Star && !already_starred;
+        if will_put
+            && target.github_id.is_some()
+            && !repository
+                .full_name
+                .eq_ignore_ascii_case(target.bound_name.as_deref().unwrap_or(name))
+        {
+            return Err("仓库名称已变更，未执行收藏。请核对新的仓库首页。".into());
+        }
+        remember_import_target(
+            &mut connection,
+            account,
+            item,
+            &github_id,
+            unbound.then_some(inferred.as_deref()),
+            will_put,
+        )?;
+        if action == Action::Reconcile && !already_starred {
+            result.repository_id =
+                identity::record_unstarred(&mut connection, account, &github_id, item)?;
+            result.retained_locally = result.repository_id.is_some();
             result.status = ImportStatus::Unstarred;
             result.github_starred = false;
             return Ok(());
         }
-        if !already_starred {
+        if will_put {
             result.github_starred = false;
             result.status = ImportStatus::Failed;
-            remote.star(&repository.full_name)?;
+            match remote.star(&repository.full_name) {
+                Ok(()) => {}
+                Err(auth::PutError::Rejected(reason)) => {
+                    let tx = write_transaction(&mut connection)?;
+                    tx.execute(
+                        "UPDATE capture_star_imports SET state='unstarred'
+                        WHERE account_id=?1 AND github_repository_id=?2 AND state='pending'",
+                        params![account, github_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    tx.commit().map_err(|e| e.to_string())?;
+                    return Err(reason);
+                }
+                Err(auth::PutError::Unconfirmed(reason)) => {
+                    unconfirmed_put = true;
+                    return Err(reason);
+                }
+            }
         }
         result.github_starred = true;
         result.status = ImportStatus::StarredPendingSync;
@@ -313,8 +384,13 @@ fn reconcile(
             result.full_name = Some(repository.full_name.clone());
         }
 
-        let (repo_id, needs_follow_up) =
-            store_imported_repository(&mut connection, &repository, &github_id, already_starred)?;
+        let (repo_id, needs_follow_up) = store_imported_repository(
+            &mut connection,
+            &repository,
+            &github_id,
+            item,
+            already_starred,
+        )?;
         result.repository_id = Some(repo_id.clone());
         result.retained_locally = true;
         if needs_follow_up {
@@ -325,6 +401,7 @@ fn reconcile(
             account,
             &github_id,
             &repo_id,
+            item,
             needs_follow_up,
         )?;
         result.status = ImportStatus::Imported;
@@ -336,7 +413,8 @@ fn reconcile(
         if v2_ops::account_id(&connection)? != account {
             return Err("账号已切换".into());
         }
-        let failed = action == Action::Star && result.status == ImportStatus::Failed;
+        let failed =
+            action == Action::Star && result.status == ImportStatus::Failed && !unconfirmed_put;
         if let Err(save_error) = connection.execute(
             "UPDATE inbox_items
              SET star_import_error = ?1,
@@ -346,6 +424,9 @@ fn reconcile(
             params![error, failed, account, item],
         ) {
             eprintln!("收集箱操作结果保存失败：{save_error}");
+        }
+        if unconfirmed_put {
+            return Err("收藏结果未确认，请补本机同步核对。".into());
         }
         result.error = Some(error);
     }
@@ -363,25 +444,35 @@ fn remember_import_target(
     account: &str,
     item: &str,
     github_id: &str,
+    unbound_candidate: Option<Option<&str>>,
+    will_put: bool,
 ) -> Result<(), String> {
     let tx = write_transaction(connection)?;
+    if let Some(expected) = unbound_candidate {
+        if crate::inbox_identity::candidate(&tx, account, item)?.as_deref() != expected {
+            return Err("本机仓库身份已变更，请重新核对。".into());
+        }
+    }
     if v2_ops::account_id(&tx)? != account {
         return Err("账号已切换".into());
     }
     let changed = tx
         .execute(
-            "UPDATE inbox_items SET star_github_repository_id = ?1
-         WHERE account_id = ?2 AND id = ?3
-           AND (star_github_repository_id IS NULL OR star_github_repository_id = ?1)",
-            params![github_id, account, item],
+            "UPDATE inbox_items SET star_github_repository_id = ?1,
+             status = CASE WHEN ?4 THEN 'pending' ELSE status END
+         WHERE account_id = ?2 AND id = ?3 AND status <> 'archived'
+           AND (star_github_repository_id IS NULL OR star_github_repository_id = ?1)
+           AND (repository_id IS NULL OR repository_id = ?2 || ':' || ?1)",
+            params![github_id, account, item, will_put],
         )
         .map_err(|error| format!("待同步仓库保存失败：{error}"))?;
     if changed != 1 {
         return Err("收集条目的仓库已变更，请重新打开收集箱。".to_owned());
     }
     tx.execute(
-        "INSERT OR IGNORE INTO capture_star_imports(account_id, github_repository_id, state) VALUES (?1, ?2, 'pending')",
-        params![account, github_id],
+        "INSERT INTO capture_star_imports(account_id, github_repository_id, state) VALUES (?1, ?2, 'pending')
+         ON CONFLICT(account_id,github_repository_id) DO UPDATE SET state='pending' WHERE ?3",
+        params![account, github_id, will_put],
     ).map_err(|error| format!("待同步记录创建失败：{error}"))?;
     tx.commit()
         .map_err(|error| format!("待同步记录提交失败：{error}"))
@@ -417,6 +508,7 @@ fn store_imported_repository(
     connection: &mut Connection,
     repository: &github::StarredRepository,
     github_id: &str,
+    item: &str,
     already_starred: bool,
 ) -> Result<(String, bool), String> {
     let tx = write_transaction(connection)?;
@@ -442,14 +534,14 @@ fn store_imported_repository(
     .map_err(|error| format!("本机留存保存失败：{error}"))?;
     tx.execute(
         "UPDATE inbox_items SET repository_id = ?1
-         WHERE account_id = ?2 AND star_github_repository_id = ?3",
-        params![repo_id, account, github_id],
+         WHERE account_id = ?2 AND star_github_repository_id = ?3 AND id = ?4",
+        params![repo_id, account, github_id, item],
     )
     .map_err(|error| format!("收集出处关联失败：{error}"))?;
     tx.execute("UPDATE capture_source_links SET repository_id=?1 WHERE repository_id IS NULL AND needs_review=0
           AND source_id IN (SELECT id FROM inbox_items WHERE account_id=?2)
-          AND target_url IN (SELECT normalized_url FROM inbox_items WHERE account_id=?2 AND star_github_repository_id=?3)
-          AND NOT EXISTS (SELECT 1 FROM kg_edges e,json_each(e.evidence_json) j WHERE e.account_id=?2 AND e.id LIKE 'sync-source:%' AND e.src_id=capture_source_links.source_id AND j.value=capture_source_links.target_url)",params![repo_id,account,github_id]).map_err(|e|e.to_string())?;
+          AND target_url IN (SELECT normalized_url FROM inbox_items WHERE account_id=?2 AND id=?3)
+          AND NOT EXISTS (SELECT 1 FROM kg_edges e,json_each(e.evidence_json) j WHERE e.account_id=?2 AND e.id LIKE 'sync-source:%' AND e.src_id=capture_source_links.source_id AND j.value=capture_source_links.target_url)",params![repo_id,account,item]).map_err(|e|e.to_string())?;
     if needs_follow_up {
         tx.execute(
             "UPDATE capture_star_imports SET state = 'follow_up'
@@ -468,6 +560,7 @@ fn complete_import(
     account: &str,
     github_id: &str,
     repo_id: &str,
+    item: &str,
     needs_follow_up: bool,
 ) -> Result<(), String> {
     let tx = write_transaction(connection)?;
@@ -489,8 +582,8 @@ fn complete_import(
     tx.execute(
         "UPDATE inbox_items SET status = CASE WHEN status = 'archived' THEN status ELSE 'ready' END,
                  star_import_error = '', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE account_id = ?1 AND star_github_repository_id = ?2",
-        params![account, github_id],
+         WHERE account_id = ?1 AND star_github_repository_id = ?2 AND id = ?3",
+        params![account, github_id, item],
     ).map_err(|error| format!("收集箱条目状态更新失败：{error}"))?;
     tx.commit()
         .map_err(|error| format!("收集入库结果提交失败：{error}"))

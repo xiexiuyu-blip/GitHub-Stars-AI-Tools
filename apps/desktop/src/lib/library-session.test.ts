@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { withInitial } from './library-filters';
-import { captureLibrarySession, loadLibrarySession, saveLibrarySession, searchEntry, type LibrarySessionSnapshot } from './library-session';
+import { captureLibrarySession, inboxLibraryEntry, loadLibrarySession, saveLibrarySession, searchEntry, type LibrarySessionSnapshot } from './library-session';
 
 function snapshot(overrides: Partial<LibrarySessionSnapshot> = {}): LibrarySessionSnapshot {
   const ui = withInitial('', null, null);
@@ -44,6 +44,17 @@ describe('library-session', () => {
 });
 
 describe('资料库跳转', () => {
+  it('从收集箱按本机 ID 临时定位，不复用或覆盖普通资料库搜索', () => {
+    const previous = snapshot({ accountId: 1, revision: 42 });
+    saveLibrarySession(previous);
+    const entry = inboxLibraryEntry(1, 42, '1:65001');
+    expect(entry).toMatchObject({
+      fromInbox: true, targetId: '1:65001',
+      view: { accountId: 1, revision: 42, ui: { keyword: '', reading: null, cardState: 'all' } },
+    });
+    expect(loadLibrarySession(false, 1, 42)).toEqual(previous);
+    saveLibrarySession(null);
+  });
   it('按 ID 打开时允许同名再次跳转，只保留最初的筛选、排序和浏览位置', () => {
     const saved = snapshot();
     saved.ui.sort = 'stars';

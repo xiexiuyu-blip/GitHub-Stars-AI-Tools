@@ -17,6 +17,7 @@ mod embedding;
 mod embedding_state;
 mod github;
 mod inbox_fetch;
+mod inbox_identity;
 mod inbox_view;
 mod item_commands;
 mod jobs;

@@ -39,7 +39,7 @@
 
 ## 验证
 
-工作目录：`/Users/fox/WorkSpace/_infra/fox-stars-lab-wt/76-entry-refresh`。
+工作目录：`../fox-stars-lab-wt/76-entry-refresh`。
 
 - `tools/cards/run.sh web-test command-palette use-repo-readme automation-view` → 首次实际运行的是全 src 套件，43 文件、913 项中 910 通过 / 3 失败；失败均是费用文案变化后未同步的精确字符串期望，已据新含义更新，没有删掉断言。
 - `tools/cards/run.sh web-test` → 第二轮 43 文件、920 项中 919 通过 / 1 失败；剩余一处“最近24小时已用”的精确期望遗漏，已修正。

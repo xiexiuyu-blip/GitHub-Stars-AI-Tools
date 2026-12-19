@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { InboxItem, InboxPage } from '@/lib/contracts';
 import { Button, Card, CardHeader, EmptyState, RepoAvatar, Segmented, Spinner, Tag } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
 import { relativeDays } from '@/lib/item-format';
 import { cn } from '@/lib/utils';
+import { repositoryView, type RepositoryReceipt } from '@/lib/inbox-repository-action';
+import type { InboxWrites } from '@/lib/inbox-window';
+import { RepositoryActions, RepositoryReceipts, useRowActivity, type RepositoryControls } from './inbox-repository-controls';
 import {
   archiveAction,
   canOpenUrl,
@@ -25,7 +28,10 @@ import {
   type InboxFilter,
 } from '@/lib/capture-view';
 
-export function InboxCard(props: {
+export function InboxCard(props: RepositoryControls & {
+  receipts?: ReadonlyMap<string, RepositoryReceipt>;
+  writes?: InboxWrites;
+  repositoryReadError?: boolean;
   filter: InboxFilter;
   page: InboxPage | null;
   phase: 'loading' | 'ready' | 'error';
@@ -49,11 +55,10 @@ export function InboxCard(props: {
   onSaveNote: () => void;
   onCancelNote: () => void;
   onArchive: (item: InboxItem) => void;
-  onOpenSource?: (id: string, editOnOpen: boolean) => void;
+  onOpenSource?: (id: string, editOnOpen: boolean, trigger: HTMLElement) => void;
   onRetryFetch: (item: InboxItem) => void;
 }) {
-  const counts = props.page?.counts ?? { pending: 0, ready: 0, failed: 0, archived: 0 };
-  const options = inboxFilterOptions(counts);
+  const options = inboxFilterOptions(props.page?.counts);
   const hasMore = Boolean(props.page && props.page.items.length < props.page.totalCount);
 
   return (
@@ -73,20 +78,22 @@ export function InboxCard(props: {
       {props.filter === 'pending' && props.page && props.page.items.length > 0 ? (
         <div className="m-0 border-b border-muted bg-surface-container-low px-4 py-2 text-xs leading-[1.6] text-on-surface-variant">
           <p className="m-0">收集箱：链接先放这里，还没有进资料库。</p>
-          <p className="m-0">GitHub 项目：想留的，去 GitHub 上点 Star（收藏），再点顶部「同步」，就会进资料库。是否自动写中文说明，看「设置 → 自动整理」里自动整理开没开。</p>
+          <p className="m-0">想收藏 GitHub 项目，先核对项目旁的账号。放进收集箱不会自动 Star；补本机同步也不会重新 Star。</p>
           <p className="m-0">文章 / 帖子：里面提到的 GitHub 项目会列出来，可以一键放进收集箱；没用的点「归档」。</p>
         </div>
       ) : null}
       {props.phase === 'error' ? (
         <div role="alert" className="flex flex-col items-center gap-2 px-4 py-3 text-center">
           <p className="text-sm text-error">{props.error ?? '收集箱没有读出来。'}</p>
-          <Button onClick={props.onRetry}>重试</Button>
+          <Button onClick={props.onRetry}>{props.repositoryReadError ? '重试刷新' : '重试'}</Button>
         </div>
       ) : null}
+      <RepositoryReceipts receipts={props.receipts} items={props.page?.items} filter={props.filter}
+        accountLogin={props.accountLogin} onOpenRepository={props.onOpenRepository} onFilter={props.onFilter} />
       {renderBody()}
       {hasMore ? (
         <div className="flex justify-center border-t border-muted px-4 py-3">
-          <Button loading={props.loadingMore} onClick={props.onLoadMore}>加载更多</Button>
+          <Button loading={props.loadingMore} disabled={props.repositoryReadError} onClick={props.onLoadMore}>加载更多</Button>
         </div>
       ) : null}
     </Card>
@@ -113,6 +120,12 @@ export function InboxCard(props: {
             key={item.id}
             item={item}
             busy={props.busyId === item.id}
+            writes={props.writes}
+            receipt={props.receipts?.get(item.id)}
+            accountLogin={props.accountLogin}
+            onRepositoryAction={props.onRepositoryAction}
+            onOpenRepository={props.onOpenRepository}
+            onRefreshRepository={props.phase === 'ready' ? props.onRefreshRepository : undefined}
             editing={props.editingId === item.id}
             draft={props.draft}
             noteMessage={props.editingId === item.id ? props.noteMessage : null}
@@ -134,7 +147,9 @@ export function InboxCard(props: {
   }
 }
 
-function InboxRow(props: {
+function InboxRow(props: RepositoryControls & {
+  writes?: InboxWrites;
+  receipt?: RepositoryReceipt;
   item: InboxItem;
   busy: boolean;
   editing: boolean;
@@ -150,10 +165,13 @@ function InboxRow(props: {
   onSaveNote: () => void;
   onCancelNote: () => void;
   onArchive: (item: InboxItem) => void;
-  onOpenSource?: (id: string, editOnOpen: boolean) => void;
+  onOpenSource?: (id: string, editOnOpen: boolean, trigger: HTMLElement) => void;
 }) {
   const title = inboxHeading(props.item.title, props.item.normalizedUrl);
   const repoName = githubFullName(props.item);
+  const view = useMemo(() => repositoryView(props.item, props.receipt), [props.item, props.receipt]);
+  const activity = useRowActivity(props.writes, props.item.id);
+  const locked = props.busy || activity !== null || Boolean(props.receipt?.needsRead);
   const meta = inboxByline(
     props.item.pageAuthor,
     inboxMeta(
@@ -172,7 +190,7 @@ function InboxRow(props: {
   const needsBody = props.item.fetchStatus === 'failed' && !props.item.hasSourceBody;
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || event.key === 'Process') return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.key === 'Process') return;
     if (event.key === 'Enter') {
       event.preventDefault();
       props.onSaveNote();
@@ -183,7 +201,9 @@ function InboxRow(props: {
   }
 
   return (
-    <div className="group grid grid-cols-[32px_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-muted px-4 py-2.5 first:border-t-0">
+    <div data-inbox-item-id={props.item.id} tabIndex={-1}
+      className={cn('group grid grid-cols-[32px_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-muted px-4 py-2.5 first:border-t-0 focus-visible:outline-primary',
+        view && 'max-md:grid-cols-[32px_minmax(0,1fr)]')}>
       {repoName ? (
         <RepoAvatar name={repoName} size="sm" />
       ) : (
@@ -263,7 +283,7 @@ function InboxRow(props: {
           <Button
             size="sm"
             variant="text"
-            onClick={() => props.onOpenSource?.(props.item.id, needsBody)}
+            onClick={event => props.onOpenSource?.(props.item.id, needsBody, event.currentTarget)}
           >
             {needsBody ? '补贴正文' : '查看原文'}
           </Button>
@@ -277,7 +297,7 @@ function InboxRow(props: {
                   <Button
                     variant="text"
                     className="max-w-full"
-                    onClick={() => props.onOpenSource?.(entry.id, false)}
+                    onClick={event => props.onOpenSource?.(entry.id, false, event.currentTarget)}
                   >
                     <span className="truncate">{entry.title || '查看原文'}</span>
                   </Button>
@@ -310,7 +330,10 @@ function InboxRow(props: {
           <div className="truncate text-xs text-on-surface-variant" title={props.item.userNote}>{props.item.userNote}</div>
         ) : null}
       </div>
-      <div className="relative flex items-center justify-end">
+      <div className={cn('relative flex items-center justify-end', view && 'min-w-0 flex-col items-start gap-2 max-md:col-start-2 md:max-w-80 md:items-end')}>
+        {view ? <RepositoryActions item={props.item} view={view} receipt={props.receipt}
+          accountLogin={props.accountLogin} activity={activity} disabled={locked || props.editing}
+          onOpenRepository={props.onOpenRepository} onRepositoryAction={props.onRepositoryAction} onRefreshRepository={props.onRefreshRepository} /> : null}
         {props.editing ? (
           <Tag tone={tag.tone}>
             {tag.spinning ? <Spinner /> : null}
@@ -318,15 +341,15 @@ function InboxRow(props: {
           </Tag>
         ) : (
           <>
-            <div className="group-hover:invisible group-focus-within:invisible">
+            <div className={view ? 'hidden' : 'group-hover:invisible group-focus-within:invisible'}>
               <Tag tone={tag.tone}>
                 {tag.spinning ? <Spinner /> : null}
                 {tag.text}
               </Tag>
             </div>
-            <div className="pointer-events-none absolute top-1/2 right-0 flex -translate-y-1/2 items-center gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+            <div className={cn('flex items-center gap-1', !view && 'pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100')}>
               <Button size="sm" onClick={() => props.onStartNote(props.item)}>备注</Button>
-              <Button size="sm" disabled={props.busy} onClick={() => props.onArchive(props.item)}>{action.label}</Button>
+              <Button size="sm" disabled={locked} onClick={() => props.onArchive(props.item)}>{action.label}</Button>
               {canOpenUrl(props.item.originalUrl) ? (
                 <a
                   className="inline-flex h-7 items-center rounded-md border border-input bg-card px-2.5 text-sm whitespace-nowrap text-foreground hover:bg-surface-container-low"

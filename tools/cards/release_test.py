@@ -240,7 +240,7 @@ fi
             text = path.read_text(encoding="utf-8")
             for lineno, line in enumerate(text.splitlines(), 1):
                 if pattern.search(line):
-                    offenders.append(f"{path.name}:{lineno}: {line.strip()}")
+                    offenders.append(f"user-home-path {path.name}:{lineno}")
         self.assertEqual(offenders, [], "发现硬编码个人路径：\n" + "\n".join(offenders))
 
 

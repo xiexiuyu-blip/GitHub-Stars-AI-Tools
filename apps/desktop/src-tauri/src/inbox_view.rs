@@ -68,6 +68,12 @@ pub struct InboxItem {
     pub user_note: String,
     pub status: String,
     pub repository_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound_full_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_github_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub identity_conflict: bool,
     #[serde(default)]
     pub github_starred: bool,
     #[serde(default)]
@@ -139,8 +145,16 @@ enum ListFilter {
     Imported,
 }
 
-const INBOX_JOIN: &str = "FROM inbox_items i LEFT JOIN capture_star_imports op
-    ON op.account_id = i.account_id AND op.github_repository_id = i.star_github_repository_id";
+// 041 按账号、仓库记录操作；再次 PUT 前只有发起的条目转为 pending，已完成的别名仍可回看。
+const INBOX_JOIN: &str = "FROM (SELECT entry.*, CASE
+    WHEN op.state IN ('pending','starred_pending_sync','follow_up') AND entry.status IN ('ready','archived')
+         AND entry.repository_id IS NOT NULL AND EXISTS (
+             SELECT 1 FROM inbox_items other WHERE other.account_id=entry.account_id
+               AND other.star_github_repository_id=entry.star_github_repository_id AND other.id<>entry.id
+               AND other.status IN ('pending','failed','archived'))
+    THEN 'imported' ELSE op.state END AS import_state
+    FROM inbox_items entry LEFT JOIN capture_star_imports op ON op.account_id=entry.account_id
+    AND op.github_repository_id=entry.star_github_repository_id) i";
 
 impl ListFilter {
     fn clause(self) -> &'static str {
@@ -149,7 +163,7 @@ impl ListFilter {
             Self::All => "1 = 1",
             Self::Pending => {
                 "i.status IN ('pending', 'ready')
-                AND (COALESCE(op.state, '') NOT IN ('imported','unstarred') OR i.repository_id IS NULL)"
+                AND (COALESCE(i.import_state, '') NOT IN ('imported','unstarred') OR i.repository_id IS NULL)"
             }
             Self::Ready => "i.status = 'ready'",
             // 兼容原来的失败页签。新调用方可以分别查读取失败和处理失败。
@@ -160,7 +174,7 @@ impl ListFilter {
             Self::FetchFailed => "i.status <> 'archived' AND i.fetch_status = 'failed'",
             Self::ProcessingFailed => "i.status = 'failed'",
             Self::Imported => {
-                "i.status <> 'archived' AND op.state IN ('imported','unstarred') AND i.repository_id IS NOT NULL"
+                "i.status <> 'archived' AND i.import_state IN ('imported','unstarred') AND i.repository_id IS NOT NULL"
             }
         }
     }
@@ -339,16 +353,20 @@ fn load_items(
     let sql = format!(
         "SELECT i.id, i.original_url, i.normalized_url, i.title, i.item_type,
                 COALESCE(s.platform, i.source_platform), i.source_context, i.user_note, i.status,
-                r.id, i.created_at, i.fetch_status, i.fetch_error, i.page_author,
+                CASE WHEN i.import_state='unstarred' THEN i.repository_id ELSE r.id END,
+                i.created_at, i.fetch_status, i.fetch_error, i.page_author,
                 i.page_excerpt, substr(COALESCE(NULLIF(s.body, ''), i.raw_excerpt), 1, 201),
                 i.page_repos, s.source_id IS NOT NULL, COALESCE(s.body <> '', 0),
-                CASE WHEN op.state = 'starred_pending_sync' THEN 1
+                CASE WHEN i.import_state = 'starred_pending_sync' THEN 1
                      ELSE COALESCE(r.github_starred, 0) END,
                 COALESCE(r.retained_locally, 0),
-                CASE WHEN op.state = 'follow_up' THEN 'starred_pending_sync'
-                     WHEN op.state = 'imported' AND i.repository_id IS NULL THEN 'pending'
-                     ELSE op.state END,
-                i.star_import_error
+                CASE WHEN i.import_state = 'follow_up' THEN 'starred_pending_sync'
+                     WHEN i.import_state = 'imported' AND i.repository_id IS NULL THEN 'pending'
+                     ELSE i.import_state END,
+                i.star_import_error, CASE WHEN r.github_repository_id = i.star_github_repository_id
+                     OR (i.star_github_repository_id IS NULL AND r.github_repository_id IS NOT NULL AND r.id = i.repository_id) THEN r.full_name END,
+                CASE WHEN i.star_github_repository_id IS NULL AND i.repository_id IS NULL THEN r.github_repository_id END,
+                {conflict}
          {INBOX_JOIN}
          LEFT JOIN capture_sources s ON s.source_id = i.id
          LEFT JOIN repositories r ON r.account_id = i.account_id AND r.id = COALESCE(
@@ -365,7 +383,7 @@ fn load_items(
          WHERE i.account_id = ?1 AND ({})
          ORDER BY i.created_at DESC, i.id ASC
          LIMIT ?2 OFFSET ?3",
-        filter.clause()
+        filter.clause(), conflict=crate::inbox_identity::CONFLICT
     );
     let mut drafts = {
         let mut statement = connection
@@ -409,6 +427,9 @@ fn read_inbox_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<(InboxItem, Vec<
             user_note: row.get(7)?,
             status: row.get(8)?,
             repository_id: row.get(9)?,
+            bound_full_name: row.get(23)?,
+            candidate_github_id: row.get(24)?,
+            identity_conflict: row.get(25)?,
             github_starred: row.get(19)?,
             retained_locally: row.get(20)?,
             star_import_state: row.get(21)?,
@@ -1714,6 +1735,9 @@ https://github.com/someone/else";
             user_note: "先放着".to_owned(),
             status: "pending".to_owned(),
             repository_id: None,
+            bound_full_name: None,
+            candidate_github_id: None,
+            identity_conflict: false,
             github_starred: false,
             retained_locally: false,
             star_import_state: None,
