@@ -100,6 +100,7 @@ tools/cards/run.sh verify all
 | 命令与进度 | [131–132](../tools/dev-ui/sync-contract.mjs) · [133–135](../tools/dev-ui/sync-entries.mjs) · [136](../tools/dev-ui/sync-reads.mjs) · [137–142](../tools/dev-ui/item-progress.mjs) |
 | 翻页与状态恢复 | [143–159](../tools/dev-ui/inbox-pagination.mjs) · [160–161](../tools/dev-ui/inbox-navigation.mjs) · [162–163](../tools/dev-ui/library-progress-pages.mjs) |
 | 单仓与操作提示 | [164–167](../tools/dev-ui/inbox-star.mjs) · [168–170](../tools/dev-ui/inbox-star-recovery.mjs) · [177–186](../tools/dev-ui/inbox-recheck.mjs) · [188–192、194](../tools/dev-ui/trial-inbox.mjs) |
+| 日常体验 | [195–202](../tools/dev-ui/daily.mjs) 暂停与检查、短探测、偏好、交接模式、快捷操作、目录和空预览。出处与返回联验 164–170、177–186 |
 | 版本提醒 | [171–176、187、193](../tools/dev-ui/macos-notice.mjs) |
 
 | 用例 | 复现 | 唯一可接受的核心结果 |

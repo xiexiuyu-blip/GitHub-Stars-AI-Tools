@@ -222,7 +222,7 @@ export function LibraryPage(props: LibraryPageProps) {
             ) : null}
           </div>
         ) : null}
-        {props.onReturn && <Button variant="default" onClick={props.onReturn}>{props.returnLabel ?? '返回原列表'}</Button>}
+        {props.onReturn && <Button variant="default" onClick={props.onReturn}>{props.returnLabel && <span aria-hidden="true">← </span>}{props.returnLabel ?? '返回原列表'}</Button>}
         <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
         {filtersActive ? <Button variant="text" onClick={clearAll}>清除筛选</Button> : null}
         <span className="ml-auto text-xs font-medium text-on-surface-variant">{isRelevanceSort(ui) ? '按相关度排序 · ' : null}{resultCount == null ? '…' : resultCount} 个</span>

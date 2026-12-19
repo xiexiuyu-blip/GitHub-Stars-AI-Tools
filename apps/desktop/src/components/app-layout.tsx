@@ -168,8 +168,8 @@ export function AppLayout(props: AppLayoutProps) {
             aria-expanded={isNotificationOpen}
           >
             <Icon name="notifications" size={18} />
-            {(props.syncSummary || props.taskProgress || props.statusMessage || props.errorMessage) && (
-              <span className="absolute right-1.5 top-1.5 size-2 rounded-full border border-card bg-error" />
+            {(props.errorMessage || props.taskProgress?.status === 'failed' || props.taskProgress?.status === 'partial') && (
+              <span data-testid="task-error-dot" className="absolute right-1.5 top-1.5 size-2 rounded-full border border-card bg-error" />
             )}
           </button>
           {isNotificationOpen && (

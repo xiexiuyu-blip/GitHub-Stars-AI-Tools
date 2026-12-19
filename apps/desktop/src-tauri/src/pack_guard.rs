@@ -59,7 +59,8 @@ const LINUX_NOTE: &str =
     "装法写的是 Linux 命令（apt / dnf / .deb / .rpm），这台是 Mac，别照抄：先看有没有 macOS 的装法，没有就告诉我";
 const WINDOWS_NOTE: &str =
     "装法写的是 Windows 命令（winget / .exe / .msi），这台是 Mac，别照抄：先看有没有 macOS 的装法，没有就告诉我";
-const CLAUDE_PLUGIN_NOTE: &str = "装法里的 /plugin 命令是 Claude Code 的，Codex 里没有：按「装到」里的 ~/.agents/skills 方式装（把仓库里的 skills 文件夹放进去），装不了就告诉我";
+const CLAUDE_PLUGIN_NOTE: &str =
+    "装法里的 /plugin 命令适用于 Claude Code，请先核实当前助手是否支持，再按对应的技能目录安装";
 const SUDO_DOCKER_NOTE: &str =
     "装法里 Docker 命令前的 sudo 去掉：Mac 上的 Docker（Docker Desktop / OrbStack）不需要 sudo";
 
@@ -130,7 +131,7 @@ impl Cautions {
         }
         if let Some(path) = &self.clone_outside {
             notes.push(format!(
-                "装法把项目 clone 到了 {path}（不在这次任务的目录里）：按工作约定改成在目标文件夹里 clone；装 Skill 的话最后放进 ~/.agents/skills，别写进 ~/.claude/skills"
+                "装法把项目 clone 到了 {path}（不在这次任务的目录里）：按工作约定改成在目标文件夹里 clone；装 Skill 的话请核实当前助手的技能目录"
             ));
         }
         if self.sudo_docker {
@@ -548,7 +549,8 @@ fn contains_word(text: &str, word: &str) -> bool {
     false
 }
 
-const DOCKER_TARGET: &str = "用 Docker 跑：先确认本机装了 Docker 并已启动（没有就先问我）；端口和目录按我本机 AGENTS.md 的规则登记";
+const DOCKER_TARGET: &str =
+    "用 Docker 跑：先确认本机装了 Docker 并已启动（没有就先问我）；请记录端口和目录";
 const APP_NOTE: &str = "（桌面应用：你点不了它的界面。先看它有没有命令行 / MCP 入口，没有就告诉我，由我自己操作或换备选）";
 const APP_NOTE_WEB: &str = "（装好后是个网页界面：你点不了它的界面。先看它有没有 API / 命令行入口，没有就告诉我，由我自己操作或换备选）";
 const APP_UNKNOWN: &str = "按装法里写的方式装；装法没写清楚就先读它的 README，别猜安装包";
@@ -648,21 +650,19 @@ pub(crate) fn install_target(
     let global_flag = how.contains(" -g") || how.contains("--global");
     match form.map(str::trim) {
         Some("skill") => {
-            let mut text = format!(
-                "~/.agents/skills/{repo_name}（Codex 从这里读取 Skill；README 里写的是 ~/.claude/skills 的话，以这里为准）"
-            );
+            let mut text = format!("在独立目录安装 {repo_name}，先核实当前助手的技能目录");
             if how.contains("npx skills add") && !global_flag {
                 text.push_str(
-                    "；装法里的 `npx skills add` 默认只装进当前目录，要装给 Codex 全局用就加 `-g -y`，不确定先 `npx skills add --help` 看一眼",
+                    "；装法里的 `npx skills add` 默认只装进当前目录，全局参数需另行确认，不要直接加 `-g -y`，不确定先 `npx skills add --help` 看一眼",
                 );
             }
             text
         }
         Some("mcp") => {
             if uses_docker {
-                "先按装法用 Docker 把它跑起来（它会占一个端口：按我本机 AGENTS.md 的规则登记端口和目录），再用 codex mcp add 登记它的地址；改 ~/.codex/config.toml 之前先备份".to_owned()
+                "先按装法用 Docker 把它跑起来（它会占一个端口：请记录端口和目录），再按当前助手的说明添加 MCP 服务，改配置前先备份".to_owned()
             } else {
-                "用 codex mcp add 登记，或者改 ~/.codex/config.toml（改之前先备份）".to_owned()
+                "按当前助手的说明添加 MCP 服务，改配置前先备份".to_owned()
             }
         }
         Some("app") => {
@@ -736,9 +736,9 @@ pub(crate) fn install_target(
         }
         Some("service") => {
             if uses_docker || how.is_empty() {
-                "用 Docker 跑，并按我本机 AGENTS.md 的规则登记端口和目录".to_owned()
+                "用 Docker 跑，并请记录端口和目录".to_owned()
             } else {
-                "按装法里的命令，装在这次任务的目录里；要长期跑的话，按我本机 AGENTS.md 的规则登记端口和目录".to_owned()
+                "按装法里的命令，装在这次任务的目录里；要长期跑的话，请记录端口和目录".to_owned()
             }
         }
         _ => {
@@ -1362,8 +1362,8 @@ mod tests {
     #[test]
     fn install_target_follows_what_the_install_steps_say() {
         let skill = install_target(Some(" skill "), "cover-skill", None);
-        assert!(skill.contains("~/.agents/skills/cover-skill"));
-        assert!(skill.contains("~/.claude/skills"));
+        assert!(skill.contains("在独立目录安装 cover-skill"));
+        assert!(skill.contains("当前助手的技能目录"));
         assert!(!skill.contains("npx skills add"));
         let npx = install_target(
             Some("skill"),
@@ -1371,7 +1371,7 @@ mod tests {
             Some("npx skills add https://github.com/a/b"),
         );
         assert!(npx.contains("-g -y") && npx.contains("--help"), "{npx}");
-        assert!(install_target(Some("mcp"), "x", None).contains("codex mcp add"));
+        assert!(install_target(Some("mcp"), "x", None).contains("添加 MCP 服务"));
         // 装法没写安装包就不编一个 .dmg
         let unknown_app = install_target(Some("app"), "x", None);
         assert!(
@@ -1493,7 +1493,7 @@ mod tests {
         assert!(brew_cli.starts_with("按装法里的 brew 命令装"), "{brew_cli}");
         let mcp_docker = install_target(Some("mcp"), "x", Some("docker pull a/b"));
         assert!(
-            mcp_docker.contains("Docker") && mcp_docker.contains("codex mcp add"),
+            mcp_docker.contains("Docker") && mcp_docker.contains("添加 MCP 服务"),
             "{mcp_docker}"
         );
         let already_global = install_target(
@@ -2182,8 +2182,9 @@ mod tests {
                 .contains("网页服务")
         );
         // skill / mcp 不受影响
-        assert!(install_target(Some("skill"), "x", Some("https://x.dev"))
-            .contains("~/.agents/skills/x"));
+        assert!(
+            install_target(Some("skill"), "x", Some("https://x.dev")).contains("在独立目录安装 x")
+        );
     }
 
     #[test]
@@ -2209,10 +2210,10 @@ mod tests {
     fn docker_mcp_servers_take_a_port_that_has_to_be_registered() {
         let text = install_target(Some("mcp"), "x", Some("docker pull a/b"));
         assert!(
-            text.contains("端口") && text.contains("AGENTS.md"),
+            text.contains("端口") && text.contains("请记录端口和目录"),
             "{text}"
         );
-        assert!(text.contains("codex mcp add"), "{text}");
+        assert!(text.contains("添加 MCP 服务"), "{text}");
     }
 
     #[test]

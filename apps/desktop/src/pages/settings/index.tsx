@@ -75,7 +75,7 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
               workspace={workspace}
               settingsHook={settingsHook}
               onOpenAiSettings={() => setActiveTab('ai')}
-            />
+              onOpenOrganize={() => setActiveTab('organize')}            />
           )}
           {activeTab === 'ai' && (
             <AISettings

@@ -66,6 +66,7 @@ export type AutomationStatus = {
   activeRepos?: number | null;
   needsOrganizingMissing?: number | null;
   needsOrganizingOutdated?: number | null;
+  queuedRewrites?: number | null;
   /** 按收藏去重的待整理数（包含 README 变化后重新排队的）。 */
   awaiting?: number | null;
   /** 最近成功整理一张中文说明的平均 token（样本不足时为 null）。 */
@@ -110,7 +111,7 @@ export const BUDGET_PRESETS: ReadonlyArray<{ tokens: number; title: string; hint
 export const AUTO_ORGANIZE_DEFINITION = '后台自动给新收藏或说明有更新的项目写中文说明，不重复整理。';
 export const AUTO_ORGANIZE_DETAIL = '自动整理：应用在后台给「新收藏」和「项目说明（README）有实质更新的收藏」写（或重写）中文说明——它能做什么、适合解决什么、怎么试。没变化的不会重复整理，也不会重复花钱。整理好的会出现在「今日」和「资料库」里。用的是你自己配置的 AI 服务，具体花多少钱以服务商的账单为准。';
 export const DAILY_ORGANIZE_TITLE = '每天自动整理（按滚动 24 小时计额度）';
-export const DAILY_ORGANIZE_DESCRIPTION = '第一步做完以后，平时不用管：每次同步到新收藏、或某个收藏的项目说明（README）有实质更新，应用会在后台自动整理它。「每天额度」按最近 24 小时滚动累计，不在零点重置；用完后，随着较早用量移出这个窗口，额度逐步恢复。手动「现在整理」另行确认费用。';
+export const DAILY_ORGANIZE_DESCRIPTION = '开启后，每次同步到新收藏、或某个收藏的项目说明（README）有实质更新，应用会在后台自动整理它。「每天额度」按最近 24 小时滚动累计，不在零点重置；用完后，随着较早用量移出这个窗口，额度逐步恢复。手动「现在整理」另行确认费用。';
 export const DAILY_ORGANIZE_DURING_SCAN = '整理正在进行，这一轮不受每天额度限制；整理完才按下面的额度。';
 export const SLOW_ORGANIZE_COPY = {
   title: '只想慢慢整理（可选）',
@@ -179,17 +180,24 @@ export function fullScanPending(status: AutomationStatus): number {
   return raw;
 }
 
-function organizeCounts(status: AutomationStatus): { total: number; organized: number; outdated: number; missing: number } | null {
+function organizeCounts(status: AutomationStatus) {
   const { activeRepos: total, needsOrganizingMissing: missing, needsOrganizingOutdated: outdated } = status;
   if (total == null || missing == null || outdated == null || !(total > 0)) return null;
-  return { total, missing, outdated, organized: Math.max(0, total - outdated - missing) };
+  // 旧版只提供了去重后的合计，缺失的队列数不能从任务条数推断。
+  const rewrite = status.queuedRewrites ?? (status.awaiting == null ? null : Math.max(0, status.awaiting - missing - outdated));
+  return { total, missing, outdated, rewrite, organized: Math.max(0, total - outdated - missing) };
 }
 
 /** 旧后台的三个分项不齐时，不猜个数。 */
 export function organizeCountsLine(status: AutomationStatus | null): string | null {
   const counts = status ? organizeCounts(status) : null;
   if (!counts) return null;
-  const { total, organized, outdated, missing } = counts;
+  const { total, organized, outdated, missing, rewrite } = counts;
+  if (rewrite !== null) {
+    const pending = missing + outdated + rewrite;
+    if (pending > total) return null;
+    return `现有 ${total} 个收藏，待整理 ${pending} 个。还没有中文说明 ${missing} 个 · 旧版说明待更新 ${outdated} 个 · 已排队待重写 ${rewrite} 个。`;
+  }
   const note = outdated > 0 ? '有部分说明是早期的简要格式，还能看，但建议更新成完整中文说明，「找方案」和资料库筛选才更准。' : '';
   return `现有 ${total} 个收藏：中文说明已是最新 ${organized} 个 · 中文说明要更新 ${outdated} 个 · 还没有中文说明 ${missing} 个。${note}`;
 }
@@ -686,6 +694,10 @@ export function recentUsageMetric(status: RecentUsage, now = new Date()): { labe
 /** 自动整理额度那一格。手动整理的用量不从每天额度里扣。 */
 export function dailyBudgetMetric(status: AutomationStatus): { label: string; value: string; sub: string } {
   const label = '今天额度还剩';
+  if (status.paused && status.dailyBudgetTokens > 0) {
+    return { label, value: `${formatTokens(status.budgetRemaining)} token`, sub: `已暂停，保留每天额度 ${formatTokens(status.dailyBudgetTokens)} token。继续整理后才会使用。` };
+  }
+  if (status.paused) return { label, value: '—', sub: '已暂停，每天额度为 0' };
   if (status.unlimited === true) return { label, value: '不受每天额度限制', sub: '正在整理中' };
   if (!status.enabled) return { label, value: '—', sub: '没有开启每天自动整理' };
   const used = formatTokens(status.dailyTokensUsed ?? status.tokens24h);
@@ -752,7 +764,6 @@ export type ReadinessInput = {
   aiModel: string;
   syncing: boolean;
   fetchingReadmes: boolean;
-  writingCards: boolean;
 };
 
 export type ReadinessRow = {
@@ -762,7 +773,7 @@ export type ReadinessRow = {
   detail: string;
   actionLabel: string | null;
   /** 点按钮该做什么；null 表示这一行没有按钮 */
-  action: 'sync' | 'readme' | 'writeCards' | 'openAiSettings' | null;
+  action: 'sync' | 'readme' | 'openOrganize' | 'openAiSettings' | null;
   actionDisabled: boolean;
   /** 按钮对应的事正在做，按钮前面转圈 */
   busy: boolean;
@@ -780,7 +791,7 @@ export function buildReadinessRows(input: ReadinessInput): ReadinessRow[] {
   const readmeNeedsTopUp = input.connected && hasRepos && readmes < repos;
   const aiReady = !input.aiConfigMessage;
   const cardsNeedTopUp = input.connected && hasRepos && (cards === 0 || (readmes > 0 && cards < readmes));
-  const busy = input.syncing || input.fetchingReadmes || input.writingCards;
+  const busy = input.syncing || input.fetchingReadmes;
   const model = input.aiModel.trim() || '还没填模型名';
   return [
     {
@@ -798,7 +809,7 @@ export function buildReadinessRows(input: ReadinessInput): ReadinessRow[] {
       title: '同步我的收藏',
       done: hasRepos,
       detail: hasRepos ? `已同步：资料库里有 ${repos} 个收藏` : '还没同步。连接后点「同步我的收藏」。',
-      actionLabel: input.syncing ? '同步中…' : '同步我的收藏',
+      actionLabel: input.syncing ? '同步中…' : hasRepos ? '重新同步' : '同步我的收藏',
       action: input.connected ? 'sync' : null,
       actionDisabled: input.syncing,
       busy: input.syncing,
@@ -822,12 +833,10 @@ export function buildReadinessRows(input: ReadinessInput): ReadinessRow[] {
       detail: aiReady
         ? `AI 已设置：${model}${cards > 0 ? `；已写好 ${cards} 个中文说明` : ''}${cardsNeedTopUp ? '。给还没有说明的收藏写中文说明会花钱，受「设置 → 自动整理」里的每天额度限制' : ''}`
         : input.aiConfigMessage ?? '还没设置 AI',
-      actionLabel: aiReady
-        ? input.writingCards ? '整理中…' : cards > 0 ? '继续写还没有的中文说明' : '给没有说明的收藏写中文说明'
-        : '去设置 AI',
-      action: aiReady ? (cardsNeedTopUp ? 'writeCards' : null) : 'openAiSettings',
+      actionLabel: aiReady ? (cardsNeedTopUp ? '去自动整理' : null) : '去设置 AI',
+      action: aiReady ? (cardsNeedTopUp ? 'openOrganize' : null) : 'openAiSettings',
       actionDisabled: busy,
-      busy: input.writingCards,
+      busy: false,
     },
   ];
 }

@@ -42,7 +42,7 @@ export const COPY_FOR_RESEARCH_TOAST = '已复制。粘给 AI 助手后，它只
  * 宁可多提醒，不能把会装东西的说成没事。
  */
 export function copyPromptToast(text: string): string {
-  return text.includes('请用 web-search 调查') ? COPY_FOR_RESEARCH_TOAST : COPY_FOR_CODEX_TOAST;
+  return text.includes('请查阅公开资料，调查') ? COPY_FOR_RESEARCH_TOAST : COPY_FOR_CODEX_TOAST;
 }
 
 /** 默认勾选直接用 preselected，丢掉不在命中里的 id，并保持原顺序。 */

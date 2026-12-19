@@ -1,3 +1,5 @@
+import { ABOUT_ME } from './codex-prompts';
+import { personalize } from './handoff-profile';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import type {
   CapturePreview,
@@ -139,12 +141,12 @@ export function buildReferencePack(
     request,
     format,
     generatedOn: generatedOn ?? null,
-  });
+  }).then(pack => pack && ({ ...pack, content: personalize(pack.content, ABOUT_ME, format === 'json') }));
 }
 
 /** `problem` 是这次想做的事（找方案里那句话）：带上，Codex 才知道装这个工具是为了做什么。 */
 export function copyItemForCodex(id: string, problem?: string): Promise<string> {
-  return call<string>('copy_item_for_codex', definedArgs({ repoId: id, problem: problem?.trim() || undefined }));
+  return call<string>('copy_item_for_codex', definedArgs({ repoId: id, problem: problem?.trim() || undefined })).then(text => personalize(text, ABOUT_ME));
 }
 
 export function previewCapture(text: string): Promise<CapturePreview> {

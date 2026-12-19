@@ -19,7 +19,7 @@ function legacyWorkspace(name) {
   host.invoke = async (command, args) => {
     const result = await invoke(command, args);
     if (command === 'get_github_auth_state' && welcome) return { hasToken: false, user: null };
-    if (command === 'get_app_settings' && welcome) result.general.showWelcomeOnStartup = true;
+    if (command === 'get_app_settings' && welcome) { result.general.showWelcomeOnStartup = true; result.ai.enableAutoSummary = true; }
     if (command === 'save_github_token') welcome = false;
     if (command === 'get_dashboard_stats') return { totalRepos: 1, totalReadmes: 0, totalAiSummaries: 0 };
     if (command === 'list_repositories') {
@@ -45,10 +45,10 @@ export async function runSyncEntries({ run }) {
     assert.equal((await calls(page, sync)).length, 0);
 
     await configure(page, { failNext: sync });
-    await runSettings(page, '同步收藏').getByRole('button', { name: /同步我的收藏/ }).click();
+    await runSettings(page, '同步收藏').getByRole('button', { name: '重新同步', exact: true }).click();
     await button(page, '重试同步').click();
     await button(page, '同步').waitFor();
-    await button(runSettings(page, '运行检查'), '同步我的收藏').click();
+    await button(runSettings(page, '运行检查'), '重新同步').click();
     await button(page, '同步').waitFor();
     const ids = (await calls(page, sync)).map((args) => args.requestId);
     assert.deepEqual(ids, [1, 2, 3]);

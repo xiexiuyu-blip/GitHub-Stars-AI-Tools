@@ -383,7 +383,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
                 selected ? 'border-primary bg-accent shadow-[inset_0_0_0_1px_var(--color-primary)]' : pending ? 'border-primary border-dashed bg-card' : 'border-border bg-card hover:border-input hover:shadow-sm',
               )}
             >
-              <b className={cn('block text-sm font-semibold', selected ? 'text-accent-foreground' : 'text-foreground')}>{preset.title}</b>
+              <b className={cn('block text-sm font-semibold', selected ? 'text-accent-foreground' : 'text-foreground')}>{preset.title}{selected && automation?.paused ? " · 已选，暂停中" : ""}</b>
               <span className="mt-0.5 block text-xs leading-[1.5] text-on-surface-variant">{preset.hint}</span>
             </button>
           );

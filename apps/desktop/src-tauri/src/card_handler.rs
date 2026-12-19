@@ -573,6 +573,8 @@ pub struct AutomationStatus {
     pub active_repos: i64,
     pub needs_organizing_missing: i64,
     pub needs_organizing_outdated: i64,
+    /// 已有可用说明且仍在排队或重写的独立仓库。
+    pub queued_rewrites: i64,
     /// 缺失、过期，以及已经排队或进行中的理解卡任务，按仓库去重。
     pub awaiting: i64,
     /// 最近成功整理理解卡的平均总 token（样本 >= 3 时返回，限 2_000..=50_000）。
@@ -605,41 +607,7 @@ pub(crate) fn recent_avg_tokens_per_card(conn: &Connection) -> Result<Option<i64
     Ok(Some(rounded.clamp(2_000, 50_000)))
 }
 
-/// 与 insert_scoped 的 Missing / Outdated 范围一致；拆分计数来自同一次查询。
-fn organizing_counts(conn: &Connection) -> Result<(i64, i64, i64, i64), String> {
-    let missing =
-        "(repo_ai_documents.repo_id IS NULL OR IFNULL(trim(repo_ai_documents.card_json), '') = '')";
-    let outdated = outdated_sql();
-    let sql = format!(
-        "SELECT COUNT(*),
-                COALESCE(SUM(CASE WHEN {missing} AND {NOT_CONFIRMED_SQL} THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN ({outdated}) AND {NOT_CONFIRMED_SQL} THEN 1 ELSE 0 END), 0)
-         FROM repositories
-         LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-         WHERE repositories.sync_status = 'active' AND {CURRENT_REPOSITORY}"
-    );
-    let (active, missing_count, outdated_count) = conn
-        .query_row(&sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .map_err(|error| format!("待整理数读取失败：{error}"))?;
-    // 与 start_full_scan 补排 Missing / Outdated 后的候选集合一致；UNION 按仓库去重。
-    let awaiting_sql = format!(
-        "SELECT COUNT(*) FROM (
-           SELECT repositories.id FROM repositories
-           LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-           WHERE repositories.sync_status = 'active' AND {CURRENT_REPOSITORY}
-             AND ({missing} OR ({outdated})) AND {NOT_CONFIRMED_SQL}
-           UNION
-           SELECT target_id FROM ai_jobs JOIN repositories ON repositories.id=ai_jobs.target_id
-           WHERE job_type = 'repo_card' AND status IN ('queued', 'running')
-             AND ai_jobs.account_id=repositories.account_id AND repositories.sync_status='active'
-             AND {CURRENT_REPOSITORY}
-         )"
-    );
-    let awaiting = conn
-        .query_row(&awaiting_sql, [], |row| row.get(0))
-        .map_err(|error| format!("待整理数读取失败：{error}"))?;
-    Ok((active, missing_count, outdated_count, awaiting))
-}
+mod organizing;
 
 /// `settings` 是设置文件里的 JSON。不读钥匙串，也不看 `apiKey`。
 pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationStatus, String> {
@@ -663,8 +631,9 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
         }),
         _ => None,
     };
-    let (active_repos, needs_organizing_missing, needs_organizing_outdated, awaiting) =
-        organizing_counts(&conn)?;
+    let (active_repos, needs_organizing_missing, needs_organizing_outdated, queued_rewrites) =
+        organizing::organizing_counts(&conn)?;
+    let awaiting = needs_organizing_missing + needs_organizing_outdated + queued_rewrites;
     let avg_tokens_per_card = recent_avg_tokens_per_card(&conn)?;
     Ok(AutomationStatus {
         spend_preview: if unlimited {
@@ -692,6 +661,7 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
         active_repos,
         needs_organizing_missing,
         needs_organizing_outdated,
+        queued_rewrites,
         awaiting,
         avg_tokens_per_card,
     })
@@ -2806,6 +2776,7 @@ mod tests {
             "activeRepos",
             "needsOrganizingMissing",
             "needsOrganizingOutdated",
+            "queuedRewrites",
             "awaiting",
             "avgTokensPerCard",
         ]
@@ -2878,6 +2849,47 @@ mod tests {
             Some(50_000),
             "过高均值应被夹到 50000"
         );
+    }
+
+    #[test]
+    fn automation_counts_reconcile_missing_outdated_and_queued_on_a_large_library() {
+        let db = TempDb::new("queue-rewrite-count");
+        let mut conn = db.open();
+        let tx = conn.transaction().unwrap();
+        for i in 0..704 {
+            let id = format!("repo-{i}");
+            insert_repo(&tx, &id, "active");
+            if i >= 81 {
+                insert_card(&tx, &id, r#"{"review_status":"suggested"}"#, 2, "h");
+            }
+        }
+        for i in 0..52 {
+            tx.execute(
+                "INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status)
+                        VALUES (?1,'acct','repo_card','repository',?2,'queued')",
+                params![format!("q-{i}"), format!("repo-{}", 81 + i)],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        for overlap in [0, 10] {
+            if overlap > 0 {
+                for i in 0..overlap {
+                    conn.execute(
+                        "UPDATE ai_jobs SET target_id=?1 WHERE id=?2",
+                        params![format!("repo-{i}"), format!("q-{i}")],
+                    )
+                    .unwrap();
+                }
+            }
+            let status = automation_status(db.path(), &fs_settings()).unwrap();
+            let payload = serde_json::to_value(&status).unwrap();
+            assert_eq!(status.active_repos, 704);
+            assert_eq!(status.needs_organizing_missing, 81);
+            assert_eq!(status.needs_organizing_outdated, 0);
+            assert_eq!(status.awaiting, 133 - overlap);
+            assert_eq!(payload["queuedRewrites"], 52 - overlap);
+        }
     }
 
     #[test]

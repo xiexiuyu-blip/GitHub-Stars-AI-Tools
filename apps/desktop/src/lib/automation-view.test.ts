@@ -683,6 +683,17 @@ describe('fullScanPanel', () => {
 });
 
 describe('organizeCountsLine', () => {
+  it.each([[133,52], [123,42]])('互斥三项合计 %i，重写队列 %i', (awaiting, queuedRewrites) => {
+    const input = { ...status({ activeRepos: 704, needsOrganizingMissing: 81, needsOrganizingOutdated: 0, awaiting }), queuedRewrites };
+    expect(organizeCountsLine(input)).toContain(`待整理 ${awaiting} 个`);
+    expect(organizeCountsLine(input)).toContain(`已排队待重写 ${queuedRewrites} 个`);
+  });
+  it('暂停时显示剩余量与原额度，不把暂停等同于关闭', () => {
+    const metric=dailyBudgetMetric(status({paused:true,enabled:false,dailyBudgetTokens:100000,budgetRemaining:60000}));
+    expect(metric.value).toBe('6 万 token');
+    expect(metric.sub).toContain('已暂停');
+    expect(metric.sub).toContain('10 万');
+  });
   it('三个分项齐全时给出最新 / 待更新 / 缺失数量，旧格式有值才解释升级', () => {
     expect(organizeCountsLine(status({ activeRepos: 500, needsOrganizingMissing: 39, needsOrganizingOutdated: 461 }))).toBe(
       '现有 500 个收藏：中文说明已是最新 0 个 · 中文说明要更新 461 个 · 还没有中文说明 39 个。有部分说明是早期的简要格式，还能看，但建议更新成完整中文说明，「找方案」和资料库筛选才更准。',
@@ -887,7 +898,7 @@ describe('自动整理定义、每日档位和慢慢整理说明', () => {
   it('页面定义精简且每天整理说明首次标明「项目说明（README）」', () => {
     expect(AUTO_ORGANIZE_DEFINITION).toBe('后台自动给新收藏或说明有更新的项目写中文说明，不重复整理。');
     expect(DAILY_ORGANIZE_TITLE).toBe('每天自动整理（按滚动 24 小时计额度）');
-    expect(DAILY_ORGANIZE_DESCRIPTION).toBe('第一步做完以后，平时不用管：每次同步到新收藏、或某个收藏的项目说明（README）有实质更新，应用会在后台自动整理它。「每天额度」按最近 24 小时滚动累计，不在零点重置；用完后，随着较早用量移出这个窗口，额度逐步恢复。手动「现在整理」另行确认费用。');
+    expect(DAILY_ORGANIZE_DESCRIPTION).toBe('开启后，每次同步到新收藏、或某个收藏的项目说明（README）有实质更新，应用会在后台自动整理它。「每天额度」按最近 24 小时滚动累计，不在零点重置；用完后，随着较早用量移出这个窗口，额度逐步恢复。手动「现在整理」另行确认费用。');
     expect(DAILY_ORGANIZE_DURING_SCAN).toBe('整理正在进行，这一轮不受每天额度限制；整理完才按下面的额度。');
   });
 
@@ -1388,7 +1399,6 @@ describe('buildReadinessRows：运行检查上面的清单读真实数据', () =
     aiModel: 'deepseek-chat',
     syncing: false,
     fetchingReadmes: false,
-    writingCards: false,
   };
   const row = (input: ReadinessInput, key: 'github' | 'sync' | 'readme' | 'ai') => {
     const found = buildReadinessRows(input).find((item) => item.key === key);
@@ -1415,16 +1425,17 @@ describe('buildReadinessRows：运行检查上面的清单读真实数据', () =
     expect(row(base, 'ai').done).toBe(true);
   });
 
-  it('中文说明还没写完时，AI 一行有「写说明」按钮，并说清会花钱、受每天额度限制', () => {
+  it('未写完仅提供跳转入口，保留费用说明', () => {
     const partial = { ...base, totalAiSummaries: 100 };
     const ai = row(partial, 'ai');
-    expect(ai.action).toBe('writeCards');
-    expect(ai.actionLabel).toBe('继续写还没有的中文说明');
+    expect(ai.action).toBe('openOrganize');
+    expect(row(partial, 'sync').actionLabel).toBe('重新同步');
+    expect(ai.actionLabel).toBe('去自动整理');
     expect(ai.detail).toContain('已写好 100 个中文说明');
     expect(ai.detail).toContain('会花钱');
     expect(ai.detail).toContain('每天额度');
     const none = row({ ...base, totalAiSummaries: 0 }, 'ai');
-    expect(none.actionLabel).toBe('给没有说明的收藏写中文说明');
+    expect(none.actionLabel).toBe('去自动整理');
   });
 
   it('都写完了就没有按钮', () => {
@@ -1722,9 +1733,9 @@ describe('文案守卫：单层设置页、关于页、导入警告', () => {
     expect(withoutComments(sourceOf('../pages/settings/index.tsx'))).toContain("label: '自动整理'");
   });
 
-  it('关于页只留版本号、数据放在哪个文件夹、许可证，其余折进「开发者与运行明细」', () => {
+  it('关于页只留版本号、本机数据目录、许可证，其余折进「开发者与运行明细」', () => {
     expect(generalAboutSection).toContain('label="版本号"');
-    expect(generalAboutSection).toContain('label="数据放在哪个文件夹"');
+    expect(generalAboutSection).toContain('label="本机数据目录"');
     expect(generalAboutSection).toContain('>许可证</dt>');
     const developerInfoAt = generalAboutSection.indexOf('开发者与运行明细');
     expect(developerInfoAt).toBeGreaterThan(0);

@@ -201,7 +201,7 @@ export function AISettings({
     const configMessage = getAiConfigMessage(nextAi, { onAiSettingsPage: true });
     const startedAt = performance.now();
     const requestId = `ai-config-test-${Date.now()}`;
-    const providerLabel = currentPreset.label;
+    const providerLabel = currentPreset.label === '关闭 AI' ? nextAi.provider : currentPreset.label;
     const endpoint = nextAi.baseUrl.trim() || currentPreset.baseUrl || '默认服务地址';
     const model = nextAi.model.trim() || '还没填模型名';
 
@@ -592,6 +592,7 @@ export function AISettings({
               <p className={`font-body-md mt-3 rounded-lg border px-3 py-2 text-sm ${canTestAi ? 'border-success/20 bg-success/10 text-success' : 'border-error/20 bg-error/10 text-error'}`}>
                 {canTestAi ? '设置已填完整，可以点「测试连接」。' : currentConfigMessage}
               </p>
+              {testDialog && !testDialog.isOpen && <Button variant="text" onClick={() => setTestDialog({ ...testDialog, isOpen: true })}>查看本次测试</Button>}
               {testMessage && (
                 <p className={`font-body-md mt-3 rounded-lg border px-3 py-2 text-sm ${testMessage.type === 'success' ? 'border-success/20 bg-success/10 text-success' : 'border-error/20 bg-error/10 text-error'}`}>
                   {testMessage.text}
@@ -782,20 +783,20 @@ function AiTestDialog(props: { state: AiTestDialogState; isTesting: boolean; onC
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4 py-6 backdrop-blur-sm">
-      <div className="w-full max-w-[560px] rounded-xl border border-card-border bg-surface p-5 shadow-2xl">
+      <div className="max-h-full w-full max-w-[560px] overflow-auto rounded-xl border border-card-border bg-surface p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h3 className="font-headline-md text-[20px] font-semibold text-on-surface">AI 连接测试</h3>
             <p className="font-body-md mt-1 text-sm text-on-surface-variant">
-              正在用现在的设置真实调用一次 AI，会产生很少的费用。结果会显示用时和大概的输出速度。
+              {props.isTesting ? '正在发送一次简短请求，可能产生少量费用。' : state.status === 'success' ? '服务已回复，可查看本次用时和输出量。' : '未收到有效回复，请检查设置或重试。'}
             </p>
           </div>
           <button
             type="button"
             onClick={props.onClose}
-            className="font-body-md rounded-lg border border-card-border bg-surface-container-high px-3 py-1.5 text-sm text-on-surface transition-colors hover:bg-surface-container-highest"
+            className="font-body-md shrink-0 whitespace-nowrap rounded-lg border border-card-border bg-surface-container-high px-3 py-1.5 text-sm text-on-surface transition-colors hover:bg-surface-container-highest"
           >
-            {props.isTesting ? '继续在后台等' : '关闭'}
+            {props.isTesting ? '后台运行' : '关闭'}
           </button>
         </div>
 
@@ -806,7 +807,7 @@ function AiTestDialog(props: { state: AiTestDialogState; isTesting: boolean; onC
             ) : (
               <Icon name={state.status === 'success' ? 'check_circle' : 'error'} size={16} />
             )}
-            {statusLabel}：{state.stage}
+            <span>{statusLabel}</span>
           </div>
         </div>
 
@@ -818,7 +819,7 @@ function AiTestDialog(props: { state: AiTestDialogState; isTesting: boolean; onC
           <AiTestMetric label="总用时" value={formatLatency(state.totalLatencyMs)} />
           <AiTestMetric label="输出量（token）" value={state.outputTokens === null ? '等待结果' : String(state.outputTokens)} />
           <AiTestMetric label="输出速度" value={formatTokensPerSecond(state.tokensPerSecond)} />
-          <AiTestMetric label="最长等待" value="约 120 秒" />
+          <AiTestMetric label="最长等待" value="约 15 秒" />
         </dl>
 
         {state.summary && (

@@ -1836,6 +1836,27 @@ fn get_backend_status() -> BackendStatus {
 }
 
 #[tauri::command]
+fn open_data_directory(app_handle: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let dir = app_handle
+            .path()
+            .app_data_dir()
+            .map_err(|_| "未找到本机数据目录")?;
+        if dir.is_dir()
+            && !dir.is_symlink()
+            && std::process::Command::new("/usr/bin/open")
+                .arg(dir)
+                .status()
+                .is_ok_and(|s| s.success())
+        {
+            return Ok(());
+        }
+    }
+    Err("请复制路径手动打开本机数据目录".into())
+}
+
+#[tauri::command]
 fn get_app_identity(app_handle: tauri::AppHandle) -> Result<AppIdentity, String> {
     let data_dir = app_handle
         .path()
@@ -3500,50 +3521,7 @@ fn run_ai_connection_probe(
         "正在准备 AI 测试请求",
         None,
     );
-    let stream_app_handle = app_handle.clone();
-    let stream_request_id = request_id.to_owned();
-    let mut latest_stream_text = String::new();
-    // 一次很小的探测：不看额度、不被暂停拦住，但用量照样记账
-    let result = spend_guard::probe(|| {
-        ai::summarize_readme_streaming(
-            ai_config,
-            "xiexiuyu-blip/GitHub-Stars-AI-Tools",
-            Some("用于验证 AI 服务配置是否可以正常请求的测试仓库。"),
-            r#"# Fox Stars Lab
-
-Fox Stars Lab 是一个本地优先的桌面客户端，用于同步 GitHub Stars、缓存 README、生成中文摘要、维护标签网络，并通过自然语言检索个人开源知识库。
-"#,
-            &mut |stage, status, delta, text, message| {
-                if let Some(next_text) = text {
-                    latest_stream_text = next_text.to_owned();
-                }
-                match status {
-                    "delta" => {
-                        let delta = delta.unwrap_or_default();
-                        let text = text.unwrap_or(latest_stream_text.as_str());
-                        emit_ai_stream_delta(
-                            &stream_app_handle,
-                            &stream_request_id,
-                            "ai-config-test",
-                            stage,
-                            delta,
-                            text,
-                            None,
-                        );
-                    }
-                    _ => emit_ai_stream_status(
-                        &stream_app_handle,
-                        &stream_request_id,
-                        "ai-config-test",
-                        stage,
-                        status,
-                        message.unwrap_or("AI 测试状态已更新"),
-                        None,
-                    ),
-                }
-            },
-        )
-    });
+    let result = spend_guard::probe(|| ai::connection_probe(ai_config));
 
     match result {
         Ok(document) => {
@@ -7888,6 +7866,7 @@ pub fn run() {
             get_today_view,
             extract_links_from_text,
             get_app_identity,
+            open_data_directory,
             macos_notice::macos_update_notice,
             get_github_auth_state,
             save_github_token,
@@ -8141,9 +8120,11 @@ mod tests {
     #[test]
     fn reference_pack_v2_commands_are_allowed_by_main_capability() {
         let permissions = include_str!("../permissions/gsat-commands.toml");
+        assert!(permissions.contains("\"open_data_directory\""));
         assert!(permissions.contains("\"build_reference_pack_v2\""));
         assert!(permissions.contains("\"copy_item_for_codex\""));
         let manifest = include_str!("../gen/schemas/acl-manifests.json");
+        assert!(manifest.contains("\"open_data_directory\""));
         assert!(manifest.contains("\"build_reference_pack_v2\""));
         assert!(manifest.contains("\"copy_item_for_codex\""));
     }

@@ -28,11 +28,11 @@ export function GitHubSettings({
   workspace,
   settingsHook,
   onOpenAiSettings,
-}: {
+  onOpenOrganize,}: {
   workspace: ReturnType<typeof useWorkspace>;
   settingsHook: ReturnType<typeof useAppSettings>;
   onOpenAiSettings: () => void;
-}) {
+  onOpenOrganize: () => void;}) {
   const isConnected = workspace.authState.hasToken && Boolean(workspace.authState.user);
   const user = workspace.authState.user;
   const [connectStatus, setConnectStatus] = useState<string | null>(null);
@@ -79,7 +79,6 @@ export function GitHubSettings({
     workspace.repositoryPage?.totalCount,
     workspace.syncSummary,
     workspace.readmeSummary,
-    workspace.batchAiSummary,
   ]);
 
   useEffect(() => {
@@ -273,14 +272,12 @@ export function GitHubSettings({
             className="font-body-md flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-white shadow-sm transition-all hover:brightness-110 disabled:opacity-60"
           >
             <Icon name="sync" size={18} className={workspace.isSyncingStars ? 'animate-spin' : ''} />
-            {workspace.isSyncingStars ? '同步中…' : '同步我的收藏'}
+            {workspace.isSyncingStars ? '同步中…' : (readinessStats?.totalRepos ?? 0) > 0 ? '重新同步' : '同步我的收藏'}
           </button>
           <button
             type="button"
             onClick={() => {
               void workspace.handleFetchReadmes({
-                aiConfig: settingsHook.settings.ai,
-                autoGenerateAi: false,
                 onlyMissing: true,
               }).catch(() => undefined);
             }}
@@ -349,7 +346,6 @@ export function GitHubSettings({
         aiModel={settingsHook.settings.ai.model}
         isSyncingStars={workspace.isSyncingStars}
         isFetchingReadmes={workspace.isFetchingReadmes}
-        isBatchGeneratingAiDocuments={workspace.isBatchGeneratingAiDocuments}
         runtimeCheck={runtimeCheck}
         runtimeCheckCompletedAt={runtimeCheckCompletedAt}
         lastSelfCheckRecord={settingsHook.settings.runtime.lastSelfCheckRecord}
@@ -357,23 +353,10 @@ export function GitHubSettings({
         onSyncStars={() => void workspace.handleSyncStars()}
         onFetchReadmes={() => {
           void workspace.handleFetchReadmes({
-            aiConfig: settingsHook.settings.ai,
-            autoGenerateAi: false,
             onlyMissing: true,
           });
         }}
-        onGenerateAi={() => {
-          void (async () => {
-            if (shouldFlushAiApiKey(settingsHook.settings.ai)) {
-              await settingsHook.flushAIKey(settingsHook.settings.ai.apiKey);
-            }
-            await workspace.handleFetchReadmes({
-              aiConfig: settingsHook.settings.ai,
-              autoGenerateAi: true,
-              onlyMissing: true,
-            });
-          })().catch(() => undefined);
-        }}
+        onOpenOrganize={onOpenOrganize}
         onOpenAiSettings={onOpenAiSettings}
         onCheckRuntime={() => void handleRuntimeReadinessCheck()}
       />
@@ -392,14 +375,13 @@ function RuntimeReadinessPanel(props: {
   aiModel: string;
   isSyncingStars: boolean;
   isFetchingReadmes: boolean;
-  isBatchGeneratingAiDocuments: boolean;
   runtimeCheck: RuntimeReadinessCheckResult | null;
   runtimeCheckCompletedAt: string | null;
   lastSelfCheckRecord: RuntimeSelfCheckRecord | null;
   isCheckingRuntime: boolean;
   onSyncStars: () => void;
   onFetchReadmes: () => void;
-  onGenerateAi: () => void;
+  onOpenOrganize: () => void;
   onOpenAiSettings: () => void;
   onCheckRuntime: () => void;
 }) {
@@ -417,12 +399,11 @@ function RuntimeReadinessPanel(props: {
     aiModel: props.aiModel,
     syncing: props.isSyncingStars,
     fetchingReadmes: props.isFetchingReadmes,
-    writingCards: props.isBatchGeneratingAiDocuments,
   });
   const rowActions = {
     sync: props.onSyncStars,
     readme: props.onFetchReadmes,
-    writeCards: props.onGenerateAi,
+    openOrganize: props.onOpenOrganize,
     openAiSettings: props.onOpenAiSettings,
   } as const;
 
