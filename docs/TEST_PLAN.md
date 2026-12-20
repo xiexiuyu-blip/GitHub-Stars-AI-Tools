@@ -51,7 +51,7 @@ tools/cards/run.sh verify all
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
-| UX-01 | 原 04、05、11–13，`old-terms.test.ts` | 按窗口矩阵复验六页签、焦点和错误恢复 |
+| UX-01 | 原 04、05、11–13，`old-terms.test.ts`；`ui-test --daily` 236–243、`ui-test --trial-inbox` 190–191 | 在 720×560、1280×820 用真实按键和命中测试核对六个设置分类、跨页签备份入口与焦点、读取失败重试、详情返回、收集保存和回执不覆盖列表。B044 单独在新启动和已预热的同一浏览器运行原 01，保留首轮现场，不改 5 秒超时 |
 | UX-02 | [日常操作与交接](quality/cases.md#ux-02-日常操作与交接)、[Step 1 现场](plans/next-cycle.md#governance) | 复验前端构建、`fullScanPanel` 断言和 Rust 状态序列化。欢迎页、诊断、顶栏重试触发旧批量生成 0 次。测断号、暂停、零额度、队列重叠、探测与生成计费分开。检查页跳转零写入。仅连 GitHub 时可读原始简介、筛选、收集、找方案，无配置 AI 弹窗。另验普通用户交接和 Mac 安装 |
 | PERF-01 | [同机复测](#perf-results)、`rust-test test_scratch`、`script-test` | 分列浏览器与 SQLite，空库不翻页。独立目录覆盖并发、失败、子进程中断，邻近文件不受影响 |
 | CAP-02 | 原 24、25 与收集组件测试 | [CAP-02.1–6](quality/cases.md#cap-02-无账号收集与本机留存) 覆盖无账号、候选和重放。按[本机归属](plans/next-cycle.md#ownership)补断开旧账号、保存失败、重开及恢复、外部读取零泄漏，复验 [CAP-01.5](quality/cases.md#cap-01-ui) |
@@ -68,6 +68,8 @@ tools/cards/run.sh verify all
 ### B013　国内网络与选包
 
 按[更新协议](release/macos-trial-notice.md#network)逐条核对。Step 2 用 Mac 验证包及合成的 Windows 附件，WIN-01 再用实际安装包复测。
+
+v2.2.1 的 `ui-test --mac-trial` 补两条已有旅程：206 在同一面板重试打开版本页，失败时显示可复制的本仓库标签地址，不透露底层错误；成功后错误消失，不重新检查更新。207 区分「本机不支持」「未配置」和「近期无可用安装包」：不支持时保留全部发布入口，不推荐安装包、不发起网络检查。原 171–176、187、193、235 继续覆盖自动与手动检查、稍后、跳过、关闭和跨重开设置。
 
 | 场景 | 复验与预期 |
 |---|---|

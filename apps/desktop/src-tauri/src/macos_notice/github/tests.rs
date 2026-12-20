@@ -74,6 +74,43 @@ fn choose_platform_and_revalidate_cache() {
     });
 }
 #[test]
+fn changed_etag_replaces_pick_without_saving_private_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cache.json");
+    for (previous, etag, tag) in [
+        (None, "\"one\"", "v2.2.0"),
+        (Some("\"one\""), "\"two\"", "v2.2.1"),
+    ] {
+        let mut release = row(tag, MAC);
+        release["body"] = "/fixture/private-notes".into();
+        release["author"] = serde_json::json!({"login": "fixture-author"});
+        release["assets"][0]["browser_download_url"] = "https://example.invalid/private".into();
+        let picked = tauri::async_runtime::block_on(check(&path, MAC, |q| {
+            assert_eq!(q.url.as_str(), API);
+            assert_eq!(q.etag.as_deref(), previous);
+            ready(Ok(Reply {
+                code: 200,
+                body: serde_json::to_vec(&[&release]).unwrap(),
+                etag: etag.into(),
+                ..Default::default()
+            }))
+        }))
+        .unwrap()
+        .unwrap();
+        assert_eq!(picked.tag, tag);
+        let cached: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            cached,
+            serde_json::json!({
+                "source": API, "platform": MAC, "etag": etag,
+                "pick": {"tag": tag, "date": "2026-12-01"}
+            })
+        );
+    }
+}
+
+#[test]
 fn fallback_matrix() {
     for (code, cdn, use_range) in [
         (403, "", false),

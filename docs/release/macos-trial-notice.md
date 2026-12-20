@@ -1,8 +1,14 @@
 # REL-01 / REL-02 · GitHub 发布与 Mac 更新
 
-**v2.2.0 正式标识候选待验收，尚未发布。** 自用过渡版首次升级从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)手动下载，见[安装说明](mac-trial-checklist.md)。后续提醒按本机平台打开对应版本页。沿用[原许可](../../LICENSE)。
+**当前正式版是 [v2.2.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.0)。v2.2.1 仅为候选，尚未发布。** 沿用[原许可](../../LICENSE)。
 
-## v2.2.0 发布说明草稿
+## v2.2.1 发布说明草稿
+
+- 修复设置分类跳转、资料库详情返回，以及窄窗滚动后的操作反馈。抽屉内提示条上的「撤销」按钮不再被遮住。
+- 在更新面板打开下载页失败后，重试成功即清除旧错误；不支持的平台不再误报「未配置」。针对国内网络，回归检查匿名发布接口、ETag 缓存及接口受限时的网页和附件跳转回退。
+- 仍支持 Apple Silicon、macOS 14 起，使用 Ad-hoc 临时签名，未经 Apple 公证。正式发布后，从 [GitHub Releases](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases) 下载 `Fox-Stars-Lab_2.2.1_aarch64.dmg`，退出应用后手动覆盖。应用只提示，不自动安装。详见[安装说明](mac-trial-checklist.md)。
+
+## 上一正式版 v2.2.0
 
 支持 Apple Silicon 和 macOS 14 起的系统，采用临时签名。新增免登录本机收集、推荐出处和按需收藏。改进窄窗交接、自动整理状态与同步读取。更新提醒仅带你到对应发布页，关闭浮层保留自动检查偏好。仅供个人非商业使用。
 

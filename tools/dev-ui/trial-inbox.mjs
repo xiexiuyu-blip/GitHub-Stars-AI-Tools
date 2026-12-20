@@ -122,6 +122,14 @@ export async function runTrialInbox({ run, nav, output }) {
       const toast=feedback(p);
       assert.equal(await toast.count(),1);
       await cap.photo(p,'messages');
+      for (const message of [toast, p.getByRole('status').filter({has:undo})]) {
+        const overlap = await message.evaluate(el => {
+          const {x,y,width,height} = el.getBoundingClientRect();
+          return document.elementsFromPoint(x+width/2,y+height/2)
+            .some(node => node.closest('[data-inbox-item-id], nav[aria-label="主导航"]'));
+        });
+        assert.equal(overlap, false, '提示条不能盖住收集列表或主导航');
+      }
       await cap.key(p,undo,'Enter');
       await cap.row(p,'trial-17').waitFor();
       assert.deepEqual(cap.calls(h,'set_inbox_status').map(e=>e.args.status),['archived','pending']);
