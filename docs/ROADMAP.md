@@ -88,7 +88,7 @@
 | PICK-01 | 阶段 4 · P2 | 选 2–3 项，比较用途、是否已有、平台、维护、出处和未知项。想试、试过、在用、不要了加可选一句话即可。今日能回看想试与稍后读 | FIND-02、CAP-02，先对比再回顾，客户端只读盘点另拆（2–3） · [B027](backlog/review.md#b027) [B028](backlog/review.md#b028) |
 | IN-01 | 候选 · P2 | 先接浏览器与手机分享。电脑关机时外部暂存，重开断点拉取、重复投递只存一次。可选飞书收件，OpenClaw 可替换 | CAP-02、API-01。先本地模拟断网和重放，再单独验证真实来源（2） · [B029](backlog/capture.md#b029) [B030](backlog/capture.md#b030) |
 | MEDIA-01 | 候选 · P2 | 截图优先本机 OCR，原图可回看、可删除、可恢复。云端识图另评授权、费用和隐私 | CAP-02、DATA-01，本地附件、识别（2） · [B031](backlog/capture.md#b031) |
-| REL-02 | GitHub 来源已合入 #31 · 窄窗关闭待验收 | 在最近发布中按系统和架构选最高可用正式版，打开对应的本仓库版本页。保留跳过、稍后、关停和手动入口 | [GUI 系统代理、TUN、条件请求与网页验包](release/macos-trial-notice.md#network) · [B013](backlog/release.md#b013) |
+| REL-02 | GitHub 来源已合入 #31 · v2.2.1 更新面板小修待独立验收 | 在最近发布中按系统和架构选最高可用正式版，打开对应的本仓库版本页。保留跳过、稍后、关停和手动入口 | [GUI 系统代理、TUN、条件请求与网页验包](release/macos-trial-notice.md#network) · [B013](backlog/release.md#b013) |
 | REL-01 | Mac 正式候选待验收 · 真机覆盖待测 | 一次生成 Mac 安装包、摘要和说明。发版时作为 Release 附件发布并核对下载 | [维护者交接](HANDOFF.md) · [用户安装说明](release/mac-trial-checklist.md) · [B012](backlog/release.md#b012) |
 | WIN-01 | ARCH-03 第 1 批后 · P2 | Windows x64 验证 VC++ 运行库、联网无黑框、凭据、资料恢复及按平台提醒 | 仅依赖 Mac 首发、`lib.rs` 拆分和外部 `curl` 退役。独立于存储与前端重构 · [B052](backlog/release.md#b052) |
 
