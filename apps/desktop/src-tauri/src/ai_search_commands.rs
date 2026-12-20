@@ -279,7 +279,7 @@ pub(crate) struct BatchBreaker {
 }
 
 impl BatchBreaker {
-    fn succeeded(&mut self) {
+    pub(crate) fn succeeded(&mut self) {
         self.failures = 0;
         self.own_failures = 0;
     }
