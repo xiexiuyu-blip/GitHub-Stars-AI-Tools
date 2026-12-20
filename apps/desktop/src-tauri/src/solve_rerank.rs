@@ -3766,7 +3766,7 @@ mod tests {
     #[test]
     fn the_command_waits_for_the_shared_constant_and_keeps_its_messages() {
         // 命令自己的等待用的是 `WAIT_SECONDS`（不是写死的 60 秒），超时 / 出事的文案和后来者那边用的是同一句
-        let source = include_str!("lib.rs");
+        let source = include_str!("solve_commands.rs");
         let start = source
             .find("async fn solve_rerank_v2(")
             .expect("应有命令 solve_rerank_v2");

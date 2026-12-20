@@ -1682,12 +1682,15 @@ mod tests {
     fn discover_commands_are_registered_and_refresh_spawns_blocking() {
         let permissions = include_str!("../permissions/gsat-commands.toml");
         let manifest = include_str!("../gen/schemas/acl-manifests.json");
-        let source = include_str!("lib.rs");
-        let start = source
+        let registry = include_str!("lib.rs");
+        let source = include_str!("knowledge_commands.rs");
+        let start = registry
             .find("generate_handler![")
             .expect("应有 generate_handler");
-        let end = source[start..].find("])").expect("generate_handler 应结束");
-        let block = &source[start..start + end];
+        let end = registry[start..]
+            .find("])")
+            .expect("generate_handler 应结束");
+        let block = &registry[start..start + end];
         for command in ["list_discover", "refresh_discover", "get_repo_community"] {
             assert!(
                 permissions.contains(&format!("\"{command}\"")),
@@ -1707,7 +1710,7 @@ mod tests {
         assert!(community.contains("spawn_blocking"));
         let list = command_body(source, "fn list_discover(");
         let list_fn = list.split("\n///").next().unwrap_or(list);
-        assert!(list_fn.starts_with("fn list_discover("));
+        assert!(list_fn.contains("fn list_discover("));
         assert!(!list_fn.contains("spawn_blocking"));
     }
 

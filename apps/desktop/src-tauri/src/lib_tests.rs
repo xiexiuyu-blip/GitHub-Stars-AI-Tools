@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(
             embedding_api_key_from_serialized(&serialized, "openai\nhttps://api.openai.com/v1")
                 .as_deref(),
-            Some("secret-key")
+            Some("fixture-secret")
         );
         assert!(embedding_api_key_from_serialized(
             &serialized,
@@ -1083,7 +1083,7 @@ mod tests {
     fn the_readiness_check_calls_the_ai_exactly_once() {
         // 「运行检查」只许有一次 AI 探测（连接测试）。读本文件的源码确认：检查函数里没有「相似推荐」「标签网络」那两次调用，
         // 文件里也没有它们的检查函数。需要拼出来的名字都用 concat! 切开，免得这条测试自己把自己写进被检查的文字里。
-        let source = include_str!("lib.rs");
+        let source = include_str!("settings_commands.rs");
         let start = source
             .find(concat!("fn check_runtime_readiness_", "worker("))
             .expect("找得到检查函数");
