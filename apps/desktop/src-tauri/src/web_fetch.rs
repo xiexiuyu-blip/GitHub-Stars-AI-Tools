@@ -1,8 +1,7 @@
 //! 阻塞联网层，调用方必须放进 `spawn_blocking`。
-//! curl 仅用于无认证请求，`-q` 禁止读取用户配置。
+//! 使用进程内 HTTP 客户端，调用方必须放进 `spawn_blocking`。
 
 use std::io::Read;
-use std::path::PathBuf;
 use std::time::Duration as StdDuration;
 
 use time::{Duration, OffsetDateTime};
@@ -197,74 +196,13 @@ impl HttpFetcher for CurlFetcher {
         }) {
             return Err(FetchError::other("禁止通过 curl 进程参数传递认证头"));
         }
-        let dump = HeaderDump::create()?;
-        let args = curl_arguments(url, headers, &dump.path_arg()?);
-        let output = std::process::Command::new("curl")
-            .args(&args)
-            .output()
-            .map_err(|_| FetchError::other("联网程序启动失败"))?;
-        let code = output
-            .status
-            .code()
-            .ok_or_else(|| FetchError::other("联网失败"))?;
-        if code != 0 {
-            return Err(fetch_error_for_exit(code));
-        }
-        let header_text =
-            std::fs::read_to_string(&dump.0).map_err(|_| FetchError::other("读不到响应头"))?;
-        let (status, response_headers) = parse_header_dump(&header_text)?;
-        let body =
-            String::from_utf8(output.stdout).map_err(|_| FetchError::other("响应不是 UTF-8"))?;
-        Ok(HttpResponse {
-            status,
-            headers: response_headers,
-            body,
-        })
-    }
-}
-
-struct HeaderDump(PathBuf);
-
-impl HeaderDump {
-    fn create() -> Result<Self, FetchError> {
-        let dir = std::env::temp_dir();
-        for _ in 0..8 {
-            let mut random = [0_u8; 16];
-            getrandom::fill(&mut random)
-                .map_err(|_| FetchError::other("无法生成安全临时文件名"))?;
-            let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
-            let path = dir.join(format!("fsl-curl-headers-{suffix}.txt"));
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            match options.open(&path) {
-                Ok(_) => return Ok(Self(path)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(_) => return Err(FetchError::other("临时头文件创建失败")),
-            }
-        }
-        Err(FetchError::other("临时头文件创建失败"))
-    }
-
-    fn path_arg(&self) -> Result<String, FetchError> {
-        self.0
-            .to_str()
-            .map(str::to_owned)
-            .ok_or_else(|| FetchError::other("临时文件路径无效"))
-    }
-}
-
-impl Drop for HeaderDump {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        // 该类型保留为历史兼容入口。正式请求与无认证请求都复用进程内客户端。
+        ReqwestFetcher.get(url, headers)
     }
 }
 
 /// 拼 curl 参数。每个参数单独一项，不经过 shell，也不真的执行。
+#[cfg(test)]
 pub fn curl_arguments(url: &str, headers: &[(&str, &str)], header_dump: &str) -> Vec<String> {
     let mut args = vec![
         "-q".to_owned(),
@@ -297,6 +235,7 @@ pub fn curl_arguments(url: &str, headers: &[(&str, &str)], header_dump: &str) ->
     args
 }
 
+#[cfg(test)]
 fn fetch_error_for_exit(code: i32) -> FetchError {
     match classify_curl_exit(code) {
         FetchErrorKind::Timeout => FetchError::timeout(),
@@ -305,6 +244,7 @@ fn fetch_error_for_exit(code: i32) -> FetchError {
     }
 }
 
+#[cfg(test)]
 fn classify_curl_exit(code: i32) -> FetchErrorKind {
     match code {
         28 => FetchErrorKind::Timeout,
@@ -314,7 +254,8 @@ fn classify_curl_exit(code: i32) -> FetchErrorKind {
     }
 }
 
-/// 跟随重定向时，头文件里会有多段响应，只取最后一段的状态和头。
+/// 历史 curl 响应头样本解析器，仅供兼容测试夹具使用。
+#[cfg(test)]
 fn parse_header_dump(dump: &str) -> Result<(u16, Vec<(String, String)>), FetchError> {
     let normalized = dump.replace("\r\n", "\n");
     let block = normalized
@@ -342,6 +283,7 @@ fn parse_header_dump(dump: &str) -> Result<(u16, Vec<(String, String)>), FetchEr
     Ok((status, headers))
 }
 
+#[cfg(test)]
 fn parse_status_line(line: &str) -> Result<u16, FetchError> {
     let mut parts = line.split_whitespace();
     let version = parts.next().unwrap_or("");

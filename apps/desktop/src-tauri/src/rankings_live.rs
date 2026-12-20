@@ -1,8 +1,11 @@
 use crate::v2_ops;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
+
+const MAX_RANKING_BODY_BYTES: u64 = 2_000_000;
 
 #[derive(Debug, Clone)]
 pub struct RankItem {
@@ -193,37 +196,38 @@ pub fn refresh_default_sources(path: &Path) -> Result<String, String> {
 }
 
 fn http_get(client: &reqwest::blocking::Client, url: &str) -> Result<String, String> {
-    if let Ok(response) = client
+    let response = client
         .get(url)
         .header("Accept", "application/vnd.github+json")
         .send()
-    {
-        if let Ok(response) = response.error_for_status() {
-            if let Ok(body) = response.text() {
-                return Ok(body);
+        .map_err(|error| {
+            if error.is_timeout() {
+                "榜单请求超时".to_owned()
+            } else if error.is_connect() {
+                "榜单网络连接失败".to_owned()
+            } else {
+                "榜单请求失败".to_owned()
             }
-        }
+        })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("榜单响应状态 {status}"));
     }
-    let output = std::process::Command::new("curl")
-        .args([
-            "-fsS",
-            "-A",
-            "fox-stars-lab-dev",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "--max-time",
-            "20",
-            url,
-        ])
-        .output()
-        .map_err(|error| format!("curl 启动失败：{error}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr)
-            .chars()
-            .take(240)
-            .collect());
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_RANKING_BODY_BYTES)
+    {
+        return Err("榜单响应内容过大".to_owned());
     }
-    String::from_utf8(output.stdout).map_err(|_| "榜单响应不是 UTF-8".to_owned())
+    let mut body = Vec::new();
+    response
+        .take(MAX_RANKING_BODY_BYTES + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| "榜单响应读取失败".to_owned())?;
+    if body.len() as u64 > MAX_RANKING_BODY_BYTES {
+        return Err("榜单响应内容过大".to_owned());
+    }
+    String::from_utf8(body).map_err(|_| "榜单响应不是 UTF-8".to_owned())
 }
 
 fn fetch_into(
@@ -266,6 +270,17 @@ pub fn snapshot_id(source_id: &str, stamp: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+
+    fn local_response(response: &'static [u8]) -> (String, std::thread::JoinHandle<()>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("本地端口");
+        let address = listener.local_addr().expect("本地地址");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("请求");
+            let _ = stream.write_all(response);
+        });
+        (format!("http://{address}/rankings"), server)
+    }
 
     #[test]
     fn parsers_keep_real_names_and_ossinsight_outage_is_an_error() {
@@ -278,5 +293,54 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("不可用"));
+    }
+
+    #[test]
+    fn http_get_reads_success_rejects_status_and_caps_body_in_process() {
+        let (url, server) =
+            local_response(b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\n{\"items\":[]}    ");
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .expect("客户端");
+        assert_eq!(
+            http_get(&client, &url).expect("成功响应"),
+            "{\"items\":[]}    "
+        );
+        server.join().expect("服务结束");
+
+        let (url, server) =
+            local_response(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n");
+        let error = http_get(&client, &url).expect_err("非 2xx 应分类");
+        assert!(error.contains("429"));
+        server.join().expect("服务结束");
+
+        let (url, server) = local_response(b"HTTP/1.1 200 OK\r\nContent-Length: 2000001\r\n\r\n");
+        assert_eq!(
+            http_get(&client, &url).expect_err("超大响应应拒绝"),
+            "榜单响应内容过大"
+        );
+        server.join().expect("服务结束");
+    }
+
+    #[test]
+    fn http_get_classifies_timeout_without_echoing_url() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("本地端口");
+        let address = listener.local_addr().expect("本地地址");
+        let server = std::thread::spawn(move || {
+            let (_stream, _) = listener.accept().expect("请求");
+            std::thread::sleep(Duration::from_millis(100));
+        });
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(20))
+            .build()
+            .expect("客户端");
+        let url = format!("http://{address}/private-synthetic-url");
+        let error = http_get(&client, &url).expect_err("应超时");
+        assert_eq!(error, "榜单请求超时");
+        assert!(!error.contains("private-synthetic-url"));
+        server.join().expect("服务结束");
     }
 }
