@@ -50,7 +50,9 @@ def source():
 
     text = (APP / "permissions/gsat-commands.toml").read_text(encoding="utf-8")
     permissions = tomllib.loads(text)["permission"] if tomllib else [permission_310(text)]
-    return dict(rust=(APP / "src/lib.rs").read_text(encoding="utf-8"),
+    rust = (APP / "src/lib.rs").read_text(encoding="utf-8")
+    rust += "\n" + (APP / "src/sync_commands.rs").read_text(encoding="utf-8")
+    return dict(rust=rust,
                 permission=next(p for p in permissions if p["identifier"] == ALLOW),
                 acl=read("gen/schemas/acl-manifests.json")["__app-acl__"]["permissions"][ALLOW],
                 capability=read("capabilities/default.json"),
