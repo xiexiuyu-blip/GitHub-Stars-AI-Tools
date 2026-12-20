@@ -70,6 +70,7 @@
 - **方案**　Mac 首发后按[架构专项](../plans/next-cycle.md#after-mac)推进。第 1 批将业务编排移出 `lib.rs`，并把 `inbox_fetch.rs` 正文及短链、`rankings_live.rs`、`web_fetch.rs` 四处外部 `curl` 调用迁入进程内 HTTP。维持原有抓取边界。
 - **前置**　以首发提交和 ARCH-01 清单为准。`lib.rs` 正文 ≤ 800 行且只负责启动、注册与装配，外部 `curl` 调用为零，两项通过即可接 WIN-01。
 - **验收**　后续在 `storage.rs` 下线 `execute_sqlite` 和 `.mode json/list`，使用绑定参数的 `rusqlite` 查询并传递连接或事务。`ai.rs` 按供应商请求、探测、解析和计费拆分。大段测试移至所属模块的 `tests/`。原生权限、事件顺序、事务回滚、旧库及用量对账分别验证。只挪测试不算完成。
+- **ARCH-03.2 记录**　四处外部联网已迁入进程内 `reqwest`，保持逐跳 SSRF 检查、短链 HEAD、重定向、状态、超时、正文上限及网页抓取认证头边界。源码门禁和显式 `origin/main` 契约回归随本批提交。未处理存储、前端共享状态、AI 拆分和 Windows 打包。撤回时恢复本批提交前的四个 Rust 文件与专项脚本。
 
 <a id="b023"></a>
 

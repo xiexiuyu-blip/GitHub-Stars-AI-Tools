@@ -47,7 +47,7 @@ tools/cards/run.sh verify all
 | INBOX-01 | [143–159 内部页签](../tools/dev-ui/inbox-pagination.mjs)、[160–161 导航往返](../tools/dev-ui/inbox-navigation.mjs) | 复验 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
 | LIB-02 | [162–163 进度与翻页](../tools/dev-ui/library-progress-pages.mjs)、[单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 | 复验 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
 | ARCH-02 | `ui-test --sync-entries`、[用例 136](SYNC_COMMANDS.md#reads)、README 缓存单测 | 旧列表启动与同步各 0 次、0 行。校验当前页、设置计数、单仓重试目标、备份、Gist、断开与重连 |
-| ARCH-03 | ARCH-01 命令清单、用例 136、按[职责分批](plans/next-cycle.md#after-mac)回归 | `lib.rs` 正文 ≤ 800 行，命令、权限、返回值、错误和事件顺序不变。收集正文与短链、榜单、网页抓取共四处不再启动外部 `curl`，保留逐跳地址、超时和体积校验。后续分别验参数化存储的排序与事务回滚、AI 费用与停止、前端重连切页和迟到响应。拆出同域测试前后核对用例发现、运行及覆盖 |
+| ARCH-03 | ARCH-01 命令清单、用例 136、`arch03_contract_test.py`、`arch03_2_transport_test.py`、按[职责分批](plans/next-cycle.md#after-mac)回归 | `lib.rs` 分批收缩时，命令、权限、返回值、错误和事件顺序与显式基线一致。ARCH-03.2 的四处联网正式路径不启动外部 `curl`，收集箱保留逐跳地址、短链 HEAD、重定向、超时、状态和体积校验，榜单和网页抓取保留错误分类及认证边界。存储、AI 和前端共享状态留后续批次。 |
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |

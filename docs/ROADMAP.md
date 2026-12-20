@@ -69,7 +69,7 @@
 |---|---|---|---|
 | LIB-01 | 已合入 #8 · P1 · [本地结果](plans/first-cycle.md#lib-01) | 全局搜索选中具体项目必能落到详情，允许返回旧筛选。修改状态后补齐下一页，换页回来定位原项目 | `28d47e8` 已补齐同步定位、宽窄屏返回、跨页写入和保存中撤销。日常 135/135，统筹浏览器 15/15 和原生临时库复验通过 |
 | ARCH-02 | 待验收 · P2 | 核对旧 Hook 的实际调用方，再清理旧入口与无人使用的全库预取，按需查询，原来的设置计数、失败重试、Gist 和 README 仍有效 | ARCH-01、SYNC-01。[5,001 条对照](SYNC_COMMANDS.md#reads)旧列表从 10,003 行降至 0 行 · [B018](backlog/engineering.md#b018) |
-| ARCH-03 | Mac 首发后专项 · P2 | `lib.rs` 正文 ≤ 800 行，三模块退役外部 `curl`。随后按职责拆 `storage.rs`、`use-stars-workspace.ts` 和 `ai.rs`，同域外置测试 | ARCH-01、ARCH-02。见[分批验收](plans/next-cycle.md#after-mac) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
+| ARCH-03 | Mac 首发后专项 · P2 | 分批收缩 `lib.rs` 并把收集正文与短链、榜单、网页抓取四处外部 `curl` 改为进程内 HTTP。随后按职责拆 `storage.rs`、`use-stars-workspace.ts` 和 `ai.rs`，同域外置测试 | ARCH-01、ARCH-02。ARCH-03.2 保留逐跳地址、认证边界、重定向、超时、状态和体积校验，见[分批验收](plans/next-cycle.md#after-mac) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
 | API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) |
 | FIND-01 | 阶段 3 · P2 | 统一资料库、全局搜索、找方案与只读接口的基础召回，说明命中哪段。本人可找笔记、出处、正文，外部看不到私有命中痕迹 | DATA-01、API-01，先关键词与别名，再评估可选本地向量（2–3） · [B024](backlog/library.md#b024) |
 | FIND-02 | 阶段 3 · P1 | “能否导出 PSD、能否离线在 Mac 用”必须有依据。未知进入待核实，不自动勾选，交接单只含最终选择、引用与限制 | 可先补反例，结合 FIND-01、FLOW-01 接入（2） · [B025](backlog/library.md#b025) |
