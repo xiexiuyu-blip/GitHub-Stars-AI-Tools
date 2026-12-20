@@ -18,7 +18,9 @@ function ReleaseLink({release}:{release?: State['release']}) {
   const valid=tag && /^v?[0-9]+\.[0-9]+\.[0-9]+$/.test(tag) && tag.replace(/^v/,'')===release.version;
   const url=valid ? releases+'/tag/'+tag : releases;
   return <>
-    <Button size="sm" variant="text" onClick={()=>void invoke('open_external_url',{url}).catch(()=>setFailed(url))}>
+    <Button size="sm" variant="text" onClick={()=>void invoke('open_external_url',{url}).then(
+      () => setFailed(''), () => setFailed(url),
+    )}>
       {valid?'前往下载':'查看全部发布'}
     </Button>
     {failed===url && <p className="break-all select-text" role="alert">未能打开浏览器，请复制网址手动访问 {url}</p>}
@@ -27,6 +29,8 @@ function ReleaseLink({release}:{release?: State['release']}) {
 export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: BodyProps) {
   const { release, choice } = state;
   const skipped = choice === 'skipped';
+  const idleMessage = state.configured ? '每天最多自动检查一次，也可以手动检查。'
+    : state.supported ? '暂未配置更新来源' : '这台电脑暂不支持检查新版，可点「查看全部发布」。';
   return (
     <section aria-label="应用更新" className="space-y-3 rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 text-sm">
       <h4 className="font-body-lg font-semibold">应用更新</h4>
@@ -42,7 +46,7 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
           自动检查新版
         </label>
       </div>
-      <p role="status" className="text-on-surface-variant">{!state.ready ? '正在读取更新设置…' : state.message || (!state.configured ? '暂未配置更新来源' : '每天最多自动检查一次，也可以手动检查。')}</p>
+      <p role="status" className="text-on-surface-variant">{!state.ready ? '正在读取更新设置…' : state.message || idleMessage}</p>
       {release && (
         <article className="space-y-2 rounded-lg border border-outline-variant/35 bg-surface p-3">
           <h5 className="font-semibold">新版本 {release.version}</h5>
