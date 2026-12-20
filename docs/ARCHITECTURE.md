@@ -57,7 +57,8 @@ flowchart LR
 |---|---|
 | 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
 | 存储与备份 | `db/migrations.rs`、`storage.rs`、`backup.rs`。部分查询经 `execute_sqlite` 解析 `.mode json/list` 再转换结果，其他模块直接用 `rusqlite` 绑定参数。两者都在进程内执行 |
-| 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
+| 启动与命令装配 | `lib.rs::run`、`runtime.rs`、`*_commands.rs`。`lib.rs` 只保留启动、Tauri 注册、权限装配和模块连接，命令契约仍由同一注册列表维护 |
+| 同步与资料库 | `sync_commands.rs`、`repository_commands.rs`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
 | 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。[单仓命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs)分开显式 Star 和只读核对。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
 | 整理与计费 | `spend_contract.rs` 产生预览和收据，`jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
 | 检索与交接 | `v2_ops.rs` 服务命令面板等入口，外部只读检索走 `local_api/readonly.rs`，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |
@@ -84,7 +85,7 @@ flowchart LR
 
 | 当前文件 | 难维护的原因 | 第一处分界与验证方法 |
 |---|---|---|
-| `src-tauri/src/lib.rs` · 10,383 行 | 注册命令、同步流程、任务事件和兼容接口放在一起 | 先提取同步用例，让原命令保留签名和权限。给同步注入替身时钟、仓库源和事件接收器，独立验证中断与恢复 |
+| `src-tauri/src/lib.rs` · 331 行 | 过去把注册命令、同步流程、任务事件和兼容接口放在一起 | ARCH-03.1 已迁出运行时契约和业务编排，保留 `run`、注册顺序和模块装配。命令清单、ACL、事件常量和同步契约由独立脚本与原生专项核对。外部 `curl` 迁移留给 ARCH-03.2 |
 | `src-tauri/src/storage.rs` · 8,302 行 | 账号、仓库、注解及多种查询写入共用实现 | 从同步写入所需的事务接口开始，分开读模型和有副作用的写入。用同一临时库核对每次提交的关联与数量 |
 | `src-tauri/src/library_view.rs` · 6,470 行 | 列表查询、详情出处、阅读写入和今日统计同处一处 | 先隔离出处查询，用同仓多来源、直接收集与仓库改名验证，分页和阅读状态保持不变 |
 | `src-tauri/src/ai.rs` · 6,535 行 | 多种模型请求、响应处理和用量相关测试集中 | 改连接测试时先隔离探测请求和结果解析，保留网络、超时、停止和计费断言 |

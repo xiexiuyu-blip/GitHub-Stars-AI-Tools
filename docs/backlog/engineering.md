@@ -67,9 +67,9 @@
 已采纳 · 工程 · P2 · 大 · ARCH-03 · [架构与阶段评审](../reviews/gemini/architecture-and-v2.2.md)、[架构](../ARCHITECTURE.md)
 
 - **场景**　同步、收集、检索与用量逻辑交叉时，一次改动难以独立验证和撤回。
-- **方案**　Mac 首发后按[架构专项](../plans/next-cycle.md#after-mac)推进。第 1 批将业务编排移出 `lib.rs`，并把 `inbox_fetch.rs` 正文及短链、`rankings_live.rs`、`web_fetch.rs` 四处外部 `curl` 调用迁入进程内 HTTP。维持原有抓取边界。
+- **方案**　Mac 首发后按[架构专项](../plans/next-cycle.md#after-mac)分批推进。ARCH-03.1 先把运行时契约、同步、收集、检索、整理、备份、设置和 Gist 等业务编排移出 `lib.rs`，保留原命令注册与模块装配。ARCH-03.2 再把 `inbox_fetch.rs` 正文及短链、`rankings_live.rs`、`web_fetch.rs` 的外部 `curl` 调用迁入进程内 HTTP。维持原有抓取边界。
 - **前置**　以首发提交和 ARCH-01 清单为准。`lib.rs` 正文 ≤ 800 行且只负责启动、注册与装配，外部 `curl` 调用为零，两项通过即可接 WIN-01。
-- **验收**　后续在 `storage.rs` 下线 `execute_sqlite` 和 `.mode json/list`，使用绑定参数的 `rusqlite` 查询并传递连接或事务。`ai.rs` 按供应商请求、探测、解析和计费拆分。大段测试移至所属模块的 `tests/`。原生权限、事件顺序、事务回滚、旧库及用量对账分别验证。只挪测试不算完成。
+- **验收**　ARCH-03.1 先核对 `lib.rs` 行数、命令注册顺序、ACL、生成清单、事件常量和 `sync-native`。本批完成后再在 ARCH-03.2 处理 `curl`。后续在 `storage.rs` 下线 `execute_sqlite` 和 `.mode json/list`，使用绑定参数的 `rusqlite` 查询并传递连接或事务。`ai.rs` 按供应商请求、探测、解析和计费拆分。大段测试移至所属模块的 `tests/`。原生权限、事件顺序、事务回滚、旧库及用量对账分别验证。只挪测试不算完成。
 
 <a id="b023"></a>
 
