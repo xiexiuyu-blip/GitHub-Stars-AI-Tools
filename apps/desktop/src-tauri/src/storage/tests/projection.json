@@ -1,0 +1,107 @@
+{
+  "counts": {"languageCounts": {"Rust": 2}, "tagCounts": {"t1": 1}, "totalCount": 2},
+  "dashboard": {
+    "languageDistribution": [{"count": 2, "language": "Rust", "percentage": 100}],
+    "lastSyncAt": "2001-01-05",
+    "recentRepos": [
+      {
+        "accountId": "fixture-a'_",
+        "aiGeneratedAt": null,
+        "aiKeywords": [],
+        "aiSummary": null,
+        "description": null,
+        "forksCount": 0,
+        "fullName": "fixture/quiet",
+        "hasReadme": false,
+        "htmlUrl": "https://example.org/tool",
+        "id": "r2",
+        "language": "Rust",
+        "name": "quiet",
+        "owner": "fixture",
+        "pushedAt": null,
+        "readingStatus": "unread",
+        "starredAt": "2001-01-02",
+        "starsCount": 7,
+        "suggestedTags": [],
+        "tagIds": [],
+        "tagNames": [],
+        "topics": ["工具"]
+      },
+      {
+        "accountId": "fixture-a'_",
+        "aiGeneratedAt": "2001-01-05",
+        "aiKeywords": ["kw"],
+        "aiSummary": "本地摘要",
+        "description": null,
+        "forksCount": 0,
+        "fullName": "fixture/z_50%读",
+        "hasReadme": true,
+        "htmlUrl": "https://example.org/tool",
+        "id": "r1",
+        "language": "Rust",
+        "name": "z_50%读",
+        "owner": "fixture",
+        "pushedAt": null,
+        "readingStatus": "read",
+        "starredAt": "2001-01-01",
+        "starsCount": 13,
+        "suggestedTags": ["建议"],
+        "tagIds": ["t1"],
+        "tagNames": ["人工"],
+        "topics": ["工具"]
+      }
+    ],
+    "totalAiInputTokens": 17,
+    "totalAiOutputTokens": 5,
+    "totalAiSummaries": 1,
+    "totalNotes": 1,
+    "totalReadmes": 1,
+    "totalRepos": 2,
+    "totalStars": 20,
+    "totalTags": 1
+  },
+  "detail": {
+    "accountId": "fixture-a'_",
+    "aiDocument": {
+      "generatedAt": "2001-01-05",
+      "inputTokens": 17,
+      "keywords": ["kw"],
+      "model": "fixture",
+      "outputTokens": 5,
+      "promptVersion": "1",
+      "readmeZh": null,
+      "sourceHash": "fixture-hash",
+      "suggestedTags": ["建议"],
+      "summaryZh": "本地摘要"
+    },
+    "readme": {
+      "contentHash": "fixture-hash",
+      "fetchedAt": "2001-01-05",
+      "rawMarkdown": "第一行\n.github/workflows",
+      "sourcePath": "README.md"
+    },
+    "repositoryId": "r1"
+  },
+  "filtered": {"limit": 1, "offset": 0, "totalCount": 1},
+  "first": {"limit": 1, "offset": 0, "totalCount": 2},
+  "percentMiss": {"items": [], "limit": 1, "offset": 0, "totalCount": 0},
+  "profile": {
+    "languageBreakdown": [{"count": 2, "language": "Rust", "percentage": 100}],
+    "monthlyTrend": [],
+    "totalAiInputTokens": 17,
+    "totalAiOutputTokens": 5,
+    "totalAiWords": 4,
+    "totalNotes": 1,
+    "totalStars": 20
+  },
+  "second": {"limit": 1, "offset": 1, "totalCount": 2},
+  "tagNetwork": {
+    "edges": [],
+    "nodes": [{"color": null, "id": "t1", "name": "人工", "repoCount": 1}],
+    "totalLinks": 0,
+    "totalRepos": 2,
+    "totalTags": 1
+  },
+  "underscoreMiss": {"items": [], "limit": 1, "offset": 0, "totalCount": 0},
+  "wrongAccount": "仓库不存在或账号不匹配"
+}

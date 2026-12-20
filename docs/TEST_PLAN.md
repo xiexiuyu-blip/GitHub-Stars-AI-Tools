@@ -47,7 +47,7 @@ tools/cards/run.sh verify all
 | INBOX-01 | [143–159 内部页签](../tools/dev-ui/inbox-pagination.mjs)、[160–161 导航往返](../tools/dev-ui/inbox-navigation.mjs) | 复验 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
 | LIB-02 | [162–163 进度与翻页](../tools/dev-ui/library-progress-pages.mjs)、[单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 | 复验 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
 | ARCH-02 | `ui-test --sync-entries`、[用例 136](SYNC_COMMANDS.md#reads)、README 缓存单测 | 旧列表启动与同步各 0 次、0 行。校验当前页、设置计数、单仓重试目标、备份、Gist、断开与重连 |
-| ARCH-03 | ARCH-01 命令清单、用例 136、按[职责分批](plans/next-cycle.md#after-mac)回归 | `lib.rs` 正文 ≤ 800 行，命令、权限、返回值、错误和事件顺序不变。收集正文与短链、榜单、网页抓取共四处不再启动外部 `curl`，保留逐跳地址、超时和体积校验。后续分别验参数化存储的排序与事务回滚、AI 费用与停止、前端重连切页和迟到响应。拆出同域测试前后核对用例发现、运行及覆盖 |
+| ARCH-03 | ARCH-01 命令清单、用例 136、[ARCH-03.3 存储专项](#storage-contract) | [分批验收](plans/next-cycle.md#after-mac)：`lib.rs` 正文 ≤ 800 行，命令、权限、返回值、错误和事件顺序不变。收集正文与短链、榜单、网页抓取共四处不再启动外部 `curl`，保留逐跳地址、超时和体积校验。存储分别验证查询、回滚、账本与恢复；AI 费用与停止、前端重连切页和迟到响应仍另验。拆出同域测试前后核对用例发现、运行及覆盖 |
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
@@ -62,6 +62,23 @@ tools/cards/run.sh verify all
 | REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`、`ui-test --macos-notice-wire`、原生主窗口权限 | [REL-02.1–7](quality/cases.md#rel-02-试用新版提醒)。保留 24 小时、稍后、跳过、关停和手动入口。补[国内网络与选包](#update-network)，分别标注替身结果和真机实测 |
 | REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | Mac 单包挂载、脱敏、许可、随包资源与同路径不同 CDHash 覆盖。用隔离测试凭据分别验证 GitHub 和 AI 的读取、拒绝与恢复。记录真实弹窗和模拟分支。公开后匿名核对附件、摘要及版本 |
 | WIN-01 | Mac 首发后，`lib.rs` 拆分和外部 `curl` 退役两项通过即可开始 | 干净 Windows x64 无开发工具及预装目标 VC++ 运行库。检查 `zvec_c_api.dll` 与实际 ONNX 库对 `VCRUNTIME140.dll`、`MSVCP140.dll` 的依赖。缺失时 NSIS 安装或引导补齐，验证首次启动。连续收集 20 条链接、展开短链、刷新榜单无黑框。测中文路径、实际选包下载、覆盖重开与凭据、旧库恢复、卸载保留和回退 |
+
+<a id="storage-contract"></a>
+
+### ARCH-03.3　参数化存储 · 合成专项待独立验收
+
+以 `f177503` 的 `storage.rs` 为行为对照。只用临时目录、合成账号和本地 SQLite，不启用网络、模型或系统钥匙串。下表是验收条件，不是运行结果。
+
+| 专项编号 | 操作与判据 |
+|---|---|
+| ARCH-03-3.QUERY-01 | [查询夹具](../apps/desktop/src-tauri/src/storage/tests/contracts.rs)：放入两账号同名仓库、同收藏时间和空值。核对总数、先按收藏时间降序再按名称忽略大小写升序、跨页与空页的完整返回字段。账号、关键词、语言、标签、阅读状态取交集；引号、反斜杠、`%`、`_` 按字面匹配。多行 README 的点号开头行原样往返。 |
+| ARCH-03-3.TX-01 | [批量写入夹具](../apps/desktop/src-tauri/src/storage/tests/contracts.rs)：在第一条标签关联写入后令第二条失败；从新连接核对标签、注解、关联、向量与脏队列均回到原值。解除故障后重试、再重放，ID 与关联不重复、邻号不变、无外键异常。 |
+| ARCH-03-3.LEDGER-01 | [账本夹具](../apps/desktop/src-tauri/src/storage/tests/ledger_backup.rs)：重复使用反馈只留一条，不计作 token。拒绝确认或写批次成员失败，不留任务、收据或授权；成功确认后模拟已消费但结算中断。重开并恢复两次，700 输入 + 300 输出只记 1,000，不再认领或重复扣费。 |
+| ARCH-03-3.BACKUP-01 | [备份夹具](../apps/desktop/src-tauri/src/storage/tests/ledger_backup.rs)：人工确认说明、改笔记、阅读状态、标签及仓库名后备份，再编辑并请求恢复。重开核对恢复库取备份时的值、恢复前副本保留后改值；原帖、推荐出处与仓库的关联、改名链和使用反馈分别与对应快照一致。核对单张和全量授权记录：恢复前副本保留当时的授权状态，恢复库保留已发生的用量，但旧授权不可重放，不能据此再次认领付费任务。备份、恢复前副本和恢复库的 `PRAGMA integrity_check` 均只返回 `ok`，`PRAGMA foreign_key_check` 均返回零行。 |
+
+**复验入口。** 在整合后的同一候选上用 `tools/cards/run.sh rust-test storage::` 核对实际命中的同域用例；用 [离线存储检查](../tools/cards/storage_contract_test.py)（`python3 -B tools/cards/storage_contract_test.py`）检查生产模块无旧执行器、模式解析或 `sqlite3` 子进程，值不拼入 SQL，001–043 的文件名与原始字节、既有命令注册/ACL、返回类型及字段不变。升级另跑 `python3 -B tools/cards/upgrade_rehearsal.py`。静态检查不代替事务执行或恢复演练。
+
+候选的专项、全量回归及隔离原生调用均待独立验收；真机安装与覆盖不在本轮。改前基线的退出码不作改后证据，不使用正式库或真实凭据补测。
 
 <a id="update-network"></a>
 

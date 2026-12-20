@@ -60,7 +60,18 @@ fn paired_preimage_and_preserved_writes() {
             version
         );
         lab.conn().execute_batch("DROP TRIGGER interrupt").unwrap();
-        let pre = migrate_database(&lab.path()).unwrap().backup_path.unwrap();
+        let upgraded = migrate_database(&lab.path()).unwrap();
+        let applied: Vec<_> = upgraded
+            .applied
+            .iter()
+            .map(|entry| entry.split_once(' ').expect("迁移记录包含版本与名称").0)
+            .collect();
+        let expected: Vec<_> = ["040", "041", "042", "043"]
+            .into_iter()
+            .filter(|&next| next > version)
+            .collect();
+        assert_eq!(applied, expected, "从 {version} 升级不得跳过或重复中间版本");
+        let pre = upgraded.backup_path.unwrap();
         let before =
             Connection::open_with_flags(&pre, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         verify_fields(&before, has_source, version >= "041");

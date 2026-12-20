@@ -65,12 +65,13 @@
 
 ## B022　按业务拆分 Rust 大文件，保留原命令和数据契约
 
-已采纳 · 工程 · P2 · 大 · ARCH-03 · [架构与阶段评审](../reviews/gemini/architecture-and-v2.2.md)、[架构](../ARCHITECTURE.md)
+开发中 · 工程 · P2 · 大 · ARCH-03 · [架构与阶段评审](../reviews/gemini/architecture-and-v2.2.md)、[架构](../ARCHITECTURE.md)
 
 - **场景**　同步、收集、检索与用量逻辑交叉时，一次改动难以独立验证和撤回。
 - **方案**　Mac 首发后按[架构专项](../plans/next-cycle.md#after-mac)推进。第 1 批将业务编排移出 `lib.rs`，并把 `inbox_fetch.rs` 正文及短链、`rankings_live.rs`、`web_fetch.rs` 四处外部 `curl` 调用迁入进程内 HTTP。维持原有抓取边界。
 - **前置**　以首发提交和 ARCH-01 清单为准。`lib.rs` 正文 ≤ 800 行且只负责启动、注册与装配，外部 `curl` 调用为零，两项通过即可接 WIN-01。
-- **验收**　后续在 `storage.rs` 下线 `execute_sqlite` 和 `.mode json/list`，使用绑定参数的 `rusqlite` 查询并传递连接或事务。`ai.rs` 按供应商请求、探测、解析和计费拆分。大段测试移至所属模块的 `tests/`。原生权限、事件顺序、事务回滚、旧库及用量对账分别验证。只挪测试不算完成。
+- **验收**　ARCH-03.3 保留 `storage.rs` 调用入口，`storage/` 按域使用参数化查询和事务；生产路径不再解释 `.mode json/list` 或调用旧执行器。按[存储合成专项](../TEST_PLAN.md#storage-contract)核对筛选分页、批写回滚与重试、账本守恒、恢复前后人工资料；历史迁移 001–043 与命令、权限、返回结构不变。
+- **分期状态**　仅存储段待独立验收。命令与联网两项仍须分别验证原生权限、错误和事件顺序，以及抓取边界；`ai.rs` 的供应商请求、探测、解析与计费，以及其余大模块的同域测试留后续。只挪测试不算完成，B022 不随存储段关闭。
 
 <a id="b023"></a>
 
