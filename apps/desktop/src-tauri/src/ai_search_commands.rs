@@ -285,7 +285,7 @@ impl BatchBreaker {
     }
 
     /// 记一次失败。该停了就返回触发的上限（连续多少个）。`proven`：这一批里已经成功过。
-    fn failed(&mut self, error: &str, proven: bool) -> Option<usize> {
+    pub(crate) fn failed(&mut self, error: &str, proven: bool) -> Option<usize> {
         if proven && ai::is_repository_specific_failure(error) {
             self.own_failures += 1;
             (self.own_failures >= BATCH_STOP_AFTER_OWN_FAILURES)
