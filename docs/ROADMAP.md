@@ -4,7 +4,7 @@
 
 这里统一维护排期。[需求池](backlog/README.md)记录状态与证据，[本轮计划](plans/next-cycle.md)划分交付范围，[测试计划](TEST_PLAN.md)按任务号查验收。
 
-**Mac v2.2.0 候选待独立验收。** Step 1–3 已合入，Step 4 交付性能对照和正式标识打包入口。真机覆盖、跨签名钥匙串恢复和发布后匿名下载分开记录。发布需另行授权。
+**Mac 正式版为 [v2.2.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.0)。** v2.2.1 仅为小修候选，分开验收 B020/B044 与 B013，未合入、未发布。本轮不启动 ARCH-03.1。
 
 ## 从哪里开始
 
@@ -73,7 +73,7 @@
 | API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) |
 | FIND-01 | 阶段 3 · P2 | 统一资料库、全局搜索、找方案与只读接口的基础召回，说明命中哪段。本人可找笔记、出处、正文，外部看不到私有命中痕迹 | DATA-01、API-01，先关键词与别名，再评估可选本地向量（2–3） · [B024](backlog/library.md#b024) |
 | FIND-02 | 阶段 3 · P1 | “能否导出 PSD、能否离线在 Mac 用”必须有依据。未知进入待核实，不自动勾选，交接单只含最终选择、引用与限制 | 可先补反例，结合 FIND-01、FLOW-01 接入（2） · [B025](backlog/library.md#b025) |
-| UX-01 | 阶段 2 · P2 | 窄窗滚动、键盘焦点和设置跳转基础能力 | 随页面迭代回归 · [B020](backlog/engineering.md#b020) |
+| UX-01 | v2.2.1 小修候选 · 待独立验收 | 设置分类与跳转、详情返回和提示条避让列表。两种窗口复验收集操作 | [B020](backlog/engineering.md#b020)；B044 本机冷、热两轮均未复现，保留未排期 P2 |
 | UX-02 | 已合入 #30–32 · P1 | [11 项体验改进](plans/next-cycle.md)，先统一整理计数和暂停状态，再修连接测试、通用交接单及常用页面 | 按平台、偏好和窄窗验收，检查页移除批量入口 · [B001](backlog/organize.md#b001) [B002](backlog/organize.md#b002) [B003](backlog/organize.md#b003) [B004](backlog/organize.md#b004) [B005](backlog/organize.md#b005) [B006](backlog/release.md#b006) [B007](backlog/organize.md#b007) [B008](backlog/capture.md#b008) [B009](backlog/capture.md#b009) [B010](backlog/library.md#b010) [B011](backlog/release.md#b011) |
 | PERF-01 | 同机复测待验收 · P2 | 同机比较启动、搜索、翻页和同步。回收本轮测试目录 | Step 0 留样，Step 4 在 ARCH-02 后复测 · [B017](backlog/engineering.md#b017) [B019](backlog/engineering.md#b019) |
 

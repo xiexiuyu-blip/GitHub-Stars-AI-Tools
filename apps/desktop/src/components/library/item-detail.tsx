@@ -45,7 +45,6 @@ export function ItemDetail(props: {
   loading?: boolean;
   error?: string | null;
   scenarios?: ScenarioSummary[];
-  onBack?: () => void;
   onRetry?: () => void;
   onReadingChange: (group: ReadingGroup) => void;
   onConfirm: () => void;
@@ -470,12 +469,6 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-3">
-        {props.onBack ? (
-          <Button variant="text" onClick={props.onBack}>
-            <Icon name="arrow_back" size={16} />
-            返回
-          </Button>
-        ) : null}
         {detail.htmlUrl ? (
           <a
             className="inline-flex h-8 items-center gap-1 rounded-md border border-input bg-card px-3 text-sm text-foreground hover:bg-surface-container-low"

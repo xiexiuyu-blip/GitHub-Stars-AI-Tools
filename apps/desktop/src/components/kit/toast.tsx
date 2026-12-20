@@ -1,4 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from '@/components/ui/icon';
 import { Button } from './button';
 import {
@@ -16,6 +17,13 @@ type ToastApi = {
 
 const ToastContext = createContext<ToastApi | null>(null);
 const ToastVisibility = createContext(false);
+type DockPosition = 'page' | 'dialog';
+const ToastDockRef = createContext<Record<DockPosition, (node: HTMLDivElement | null) => void> | null>(null);
+
+export function ToastDock({ position = 'page' }: { position?: DockPosition }) {
+  const ref = useContext(ToastDockRef)?.[position];
+  return <div ref={ref} className="max-h-[30vh] shrink-0 overflow-y-auto empty:hidden" />;
+}
 
 export const useToastVisible = () => useContext(ToastVisibility);
 
@@ -26,6 +34,10 @@ export function useToast(): ToastApi {
 }
 
 export function ToastProvider(props: { children: ReactNode }) {
+  const [pageDock, setPageDock] = useState<HTMLDivElement | null>(null);
+  const [dialogDock, setDialogDock] = useState<HTMLDivElement | null>(null);
+  const dockRefs = useMemo(() => ({ page: setPageDock, dialog: setDialogDock }), []);
+  const dock = dialogDock ?? pageDock;
   const [items, setItems] = useState<ToastRecord[]>([]);
   const itemsRef = useRef<ToastRecord[]>([]);
   const timersRef = useRef(new Map<string, number>());
@@ -81,10 +93,10 @@ export function ToastProvider(props: { children: ReactNode }) {
   }, []);
 
   const api = useMemo(() => ({ show }), [show]);
-  return (
-    <ToastContext.Provider value={api}>
-      <ToastVisibility.Provider value={items.length > 0}>{props.children}</ToastVisibility.Provider>
-      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[70] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-2 [@media(max-width:900px)]:bottom-[72px]">
+  const rack = items.length > 0 && (
+      <div className={dock
+        ? 'flex flex-col items-center gap-1 border-t border-border bg-surface-container-low p-1'
+        : 'pointer-events-none fixed bottom-6 left-1/2 z-[70] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-2'}>
         {[...items.filter(item => !item.undo), ...items.filter(item => item.undo)].map((item) => (
           <div
             key={item.id}
@@ -114,6 +126,13 @@ export function ToastProvider(props: { children: ReactNode }) {
           </div>
         ))}
       </div>
+  );
+  return (
+    <ToastContext.Provider value={api}>
+      <ToastDockRef.Provider value={dockRefs}>
+        <ToastVisibility.Provider value={items.length > 0}>{props.children}</ToastVisibility.Provider>
+      </ToastDockRef.Provider>
+      {dock ? createPortal(rack, dock) : rack}
     </ToastContext.Provider>
   );
 }

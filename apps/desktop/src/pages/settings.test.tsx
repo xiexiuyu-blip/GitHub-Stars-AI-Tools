@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ReactElement, ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import GITHUB_SOURCE from '@/pages/settings/github-section.tsx?raw';
 import AI_SOURCE from '@/pages/settings/ai-section.tsx?raw';
 import APP_SOURCE from '@/App.tsx?raw';
@@ -7,26 +7,23 @@ import APP_SOURCE from '@/App.tsx?raw';
 vi.mock('@/providers/workspace-provider', () => ({ useWorkspace: () => ({}) }));
 vi.mock('@/providers/settings-provider', () => ({ useAppSettings: () => ({ settingsError: null }) }));
 vi.mock('@/providers/app-update-provider', () => ({ useAppUpdate: () => ({}) }));
-vi.mock('react', async () => ({
-  ...await vi.importActual('react'),
-  useState: (initial: unknown) => [initial, vi.fn()],
-  useEffect: vi.fn(),
-}));
-import { SettingsPage } from './settings';
+vi.mock('./settings/github-section', () => ({ GitHubSettings: () => null }));
+vi.mock('./settings/ai-section', () => ({ AISettings: () => null }));
+vi.mock('./settings/organize-section', () => ({ OrganizeSection: () => null }));
+import { SettingsPage, type SettingsTab } from './settings';
 
-function selectedTab(node: ReactNode): string | undefined {
-  if (Array.isArray(node)) return node.map(selectedTab).find(Boolean);
-  if (!node || typeof node !== 'object' || !('props' in node)) return undefined;
-  const props = (node as ReactElement<Record<string, unknown>>).props;
-  if (props['aria-current'] === 'page') return props['aria-label'] as string;
-  return selectedTab(props.children as ReactNode);
+function selectedTab(initialTab?: SettingsTab) {
+  const html = renderToStaticMarkup(<SettingsPage initialTab={initialTab} />);
+  const selected = html.match(/<button\b[^>]*aria-current="page"[^>]*>/g) ?? [];
+  expect(selected).toHaveLength(1);
+  return selected[0]?.match(/aria-label="([^"]+)"/)?.[1];
 }
 
 describe('设置入口', () => {
   it('普通入口默认账号与同步；AI 与自动整理入口直接选中对应页签', () => {
-    expect(selectedTab(SettingsPage())).toBe('账号与同步');
-    expect(selectedTab(SettingsPage({ initialTab: 'ai' }))).toBe('AI 设置');
-    expect(selectedTab(SettingsPage({ initialTab: 'organize' }))).toBe('自动整理');
+    expect(selectedTab()).toBe('账号与同步');
+    expect(selectedTab('ai')).toBe('AI 设置');
+    expect(selectedTab('organize')).toBe('自动整理');
   });
 
   it('App 将 AI 和自动整理入口接到单层设置页的对应页签', () => {

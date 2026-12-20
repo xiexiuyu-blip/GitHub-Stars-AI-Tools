@@ -14,6 +14,7 @@ import { useItemCopy } from '@/hooks/use-item-copy';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
 import { Button, Card, EmptyState, Kbd, PageHeader, Segmented, useToast } from '@/components/kit';
+import { DetailBack } from '@/components/library/detail-back';
 import { AutomationBanner, ItemDetail, ItemRow } from '@/components/library';
 import { FilterPanel } from '@/components/library/filter-panel';
 import { Icon } from '@/components/ui/icon';
@@ -170,6 +171,7 @@ export function LibraryPage(props: LibraryPageProps) {
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
+      {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} />}
       <PageHeader title="资料库" subtitle={subtitle} />
       <p className="-mt-1 text-xs text-on-surface-variant">场景是自动猜的，可能不准</p>
       <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-3">
@@ -249,6 +251,7 @@ export function LibraryPage(props: LibraryPageProps) {
           ) : null}
           <div
             ref={listScrollRef}
+            tabIndex={-1}
             className="min-h-0 flex-1 overflow-auto"
           >
             {renderListBody()}
@@ -275,7 +278,6 @@ export function LibraryPage(props: LibraryPageProps) {
             loading={detailLoading}
             error={detailError}
             scenarios={scenarios}
-            onBack={layout === 'narrow' ? () => setDetailOpen(false) : undefined}
             onRetry={() => select(selectedId)}
             onReadingChange={(group) => { if (selectedId) void changeReading(selectedId, group); }}
             onConfirm={() => { if (selectedId) void confirmCard(selectedId); }}

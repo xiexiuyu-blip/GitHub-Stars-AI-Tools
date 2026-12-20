@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ToastDock } from '@/components/kit/toast';
 import { BrandIcon } from '@/components/ui/brand-icon';
 import { Icon } from '@/components/ui/icon';
 import { formatSyncComplete, formatSyncStatus } from '@/lib/automation-view';
@@ -234,6 +235,7 @@ export function AppLayout(props: AppLayoutProps) {
             </div>
           )}
           <main className="app-main">{props.children}</main>
+          <ToastDock />
         </div>
       </div>
     </div>
