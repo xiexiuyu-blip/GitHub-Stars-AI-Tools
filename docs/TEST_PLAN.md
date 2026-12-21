@@ -47,7 +47,7 @@ tools/cards/run.sh verify all
 | INBOX-01 | [143–159 内部页签](../tools/dev-ui/inbox-pagination.mjs)、[160–161 导航往返](../tools/dev-ui/inbox-navigation.mjs) | 复验 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
 | LIB-02 | [162–163 进度与翻页](../tools/dev-ui/library-progress-pages.mjs)、[单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 | 复验 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |
 | ARCH-02 | `ui-test --sync-entries`、[用例 136](SYNC_COMMANDS.md#reads)、README 缓存单测 | 旧列表启动与同步各 0 次、0 行。校验当前页、设置计数、单仓重试目标、备份、Gist、断开与重连 |
-| ARCH-03 | ARCH-01 命令清单、用例 136、[ARCH-03.3 存储专项](#storage-contract) | [分批验收](plans/next-cycle.md#after-mac)：`lib.rs` 正文 ≤ 800 行，命令、权限、返回值、错误和事件顺序不变。收集正文与短链、榜单、网页抓取共四处不再启动外部 `curl`，保留逐跳地址、超时和体积校验。存储分别验证查询、回滚、账本与恢复；AI 费用与停止、前端重连切页和迟到响应仍另验。拆出同域测试前后核对用例发现、运行及覆盖 |
+| ARCH-03 | ARCH-01 命令清单、用例 136、[4A 命令装配](#command-assembly)、[4B 进程内联网](#http-transport)、[存储专项](#storage-contract) | [分批验收](plans/next-cycle.md#after-mac)：`lib.rs` 正文 ≤ 800 行，命令、权限、返回值、错误和事件顺序不变。四条路径不再启动 `curl`，收集、榜单与网页抓取分别按本域边界验收。存储分别验证查询、回滚、账本与恢复；AI 费用与停止、前端重连切页和迟到响应仍另验。拆出同域测试前后核对用例发现、运行及覆盖 |
 | API-01 | Rust `local_api`、MCP stdio 和隔离 WKWebView | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14)，API-01.1–3、FIND-01.2 合成数据，核对命中字段、账号、总数与拒绝零写入 |
 | FIND-01 | Rust `library_view`、`v2_ops`、`solve` | 专项 FIND-01 和下文检索实验。分别验召回、排序、隐私、索引重建与离线回退 |
 | FIND-02 | Rust `solve`、`packs`、`pack_guard`，原 09 | 专项 FIND-02。另做“图片转 PSD”反例，无 PSD 证据时自动勾选 0 项 |
@@ -61,13 +61,13 @@ tools/cards/run.sh verify all
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
 | REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`、`ui-test --macos-notice-wire`、原生主窗口权限 | [REL-02.1–7](quality/cases.md#rel-02-试用新版提醒)。保留 24 小时、稍后、跳过、关停和手动入口。补[国内网络与选包](#update-network)，分别标注替身结果和真机实测 |
 | REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | Mac 单包挂载、脱敏、许可、随包资源与同路径不同 CDHash 覆盖。用隔离测试凭据分别验证 GitHub 和 AI 的读取、拒绝与恢复。记录真实弹窗和模拟分支。公开后匿名核对附件、摘要及版本 |
-| WIN-01 | Mac 首发后，`lib.rs` 拆分和外部 `curl` 退役两项通过即可开始 | 干净 Windows x64 无开发工具及预装目标 VC++ 运行库。检查 `zvec_c_api.dll` 与实际 ONNX 库对 `VCRUNTIME140.dll`、`MSVCP140.dll` 的依赖。缺失时 NSIS 安装或引导补齐，验证首次启动。连续收集 20 条链接、展开短链、刷新榜单无黑框。测中文路径、实际选包下载、覆盖重开与凭据、旧库恢复、卸载保留和回退 |
+| WIN-01 | 两项工程前置：4A 命令装配已合入，4B 四条 `curl` 路径已在候选代码切换，待独立验收。以下 Windows 真机项未测 | 干净 Windows x64 无开发工具及预装目标 VC++ 运行库。检查 `zvec_c_api.dll` 与实际 ONNX 库对 `VCRUNTIME140.dll`、`MSVCP140.dll` 的依赖。缺失时 NSIS 安装或引导补齐，验证首次启动。连续收集 20 条链接、展开短链、刷新榜单无黑框。测中文路径、实际选包下载、覆盖重开与凭据、旧库恢复、卸载保留和回退 |
 
 <a id="command-assembly"></a>
 
 ### ARCH-03.4A　主窗口命令与启动装配
 
-以 P2 收口提交 `8dc5e000` 为对照。原生专项只用断网的临时 HOME 和合成账号；网页旅程使用替身，不以它代替原生权限验证。
+4A 已随 #39 合入 `e5781808`；以下以 P2 收口提交 `8dc5e000` 为对照。原生专项只用断网的临时 HOME 和合成账号；网页旅程使用替身，不以它代替原生权限验证。
 
 | 编号 | 验收条件 |
 |---|---|
@@ -75,6 +75,21 @@ tools/cards/run.sh verify all
 | ARCH-03-4A.WIRE | `sync-native` 通过真实主窗口验证参数拒绝、字符串业务错误、资料读取、隔离授权与费用确认。本地检索不开模型，核对 `ai-stream` 的请求号、载荷和六次状态，以及 `task-progress` 的四步进度。同步失败先发排队、鉴权进度，最后发失败事件，不得伪报入库。 |
 | ARCH-03-4A.FLOW | 同步提交后才发完成，归类变化再发通知；翻页中断不提交部分结果。切号不串库，收集与重放不重复，资料库分页、恢复前副本、队列重试和费用守恒沿用同域合成库回归。 |
 | ARCH-03-4A.SIZE | `lib.rs` 只留启动、装配和注册，整文件 ≤ 800 行。迁移的测试仍能被发现；命令模块可按域单独验证。 |
+
+<a id="http-transport"></a>
+
+### ARCH-03.4B　四条进程内联网路径
+
+以 `e5781808` 为对照，用本地 HTTPS 替身、合成 DNS 和临时库验证[三域边界](ARCHITECTURE.md#outbound-http)。下表是验收条件；执行命令、实际结果及未测项留在候选 PR，不代替 Windows 真机记录。
+
+| 编号 | 验收条件 |
+|---|---|
+| ARCH-03-4B.INBOX | 正文 GET 手动最多 3 跳。逐跳禁代理、检查全部 DNS 地址并固定连接到已验公网 IP，保留原 Host/SNI；混入非公网地址不连接。单跳 10 秒，传输超过 6 MB 或解压超过 16 MB 即拒绝。 |
+| ARCH-03-4B.HEAD | `t.co` 短链沿用同一逐跳校验，只发 HEAD；单跳 6 秒、响应头最多 64 KiB，最多 3 跳。末站只核验地址、不请求正文，失败不返回展开结果。 |
+| ARCH-03-4B.RANK | 基线 `reqwest` 默认跟随重定向；总时限 20 秒、正文最多 2 MB。最终非 2xx、非法 UTF-8、超时或超限都保留旧快照，随后刷新可恢复。 |
+| ARCH-03-4B.WEB | 仅 HTTPS，第 5 跳可达、第 6 跳不发送；连接 8 秒、全程 20 秒、正文最多 2 MB。`Authorization` 仅发往 `api.github.com:443`；换主机或端口时目标收不到授权头。 |
+| ARCH-03-4B.PROC | 核对三域四条生产路径及其委派：不启动外部 `curl` 或替代子进程，不写临时响应头文件；离线传输用例须实际命中，静态扫描不代替请求实测。 |
+| ARCH-03-4B.CONTRACT | 对照基线核对 153 个 IPC 签名与注册顺序、ACL、事件和前端调用；迁移 001–043 的文件、内容和登记不变，不增迁移。 |
 
 <a id="storage-contract"></a>
 

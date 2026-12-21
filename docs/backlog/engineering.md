@@ -69,12 +69,13 @@
 开发中 · 工程 · P2 · 大 · ARCH-03 · [架构与阶段评审](../reviews/gemini/architecture-and-v2.2.md)、[架构](../ARCHITECTURE.md)
 
 - **场景**　同步、收集、检索与用量逻辑交叉时，一次改动难以独立验证和撤回。
-- **方案**　Mac 首发后按[架构专项](../plans/next-cycle.md#after-mac)推进。第 1 批将业务编排移出 `lib.rs`，并把 `inbox_fetch.rs` 正文及短链、`rankings_live.rs`、`web_fetch.rs` 四处外部 `curl` 调用迁入进程内 HTTP。维持原有抓取边界。
+- **方案**　Mac 首发后按[架构专项](../plans/next-cycle.md#after-mac)推进。第 1 批分两项：命令装配和进程内 HTTP，后者按[三域边界](../ARCHITECTURE.md#outbound-http)验收。
 - **前置**　以首发提交和 ARCH-01 清单为准。`lib.rs` 正文 ≤ 800 行且只负责启动、注册与装配，外部 `curl` 调用为零，两项通过即可接 WIN-01。
 - **验收**　ARCH-03.3 保留 `storage.rs` 调用入口，`storage/` 按域使用参数化查询和事务；生产路径不再解释 `.mode json/list` 或调用旧执行器。按[存储合成专项](../TEST_PLAN.md#storage-contract)核对筛选分页、批写回滚与重试、账本守恒、恢复前后人工资料；历史迁移 001–043 与命令、权限、返回结构不变。
 - **存储段**　ARCH-03.3（`0b01953`）已合入主线 `d5d2962`，晚于 Mac 正式版 v2.2.1。存储段已完成，复审的 P2-1～P2-4 由[本轮维护卡](../plans/next-cycle.md#governance)收口。
-- **ARCH-03.4A · 待验收**　从 `8dc5e000` 开 `refactor/arch-03-4-lib-assembly`。命令与装配从同一基线按域迁移，不合并早期草案 #34。验收看[命令、事件与失败路径](../TEST_PLAN.md#command-assembly)，撤回只需还原本卡提交，无数据迁移。
-- **后续**　外部 HTTP/curl（早期草案 #35）留给 ARCH-03.4B；`ai.rs` 的供应商请求、探测、解析与计费及其余同域测试留后续。只挪测试不算完成，B022 不随存储段关闭；前端共享状态另见 [B023](#b023)。
+- **ARCH-03.4A · 已合入**　命令装配从 `8dc5e000` 按域迁移，随 #39 合入 `e5781808`，未合并早期草案 #34。验收看[命令、事件与失败路径](../TEST_PLAN.md#command-assembly)，撤回只需还原本卡提交，无数据迁移。
+- **ARCH-03.4B · 替代候选**　#35 保持冻结。本分支已将正文 GET、短链 HEAD、榜单和网页抓取四条 `curl` 路径切到进程内；[六项验收](../TEST_PLAN.md#http-transport)的实测证据留在候选 PR，Windows 真机未测。
+- **后续**　`ai.rs` 的供应商请求、探测、解析与计费及其余同域测试留后续。只挪测试不算完成，B022 不随存储段关闭；前端共享状态另见 [B023](#b023)。
 
 <a id="b023"></a>
 

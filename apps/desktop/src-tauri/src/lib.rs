@@ -18,6 +18,8 @@ mod embedding;
 mod embedding_state;
 mod events;
 mod github;
+#[cfg(test)]
+mod http_fixture;
 mod inbox_fetch;
 mod inbox_identity;
 mod inbox_view;

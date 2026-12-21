@@ -1,7 +1,7 @@
 //! 收集箱公开链接读取。只读 https 页面和官方 oEmbed，不登录、不带 cookie、不带令牌。
 //!
 //! 联网必须走 `PageFetcher`。测试注入假实现；真正的 `SafePageFetcher` 每一跳先检查链接，
-//! 再把主机解析成 IP，拒绝内网后用 `curl --resolve` 把这次解析结果固定住。
+//! 再检查全部解析结果。单跳 HTTPS 客户端只连接选中的 IP，按原域名验证证书。
 
 use crate::capture::{
     extract_source_links, find_github_repo_links, ip_is_blocked, url_is_safe,
@@ -16,9 +16,9 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Read;
-use std::net::{IpAddr, ToSocketAddrs};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::path::Path;
+use std::time::Duration;
 
 /// 公众号文章单篇就有 3.5 MB 上下（正文不大，内联的脚本和样式很大），所以上限放到 6 MB；
 /// 任务卡原来写的 1 MB 会让每一篇公众号都读不了（2026-10-04 真网络演练发现）。
@@ -119,10 +119,14 @@ pub struct SafePageFetcher;
 
 impl PageFetcher for SafePageFetcher {
     fn get(&self, url: &str) -> Result<PageResponse, FetchProblem> {
-        fetch_guarded(url, &StdResolver, &|next, ip| curl_once_pinned(next, ip))
+        fetch_guarded(url, &StdResolver, &|next, ip| {
+            PageRequest::Get.pinned(next, ip)
+        })
     }
     fn resolve_short_url(&self, url: &str) -> Option<String> {
-        resolve_short_url_guarded(url, &StdResolver, &curl_head_pinned)
+        resolve_short_url_guarded(url, &StdResolver, &|next, ip| {
+            PageRequest::Head.pinned(next, ip)
+        })
     }
 }
 
@@ -446,12 +450,7 @@ fn fetch_guarded(
     let mut current = start.to_owned();
     for hop in 0..=MAX_REDIRECTS {
         let parsed = gate_request(&current)?;
-        let host = parsed
-            .host_str()
-            .filter(|host| !host.is_empty())
-            .ok_or_else(|| FetchProblem::fail("链接没有主机名"))?;
-        let ips = resolver.resolve(host, 443).map_err(FetchProblem::fail)?;
-        let ip = checked_ip(&ips)?;
+        let ip = resolve_hop(&parsed, resolver)?;
         let response = transport(&current, ip)?;
         if is_redirect(response.status) {
             if hop == MAX_REDIRECTS {
@@ -488,8 +487,7 @@ fn resolve_short_url_guarded(
     let mut current = start.to_owned();
     for _ in 0..MAX_REDIRECTS {
         let parsed = gate_request(&current).ok()?;
-        let host = parsed.host_str()?;
-        let ip = checked_ip(&resolver.resolve(host, 443).ok()?).ok()?;
+        let ip = resolve_hop(&parsed, resolver).ok()?;
         let response = transport(&current, ip).ok()?;
         if !is_redirect(response.status) {
             return None;
@@ -498,7 +496,7 @@ fn resolve_short_url_guarded(
         let target = gate_request(&next).ok()?;
         let target_host = target.host_str()?;
         if !target_host.eq_ignore_ascii_case("t.co") {
-            checked_ip(&resolver.resolve(target_host, 443).ok()?).ok()?;
+            resolve_hop(&target, resolver).ok()?;
             return Some(next);
         }
         current = next;
@@ -525,6 +523,20 @@ fn gate_request(url: &str) -> Result<url::Url, FetchProblem> {
         return Err(FetchProblem::fail("链接没有主机名"));
     }
     Ok(parsed)
+}
+
+fn resolve_hop(parsed: &url::Url, resolver: &dyn HostResolver) -> Result<IpAddr, FetchProblem> {
+    match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => checked_ip(&[IpAddr::V4(ip)]),
+        Some(url::Host::Ipv6(ip)) => checked_ip(&[IpAddr::V6(ip)]),
+        Some(url::Host::Domain(host)) => {
+            let ips = resolver
+                .resolve(host, 443)
+                .map_err(|_| FetchProblem::fail("域名解析失败"))?;
+            checked_ip(&ips)
+        }
+        None => Err(FetchProblem::fail("链接没有主机名")),
+    }
 }
 
 fn checked_ip(ips: &[IpAddr]) -> Result<IpAddr, FetchProblem> {
@@ -594,164 +606,188 @@ fn user_agent_for(url: &str) -> &'static str {
     }
 }
 
-/// 拼 curl 参数。不带 `-L`、cookie 或 `Authorization`。只带 `Accept-Encoding` 这一个请求头。
-/// `-g`（关掉网址通配）：curl 默认把 `[1-100]`、`{a,b}` 当成要展开的范围，
-/// 一条 `https://x.example/a[1-100000]` 的链接会发出十万次请求，主机名里的 `{a,b}` 还会绕过固定 IP 的检查。
-/// `--noproxy *`：环境里有 `https_proxy` 时 curl 会把 `CONNECT 主机:443` 交给代理，`--resolve` 的固定 IP 就失效了。
-fn safe_curl_arguments(
-    url: &str,
-    header_dump: &str,
-    resolve: &str,
-    user_agent: &str,
-) -> Vec<String> {
-    let max_filesize = MAX_BODY_BYTES.to_string();
-    [
-        "-q",
-        "-sS",
-        "-g",
-        "--noproxy",
-        "*",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--max-time",
-        "10",
-        "--connect-timeout",
-        "6",
-        "--max-filesize",
-        max_filesize.as_str(),
-        "-A",
-        user_agent,
-        "-H",
-        "Accept-Encoding: gzip, deflate",
-        "-D",
-        header_dump,
-        "--resolve",
-        resolve,
-        "--",
-        url,
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
-}
+/// 新客户端只服务这一跳。resolve 未命中时不能回退系统 DNS，否则会重开重绑定窗口。
+struct NoFallbackDns;
 
-fn resolve_arg(host: &str, port: u16, ip: IpAddr) -> String {
-    match ip {
-        IpAddr::V4(address) => format!("{host}:{port}:{address}"),
-        IpAddr::V6(address) => format!("{host}:{port}:[{address}]"),
+impl reqwest::dns::Resolve for NoFallbackDns {
+    fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async { Err("主机地址未固定".into()) })
     }
 }
 
-fn curl_once_pinned(url: &str, ip: IpAddr) -> Result<PageResponse, FetchProblem> {
+#[derive(Clone, Copy)]
+enum PageRequest {
+    Get,
+    Head,
+}
+
+impl PageRequest {
+    fn timeout(self) -> Duration {
+        match self {
+            Self::Get => Duration::from_secs(10),
+            Self::Head => Duration::from_secs(6),
+        }
+    }
+
+    fn pinned(self, url: &str, ip: IpAddr) -> Result<PageResponse, FetchProblem> {
+        let (url, addr) = pinned_target(url, ip)?;
+        self.send(
+            reqwest::blocking::Client::builder(),
+            &url,
+            addr,
+            self.timeout(),
+        )
+    }
+
+    fn send(
+        self,
+        builder: reqwest::blocking::ClientBuilder,
+        url: &url::Url,
+        addr: SocketAddr,
+        timeout: Duration,
+    ) -> Result<PageResponse, FetchProblem> {
+        let host = url
+            .host_str()
+            .ok_or_else(|| FetchProblem::fail("链接没有主机名"))?;
+        // URL 不替换成 IP：只有套接字走 pin，Host、SNI 和证书校验都使用原域名。
+        let client = builder
+            .https_only(true)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .referer(false)
+            .no_gzip()
+            .no_deflate()
+            .no_brotli()
+            .no_zstd()
+            .connect_timeout(Duration::from_secs(6))
+            .dns_resolver(std::sync::Arc::new(NoFallbackDns))
+            .resolve(host, addr)
+            .build()
+            .map_err(|_| FetchProblem::fail("联网程序启动失败"))?;
+        read_page_response(self.start_request(&client, url, timeout)?, self)
+    }
+
+    fn start_request(
+        self,
+        client: &reqwest::blocking::Client,
+        url: &url::Url,
+        timeout: Duration,
+    ) -> Result<reqwest::blocking::Response, FetchProblem> {
+        let request = match self {
+            Self::Get => client
+                .get(url.clone())
+                .header(reqwest::header::USER_AGENT, user_agent_for(url.as_str()))
+                .header(reqwest::header::ACCEPT_ENCODING, "gzip, deflate"),
+            Self::Head => client.head(url.clone()),
+        };
+        // 必须设在请求上：响应体沿用同一截止时刻；仅依赖阻塞 Read 的单次等待时限不够。
+        request.timeout(timeout).send().map_err(|error| {
+            if error.is_timeout() {
+                FetchProblem::fail("联网超时")
+            } else if error.is_connect() || error.is_request() {
+                FetchProblem::fail("网络连不上")
+            } else {
+                FetchProblem::fail("联网失败")
+            }
+        })
+    }
+}
+
+fn pinned_target(url: &str, ip: IpAddr) -> Result<(url::Url, SocketAddr), FetchProblem> {
     let parsed = gate_request(url)?;
     if ip_is_blocked(ip) {
         return Err(FetchProblem::fail(BLOCKED_IP_REASON));
     }
-    let host = parsed
-        .host_str()
-        .filter(|host| !host.is_empty())
-        .ok_or_else(|| FetchProblem::fail("链接没有主机名"))?;
-    let pin = resolve_arg(host, 443, ip);
-    let dump = HeaderDump::create()?;
-    let header_path = dump.path_arg()?;
-    let args = safe_curl_arguments(parsed.as_str(), &header_path, &pin, user_agent_for(url));
-    let output = std::process::Command::new(curl_program())
-        .args(&args)
-        .output()
-        .map_err(|_| FetchProblem::fail("联网程序启动失败"))?;
-    let code = output
-        .status
-        .code()
-        .ok_or_else(|| FetchProblem::fail("联网失败"))?;
-    if code != 0 {
-        return Err(curl_exit_problem(
-            code,
-            &String::from_utf8_lossy(&output.stderr),
-        ));
+    // 直接 IP 连接会绕过客户端的域名解析器。只允许字面量和已检查的 pin 是同一地址。
+    let matches = match parsed.host() {
+        Some(url::Host::Domain(_)) => true,
+        Some(url::Host::Ipv4(addr)) => ip == IpAddr::V4(addr),
+        Some(url::Host::Ipv6(addr)) => ip == IpAddr::V6(addr),
+        None => false,
+    };
+    if !matches {
+        return Err(FetchProblem::fail("链接地址与已检查地址不符"));
     }
-    let header_text =
-        std::fs::read_to_string(&dump.0).map_err(|_| FetchProblem::fail("读不到响应头"))?;
-    let (status, headers) = parse_header_dump(&header_text)?;
-    let content_type = header_value(&headers, "content-type")
-        .unwrap_or("")
-        .to_owned();
+    Ok((parsed, SocketAddr::new(ip, 443)))
+}
+
+fn read_page_response(
+    response: reqwest::blocking::Response,
+    method: PageRequest,
+) -> Result<PageResponse, FetchProblem> {
+    let status = response.status().as_u16();
+    let final_url = response.url().to_string();
+    let head = matches!(method, PageRequest::Head);
+    if head {
+        // 短链只读头。按解析后的状态行、分隔符和重复字段计入 64 KiB，不是原始报文字节数。
+        let status_bytes = format!("{:?} {}\r\n\r\n", response.version(), response.status()).len();
+        let field_bytes: usize = response
+            .headers()
+            .iter()
+            .map(|(name, value)| name.as_str().len() + value.as_bytes().len() + 4)
+            .sum();
+        if status_bytes + field_bytes > 65_536 {
+            return Err(FetchProblem::fail("响应头过长"));
+        }
+    }
+    let mut headers = Vec::new();
+    for (name, value) in response.headers() {
+        let value = std::str::from_utf8(value.as_bytes())
+            .map_err(|_| FetchProblem::fail("读不到响应头"))?;
+        if matches!(
+            name.as_str(),
+            "location" | "content-type" | "content-encoding"
+        ) {
+            headers.push((name.as_str().to_owned(), value.trim().to_owned()));
+        }
+    }
     let location = header_value(&headers, "location").map(str::to_owned);
+    let (content_type, body) = if head {
+        (String::new(), String::new())
+    } else {
+        if response
+            .content_length()
+            .is_some_and(|n| n > MAX_BODY_BYTES as u64)
+        {
+            return Err(too_big_problem());
+        }
+        // Content-Length 可以缺失；无论有没有长度头，都最多读上限加一个字节。
+        let mut bytes = Vec::new();
+        response
+            .take(MAX_BODY_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(body_read_problem)?;
+        if bytes.len() > MAX_BODY_BYTES {
+            return Err(too_big_problem());
+        }
+        (
+            header_value(&headers, "content-type")
+                .unwrap_or("")
+                .to_owned(),
+            decode_page(&bytes, &headers)?,
+        )
+    };
     Ok(PageResponse {
         status,
         content_type,
-        body: decode_page(&output.stdout, &headers)?,
-        final_url: url.to_owned(),
+        body,
+        final_url,
         location,
     })
 }
 
-fn curl_head_pinned(url: &str, ip: IpAddr) -> Result<PageResponse, FetchProblem> {
-    let parsed = gate_request(url)?;
-    if ip_is_blocked(ip) {
-        return Err(FetchProblem::fail(BLOCKED_IP_REASON));
-    }
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| FetchProblem::fail("链接没有主机名"))?;
-    let pin = resolve_arg(host, 443, ip);
-    let dump = HeaderDump::create()?;
-    let header_path = dump.path_arg()?;
-    let output = std::process::Command::new(curl_program())
-        .args([
-            "-q",
-            "-sS",
-            "-g",
-            "--noproxy",
-            "*",
-            "--proto",
-            "=https",
-            "--max-time",
-            "6",
-            "--connect-timeout",
-            "6",
-            "--max-redirs",
-            "0",
-            "-I",
-            "-D",
-            &header_path,
-            "-o",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-            "--resolve",
-            &pin,
-            "--",
-            parsed.as_str(),
-        ])
-        .output()
-        .map_err(|_| FetchProblem::fail("联网程序启动失败"))?;
-    if !output.status.success() {
-        return Err(FetchProblem::fail("短链接读取失败"));
-    }
-    let file = std::fs::File::open(&dump.0).map_err(|_| FetchProblem::fail("读不到响应头"))?;
-    let mut headers = String::new();
-    file.take(65_537)
-        .read_to_string(&mut headers)
-        .map_err(|_| FetchProblem::fail("读不到响应头"))?;
-    if headers.len() > 65_536 {
-        return Err(FetchProblem::fail("响应头过长"));
-    }
-    let (status, values) = parse_header_dump(&headers)?;
-    Ok(PageResponse {
-        status,
-        content_type: String::new(),
-        body: String::new(),
-        final_url: url.to_owned(),
-        location: header_value(&values, "location").map(str::to_owned),
-    })
-}
-
-/// 系统自带的 curl，不按 PATH 找：PATH 里可能有别的同名程序。
-fn curl_program() -> &'static str {
-    if Path::new("/usr/bin/curl").exists() {
-        "/usr/bin/curl"
+fn body_read_problem(error: std::io::Error) -> FetchProblem {
+    // blocking::Response 的 Read 会用 io::ErrorKind::Other 包住 reqwest 超时。
+    if error.kind() == std::io::ErrorKind::TimedOut
+        || error
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<reqwest::Error>())
+            .is_some_and(reqwest::Error::is_timeout)
+    {
+        FetchProblem::fail("联网超时")
     } else {
-        "curl"
+        FetchProblem::fail("网络连不上")
     }
 }
 
@@ -760,18 +796,6 @@ fn too_big_problem() -> FetchProblem {
         "页面太大（超过 {} MB），没有读取",
         MAX_BODY_BYTES / 1_000_000
     ))
-}
-
-/// curl 的退出码。响应没有 Content-Length 时，超过 `--max-filesize` 是 56 加一句英文提示，不是 63，
-/// 要看 stderr 才分得出「页面太大」和「网络真的断了」。
-fn curl_exit_problem(code: i32, stderr: &str) -> FetchProblem {
-    match code {
-        28 => FetchProblem::fail("联网超时"),
-        63 => too_big_problem(),
-        56 if stderr.contains("maximum allowed file size") => too_big_problem(),
-        5 | 6 | 7 | 35 | 52 | 55 | 56 => FetchProblem::fail("网络连不上"),
-        _ => FetchProblem::fail("联网失败"),
-    }
 }
 
 enum BodyCoding {
@@ -1082,87 +1106,6 @@ fn text_is_garbled(text: &str) -> bool {
 
 fn is_disallowed_control(ch: char) -> bool {
     ch.is_control() && ch != '\n' && ch != '\r' && ch != '\t'
-}
-
-struct HeaderDump(PathBuf);
-
-impl HeaderDump {
-    fn create() -> Result<Self, FetchProblem> {
-        let dir = std::env::temp_dir();
-        for _ in 0..8 {
-            let mut random = [0_u8; 16];
-            getrandom::fill(&mut random)
-                .map_err(|_| FetchProblem::fail("无法生成安全临时文件名"))?;
-            let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
-            let path = dir.join(format!("fsl-inbox-headers-{suffix}.txt"));
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            match options.open(&path) {
-                Ok(_) => return Ok(Self(path)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(_) => return Err(FetchProblem::fail("临时头文件创建失败")),
-            }
-        }
-        Err(FetchProblem::fail("临时头文件创建失败"))
-    }
-
-    fn path_arg(&self) -> Result<String, FetchProblem> {
-        self.0
-            .to_str()
-            .map(str::to_owned)
-            .ok_or_else(|| FetchProblem::fail("临时文件路径无效"))
-    }
-}
-
-impl Drop for HeaderDump {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-fn parse_header_dump(dump: &str) -> Result<(u16, Vec<(String, String)>), FetchProblem> {
-    let normalized = dump.replace("\r\n", "\n");
-    let block = normalized
-        .split("\n\n")
-        .map(str::trim)
-        .filter(|block| block.starts_with("HTTP/"))
-        .last()
-        .ok_or_else(|| FetchProblem::fail("读不到响应状态"))?;
-    let mut lines = block.lines();
-    let status_line = lines
-        .next()
-        .ok_or_else(|| FetchProblem::fail("读不到响应状态"))?;
-    let status = parse_status_line(status_line)?;
-    let mut headers = Vec::new();
-    for line in lines {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let name = name.trim().to_ascii_lowercase();
-        if name.is_empty() {
-            continue;
-        }
-        headers.push((name, value.trim().to_owned()));
-    }
-    Ok((status, headers))
-}
-
-fn parse_status_line(line: &str) -> Result<u16, FetchProblem> {
-    let mut parts = line.split_whitespace();
-    let version = parts.next().unwrap_or("");
-    if !version.starts_with("HTTP/") {
-        return Err(FetchProblem::fail("读不到响应状态"));
-    }
-    parts
-        .next()
-        .and_then(|code| code.parse().ok())
-        .filter(|code: &u16| (100..600).contains(code))
-        .ok_or_else(|| FetchProblem::fail("读不到响应状态"))
 }
 
 fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -2655,6 +2598,9 @@ fn write_outcome(path: &Path, id: &str, outcome: &Outcome) -> Result<(), String>
 }
 
 #[cfg(test)]
+mod transport_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -2662,7 +2608,107 @@ mod tests {
     use std::collections::{HashMap, VecDeque};
     use std::io::Write;
     use std::net::IpAddr;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    // 历史兼容夹具：只保留旧用例所需的纯参数、退出码和响应头解析，不启动外部程序。
+    // 现行传输契约由 transport_tests 的回环请求验证。
+    fn safe_curl_arguments(
+        url: &str,
+        header_dump: &str,
+        resolve: &str,
+        user_agent: &str,
+    ) -> Vec<String> {
+        let max_filesize = MAX_BODY_BYTES.to_string();
+        [
+            "-q",
+            "-sS",
+            "-g",
+            "--noproxy",
+            "*",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-time",
+            "10",
+            "--connect-timeout",
+            "6",
+            "--max-filesize",
+            max_filesize.as_str(),
+            "-A",
+            user_agent,
+            "-H",
+            "Accept-Encoding: gzip, deflate",
+            "-D",
+            header_dump,
+            "--resolve",
+            resolve,
+            "--",
+            url,
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    }
+
+    fn resolve_arg(host: &str, port: u16, ip: IpAddr) -> String {
+        match ip {
+            IpAddr::V4(address) => format!("{host}:{port}:{address}"),
+            IpAddr::V6(address) => format!("{host}:{port}:[{address}]"),
+        }
+    }
+
+    fn curl_exit_problem(code: i32, stderr: &str) -> FetchProblem {
+        match code {
+            28 => FetchProblem::fail("联网超时"),
+            63 => too_big_problem(),
+            56 if stderr.contains("maximum allowed file size") => too_big_problem(),
+            5 | 6 | 7 | 35 | 52 | 55 | 56 => FetchProblem::fail("网络连不上"),
+            _ => FetchProblem::fail("联网失败"),
+        }
+    }
+
+    fn parse_header_dump(dump: &str) -> Result<(u16, Vec<(String, String)>), FetchProblem> {
+        let normalized = dump.replace("\r\n", "\n");
+        let block = normalized
+            .split("\n\n")
+            .map(str::trim)
+            .filter(|block| block.starts_with("HTTP/"))
+            .last()
+            .ok_or_else(|| FetchProblem::fail("读不到响应状态"))?;
+        let mut lines = block.lines();
+        let status_line = lines
+            .next()
+            .ok_or_else(|| FetchProblem::fail("读不到响应状态"))?;
+        let status = parse_status_line(status_line)?;
+        let mut headers = Vec::new();
+        for line in lines {
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
+            let name = name.trim().to_ascii_lowercase();
+            if name.is_empty() {
+                continue;
+            }
+            headers.push((name, value.trim().to_owned()));
+        }
+        Ok((status, headers))
+    }
+
+    fn parse_status_line(line: &str) -> Result<u16, FetchProblem> {
+        let mut parts = line.split_whitespace();
+        let version = parts.next().unwrap_or("");
+        if !version.starts_with("HTTP/") {
+            return Err(FetchProblem::fail("读不到响应状态"));
+        }
+        parts
+            .next()
+            .and_then(|code| code.parse().ok())
+            .filter(|code: &u16| (100..600).contains(code))
+            .ok_or_else(|| FetchProblem::fail("读不到响应状态"))
+    }
 
     fn page(status: u16, content_type: &str, body: &str, location: Option<&str>) -> PageResponse {
         PageResponse {

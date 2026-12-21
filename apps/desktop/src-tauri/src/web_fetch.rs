@@ -1,8 +1,7 @@
 //! 阻塞联网层，调用方必须放进 `spawn_blocking`。
-//! curl 仅用于无认证请求，`-q` 禁止读取用户配置。
+//! 发现与社区的请求只通过进程内 reqwest 发送。
 
 use std::io::Read;
-use std::path::PathBuf;
 use std::time::Duration as StdDuration;
 
 use time::{Duration, OffsetDateTime};
@@ -61,12 +60,16 @@ const REQUEST_TIMEOUT: StdDuration = StdDuration::from_secs(20);
 /// 令牌通过请求头传递，不出现在进程参数中。
 pub struct ReqwestFetcher;
 
-fn build_client() -> Result<reqwest::blocking::Client, FetchError> {
-    reqwest::blocking::Client::builder()
+fn build_client(
+    builder: reqwest::blocking::ClientBuilder,
+) -> Result<reqwest::blocking::Client, FetchError> {
+    builder
         .connect_timeout(StdDuration::from_secs(8))
         .timeout(REQUEST_TIMEOUT)
         .user_agent("fox-stars-lab")
         .https_only(true)
+        // 不把原请求的路径和查询串作为 Referer 传给重定向目标。
+        .referer(false)
         .redirect(redirect_policy())
         .build()
         .map_err(|_| FetchError::other("联网初始化失败"))
@@ -157,8 +160,18 @@ fn read_body(reader: impl Read) -> Result<String, FetchError> {
 
 impl HttpFetcher for ReqwestFetcher {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, FetchError> {
+        Self::get_with_builder(reqwest::blocking::Client::builder(), url, headers)
+    }
+}
+
+impl ReqwestFetcher {
+    fn get_with_builder(
+        builder: reqwest::blocking::ClientBuilder,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<HttpResponse, FetchError> {
         let url = validate_request(url, headers)?;
-        let mut request = timed_get(&build_client()?, url, REQUEST_TIMEOUT);
+        let mut request = timed_get(&build_client(builder)?, url, REQUEST_TIMEOUT);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -184,175 +197,6 @@ impl HttpFetcher for ReqwestFetcher {
             body,
         })
     }
-}
-
-#[derive(Debug, Default)]
-pub struct CurlFetcher;
-
-impl HttpFetcher for CurlFetcher {
-    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, FetchError> {
-        if headers.iter().any(|(name, _)| {
-            name.eq_ignore_ascii_case("authorization")
-                || name.eq_ignore_ascii_case("proxy-authorization")
-        }) {
-            return Err(FetchError::other("禁止通过 curl 进程参数传递认证头"));
-        }
-        let dump = HeaderDump::create()?;
-        let args = curl_arguments(url, headers, &dump.path_arg()?);
-        let output = std::process::Command::new("curl")
-            .args(&args)
-            .output()
-            .map_err(|_| FetchError::other("联网程序启动失败"))?;
-        let code = output
-            .status
-            .code()
-            .ok_or_else(|| FetchError::other("联网失败"))?;
-        if code != 0 {
-            return Err(fetch_error_for_exit(code));
-        }
-        let header_text =
-            std::fs::read_to_string(&dump.0).map_err(|_| FetchError::other("读不到响应头"))?;
-        let (status, response_headers) = parse_header_dump(&header_text)?;
-        let body =
-            String::from_utf8(output.stdout).map_err(|_| FetchError::other("响应不是 UTF-8"))?;
-        Ok(HttpResponse {
-            status,
-            headers: response_headers,
-            body,
-        })
-    }
-}
-
-struct HeaderDump(PathBuf);
-
-impl HeaderDump {
-    fn create() -> Result<Self, FetchError> {
-        let dir = std::env::temp_dir();
-        for _ in 0..8 {
-            let mut random = [0_u8; 16];
-            getrandom::fill(&mut random)
-                .map_err(|_| FetchError::other("无法生成安全临时文件名"))?;
-            let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
-            let path = dir.join(format!("fsl-curl-headers-{suffix}.txt"));
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            match options.open(&path) {
-                Ok(_) => return Ok(Self(path)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(_) => return Err(FetchError::other("临时头文件创建失败")),
-            }
-        }
-        Err(FetchError::other("临时头文件创建失败"))
-    }
-
-    fn path_arg(&self) -> Result<String, FetchError> {
-        self.0
-            .to_str()
-            .map(str::to_owned)
-            .ok_or_else(|| FetchError::other("临时文件路径无效"))
-    }
-}
-
-impl Drop for HeaderDump {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-/// 拼 curl 参数。每个参数单独一项，不经过 shell，也不真的执行。
-pub fn curl_arguments(url: &str, headers: &[(&str, &str)], header_dump: &str) -> Vec<String> {
-    let mut args = vec![
-        "-q".to_owned(),
-        "-sS".to_owned(),
-        "-L".to_owned(),
-        // 只走 https：重定向也不许跳到别的协议（ftp、gopher 等）
-        "--proto".to_owned(),
-        "=https".to_owned(),
-        "--proto-redir".to_owned(),
-        "=https".to_owned(),
-        "--max-redirs".to_owned(),
-        "5".to_owned(),
-        "--max-time".to_owned(),
-        "20".to_owned(),
-        "--connect-timeout".to_owned(),
-        "8".to_owned(),
-        "--max-filesize".to_owned(),
-        "2000000".to_owned(),
-        "-A".to_owned(),
-        "fox-stars-lab".to_owned(),
-        "-D".to_owned(),
-        header_dump.to_owned(),
-    ];
-    for (name, value) in headers {
-        args.push("-H".to_owned());
-        args.push(format!("{name}: {value}"));
-    }
-    args.push("--".to_owned());
-    args.push(url.to_owned());
-    args
-}
-
-fn fetch_error_for_exit(code: i32) -> FetchError {
-    match classify_curl_exit(code) {
-        FetchErrorKind::Timeout => FetchError::timeout(),
-        FetchErrorKind::Network => FetchError::network(),
-        FetchErrorKind::Other => FetchError::other("联网失败"),
-    }
-}
-
-fn classify_curl_exit(code: i32) -> FetchErrorKind {
-    match code {
-        28 => FetchErrorKind::Timeout,
-        // 6 解析不了主机，7 连不上，35 TLS 握手失败；5/52/55/56 是同类的网络失败。
-        5 | 6 | 7 | 35 | 52 | 55 | 56 => FetchErrorKind::Network,
-        _ => FetchErrorKind::Other,
-    }
-}
-
-/// 跟随重定向时，头文件里会有多段响应，只取最后一段的状态和头。
-fn parse_header_dump(dump: &str) -> Result<(u16, Vec<(String, String)>), FetchError> {
-    let normalized = dump.replace("\r\n", "\n");
-    let block = normalized
-        .split("\n\n")
-        .map(str::trim)
-        .filter(|block| block.starts_with("HTTP/"))
-        .last()
-        .ok_or_else(|| FetchError::other("读不到响应状态"))?;
-    let mut lines = block.lines();
-    let status_line = lines
-        .next()
-        .ok_or_else(|| FetchError::other("读不到响应状态"))?;
-    let status = parse_status_line(status_line)?;
-    let mut headers = Vec::new();
-    for line in lines {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let name = name.trim().to_ascii_lowercase();
-        if name.is_empty() {
-            continue;
-        }
-        headers.push((name, value.trim().to_owned()));
-    }
-    Ok((status, headers))
-}
-
-fn parse_status_line(line: &str) -> Result<u16, FetchError> {
-    let mut parts = line.split_whitespace();
-    let version = parts.next().unwrap_or("");
-    if !version.starts_with("HTTP/") {
-        return Err(FetchError::other("读不到响应状态"));
-    }
-    parts
-        .next()
-        .and_then(|code| code.parse::<u16>().ok())
-        .filter(|code| (100..600).contains(code))
-        .ok_or_else(|| FetchError::other("读不到响应状态"))
 }
 
 /// 只放行字母数字和 `-_.~`，其余按 UTF-8 字节百分号编码（大写）。
@@ -479,9 +323,122 @@ pub fn parse_unix_time(text: &str) -> Option<i64> {
     )
 }
 
+/// 历史兼容：旧评审工具及用例仍使用这个无认证入口。
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub struct CurlFetcher;
+
+#[cfg(test)]
+impl HttpFetcher for CurlFetcher {
+    fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, FetchError> {
+        if headers.iter().any(|(name, _)| {
+            name.eq_ignore_ascii_case("authorization")
+                || name.eq_ignore_ascii_case("proxy-authorization")
+        }) {
+            return Err(FetchError::other("禁止通过 curl 进程参数传递认证头"));
+        }
+        ReqwestFetcher.get(url, headers)
+    }
+}
+
+#[cfg(test)]
+mod transport_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 历史兼容夹具：仅重放旧参数、响应头和退出码的纯函数用例，不执行 curl。
+    /// 拼 curl 参数。每个参数单独一项，不经过 shell，也不真的执行。
+    fn curl_arguments(url: &str, headers: &[(&str, &str)], header_dump: &str) -> Vec<String> {
+        let mut args = vec![
+            "-q".to_owned(),
+            "-sS".to_owned(),
+            "-L".to_owned(),
+            // 只走 https：重定向也不许跳到别的协议（ftp、gopher 等）
+            "--proto".to_owned(),
+            "=https".to_owned(),
+            "--proto-redir".to_owned(),
+            "=https".to_owned(),
+            "--max-redirs".to_owned(),
+            "5".to_owned(),
+            "--max-time".to_owned(),
+            "20".to_owned(),
+            "--connect-timeout".to_owned(),
+            "8".to_owned(),
+            "--max-filesize".to_owned(),
+            "2000000".to_owned(),
+            "-A".to_owned(),
+            "fox-stars-lab".to_owned(),
+            "-D".to_owned(),
+            header_dump.to_owned(),
+        ];
+        for (name, value) in headers {
+            args.push("-H".to_owned());
+            args.push(format!("{name}: {value}"));
+        }
+        args.push("--".to_owned());
+        args.push(url.to_owned());
+        args
+    }
+
+    fn fetch_error_for_exit(code: i32) -> FetchError {
+        match classify_curl_exit(code) {
+            FetchErrorKind::Timeout => FetchError::timeout(),
+            FetchErrorKind::Network => FetchError::network(),
+            FetchErrorKind::Other => FetchError::other("联网失败"),
+        }
+    }
+
+    fn classify_curl_exit(code: i32) -> FetchErrorKind {
+        match code {
+            28 => FetchErrorKind::Timeout,
+            // 6 解析不了主机，7 连不上，35 TLS 握手失败；5/52/55/56 是同类的网络失败。
+            5 | 6 | 7 | 35 | 52 | 55 | 56 => FetchErrorKind::Network,
+            _ => FetchErrorKind::Other,
+        }
+    }
+
+    /// 跟随重定向时，头文件里会有多段响应，只取最后一段的状态和头。
+    fn parse_header_dump(dump: &str) -> Result<(u16, Vec<(String, String)>), FetchError> {
+        let normalized = dump.replace("\r\n", "\n");
+        let block = normalized
+            .split("\n\n")
+            .map(str::trim)
+            .filter(|block| block.starts_with("HTTP/"))
+            .last()
+            .ok_or_else(|| FetchError::other("读不到响应状态"))?;
+        let mut lines = block.lines();
+        let status_line = lines
+            .next()
+            .ok_or_else(|| FetchError::other("读不到响应状态"))?;
+        let status = parse_status_line(status_line)?;
+        let mut headers = Vec::new();
+        for line in lines {
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
+            let name = name.trim().to_ascii_lowercase();
+            if name.is_empty() {
+                continue;
+            }
+            headers.push((name, value.trim().to_owned()));
+        }
+        Ok((status, headers))
+    }
+
+    fn parse_status_line(line: &str) -> Result<u16, FetchError> {
+        let mut parts = line.split_whitespace();
+        let version = parts.next().unwrap_or("");
+        if !version.starts_with("HTTP/") {
+            return Err(FetchError::other("读不到响应状态"));
+        }
+        parts
+            .next()
+            .and_then(|code| code.parse::<u16>().ok())
+            .filter(|code| (100..600).contains(code))
+            .ok_or_else(|| FetchError::other("读不到响应状态"))
+    }
 
     #[test]
     fn authentication_is_restricted_before_network_access() {
@@ -525,6 +482,13 @@ mod tests {
         assert_eq!(redirect_error(&target, 6), Some("重定向次数过多"));
     }
 
+    // 旧明文回环用例不需要信任任何 TLS 证书，也不读取系统根证书。
+    fn loopback_http_builder() -> reqwest::blocking::ClientBuilder {
+        reqwest::blocking::Client::builder()
+            .no_proxy()
+            .tls_certs_only([])
+    }
+
     #[test]
     fn actual_redirect_policy_blocks_http_target() {
         use std::io::{Read as _, Write as _};
@@ -539,8 +503,8 @@ mod tests {
             let _ = stream.read(&mut request).expect("请求");
             stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://example.com/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").expect("响应");
         });
-        let client = reqwest::blocking::Client::builder()
-            .no_proxy()
+        let client = loopback_http_builder()
+            .resolve("example.com", address)
             .redirect(redirect_policy())
             .timeout(StdDuration::from_secs(2))
             .build()
@@ -561,8 +525,7 @@ mod tests {
             let (_stream, _) = listener.accept().expect("连接");
             std::thread::sleep(StdDuration::from_millis(250));
         });
-        let client = reqwest::blocking::Client::builder()
-            .no_proxy()
+        let client = loopback_http_builder()
             .timeout(StdDuration::from_millis(50))
             .build()
             .expect("客户端");
@@ -606,8 +569,7 @@ mod tests {
             }
         });
         // 本地 HTTP 只用于验证同一个请求级超时；生产客户端只允许 HTTPS。
-        let client = reqwest::blocking::Client::builder()
-            .no_proxy()
+        let client = loopback_http_builder()
             .redirect(reqwest::redirect::Policy::limited(5))
             .timeout(StdDuration::from_secs(2))
             .build()
@@ -623,6 +585,7 @@ mod tests {
         let error = read_body(response).expect_err("持续送数据也应在总时限内中止");
         let elapsed = started.elapsed();
         assert_eq!(error.kind, FetchErrorKind::Timeout);
+        assert_eq!(error.message, "联网超时");
         assert!(elapsed < StdDuration::from_secs(2), "实际耗时：{elapsed:?}");
         server.join().expect("服务结束");
     }
@@ -671,8 +634,7 @@ mod tests {
             )
         });
         // 本地 HTTP 仅用于测试 reqwest 的跨源头清理，生产策略只放行 HTTPS。
-        let client = reqwest::blocking::Client::builder()
-            .no_proxy()
+        let client = loopback_http_builder()
             .redirect(reqwest::redirect::Policy::limited(5))
             .timeout(StdDuration::from_secs(2))
             .build()

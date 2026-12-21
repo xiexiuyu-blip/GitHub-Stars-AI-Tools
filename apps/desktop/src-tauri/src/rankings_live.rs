@@ -1,8 +1,13 @@
 use crate::v2_ops;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::time::Duration;
+
+const RANKING_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_RANKING_BODY_BYTES: u64 = 2_000_000;
+type RankingParser = fn(&str) -> Result<Vec<RankItem>, String>;
 
 #[derive(Debug, Clone)]
 pub struct RankItem {
@@ -151,6 +156,16 @@ fn github_repo(url: &str) -> Option<(String, String)> {
 }
 
 pub fn refresh_default_sources(path: &Path) -> Result<String, String> {
+    check_refresh_path(path)?;
+    let client = ranking_client_builder()
+        .build()
+        .map_err(|error| format!("榜单客户端创建失败：{error}"))?;
+    refresh_sources(path, |source_id, url, parse| {
+        fetch_into(path, source_id, &client, url, parse)
+    })
+}
+
+fn check_refresh_path(path: &Path) -> Result<(), String> {
     if path
         .to_string_lossy()
         .contains("/com.foxwork.fox-stars-lab/")
@@ -158,72 +173,94 @@ pub fn refresh_default_sources(path: &Path) -> Result<String, String> {
     {
         return Err("拒绝刷新正式库榜单".to_owned());
     }
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("fox-stars-lab-dev")
-        .build()
-        .map_err(|error| format!("榜单客户端创建失败：{error}"))?;
-    let mut notes = Vec::new();
-    notes.push(fetch_into(
-        path,
-        "github_search",
-        &client,
-        "https://api.github.com/search/repositories?q=stars:%3E1000+archived:false&sort=stars&order=desc&per_page=15",
-        parse_github_search,
-    ));
-    notes.push(fetch_into(
-        path,
-        "hn_show",
-        &client,
-        "https://hn.algolia.com/api/v1/search_by_date?tags=show_hn&hitsPerPage=15",
-        parse_hn_show,
-    ));
-    notes.push(fetch_into(
-        path,
-        "ossinsight",
-        &client,
-        "https://api.ossinsight.io/v1/trends/repos/?period=past_24_hours",
-        parse_ossinsight,
-    ));
-    let disabled = v2_ops::source_enabled(path, "github_trending_html")?;
-    if disabled {
+    Ok(())
+}
+
+fn refresh_sources(
+    path: &Path,
+    fetch: impl Fn(&str, &str, RankingParser) -> String,
+) -> Result<String, String> {
+    let notes = [
+        fetch(
+            "github_search",
+            "https://api.github.com/search/repositories?q=stars:%3E1000+archived:false&sort=stars&order=desc&per_page=15",
+            parse_github_search,
+        ),
+        fetch(
+            "hn_show",
+            "https://hn.algolia.com/api/v1/search_by_date?tags=show_hn&hitsPerPage=15",
+            parse_hn_show,
+        ),
+        fetch(
+            "ossinsight",
+            "https://api.ossinsight.io/v1/trends/repos/?period=past_24_hours",
+            parse_ossinsight,
+        ),
+    ];
+    if v2_ops::source_enabled(path, "github_trending_html")? {
         return Err("GitHub Trending 网页抓取被打开了，这不符合默认关闭".to_owned());
     }
     Ok(notes.join("；"))
 }
 
+fn ranking_client_builder() -> reqwest::blocking::ClientBuilder {
+    reqwest::blocking::Client::builder().user_agent("fox-stars-lab-dev")
+}
+
 fn http_get(client: &reqwest::blocking::Client, url: &str) -> Result<String, String> {
-    if let Ok(response) = client
+    http_get_with_timeout(client, url, RANKING_TIMEOUT)
+}
+
+fn http_get_with_timeout(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    timeout: Duration,
+) -> Result<String, String> {
+    let response = client
         .get(url)
-        .header("Accept", "application/vnd.github+json")
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        // 期限覆盖从连接到读完整个正文，不因分块持续到达而重新计时。
+        .timeout(timeout)
         .send()
-    {
-        if let Ok(response) = response.error_for_status() {
-            if let Ok(body) = response.text() {
-                return Ok(body);
+        .map_err(|error| {
+            if error.is_timeout() {
+                "榜单请求超时"
+            } else if error.is_connect() {
+                "榜单网络连接失败"
+            } else {
+                "榜单请求失败"
             }
-        }
+        })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("榜单响应状态：HTTP {}", status.as_u16()));
     }
-    let output = std::process::Command::new("curl")
-        .args([
-            "-fsS",
-            "-A",
-            "fox-stars-lab-dev",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "--max-time",
-            "20",
-            url,
-        ])
-        .output()
-        .map_err(|error| format!("curl 启动失败：{error}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr)
-            .chars()
-            .take(240)
-            .collect());
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_RANKING_BODY_BYTES)
+    {
+        return Err("榜单响应内容过大".to_owned());
     }
-    String::from_utf8(output.stdout).map_err(|_| "榜单响应不是 UTF-8".to_owned())
+    let mut body = Vec::new();
+    response
+        .take(MAX_RANKING_BODY_BYTES + 1)
+        .read_to_end(&mut body)
+        .map_err(|error| {
+            if error.kind() == ErrorKind::TimedOut
+                || error
+                    .get_ref()
+                    .and_then(|source| source.downcast_ref::<reqwest::Error>())
+                    .is_some_and(reqwest::Error::is_timeout)
+            {
+                "榜单请求超时"
+            } else {
+                "榜单响应读取失败"
+            }
+        })?;
+    if body.len() as u64 > MAX_RANKING_BODY_BYTES {
+        return Err("榜单响应内容过大".to_owned());
+    }
+    String::from_utf8(body).map_err(|_| "榜单响应不是 UTF-8".to_owned())
 }
 
 fn fetch_into(
@@ -231,7 +268,7 @@ fn fetch_into(
     source_id: &str,
     client: &reqwest::blocking::Client,
     url: &str,
-    parse: fn(&str) -> Result<Vec<RankItem>, String>,
+    parse: RankingParser,
 ) -> String {
     match http_get(client, url) {
         Ok(body) => match parse(&body) {
@@ -262,6 +299,9 @@ pub fn snapshot_id(source_id: &str, stamp: &str) -> String {
         Sha256::digest(format!("{source_id}:{stamp}").as_bytes())
     )
 }
+
+#[cfg(test)]
+mod transport_tests;
 
 #[cfg(test)]
 mod tests {
