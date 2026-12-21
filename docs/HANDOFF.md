@@ -2,6 +2,8 @@
 
 **先确定正在看哪份代码。** [路线图](ROADMAP.md) 区分历史标签、已发布的 GitHub Release、开发主线和 PR。查现状看[架构](ARCHITECTURE.md)，接需求先查[需求池](backlog/README.md)与[开发流程](WORKFLOW.md#intake)，新一轮从[开发与发布计划](plans/next-cycle.md)进入，回查历史看[首批任务](plans/first-cycle.md)，验收看[测试计划](TEST_PLAN.md)。工程边界见 [AGENTS.md](../AGENTS.md)。
 
+Windows 11 x64 候选包与 Mac 正式发布分开。核验短期 Actions 产物时按[首次安装、覆盖与恢复](release/windows-x64.md)操作；Runner 不是干净桌面，不能据此签收 SmartScreen 或无黑框体验。
+
 ## 1　接手前十分钟
 
 在主仓根目录先执行只读检查，核对已有分支、未提交工作、标签和迁移。版本号相同也可能有不同的数据结构。

@@ -4,7 +4,7 @@
 
 这里统一维护排期。[需求池](backlog/README.md)记录状态与证据，[本轮计划](plans/next-cycle.md)划分交付范围，[测试计划](TEST_PLAN.md)按任务号查验收。
 
-**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** ARCH-03.3 参数化存储随后合入 `main`（`d5d2962`），存储段已完成，不包含在 v2.2.1 中。P2 收口提交为 `8dc5e000`。ARCH-03.4A 命令装配已随 [#39](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/39) 合入 `e5781808`。ARCH-03.4B 从此基线替代冻结的 #35，候选代码已切换四条 `curl` 路径，待验收。
+**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** ARCH-03.3 参数化存储随后合入 `main`（`d5d2962`），存储段已完成，不包含在 v2.2.1 中。P2 收口提交为 `8dc5e000`。ARCH-03.4A 命令装配已随 [#39](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/39) 合入 `e5781808`。ARCH-03.4B 已随 [#40](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/40) 合入 `8278ac7`，四条外部 `curl` 路径已退役。
 
 ## 从哪里开始
 
@@ -37,7 +37,7 @@
 |---|---|---|
 | **2 · Mac 首发（v2.2.0，已发布）** | [Step 0–4](plans/next-cycle.md#mac-steps) 依次留样、修日常体验、打通安装提醒、补本机收集、复测并发版 | 19 项按依赖验收，朋友可匿名下载使用。无账号也能存和查；已连接后只在明确选择时 Star。发布后即开始日常维护 |
 | **首发后 · 架构专项** | 第 1 批分两项：4A 命令装配已合入；4B 按收集、榜单和网页抓取三域验收。存储段已先行合入，前端共享状态、AI 与其余同域测试另排 | 业务路径可独立复验，命令、权限、事件和写入语义不变。各批可单独撤回 |
-| **第 1 批后 · Windows（未启动）** | 4B 验收后方可启动 WIN-01；存储、AI、前端重构均不阻塞。干净安装、升级与恢复须另作真机验证 | Windows 无开发环境也能启动，联网无黑框。Mac 与 Windows 可独立发补丁，分别找到适用包 |
+| **第 1 批后 · Windows x64（开发中）** | WIN-01 两项工程前置均已完成；存储、AI、前端重构均不阻塞。干净安装、升级与恢复须另作真机验证 | Windows 无开发环境也能启动，联网无黑框。Mac 与 Windows 可独立发补丁，分别找到适用包 |
 | **3 · 改善找回和选型** | 日常功能按反馈一次选一项。FIND-01 对齐检索与命中理由，再接 FIND-02 按证据筛选并交接 | 中文印象能找回工具，精确名仍首位。私人词不影响外部结果。没有 Mac 离线或 PSD 证据时不自动勾选 |
 | **4 · 发现、比较与回顾** | DISC-01 来源和涨幅，PICK-01 比较与试用回顾。IN-01 外部收件、MEDIA-01 本机 OCR 作为候选 | 能说明更新时间和依据。带 2–3 个候选回原任务，记录试用结论，在「今日」找回 |
 
@@ -90,7 +90,7 @@
 | MEDIA-01 | 候选 · P2 | 截图优先本机 OCR，原图可回看、可删除、可恢复。云端识图另评授权、费用和隐私 | CAP-02、DATA-01，本地附件、识别（2） · [B031](backlog/capture.md#b031) |
 | REL-02 | GitHub 来源已合入 #31 · 更新面板小修已随 v2.2.1 发布 | 在最近发布中按系统和架构选最高可用正式版，打开对应的本仓库版本页。保留跳过、稍后、关停和手动入口 | [GUI 系统代理、TUN、条件请求与网页验包](release/macos-trial-notice.md#network) · [B013](backlog/release.md#b013) |
 | REL-01 | Mac v2.2.1 已发布 · 真机覆盖另验 | Release 提供 Apple Silicon DMG 与 `SHA256SUMS`，下载后按安装说明核对摘要 | [维护者交接](HANDOFF.md) · [用户安装说明](release/mac-trial-checklist.md) · [B012](backlog/release.md#b012) |
-| WIN-01 | 未启动 · 4A 已合入，4B 待验收；真机未测 · P2 | Windows x64 验证 VC++ 运行库、联网无黑框、凭据、资料恢复及按平台提醒 | 仅依赖 Mac 首发、`lib.rs` 拆分和外部 `curl` 退役。独立于存储与前端重构 · [B052](backlog/release.md#b052) |
+| WIN-01 | 开发中 · 两项工程前置已完成；未正式发布 · P2 | Windows x64 验证 VC++ 运行库、联网无黑框、凭据、资料恢复及按平台提醒 | 仅依赖 Mac 首发、`lib.rs` 拆分和外部 `curl` 退役。独立于存储与前端重构 · [B052](backlog/release.md#b052) |
 
 **C 验收**　把同一工具经不同渠道收两次，只出现一个工具、两条可追溯出处。同仓两个 Skill 可独立选择。断网、无模型、零额度可保存、找回、比较、记试用结果并交接。未排入本批的候选能力单列，不计入已交付。
 
