@@ -2,7 +2,7 @@
 
 **一套桌面应用，按业务拆模块。** React 处理交互和页面状态，Tauri 按权限开放命令，Rust 执行业务规则和外部调用，SQLite 保存资料。一次开发可改其中一小块、单独测试，用户仍只安装一个应用。当前没有独立部署各模块的需求。
 
-本轮在 `92363bd` 核对了入口、权限和 041 存储路径。按[路线图](ROADMAP.md)区分旧标签、开发主线和本机包。[测试计划](TEST_PLAN.md)定义验收，[交接指南](HANDOFF.md)说明环境与排错。下文标有任务编号的改造建议以路线图的状态为准。无账号收集见[归属方案](plans/next-cycle.md#ownership)。
+入口与权限的历史盘点基于 `92363bd`（迁移 041）；本轮存储改造对照 `f177503`（迁移 043）。按[路线图](ROADMAP.md)区分旧标签、开发主线和本机包。[测试计划](TEST_PLAN.md)定义验收，[交接指南](HANDOFF.md)说明环境与排错。无账号收集见[归属方案](plans/next-cycle.md#ownership)。
 
 ## 一、现有运行路径
 
@@ -56,7 +56,7 @@ flowchart LR
 | 范围 | 当前代码 |
 |---|---|
 | 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
-| 存储与备份 | `db/migrations.rs`、`storage.rs`、`backup.rs`。部分查询经 `execute_sqlite` 解析 `.mode json/list` 再转换结果，其他模块直接用 `rusqlite` 绑定参数。两者都在进程内执行 |
+| 存储与备份 | 基线 `storage.rs` 的 `execute_sqlite` 在进程内解释 `.mode json/list`，并非调用系统 `sqlite3`。替换范围见[ARCH-03.3 存储边界](#storage-parameterized)。建库升级仍归 `db/migrations.rs`，整库备份与恢复仍归 `backup.rs` |
 | 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
 | 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。[单仓命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs)分开显式 Star 和只读核对。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
 | 整理与计费 | `spend_contract.rs` 产生预览和收据，`jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
@@ -170,7 +170,19 @@ flowchart LR
 | 存储访问 | 负责参数化 SQL、行映射和约束 | 写操作接收调用方事务，禁止内部另开连接造成半提交。读操作先迁移简单查询，比较日期、空值、排序和分页 |
 | 外部适配器 | GitHub 请求、网页抓取、模型调用、凭据和时钟 | 保留现有网络校验和凭据边界，测试可替换输入，网络等待放在事务外 |
 
-同步所需的事务接口随 SYNC-02 先行。其余旧 `.mode` 查询逐条用绑定参数及类型化行读取替换，最后再移除兼容解析。验证时可在临时库对比新旧只读结果，写入路径始终只有一个实现生效。
+<a id="storage-parameterized"></a>
+
+#### ARCH-03.3　保留存储入口，替换查询与事务实现（待独立验收）
+
+[storage.rs](../apps/desktop/src-tauri/src/storage.rs) 保留 `AppStorage`、库路径和初始化入口，从 `models.rs` 重新导出类型，不改变 `crate::storage` 下的类型路径或原方法签名。这个兼容入口（facade）背后的实现按 [storage/](../apps/desktop/src-tauri/src/storage/) 分工核对：
+
+- 仓库列表、筛选和分页在 `library.rs`，单仓详情及归属核验在 `detail.rs`，标签与注解在 `annotations.rs`。`snapshots.rs` 导出注解和资料库快照；导入仍委派 `repository_snapshot::import`，不另建恢复写入路径。
+- 推荐候选与缓存分属 `recommendations.rs`、`recommendation_cache.rs`；仓库搜索与评分分属 `search.rs`、`search_scoring.rs`；向量行与脏队列在 `embeddings.rs`。
+- 账号连接状态、README 与 AI 文档的本地存取、统计查询分别归 `accounts`、`documents`、`stats`，不在存储层发网络或模型请求。`schema.rs` 委派既有迁移器，再核对版本标记和所需列，不维护第二份迁移。
+
+**查询。** 数据值（含筛选、分页）用 `rusqlite` 参数绑定；可组合的只有固定谓词、白名单排序或占位符列表。`query_rows(db, sql, params, step, map)` 直接映射类型化行，`rows.rs` 中的内部行结构与公开模型分开，不经显示用的 JSON/list 文本中转。库内原有 JSON 字段仍按原格式读取。
+
+**事务。** [connection.rs](../apps/desktop/src-tauri/src/storage/connection.rs) 的 `self.read` / `self.write` 闭包均接收 `&rusqlite::Transaction`。前者使用只读连接，后者启用外键并以 `IMMEDIATE` 开启写事务。分页的总数与条目、同一份导出快照的各次读取共用读事务；归属校验、批量写入及结果回读共用写事务，不在子步骤重开连接。首次读取注解会补默认行，不能误改成纯读。数据库错误用 `rusqlite::Result<T>.at("具体中文步骤")` 标明失败位置；失败整笔回滚，保留对外业务错误和原有副作用。
 
 ### FIND-01　统一可查范围与证据
 
@@ -188,8 +200,8 @@ flowchart LR
 ## 四、兼容与恢复
 
 - 正式包使用 `com.foxwork.fox-stars-lab` 与凭据服务 `fox-stars-lab`。开发包使用 `com.foxwork.fox-stars-lab.dev` 与 `fox-stars-lab-dev`。开发启动用 `COREPACK_HOME="$PWD/.corepack" pnpm dev:desktop`，自动测试使用临时库、测试替身和合成数据。不得读取正式库、真实钥匙串或令牌文件。
-- `001–041` 保持不变。`040_capture_sources_v2.sql` 已记录原文、候选出处和投递去重。新迁移按合并顺序追加到 [迁移目录](../packages/storage/migrations/fox)，登记在 [MIGRATIONS](../apps/desktop/src-tauri/src/db/migrations.rs)。现有迁移器检查版本及名称，在已有库升级前生成并核验迁移备份，全部待执行迁移在同一事务内提交，最后检查完整性。
-- 保留 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 的公共列和 `v_public_*` 视图。场景种子现按账号查询却用全局 `scn-{slug}` 主键，新增账号会冲突。修复时保留旧 ID 对应关系，联查 `entity_scenarios` 和已保存的筛选。收集依赖已有账号，若支持独立本机资料，需显式区分本机归属和 GitHub 来源。
+- [现存迁移 001–043](../packages/storage/migrations/fox) 的文件名、内容和 [Rust 登记顺序](../apps/desktop/src-tauri/src/db/migrations.rs)不变。040 记录原文、候选出处和投递去重，042 增加本机收集，043 记录按账号核对的项目身份。ARCH-03.3 不增迁移、不改表或视图；以后确需迁移时只按合并顺序追加并登记。现有迁移器检查版本及名称，在已有库升级前生成并核验备份，全部待执行迁移在同一事务内提交，最后检查完整性。
+- 保留 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 的公共列和 `v_public_*` 视图。场景种子现按账号查询却用全局 `scn-{slug}` 主键，新增账号会冲突。修复时保留旧 ID 对应关系，联查 `entity_scenarios` 和已保存的筛选。042 的本机收集不依赖已连接账号，不得在存储拆分时改变其归属。
 - 保留 `include_str!` 引用的 `docs/rebuild/spec/{ai_card.schema,discover_queries,scenarios_seed,taxonomy_seed}.json` 和 `docs/quality/embedding-golden.json`。移动 Rust 模块时核对相对路径。
 - 纯代码调整按业务路径撤回。涉及新表和在途任务时先暂停相关写入，保留账本和待办，优先向前修复。只有在隔离库验证旧程序兼容后才允许切回旧程序。确需恢复备份时，先核对备份后的新增资料、用户标注和费用差异，按[当前恢复说明](HANDOFF.md#rel-01)核对适用步骤，禁止直接删除新表或覆盖账本。
 

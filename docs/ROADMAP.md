@@ -4,7 +4,7 @@
 
 这里统一维护排期。[需求池](backlog/README.md)记录状态与证据，[本轮计划](plans/next-cycle.md)划分交付范围，[测试计划](TEST_PLAN.md)按任务号查验收。
 
-**Mac 正式版为 [v2.2.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.0)。** v2.2.1 仅为小修候选，分开验收 B020/B044 与 B013，未合入、未发布。本轮不启动 ARCH-03.1。
+**Mac 正式版为 [v2.2.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.0)。** v2.2.1 小修候选按 B020/B044 与 B013 分开验收。本轮架构分支只推进 **ARCH-03.3 参数化存储**，不启动 ARCH-03.1，不改变小修或发布状态。
 
 ## 从哪里开始
 
@@ -41,7 +41,7 @@
 | **3 · 改善找回和选型** | 日常功能按反馈一次选一项。FIND-01 对齐检索与命中理由，再接 FIND-02 按证据筛选并交接 | 中文印象能找回工具，精确名仍首位。私人词不影响外部结果。没有 Mac 离线或 PSD 证据时不自动勾选 |
 | **4 · 发现、比较与回顾** | DISC-01 来源和涨幅，PICK-01 比较与试用回顾。IN-01 外部收件、MEDIA-01 本机 OCR 作为候选 | 能说明更新时间和依据。带 2–3 个候选回原任务，记录试用结论，在「今日」找回 |
 
-**阶段边界。** 单账号业务继续使用原有模型。CAP-02 建议在 041 后追加独立本机存储，先核迁移占号，001–041 保持不动。多账号另排。扩展外部读取前补 API-01.4。零额度、无模型仍可完成本机保存和找回。
+**阶段边界。** 单账号业务沿用原有模型。CAP-02 已在 041 后追加本机收集和身份迁移（042、043），本轮不动 001–043。多账号另排。扩展外部读取前补 API-01.4。零额度、无模型仍可完成本机保存和找回。
 
 ## 分领域任务表
 
@@ -69,7 +69,7 @@
 |---|---|---|---|
 | LIB-01 | 已合入 #8 · P1 · [本地结果](plans/first-cycle.md#lib-01) | 全局搜索选中具体项目必能落到详情，允许返回旧筛选。修改状态后补齐下一页，换页回来定位原项目 | `28d47e8` 已补齐同步定位、宽窄屏返回、跨页写入和保存中撤销。日常 135/135，统筹浏览器 15/15 和原生临时库复验通过 |
 | ARCH-02 | 待验收 · P2 | 核对旧 Hook 的实际调用方，再清理旧入口与无人使用的全库预取，按需查询，原来的设置计数、失败重试、Gist 和 README 仍有效 | ARCH-01、SYNC-01。[5,001 条对照](SYNC_COMMANDS.md#reads)旧列表从 10,003 行降至 0 行 · [B018](backlog/engineering.md#b018) |
-| ARCH-03 | Mac 首发后专项 · P2 | `lib.rs` 正文 ≤ 800 行，三模块退役外部 `curl`。随后按职责拆 `storage.rs`、`use-stars-workspace.ts` 和 `ai.rs`，同域外置测试 | ARCH-01、ARCH-02。见[分批验收](plans/next-cycle.md#after-mac) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
+| ARCH-03 | B022 存储段 ARCH-03.3 待独立验收 · P2 | 保留 `storage.rs` 入口，按域拆到 `storage/`；参数化查询须保持排序与分页，事务失败不留半写。`lib.rs` 正文 ≤ 800 行、三模块退役外部 `curl`、前端共享状态、AI 拆分及其余同域测试仍分期核验 | ARCH-01、ARCH-02。[分批边界](plans/next-cycle.md#after-mac) · [存储验收](TEST_PLAN.md#storage-contract) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
 | API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) |
 | FIND-01 | 阶段 3 · P2 | 统一资料库、全局搜索、找方案与只读接口的基础召回，说明命中哪段。本人可找笔记、出处、正文，外部看不到私有命中痕迹 | DATA-01、API-01，先关键词与别名，再评估可选本地向量（2–3） · [B024](backlog/library.md#b024) |
 | FIND-02 | 阶段 3 · P1 | “能否导出 PSD、能否离线在 Mac 用”必须有依据。未知进入待核实，不自动勾选，交接单只含最终选择、引用与限制 | 可先补反例，结合 FIND-01、FLOW-01 接入（2） · [B025](backlog/library.md#b025) |
