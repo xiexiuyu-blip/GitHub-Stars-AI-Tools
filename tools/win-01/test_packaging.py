@@ -14,6 +14,33 @@ sys.path.insert(0, str(TAURI.parent / "scripts"))
 
 
 class PackagingTests(unittest.TestCase):
+    def test_updater_packages_have_compatible_locked_versions_without_install_endpoints(self):
+        import tomllib
+        manifest = json.loads((TAURI.parent / "package.json").read_text("utf-8"))
+        js = manifest["dependencies"]["@tauri-apps/plugin-updater"]
+        lock = tomllib.loads((TAURI / "Cargo.lock").read_text("utf-8"))
+        rust, = [p["version"] for p in lock["package"] if p["name"] == "tauri-plugin-updater"]
+        self.assertEqual(js.split(".")[:2], rust.split(".")[:2])
+        config = json.loads((TAURI / "tauri.conf.json").read_text("utf-8"))
+        self.assertEqual(config["plugins"]["updater"]["endpoints"], [])
+        self.assertIs(config["bundle"]["createUpdaterArtifacts"], False)
+
+    def test_package_privacy_scans_content_and_rejects_private_payloads(self):
+        from package_privacy import check
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            binary = root / "app.exe"
+            binary.write_bytes(b"synthetic executable")
+            self.assertEqual(check(root, ["/build-fixture"]), 1)
+            for content in ("/build-fixture/source".encode("utf-16le"), b"win01_039_to_043"):
+                binary.write_bytes(content)
+                with self.assertRaises(ValueError):
+                    check(root, ["/build-fixture"])
+            binary.unlink()
+            (root / "private.sqlite3").write_bytes(b"")
+            with self.assertRaises(ValueError):
+                check(root, [])
+
     def test_branch_only_readonly_actions_and_isolated_smoke(self):
         workflow = (ROOT / ".github/workflows/win-01.yml").read_text("utf-8")
         self.assertIn("feat/win-01-windows-x64", workflow)
@@ -23,7 +50,9 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("build.ps1", workflow)
         self.assertIn("smoke.ps1", workflow)
         self.assertIn("if: always()", workflow)
-        for forbidden in ("workflow_dispatch", "secrets.", "gh release", "contents: write"):
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'", workflow)
+        for forbidden in ("pull_request_target", "secrets.", "gh release", "contents: write"):
             self.assertNotIn(forbidden, workflow)
 
     def test_nsis_offline_current_user_resources_and_guard(self):

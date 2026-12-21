@@ -1,4 +1,6 @@
+#requires -Version 7.0
 # 在 rust-tests.ps1 之后执行。只验托管 Runner 的 HKCU 手动静态代理，不测 PAC 或交互桌面。
+$ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 # 直接启动已构建的测试程序；改代理期间不运行 Cargo 或其他联网工具。
@@ -7,7 +9,8 @@ $bins = @(Get-ChildItem -LiteralPath $deps -File -Filter 'gsat_desktop_lib-*.exe
     Where-Object { $_.Name -match '^gsat_desktop_lib-[0-9a-f]+\.exe$' })
 if ($bins.Count -ne 1) { throw '需要唯一的 WIN-01 release 库测试程序，请先完成 rust-tests.ps1。' }
 $exe = $bins[0].FullName
-$case = 'macos_notice::github::network::hosted_proxy::hkcu_static_proxy'
+$case = 'macos_notice::github::network::proxy_connect_uses_hostname_without_resolving_target'
+$script:canRemoveFence = $true
 
 function Invoke-ProxyCase([string]$Phase, [int]$Port) {
     $start = [Diagnostics.ProcessStartInfo]::new()
@@ -15,7 +18,7 @@ function Invoke-ProxyCase([string]$Phase, [int]$Port) {
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($arg in @('--ignored', '--exact', $case, '--color=never', '--test-threads=1')) {
+    foreach ($arg in @('--exact', $case, '--color=never', '--test-threads=1')) {
         $start.ArgumentList.Add($arg)
     }
     # 只修改子进程环境，不改 Runner 的永久/当前环境，也不输出原代理值。
@@ -45,14 +48,19 @@ function Invoke-ProxyCase([string]$Phase, [int]$Port) {
                 $child.Kill($true)
                 if (!$child.WaitForExit(10000)) { throw '未能停止隔离的代理测试进程。' }
             }
-        } finally { $child.Dispose() }
+        } finally {
+            if (!$child.HasExited) { $script:canRemoveFence = $false }
+            $child.Dispose()
+        }
     }
 }
 
 # 出口保护独立于受测 Rust 代码。仅限制该测试 EXE，IPv4 只留回环，IPv6 全禁。
 # 若 Runner 不能落实规则，拒绝写 HKCU，也不启动测试。禁止为测试开启整机防火墙。
 $profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore)
-if ($profiles.Count -ne 3 -or @($profiles | Where-Object { [string]$_.Enabled -ne 'True' }).Count -ne 0) {
+if ($profiles.Count -ne 3 -or @($profiles | Where-Object {
+    [string]$_.Enabled -ne 'True' -or [string]$_.AllowLocalFirewallRules -eq 'False'
+}).Count -ne 0) {
     throw '无法保证测试进程的非回环出口已封锁。'
 }
 $block = "FoxStarsLab-WIN01-$([Guid]::NewGuid().ToString('N'))"
@@ -100,6 +108,14 @@ try {
                     if ($before.ContainsKey($name)) {
                         $reg.SetValue($name, $before[$name].value, $before[$name].kind)
                     } else { $reg.DeleteValue($name, $false) }
+                    if (($reg.GetValueNames() -contains $name) -ne $before.ContainsKey($name)) { throw '值存在性不符。' }
+                    if ($before.ContainsKey($name)) {
+                        $actual = $reg.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                        if ($reg.GetValueKind($name) -ne $before[$name].kind -or
+                            ![Collections.StructuralComparisons]::StructuralEqualityComparer.Equals($actual, $before[$name].value)) {
+                            throw '恢复的数据或类型不符。'
+                        }
+                    }
                 } catch { $failed += $name }
             }
             $reg.Flush()
@@ -107,6 +123,7 @@ try {
         }
     } finally { $reg.Dispose() }
 } finally {
+    if (!$script:canRemoveFence) { throw '子进程未确认退出，保留其出口封锁直至临时 Runner 销毁。' }
     Remove-NetFirewallRule -Name $block
 }
 Write-Host 'HKCU 静态代理验证完成：关闭时仅验选路，开启时四个固定域名均收到回环 CONNECT；未测 PAC 和交互真机。'

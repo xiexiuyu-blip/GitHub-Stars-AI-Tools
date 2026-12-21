@@ -8,7 +8,8 @@ $Target = 'x86_64-pc-windows-msvc'
 $Previous = '0.0.1'
 if (!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -ne 'true' -or
     $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
-    $env:GITHUB_REF -ne 'refs/heads/feat/win-01-windows-x64' -or !$env:RUNNER_TEMP -or
+    $env:GITHUB_REPOSITORY -ne 'xiexiuyu-blip/GitHub-Stars-AI-Tools' -or
+    ($env:GITHUB_REF -ne 'refs/heads/feat/win-01-windows-x64' -and !($env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')) -or !$env:RUNNER_TEMP -or
     !$env:GITHUB_WORKSPACE -or [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE) -ne $Root) {
     throw '此脚本只在 WIN-01 分支的 GitHub 托管 Windows x64 Runner 上运行。'
 }

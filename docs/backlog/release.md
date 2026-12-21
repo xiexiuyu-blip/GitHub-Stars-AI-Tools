@@ -60,7 +60,7 @@
 
 - **场景**　Windows 用户与 Mac 用户共用 GitHub Releases，各自收到可用补丁，首次安装无需预先搭开发环境。
 - **方案**　首测 x64。核对 NSIS、原生运行库、凭据、中文路径、文件管理器、安装提示词与可选 MCP。试验包不触发正式更新。
-- **前置**　Mac v2.2.1 已发布。命令装配（#39）与外部 `curl` 退役（#40，`8278ac7`）均已合入。存储、前端状态和 AI 重构独立推进。Windows 首测 x64 NSIS；候选包仅用于隔离验收，不是正式 Release。
+- **前置**　Mac v2.2.1 已发布。命令装配（#39）与外部 `curl` 退役（#40，`8278ac7`）均已合入。存储、前端状态和 AI 重构独立推进。Windows 首测 x64 NSIS；开发与构建回执见 [Draft #41](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/41)。只从同提交成功的 [Windows 验证](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/actions/workflows/win-01.yml) 领取短期候选包。干净 Windows 11 安装与可见桌面仍须另验；不是正式 Release。
 - **验收**　纯净 Windows 核验 VC++ 运行库和 DLL 依赖。安装、启动、批量抓取无黑框、覆盖升级、凭据恢复、旧库、卸载保留资料及回退逐项实测。按平台独立发版，缺包不误报。
 
 <a id="b053"></a>

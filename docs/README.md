@@ -1,6 +1,6 @@
 # Fox Stars Lab 项目入口
 
-**个人 Mac 上的工具资料库。** 今天从 Stars 或帖子里存下工具，日后按问题找回，核实出处和限制，再挑出适合的项目自己试或交给 AI。先看[产品能力和缺口](PRODUCT.md)，再看[当前版本与排期](ROADMAP.md)。试用者直接看[安装和更新](release/mac-trial-checklist.md)。
+**本地优先的个人工具资料库。** 今天从 Stars 或帖子里存下工具，日后按问题找回，核实出处和限制，再挑出适合的项目自己试或交给 AI。先看[产品能力和缺口](PRODUCT.md)，再看[当前版本与排期](ROADMAP.md)。试用者直接看[安装和更新](release/mac-trial-checklist.md)。
 
 ## 按要解决的问题找资料
 

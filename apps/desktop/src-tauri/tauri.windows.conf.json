@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "build": {
     "beforeBuildCommand": "pnpm build && node scripts/prepare-native-runtime.mjs --bootstrap && python -B scripts/windows_runtime.py init",
-    "beforeBundleCommand": "node scripts/prepare-native-runtime.mjs && python -B scripts/windows_runtime.py bundle"
+    "beforeBundleCommand": "node scripts/prepare-native-runtime.mjs --bootstrap && python -B scripts/windows_runtime.py bundle"
   },
   "bundle": {
     "targets": ["nsis"],

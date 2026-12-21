@@ -1,6 +1,7 @@
 name: WIN-01 Windows x64 NSIS
 
 on:
+  workflow_dispatch:
   push:
     branches: [feat/win-01-windows-x64]
 
@@ -13,6 +14,7 @@ concurrency:
 
 jobs:
   windows-x64:
+    if: github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && (github.ref == 'refs/heads/feat/win-01-windows-x64' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
     runs-on: windows-2022
     timeout-minutes: 150
     defaults:
@@ -41,16 +43,35 @@ jobs:
         run: |
           "CARGO_TARGET_DIR=$(Join-Path $env:RUNNER_TEMP win01-cargo)" >> $env:GITHUB_ENV
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build:packages
+      - id: web_inputs
+        run: pnpm build:packages
 
       - name: Build isolated predecessor and current x64 installers
+        id: build_installers
         run: ./tools/win-01/build.ps1
+      - name: Validate Windows browser layout on six viewport and scale combinations
+        env:
+          FSL_BROWSER_CHANNEL: msedge
+          FSL_ACCEPTANCE_OUT: target/verification/win-01/work/packaging/evidence/windows-layout
+        run: |
+          $pw = Join-Path $env:RUNNER_TEMP win01-browser
+          npm install --prefix $pw --no-save --ignore-scripts playwright@1.66.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:FSL_PLAYWRIGHT_PATH = Join-Path $pw node_modules/playwright
+          node tools/dev-ui/acceptance.mjs --windows-layout
       - name: Install, open, upgrade, reopen and uninstall on the hosted runner
+        if: ${{ !cancelled() && steps.build_installers.outcome == 'success' }}
         run: ./tools/win-01/smoke.ps1
       - name: Run Windows-specific Rust contracts on synthetic data
+        id: native_tests
+        if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' }}
         run: ./tools/win-01/rust-tests.ps1
+      - name: Check current-user system proxy selection with a loopback peer
+        if: ${{ !cancelled() && steps.native_tests.outcome == 'success' }}
+        run: ./tools/win-01/system-proxy.ps1
 
-      - name: Retain tested verification installer (not a release)
+      - name: Retain isolated candidate (check installation and test receipts separately)
+        if: ${{ !cancelled() && steps.build_installers.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: win-01-x64-verify-${{ github.run_id }}-${{ github.run_attempt }}

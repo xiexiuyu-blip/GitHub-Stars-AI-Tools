@@ -148,10 +148,10 @@ try {
     Deny-Outbound $app
     Write-Event $stage 'passed'
 
-    $stage = 'install-predecessor'
+    $stage = 'clean-candidate-on-hosted-runner'
     Write-Event $stage 'started'
-    Invoke-Setup $Predecessor "/S /NS /D=$install"
-    $old = Assert-Installed $Previous
+    Invoke-Setup $Candidate "/S /NS /D=$install"
+    $first = Assert-Installed $Version
     $browsers = @(foreach ($base in @([Environment]::GetFolderPath('ProgramFilesX86'), $env:LOCALAPPDATA)) {
         $dir = Join-Path $base 'Microsoft/EdgeWebView/Application'
         if (Test-Path -LiteralPath $dir) {
@@ -163,6 +163,23 @@ try {
     })
     if ($browsers.Count -eq 0) { throw '未找到可隔离的 WebView2 程序。' }
     foreach ($browser in $browsers) { Deny-Outbound $browser }
+    Assert-Launch $first 'fresh-candidate-first-open'
+    Assert-Launch $first 'fresh-candidate-second-open'
+    Check-Db 'seed'
+    Remove-App
+    # 这是预检确认为不存在、刚由本次 .verify 安装创建且已校验的合成资料。
+    $profile = Get-Item -LiteralPath $verifyData
+    if ($profile.Name -cne $VerifyId -or ($profile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw '隔离资料目录身份异常，不移动任何数据。'
+    }
+    Move-Item -LiteralPath $verifyData -Destination (Join-Path $Kit 'candidate-first-open-data')
+    $webData = Join-Path $Kit '前序 WebView2'
+    Write-Event $stage 'passed'
+
+    $stage = 'install-predecessor'
+    Write-Event $stage 'started'
+    Invoke-Setup $Predecessor "/S /NS /D=$install"
+    $old = Assert-Installed $Previous
     Assert-Launch $old 'predecessor'
     Check-Db 'seed'
     $credentialWritten = $true

@@ -9,11 +9,20 @@ try {
     $env:TEMP = $scratch
     $env:TMPDIR = $scratch
     $env:PATH = "$(Join-Path $Tauri 'runtime');$(Join-Path $Tauri 'runtime/win-x64');$env:PATH"
-    $env:TAURI_CONFIG = Get-Content -LiteralPath (Join-Path $Kit "verify-$Version.json") -Raw
+    $env:TAURI_CONFIG = @{ identifier = $VerifyId; productName = $Product; bundle = @{ createUpdaterArtifacts = $false } } | ConvertTo-Json -Compress
+    # 打包失败也能独立诊断原生库测试，不借用正式身份或其它运行的资源。
+    if (!(Test-Path -LiteralPath (Join-Path $Root 'apps/desktop/dist/index.html'))) {
+        & pnpm --filter @gsat/desktop build
+        if ($LASTEXITCODE -ne 0) { throw '无法构建原生测试需要的前端上下文。' }
+    }
+    & node (Join-Path $Root 'apps/desktop/scripts/prepare-native-runtime.mjs') --bootstrap --target $Target
+    if ($LASTEXITCODE -ne 0) { throw '获取测试用 x64 运行库失败。' }
+    & python -B (Join-Path $Root 'apps/desktop/scripts/windows_runtime.py') init
+    if ($LASTEXITCODE -ne 0) { throw '运行库目录初始化失败。' }
     $log = Join-Path $Work 'rust-win01.log'
     & cargo check --manifest-path (Join-Path $Tauri 'Cargo.toml') --locked --target $Target --release
     if ($LASTEXITCODE -ne 0) { throw 'Windows 原生 cargo check 失败。' }
-    & cargo test --manifest-path (Join-Path $Tauri 'Cargo.toml') --locked --target $Target --release --lib -- --test-threads=4 --skip auth::tests::macos_secure_store_initializes_keychain_before_entry_creation 2>&1 |
+    & cargo test --manifest-path (Join-Path $Tauri 'Cargo.toml') --locked --target $Target --release --lib -- --test-threads=4 --color never --skip auth::tests::macos_secure_store_initializes_keychain_before_entry_creation 2>&1 |
         Tee-Object -FilePath $log
     if ($LASTEXITCODE -ne 0) { throw "Windows 专项 Rust 测试退出码 $LASTEXITCODE。" }
     $summary = Select-String -Path $log -Pattern '^test result: ok\. ([1-9]\d*) passed; 0 failed;'

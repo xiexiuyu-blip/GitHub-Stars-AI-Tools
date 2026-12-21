@@ -39,9 +39,25 @@ try {
     # 检查安装包真正内嵌的离线运行时，而非构建机已有的 WebView2。
     $extract = Join-Path $Kit 'webview2'
     $wvName = 'MicrosoftEdgeWebView2RuntimeInstaller.exe'
-    & 7z.exe e $Candidate "-o$extract" "-ir!$wvName" -y
+    & 7z.exe x $Candidate "-o$extract" -y
     if ($LASTEXITCODE -ne 0) { throw "无法检查 NSIS 内嵌 WebView2，7-Zip 退出码 $LASTEXITCODE。" }
-    $wv = Get-Item -LiteralPath (Join-Path $extract $wvName)
+    $installedFiles = @(Get-ChildItem -LiteralPath $extract -Recurse -File)
+    $webInstallers = @($installedFiles | Where-Object Name -eq $wvName)
+    if ($webInstallers.Count -ne 1) { throw '安装包内未找到唯一的 WebView2 离线安装器。' }
+    $wv = $webInstallers[0]
+    $native = Get-Content -LiteralPath (Join-Path $Evidence "native-$Version.json") -Raw | ConvertFrom-Json
+    foreach ($entry in $native.files) {
+        $actual = @($installedFiles | Where-Object Name -eq $entry.name)
+        if ($actual.Count -ne 1 -or (Get-Sha $actual[0].FullName) -ne $entry.sha256) {
+            throw "NSIS 内容与原生依赖清单不符：$($entry.name)。"
+        }
+    }
+    & python -B (Join-Path $PSScriptRoot 'package_privacy.py') $extract (Join-Path $Root 'apps/desktop/dist') |
+        Tee-Object -FilePath (Join-Path $Evidence 'package-privacy.json')
+    if ($LASTEXITCODE -ne 0) { throw '最终 NSIS 内容隐私核验失败。' }
+    Save-Json @($installedFiles | ForEach-Object {
+        @{ name = [IO.Path]::GetRelativePath($extract, $_.FullName); bytes = $_.Length }
+    }) (Join-Path $Evidence 'package-contents.json')
     $sig = Get-AuthenticodeSignature -LiteralPath $wv.FullName
     if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(,|$)') {
         throw '离线 WebView2 不是有效的 Microsoft 签名程序。'

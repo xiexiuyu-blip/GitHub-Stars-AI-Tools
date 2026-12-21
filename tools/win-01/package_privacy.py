@@ -10,6 +10,10 @@ FORBIDDEN_SUFFIXES = {".db", ".sqlite", ".sqlite3", ".pdb", ".log", ".tmp", ".pe
 CREDENTIAL = re.compile(rb"(?:gh[pousr]_[A-Za-z0-9]{35,}|github_pat_[A-Za-z0-9_]{65,}|sk-proj-[A-Za-z0-9_-]{40,})")
 
 
+HOME_PATH = re.compile(rb"(?:[a-z]:[\\/]+users[\\/]+|/(?:users|home)/)[\w\x80-\xff][\w. \x80-\xff-]{0,63}[\\/]", re.I)
+KEY_BLOCK = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]{80,}-----END ")
+
+
 def check(root, prefixes):
     files = 0
     markers = [value for value in prefixes if value and len(value) > 4]
@@ -28,7 +32,10 @@ def check(root, prefixes):
         with item.open("rb") as src, mmap.mmap(src.fileno(), 0, access=mmap.ACCESS_READ) as data:
             if any(data.find(n) >= 0 for n in needles):
                 raise ValueError("产物含构建机绝对路径或验收夹具标记")
-            if CREDENTIAL.search(data):
+            if item.name.lower() == "gsat-desktop.exe" or item.suffix.lower() in {".js", ".mjs", ".css", ".html", ".md"}:
+                if HOME_PATH.search(data):
+                    raise ValueError("第一方产物含绝对用户目录；匹配内容已隐藏")
+            if CREDENTIAL.search(data) or KEY_BLOCK.search(data):
                 raise ValueError("产物含疑似业务凭据；匹配值已隐藏")
     if not files:
         raise ValueError("缺少待检查的产物")
