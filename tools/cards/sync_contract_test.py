@@ -4,6 +4,11 @@ from pathlib import Path
 import re
 import unittest
 
+if __package__:
+    from .storage_contract_rust import end, exported_paths, module_items, module_scope, production, production_sources, split_args
+else:
+    from storage_contract_rust import end, exported_paths, module_items, module_scope, production, production_sources, split_args
+
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10
@@ -44,13 +49,15 @@ def permission_310(text):
             "commands": {"allow": json.loads("[" + items.rstrip().removesuffix(",") + "]")}}
 
 
-def source():
-    def read(name):
-        return json.loads((APP / name).read_text(encoding="utf-8"))
+def source(app=None, tree=None):
+    app = APP if app is None else app
 
-    text = (APP / "permissions/gsat-commands.toml").read_text(encoding="utf-8")
+    def read(name):
+        return json.loads((app / name).read_text(encoding="utf-8"))
+
+    text = (app / "permissions/gsat-commands.toml").read_text(encoding="utf-8")
     permissions = tomllib.loads(text)["permission"] if tomllib else [permission_310(text)]
-    return dict(rust=(APP / "src/lib.rs").read_text(encoding="utf-8"),
+    return dict(rust=production_sources(app / "src") if tree is None else tree,
                 permission=next(p for p in permissions if p["identifier"] == ALLOW),
                 acl=read("gen/schemas/acl-manifests.json")["__app-acl__"]["permissions"][ALLOW],
                 capability=read("capabilities/default.json"),
@@ -58,19 +65,95 @@ def source():
                 app=read("tauri.conf.json")["app"])
 
 
+def declarations(tree):
+    for path, code in tree.items():
+        if path != "main.rs":  # 二进制入口与库不是同一个名字空间
+            ts = production(code) if isinstance(code, str) else code
+            yield from module_items(ts, module_scope(path))
+
+
+def relative(scope, path):
+    if path[:1] == ("crate",):
+        return path[1:]
+    if path[:1] == ("self",):
+        path = path[1:]
+    while path[:1] == ("super",):
+        scope, path = scope[:-1], path[1:]
+    return scope + path
+
+
+def startup_bodies(tree):
+    """从公开的 crate::run 跟随普通函数调用与重导出；未调用函数里的注册表不算。"""
+    functions, aliases = {}, {}
+    for scope, _, vis, h, body in declarations(tree):
+        if body is not None and h[0] in {"fn", "async", "unsafe"} and "fn" in h:
+            functions[scope + (h[h.index("fn")+1],)] = (vis, body)
+        elif h[0] == "use":
+            for path, name in exported_paths(h[1:]):
+                if name != "*":
+                    aliases[scope + (name,)] = (vis, relative(scope, path))
+
+    def resolve(path, public=False):
+        seen = set()
+        while path not in seen and path not in functions:
+            seen.add(path)
+            for n in range(len(path), 0, -1):
+                entry = aliases.get(path[:n])
+                if entry and (not public or entry[0] == "pub"):
+                    path = entry[1] + path[n:]
+                    break
+            else:
+                return None
+        if path in functions and (not public or functions[path][0] == "pub"):
+            return path
+        return None
+
+    entry = resolve(("run",), public=True)
+    if not entry:
+        raise ValueError("缺少可达的公开 run 入口")
+    pending, visited = [entry], set()
+    while pending:
+        key = pending.pop()
+        if key in visited:
+            continue
+        visited.add(key)
+        body = functions[key][1]
+        yield body
+        for i, token in enumerate(body):
+            if token != "(" or not i or not body[i-1].isidentifier():
+                continue
+            start = i-1
+            while start >= 2 and body[start-1] == "::" and body[start-2].isidentifier():
+                start -= 2
+            if body[start-1:start] != ["."]:
+                callee = resolve(relative(key[:-1], tuple(body[start:i:2])))
+                if callee:
+                    pending.append(callee)
+
+
 def registration(rust):
-    # 锁定 run 实际装配的宏，拒绝把测试、注释或其他命令同名字符串算作注册。
-    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", rust.split("pub fn run() {", 1)[1].split("\n}", 1)[0],
-                  flags=re.S)
-    matches = re.findall(r"\.invoke_handler\s*\(\s*tauri::generate_handler!\s*\[([^]]*)\]\s*\)", code)
-    if len(matches) != 1:
-        raise ValueError("无法确定 run 中的命令表")
-    paths = [word.strip() for word in matches[0].rstrip().rstrip(",").split(",")]
-    if any(not re.fullmatch(r"\w+(?:::\w+)*", path) for path in paths):
-        raise ValueError("新增的命令注册形式需要核实")
-    if SYNC not in paths:
+    tables = []
+    for body in startup_bodies(rust):
+        for i, t in enumerate(body):
+            if t != "invoke_handler" or body[i-1:i] != ["."]:
+                continue
+            if body[i+1:i+7] != ["(", "tauri", "::", "generate_handler", "!", "["]:
+                raise ValueError("新增的命令注册形式需要核实")
+            stop = end(body, i+6)
+            if body[stop:stop+1] != [")"]:
+                raise ValueError("无法确定完整的命令表")
+            commands = []
+            for path in split_args(body[i+7:stop-1]):
+                if not path or len(path) % 2 != 1 or not all(p.isidentifier() for p in path[::2]) or any(
+                        t != "::" for t in path[1::2]):
+                    raise ValueError("新增的命令注册形式需要核实")
+                commands.append(path[-1])
+            tables.append(commands)
+    if len(tables) != 1:
+        raise ValueError("无法确定 run 实际挂载的唯一命令表")
+    if SYNC not in tables[0]:
         raise ValueError("缺少同步处理器注册")
-    return [path.split("::")[-1] for path in paths]
+    return tables[0]
 
 
 def check(rust, permission, acl, capability, generated, app):
@@ -98,6 +181,23 @@ def check(rust, permission, acl, capability, generated, app):
 
 
 class SyncWiring(unittest.TestCase):
+    def test_only_the_mounted_application_handler_counts_after_a_split(self):
+        tree = {
+            "lib.rs": "mod startup; pub use startup::run;",
+            "startup.rs": "pub fn run() { handlers::install(builder); } mod handlers;",
+            "startup/handlers.rs": """
+                pub(super) fn install(b: Builder) {
+                    b.invoke_handler(tauri::generate_handler![commands::sync_github_stars, other]);
+                }
+                fn unused(b: Builder) { b.invoke_handler(tauri::generate_handler![decoy]); }
+            """,
+        }
+        self.assertEqual(registration(tree), [SYNC, "other"])
+        for bad in (tree["startup.rs"].replace("handlers::install(builder)", "unrelated()"),
+                    tree["startup.rs"].replace("handlers::install(builder)", 'log("handlers::install(builder)")')):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                registration(dict(tree, **{"startup.rs": bad}))
+
     def test_permission_compatibility(self):
         text = (APP / "permissions/gsat-commands.toml").read_text(encoding="utf-8")
         self.assertEqual(permission_310(text), source()["permission"])
@@ -110,8 +210,8 @@ class SyncWiring(unittest.TestCase):
             with self.subTest(layer=layer):
                 sample = source()
                 if layer == "rust":
-                    sample[layer] = re.sub(r"(?m)^\s*sync_github_stars\s*,", "\n // sync_github_stars,",
-                                           sample[layer])
+                    sample[layer] = {path: [PROBE if t == SYNC else t for t in ts]
+                                     for path, ts in sample[layer].items()}
                 elif layer in ("permission", "acl"):
                     sample[layer]["commands"]["allow"].remove(SYNC)
                 elif layer == "deny":
@@ -135,8 +235,14 @@ class SyncWiring(unittest.TestCase):
         # 真正的回滚、先提交后通知、后处理对象由 Rust 文件库测试验证。
         # 再锁定生产命令装配、两个通知出口和同一事务，防止绕过已测试模块。
         rust = source()["rust"]
-        command = rust.split("async fn sync_github_stars(", 1)[1].split("\n}", 1)[0]
-        worker = rust.split("fn sync_github_stars_worker(", 1)[1].split("\n}", 1)[0]
+        def unit(prefix):
+            matches = ["".join(h + body) for _, _, _, h, body in declarations(rust)
+                       if h[:len(prefix)] == prefix and body is not None]
+            self.assertEqual(len(matches), 1, f"缺少唯一的生产声明：{prefix}")
+            return matches[0]
+
+        command = unit(["async", "fn", SYNC])
+        worker = unit(["fn", "sync_github_stars_worker"])
         self.assert_ordered(command, "request_id:Option<u32>",
                             "sync_github_stars_worker(app_handle,request_id)")
         self.assert_ordered(worker, "github::star_reconciliation_lock(", "letguard=lock.lock()", "collect_authoritative_star_pages(", "Ok(page_items)})?;",
@@ -167,13 +273,15 @@ class SyncWiring(unittest.TestCase):
                             "mark_removed(&tx,", "read_states(&tx,account)",
                             "durable_followups::store::record(&tx,account,&created_ids,&removed,active_count)?;",
                             "tx.commit()", "Ok(receipt)")
-        self.assert_ordered(rust.split("pub fn run() {", 1)[1].split("\n}", 1)[0],
+        setup = ["".join(body) for body in startup_bodies(rust) if "apply_pending_restore_at_startup" in body]
+        self.assertEqual(len(setup), 1, "恢复检查未在实际启动路径装配")
+        self.assert_ordered(setup[0],
                             "letrestore_ready=apply_pending_restore_at_startup(app.handle())?;",
                             "ifletOk(storage)=AppStorage::from_app_handle(app.handle())",
                             "ifrestore_ready{durable_followups::start(storage);}")
-        self.assert_ordered(rust.split("fn run_post_sync_steps(", 1)[1].split("\n}", 1)[0],
+        self.assert_ordered(unit(["fn", "run_post_sync_steps"]),
                             "steps.resume_pending()", "steps.refresh_other_readmes(")
-        self.assert_ordered(rust.split("impl PostSyncSteps for PostSyncFlow", 1)[1].split("\n}", 1)[0],
+        self.assert_ordered(unit(["impl", "PostSyncSteps", "for", "PostSyncFlow"]),
                             "fnresume_pending(", "Some(durable_followups::after_commit(self))")
 
     def test_macos_notice_is_a_local_main_window_command(self):

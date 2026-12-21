@@ -2,7 +2,9 @@ use super::super::{
     AnnotationSnapshotTag, RepositoryAiDocumentInput, RepositoryLibrarySnapshot,
     RepositoryLibrarySnapshotRepository, RepositoryListFilters,
 };
-use super::{connection, temp_storage, AppStorage, Scratch, StarredRepository};
+use super::{
+    connection, seed_account, seed_repository, temp_storage, AppStorage, Scratch, StarredRepository,
+};
 use crate::github::ReadmeDocument;
 
 #[test]
@@ -609,6 +611,74 @@ SELECT 'recent:'||n,'1','fixture','recent-'||n,'fixture/recent-'||n,'参考 fixt
         lookup("2", "fixture/old", true).unwrap().items[0].id,
         "legacy:2"
     );
+}
+
+#[test]
+fn repository_page_sparse_filters_keep_named_values_and_paging_boundaries() {
+    let (_scratch, storage) = temp_storage();
+    let db = connection(&storage);
+    let literal = r"50%_owner's\docs";
+    for account in ["A", "B"] {
+        seed_account(&db, account);
+    }
+    for (id, account, language, description) in [
+        ("a", "A", None, literal),
+        ("b", "B", Some(""), literal),
+        ("c", "A", Some("  "), literal),
+        ("read", "A", None, literal),
+        ("rust", "A", Some("Rust"), literal),
+        ("near", "A", None, r"50xxowner's\docs"),
+    ] {
+        seed_repository(
+            &db,
+            id,
+            account,
+            &format!("demo/{id}"),
+            Some(description),
+            language,
+            "2026-01-01",
+        );
+    }
+    db.execute(
+        "INSERT INTO annotations (repo_id,account_id,read_status) VALUES ('read','A','in_use')",
+        [],
+    )
+    .unwrap();
+
+    let page = |account_id, limit, offset| {
+        storage.list_repository_page(
+            limit,
+            offset,
+            RepositoryListFilters {
+                account_id,
+                keyword: Some(literal),
+                language: Some("其他"),
+                tag_id: Some(" \t"),
+                reading_status: Some("unread"),
+            },
+        )
+    };
+    let max_offset = usize::try_from(i64::MAX).unwrap_or(usize::MAX);
+    for (account, limit, offset, effective_limit, count, ids) in [
+        (Some(" "), 0, 1, 1, 3, &["b"][..]),
+        (Some("A"), 2, 1, 2, 2, &["c"]),
+        (None, 5001, 3, 5000, 3, &[]),
+        (Some("B"), 1, max_offset, 1, 1, &[]),
+    ] {
+        let page = page(account, limit, offset).unwrap();
+        assert_eq!(
+            (page.limit, page.offset, page.total_count),
+            (effective_limit, offset, count)
+        );
+        let actual: Vec<_> = page.items.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(actual, ids);
+    }
+    if let Some(overflow) = max_offset.checked_add(1) {
+        assert_eq!(
+            page(None, 2, overflow).err().as_deref(),
+            Some("SQLite 查询读取失败：datatype mismatch")
+        );
+    }
 }
 
 #[test]

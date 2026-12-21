@@ -1,5 +1,5 @@
 use super::*;
-use rusqlite::types::Value;
+use rusqlite::ToSql;
 
 const RECENT_ORDER: &str = "r.starred_at DESC, r.full_name COLLATE NOCASE ASC";
 
@@ -30,7 +30,7 @@ const KEYWORD_FILTER: &str = r"(
 
 struct PageFilter {
     sql: String,
-    bindings: Vec<Value>,
+    bindings: Vec<(&'static str, String)>,
 }
 
 impl PageFilter {
@@ -40,7 +40,7 @@ impl PageFilter {
             bindings: Vec::new(),
         };
         if let Some(account_id) = account_id {
-            filter.bind("r.account_id = ?", account_id);
+            filter.bind("r.account_id = :account_id", ":account_id", account_id);
         }
         filter
     }
@@ -49,26 +49,31 @@ impl PageFilter {
         let mut filter = Self::active(normalize_optional_text(filters.account_id));
         if let Some(keyword) = normalize_optional_text(filters.keyword) {
             // 同名参数在整条语句中只占一个绑定位置。
-            filter.bind(KEYWORD_FILTER, like_pattern(keyword));
+            filter.bind(KEYWORD_FILTER, ":keyword", like_pattern(keyword));
         }
         match normalize_optional_text(filters.language) {
             Some(OTHER_LANGUAGE_LABEL) => {
                 filter.and("(r.language IS NULL OR TRIM(r.language) = '')");
             }
-            Some(language) => filter.bind("r.language = ?", language),
+            Some(language) => filter.bind("r.language = :language", ":language", language),
             None => {}
         }
         if let Some(tag_id) = normalize_optional_text(filters.tag_id) {
             filter.bind(
                 "EXISTS (SELECT 1 FROM repo_tags rt JOIN tags t ON t.id = rt.tag_id
-                         WHERE rt.repo_id = r.id AND t.account_id = r.account_id AND rt.tag_id = ?)",
+                         WHERE rt.repo_id = r.id AND t.account_id = r.account_id AND rt.tag_id = :tag_id)",
+                ":tag_id",
                 tag_id,
             );
         }
         if let Some(status) = normalize_optional_text(filters.reading_status)
             .and_then(|status| normalize_reading_status(status).ok())
         {
-            filter.bind("COALESCE(a.read_status, 'unread') = ?", status);
+            filter.bind(
+                "COALESCE(a.read_status, 'unread') = :reading_status",
+                ":reading_status",
+                status,
+            );
         }
         filter
     }
@@ -78,9 +83,16 @@ impl PageFilter {
         self.sql.push_str(clause);
     }
 
-    fn bind(&mut self, clause: &'static str, value: impl Into<String>) {
+    fn bind(&mut self, clause: &'static str, name: &'static str, value: impl Into<String>) {
         self.and(clause);
-        self.bindings.push(Value::Text(value.into()));
+        self.bindings.push((name, value.into()));
+    }
+
+    fn named_params(&self) -> Vec<(&'static str, &dyn ToSql)> {
+        self.bindings
+            .iter()
+            .map(|(name, value)| (*name, value as &dyn ToSql))
+            .collect()
     }
 }
 
@@ -121,7 +133,7 @@ impl AppStorage {
         }
         self.read(|db| {
             let mut filter = PageFilter::active(Some(account_id));
-            filter.bind("r.full_name = ?", name);
+            filter.bind("r.full_name = :full_name", ":full_name", name);
             read_page(db, 1, 0, filter, "r.id")
         })
     }
@@ -162,7 +174,7 @@ impl AppStorage {
             query_rows(
                 db,
                 &sql,
-                params_from_iter(&filter.bindings),
+                filter.named_params().as_slice(),
                 "SQLite 语言列表解析失败",
                 |row| row.get(0),
             )
@@ -234,7 +246,7 @@ fn count_filtered(db: &Connection, filter: &PageFilter) -> Result<usize, String>
          WHERE {}",
         filter.sql,
     );
-    db.query_row(&sql, params_from_iter(&filter.bindings), |row| row.get(0))
+    db.query_row(&sql, filter.named_params().as_slice(), |row| row.get(0))
         .at("SQLite 仓库数量解析失败")
 }
 
@@ -252,7 +264,7 @@ fn read_page(
     db: &Connection,
     limit: usize,
     offset: usize,
-    mut filter: PageFilter,
+    filter: PageFilter,
     order: &'static str,
 ) -> Result<RepositoryListPage, String> {
     let limit = limit.clamp(1, 5000);
@@ -279,18 +291,20 @@ fn read_page(
          LEFT JOIN repo_readmes rr ON rr.repo_id = r.id
          LEFT JOIN repo_ai_documents ai ON ai.repo_id = r.id
          LEFT JOIN annotations a ON a.repo_id = r.id AND a.account_id = r.account_id
-         WHERE {} ORDER BY {order} LIMIT ? OFFSET ?",
+         WHERE {} ORDER BY {order} LIMIT :limit OFFSET :offset",
         filter.sql,
     );
     // 超过 SQLite 整数范围的 OFFSET 沿用原查询错误，不截断成负数或首页。
     let offset_i64 =
         i64::try_from(offset).map_err(|_| "SQLite 查询读取失败：datatype mismatch".to_owned())?;
-    filter.bindings.push(Value::Integer(limit as i64));
-    filter.bindings.push(Value::Integer(offset_i64));
+    let limit_i64 = limit as i64;
+    let mut bindings = filter.named_params();
+    bindings.push((":limit", &limit_i64));
+    bindings.push((":offset", &offset_i64));
     let items = query_rows(
         db,
         &sql,
-        params_from_iter(&filter.bindings),
+        bindings.as_slice(),
         "SQLite 仓库列表解析失败",
         list_row,
     )?
@@ -397,19 +411,37 @@ mod tests {
             tag_id: Some("tag_1"),
             reading_status: Some("in_use"),
         });
+        assert_eq!(filter.bindings.len(), 5);
+        // 故意颠倒参数首次出现的顺序并复用关键词；同名取同值，不能按位置碰巧匹配。
+        let db = Connection::open_in_memory().unwrap();
+        let values: Vec<String> = db
+            .query_row(
+                "SELECT :reading_status, :tag_id, :language, :keyword, :account_id, :keyword",
+                filter.named_params().as_slice(),
+                |row| (0..6).map(|index| row.get(index)).collect(),
+            )
+            .unwrap();
+        assert_eq!(
+            values,
+            [
+                "in_use",
+                "tag_1",
+                "TypeScript",
+                "%react%",
+                "acct_1",
+                "%react%"
+            ]
+        );
         for clause in [
             "r.sync_status = 'active'",
-            "r.account_id = ?",
+            "r.account_id = :account_id",
             r"LIKE :keyword ESCAPE '\'",
-            "r.language = ?",
-            "rt.tag_id = ?",
-            "COALESCE(a.read_status, 'unread') = ?",
+            "r.language = :language",
+            "rt.tag_id = :tag_id",
+            "COALESCE(a.read_status, 'unread') = :reading_status",
         ] {
             assert!(filter.sql.contains(clause), "{clause}");
         }
-        assert_eq!(
-            filter.bindings,
-            ["acct_1", "%react%", "TypeScript", "tag_1", "in_use"].map(|s| Value::Text(s.into()))
-        );
+        assert!(!filter.sql.contains('?'), "筛选条件不得混用位置占位符");
     }
 }

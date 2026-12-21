@@ -2,7 +2,7 @@
 
 **一套桌面应用，按业务拆模块。** React 处理交互和页面状态，Tauri 按权限开放命令，Rust 执行业务规则和外部调用，SQLite 保存资料。一次开发可改其中一小块、单独测试，用户仍只安装一个应用。当前没有独立部署各模块的需求。
 
-入口与权限的历史盘点基于 `92363bd`（迁移 041）；本轮存储改造对照 `f177503`（迁移 043）。按[路线图](ROADMAP.md)区分旧标签、开发主线和本机包。[测试计划](TEST_PLAN.md)定义验收，[交接指南](HANDOFF.md)说明环境与排错。无账号收集见[归属方案](plans/next-cycle.md#ownership)。
+入口与权限的历史盘点基于 `92363bd`（迁移 041）；ARCH-03.3 的改前存储基线为 `f177503`（迁移 043）。按[路线图](ROADMAP.md)区分旧标签、开发主线和本机包。[测试计划](TEST_PLAN.md)定义验收，[交接指南](HANDOFF.md)说明环境与排错。无账号收集见[归属方案](plans/next-cycle.md#ownership)。
 
 ## 一、现有运行路径
 
@@ -56,12 +56,12 @@ flowchart LR
 | 范围 | 当前代码 |
 |---|---|
 | 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
-| 存储与备份 | 基线 `storage.rs` 的 `execute_sqlite` 在进程内解释 `.mode json/list`，并非调用系统 `sqlite3`。替换范围见[ARCH-03.3 存储边界](#storage-parameterized)。建库升级仍归 `db/migrations.rs`，整库备份与恢复仍归 `backup.rs` |
+| 存储与备份 | `storage.rs` 保留入口，查询与事务由 [`storage/` 分域实现](#storage-parameterized)。改前 `execute_sqlite` 在进程内解释 `.mode json/list`，并非系统 `sqlite3`。建库升级仍归 `db/migrations.rs`，整库备份与恢复仍归 `backup.rs` |
 | 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
 | 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。[单仓命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs)分开显式 Star 和只读核对。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
 | 整理与计费 | `spend_contract.rs` 产生预览和收据，`jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
 | 检索与交接 | `v2_ops.rs` 服务命令面板等入口，外部只读检索走 `local_api/readonly.rs`，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |
-| 版本提醒 | [前端状态](../apps/desktop/src/providers/trial-notice-provider.tsx) → [原生命令](../apps/desktop/src-tauri/src/macos_notice.rs) → [构建时来源](../apps/desktop/src-tauri/src/macos_notice/source.rs)。现有来源与待接的 GitHub 接口见[发布方案](release/macos-trial-notice.md) |
+| 版本提醒 | [前端状态](../apps/desktop/src/providers/trial-notice-provider.tsx) → [原生命令](../apps/desktop/src-tauri/src/macos_notice.rs) → [构建时来源](../apps/desktop/src-tauri/src/macos_notice/source.rs)。GitHub 发布来源、按平台选包与网络回退见[发布方案](release/macos-trial-notice.md#network) |
 
 ## 二、从一次故障理解拆分顺序
 
@@ -172,7 +172,7 @@ flowchart LR
 
 <a id="storage-parameterized"></a>
 
-#### ARCH-03.3　保留存储入口，替换查询与事务实现（待独立验收）
+#### ARCH-03.3　保留存储入口，替换查询与事务实现（已合入 `d5d2962`）
 
 [storage.rs](../apps/desktop/src-tauri/src/storage.rs) 保留 `AppStorage`、库路径和初始化入口，从 `models.rs` 重新导出类型，不改变 `crate::storage` 下的类型路径或原方法签名。这个兼容入口（facade）背后的实现按 [storage/](../apps/desktop/src-tauri/src/storage/) 分工核对：
 

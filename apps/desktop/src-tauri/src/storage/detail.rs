@@ -121,14 +121,6 @@ impl AppStorage {
                 .collect())
         })
     }
-
-    pub(crate) fn ensure_repository_belongs_to_account(
-        &self,
-        repository_id: &str,
-        account_id: &str,
-    ) -> Result<(), String> {
-        self.read(|db| ensure_owner(db, repository_id, account_id))
-    }
 }
 
 /// 详情可读取已归档仓库；仅验证仓库和账号配对，不套用资料库列表的活跃筛选。

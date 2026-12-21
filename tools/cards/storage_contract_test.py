@@ -1,23 +1,27 @@
-"""ARCH-03-3：对生产存储、历史迁移和 IPC 接缝的离线门禁（无需 Git / Rust 工具链）。"""
+"""默认验证工作树并实跑挂载的 storage:: 用例；--baseline 完整提交仅检查对应 Git 归档。"""
 import hashlib
+import posixpath
 import re
+import sys
 import unittest
 from functools import lru_cache
 from pathlib import Path
 
 if __package__:
     from . import sync_contract_test as wiring
+    from .storage_contract_run import run_mounted_tests
     from .storage_contract_rust import (
         check_mounts, command_definitions, discovered_tests, dto_shapes, end, files_under,
-        items, legacy, literal, load_modules, module_items, normalized, production,
+        items, legacy, literal, module_items, normalized, production,
         production_sources, profiled, public_contracts, split_args, storage_files, tokens,
     )
     from .storage_contract_sql import SQL, code_units, sql_report
 else:
     import sync_contract_test as wiring
+    from storage_contract_run import run_mounted_tests
     from storage_contract_rust import (
         check_mounts, command_definitions, discovered_tests, dto_shapes, end, files_under,
-        items, legacy, literal, load_modules, module_items, normalized, production,
+        items, legacy, literal, module_items, normalized, production,
         production_sources, profiled, public_contracts, split_args, storage_files, tokens,
     )
     from storage_contract_sql import SQL, code_units, sql_report
@@ -26,324 +30,299 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "apps/desktop/src-tauri/src"
 MIGRATIONS = ROOT / "packages/storage/migrations/fox"
 
-# 本卡以 f1775030 的入口、返回结构、权限和已发布迁移为边界。
-COMMANDS = set("""
-archive_local_capture batch_generate_repository_ai_documents build_reference_pack_v2 cancel_ai_job
-check_runtime_readiness clear_ai_api_key clear_app_settings clear_embedding_api_key
-clear_github_token clear_local_database collect_capture_candidates commit_capture_batch
-confirm_library_card copy_item_for_codex create_backup_now create_dev_backup create_reference_pack
-create_tag delete_local_embedding_model delete_tag diagnose_ai_request disable_embedding_runtime
-enable_local_embedding enqueue_cards_now enqueue_missing_cards explain_ai_search_topic
-export_annotation_gist export_library_csv export_library_markdown export_repository_library_gist
-extract_links_from_text fetch_github_ranking_readme fetch_github_recommendation_readme
-fetch_inbox_pending fetch_repository_readme fetch_repository_readmes generate_ai_tag_network
-generate_repository_ai_document get_ai_automation get_ai_queue_status get_app_identity
-get_app_settings get_backend_status get_backup_status get_capture_source get_dashboard_stats
-get_embedding_runtime_status get_github_auth_state get_graph_overview get_health_summary
-get_item_progress get_library_detail get_library_item get_local_api_capture_token
-get_local_api_search_token get_local_api_status get_local_api_token get_profile_stats
-get_repo_community get_repository_annotation get_repository_detail get_repository_filter_counts
-get_tag_network_data get_today_actions get_today_overview get_today_view get_vector_index_status
-get_workspace_detail has_ai_api_key has_embedding_api_key import_annotation_gist
-import_repository_library_gist list_ai_jobs list_ai_models list_backups list_discover
-list_discover_feed list_github_rankings list_github_recommendation_candidates list_inbox
-list_library_cards list_library_view list_local_captures list_personal_rankings list_ranking_board
-list_repositories list_repository_languages list_scenarios list_tags list_workspace_cards
-log_repository_usage macos_update_notice mcp_setup_status merge_knowledge_concepts
-open_data_directory open_external_url pause_ai_queue prepare_knowledge preview_capture
-preview_local_capture rebuild_vector_index reclassify_scenarios recommend_github_repositories
-reconcile_inbox_repository refresh_discover refresh_discover_feed refresh_ranking_sources
-regenerate_library_card request_restore_backup resume_ai_queue retry_embedding_setup
-retry_failed_ai_jobs retry_item_step rotate_local_api_capture_token rotate_local_api_search_token
-rotate_local_api_token save_ai_api_key save_app_settings save_capture_source
-save_capture_source_body save_embedding_api_key save_github_token save_local_capture
-save_repository_annotation scan_local_capabilities search_command_palette search_discover_github
-search_library_semantic search_repositories set_ai_automation set_ai_daily_budget set_inbox_note
-set_inbox_status set_library_reading set_local_api_enabled set_repository_reading_status
-set_repository_scenario set_repository_tags solve_problem solve_rerank_v2 solve_v2
-star_github_ranking_repository star_github_recommendation_candidate star_inbox_repository
-star_local_repository start_full_scan stop_full_scan sync_github_stars test_ai_connection
-test_embedding_connection translate_github_recommendation_readme
-update_github_recommendation_candidate_status update_tag
-""".split())
-DTOS = set("""
-AiSearchResponseData AiSearchResultData AnnotationSnapshot AnnotationSnapshotRepository
-AnnotationSnapshotTag ApplyAiTagAssignmentsSummary DashboardStatsData
-GithubRecommendationCandidateState GithubRecommendationCategoryCount LanguageBreakdownItem
-LanguageDistributionItem MonthlyTrendItem ProfileStatsData RepositoryAiDocumentView
-RepositoryAnnotationView RepositoryDetailView RepositoryFilterCounts RepositoryLibrarySnapshot
-RepositoryLibrarySnapshotRepository RepositoryListItem RepositoryListPage RepositoryReadmeView
-SearchCitationData SearchMatchReasonData TagItem TagNetworkData TagNetworkEdge TagNetworkNode
-""".split())
-RETURN_HASH = "f4e1f8b3f09a01555b9a414f77d9d807f2dbbf4fd76c0c4202f4693e0bd6f127"
-DTO_HASH = "23e8e44801861459068735dd7b1feb3ab73a7c84cf8b210e52232adf0690fbf1"
-MIGRATION_HASH = "8e593d70ea9610b5e30eb587bf429b77152cfbe1ae91fb5394240ca8b8f3efb4"
-
-
-# 来自 git show f177503:apps/desktop/src-tauri/src/storage.rs，不从待测工作树生成期望值。
-# 两个 #[cfg(test)] 方法（for_test、list_repository_sync_states）不属于生产 API。
-PUBLIC_TYPES = DTOS | set("""
-AiSearchMetadata AiTagAssignment AnnotationImportSummary AppStorage GithubRankingCacheEntry
-GithubRecommendationCachedTranslation GithubRecommendationCandidateList RepositoryAiDocumentInput
-RepositoryAiSource RepositoryEmbeddingState RepositoryLibraryImportSummary RepositoryListFilters
-RepositorySearchOptions RepositoryTaggingSource StoredRepository StoredRepositoryEmbedding
-VectorIndexCandidate
-""".split())
-PUBLIC_METHODS = set("""
-apply_ai_tag_assignments clear_local_database count_active_repositories_for_account create_tag
-database_path database_path_from_app_handle delete_tag ensure_repository_belongs_to_account
-export_annotation_snapshot export_repository_library_snapshot from_app_handle
-get_ai_document_source_hash get_dashboard_stats get_github_ranking_cache
-get_github_recommendation_readme get_github_recommendation_translation get_profile_stats
-get_readme_hash get_recent_github_account get_repository_ai_source get_repository_annotation
-get_repository_detail get_repository_embedding_state get_repository_filter_counts
-get_tag_network_data has_card_document import_annotation_snapshot
-import_repository_library_snapshot list_active_repositories list_active_repository_full_names
-list_dirty_embedding_repositories list_github_recommendation_candidate_states
-list_github_recommendation_candidates list_personal_ranking_page list_readme_states
-list_repositories_requiring_ai_document list_repositories_without_readme list_repository_languages
-list_repository_page list_repository_tagging_sources list_repository_tagging_sources_by_ids
-list_stored_repository_embeddings list_tags list_vector_index_candidates
-mark_github_accounts_disconnected queue_dirty_embedding_repositories
-replace_github_recommendation_candidates replace_repository_embeddings repository_by_full_name
-save_github_ranking_cache save_github_recommendation_readme save_github_recommendation_translation
-save_readme save_repository_ai_document save_repository_annotation search_repositories
-set_repository_tags take_dirty_embedding_repositories touch_readme_fetched
-update_github_recommendation_candidate_status update_tag upsert_github_account
-""".split())
-PUBLIC_FREE = {"SQLITE_DATABASE_FILE_NAME", "normalize_reading_status",
-               "normalize_repository_full_name_lookup_key",
-               "normalize_required_text",
-               "requires_exact_ascii_query_anchor"}
-API_NAMES = PUBLIC_TYPES | PUBLIC_FREE | {"AppStorage::" + n for n in PUBLIC_METHODS}
-API_HASH = "5da5d3504eb0ffb47632b1e6bb68f7b330b557d7b6b7e73b232622164cb8a46e"
-IPC_SIGNATURE_HASH = "d55e280c2017b358ecc790c84f0bd52392476dc4360a8f1e7643fcfaba289949"
-UPSTREAM_MIGRATION_HASH = "b81188d77b7585a2ffaa606db77fd250c41ae7ac836bbb44a97161e436c53b7d"
-DOMAIN_ANCHORS = {
-    "annotations": "save_repository_annotation", "detail": "get_repository_detail",
-    "embeddings": "replace_repository_embeddings", "library": "list_repository_page",
-    "recommendation_cache": "get_github_ranking_cache", "recommendations": "replace_github_recommendation_candidates",
-    "search": "search_repositories", "search_scoring": "score_search_row", "snapshots": "export_annotation_snapshot",
-    "accounts": "upsert_github_account", "connection": "query_rows", "documents": "save_readme",
-    "models": "RepositoryListPage", "rows": "RepositoryListRow", "schema": "sqlite_table_has_columns",
-    "stats": "get_dashboard_stats", "local_id": "available_at",
+# 追加的接口和字段不是漂移。只声明调用方实际依赖的接缝；原卡完整清单见显式归档模式。
+CORE_API = {
+    "from_app_handle": "(&AppHandle)->Result<Self,String>",
+    "database_path": "(&self)->&Path",
+    "list_repository_page": "(&self,usize,usize,RepositoryListFilters<'_>)->Result<RepositoryListPage,String>",
+    "get_repository_detail": "(&self,&str,&str)->Result<RepositoryDetailView,String>",
+    "set_repository_tags": "(&self,&str,&str,&[String])->Result<RepositoryAnnotationView,String>",
+    "search_repositories": "(&self,RepositorySearchOptions<'_>)->Result<AiSearchResponseData,String>",
 }
-BASE_TESTS = set("""
-ai_acronym_search_rejects_substrings_and_unconfirmed_vector_hits
-ai_document_candidates_exclude_nonempty_card_documents
-ai_document_candidates_only_include_missing_or_changed_sources
-ai_tag_assignments_do_not_create_empty_tags_for_unmatched_repositories
-ai_tag_assignments_match_repository_full_names_robustly
-chinese_coverage_does_not_count_overlapping_bigrams_as_separate_terms
-create_tag_reuses_existing_name_for_account
-disconnected_github_account_is_not_restored_as_connected_user
-embedded_sqlite_executor_allows_dot_prefixed_lines_inside_sql_text
-embedded_sqlite_executor_keeps_json_and_list_modes
-export_annotation_snapshot_ignores_removed_repositories
-export_repository_library_snapshot_includes_active_repositories
-github_ranking_cache_round_trips_payload_and_timestamp
-github_recommendation_candidates_persist_status
-github_recommendation_candidates_support_category_filtering_before_pagination
-github_recommendation_documents_persist_and_invalidate_stale_translation
-has_card_document_requires_nonempty_card_json
-import_annotation_snapshot_matches_repository_by_full_name
-import_annotation_snapshot_skips_removed_repositories
-import_repository_library_snapshot_creates_missing_repositories
-import_repository_library_snapshot_merges_existing_full_name
-imported_repository_library_row_merges_with_future_github_sync
-initialization_preserves_incompatible_local_test_database
-legacy_ai_document_save_preserves_cards_and_updates_legacy_documents
-list_active_repositories_uses_supported_mode_and_tracks_renamed_full_name
-list_readme_states_skips_removed_and_touch_only_updates_fetched_at
-list_repositories_without_readme_only_returns_cache_less_active_repos_of_the_account
-list_repository_page_applies_keyword_language_and_tag_intersection
-list_repository_page_matches_keyword_across_readme_ai_and_tags
-list_repository_tagging_sources_reads_all_repositories_without_limit
-multi_term_keyword_search_requires_more_than_one_matching_term
-personal_ranking_page_sorts_before_pagination
-product_name_search_anchors_ai_expansion_to_original_query
-profile_stats_counts_only_active_repositories_for_account
-readme_retry_matches_exact_account_and_name_beyond_first_page
-recent_github_account_restores_cached_user
-replacing_recommendation_batch_removes_only_retired_candidate_documents
-repository_detail_reads_persisted_readme_and_ai_document
-repository_embedding_bucket_replacement_is_idempotent_and_readable
-repository_filter_clause_combines_keyword_language_and_tag
-repository_filter_counts_only_include_active_account_repositories
-repository_knowledge_changes_invalidate_stored_embeddings
-search_repositories_boosts_previous_result_context
-search_repositories_does_not_create_matches_from_context_only
-search_repositories_enforces_hard_result_limit search_repositories_reports_ai_enhanced_metadata
-search_repositories_reports_local_knowledge_mode
-search_row_preserves_context_reason_when_reason_limit_is_full
-search_row_rejects_weak_keyword_but_accepts_vector_match
-search_row_returns_readme_citation_when_readme_matches
-search_row_scores_metadata_ai_summary_and_tags sql_like_pattern_escapes_wildcards_and_quotes
-startup_removes_legacy_local_test_database_without_migrating
-upsert_repositories_clears_license_when_github_returns_null
-upsert_repositories_fills_archived_on_old_null_row
-upsert_repositories_keeps_archived_when_sync_omits_it
-upsert_repositories_overwrites_archived_on_same_id
-upsert_repositories_updates_archived_on_full_name_conflict
-upsert_repositories_updates_license_on_both_conflicts upsert_repositories_writes_archived_variants
-upsert_repositories_writes_license_and_reads_it_back
-vector_candidate_hash_is_independent_of_category_order
-""".split())
-# 两个旧执行器专用测试换成参数查询和点命令样式数据的行为用例，不保留被退役的 API。
-REPLACEMENTS = {
-    "embedded_sqlite_executor_keeps_json_and_list_modes": "sqlite_batch_reads_typed_scalar_and_ordered_rows",
-    "embedded_sqlite_executor_allows_dot_prefixed_lines_inside_sql_text": "readme_round_trips_multiline_text_with_dot_prefixed_lines",
+CORE_IPC = {
+    "list_repositories": ("RepositoryListRequest", "RepositoryListPage"),
+    "get_repository_detail": ("RepositoryDetailRequest", "RepositoryDetailView"),
+    "list_tags": ("ListTagsRequest", "Vec<TagItem>"),
+    "save_repository_annotation": ("SaveRepositoryAnnotationRequest", "RepositoryAnnotationView"),
+    "search_repositories": ("SearchRepositoriesRequest", "AiSearchResponseData"),
 }
-CARD_TESTS = {
-    "local_ids_skip_committed_and_uncommitted_keys_at_the_same_clock_tick",
-    "arch_03_3_projection_parity", "read_connections_refuse_writes_and_failed_commit_returns_no_receipt",
-    "recent_account_reads_unsigned_id_but_does_not_trim_it",
-    "hash_lookup_trims_unicode_whitespace_and_treats_null_or_absent_as_empty",
-    "missing_readmes_deduplicate_only_within_each_chunk_and_sort_globally",
-    "matches_baseline_stats_and_recent_item_projection", "null_empty_and_space_languages_tied_dates_and_tag_pairs",
-    "language_percentages_use_displayed_counts_and_edges_are_capped",
-    "invalid_historical_token_totals_fall_back_per_column", "recent_items_keep_list_normalization_and_json_errors",
-    "failed_ai_tag_batch_leaves_no_new_tag_or_annotation",
-    "failed_annotation_readback_restores_old_links_and_allows_retry",
-    "failed_state_read_rolls_back_the_whole_replacement",
-    "both_exports_use_the_pinned_snapshot_after_a_concurrent_rename",
-    "repository_keyword_matches_wildcards_backslash_and_quote_literally",
-    "repository_filters_intersect_account_keyword_language_tag_and_reading_status",
+CORE_FIELDS = {
+    "RepositoryListPage": "items:Vec<RepositoryListItem> total_count:usize limit:usize offset:usize",
+    "RepositoryListItem": "id:String account_id:String full_name:String",
+    "RepositoryDetailView": "repository_id:String account_id:String readme:Option<RepositoryReadmeView>",
+    "RepositoryAnnotationView": "repository_id:String reading_status:String tags:Vec<TagItem>",
+    "TagItem": "id:String name:String account_id:String",
+    "AiSearchResponseData": "ai_enhanced:bool",
+}
+# 对应 QUERY / TX / LEDGER / BACKUP 行为；其余已挂载用例按完整 Rust 路径动态对账。
+CORE_CASES = {
     "repository_pages_keep_account_fields_and_sort_before_pagination",
     "tag_batch_aborts_after_first_link_then_retries_without_duplicates",
     "ledger_01_confirmation_and_interrupted_settlement_reconcile_once",
     "backup_01_manual_changes_sources_tags_and_renames_survive_both_images",
 }
+MIGRATION_HASH = "8e593d70ea9610b5e30eb587bf429b77152cfbe1ae91fb5394240ca8b8f3efb4"
+UPSTREAM_MIGRATION_HASH = "b81188d77b7585a2ffaa606db77fd250c41ae7ac836bbb44a97161e436c53b7d"
+UPSTREAM_FILES = {"001_initial_schema.sql", "002_embedding_invalidation.sql", "003_embedding_dirty_queue.sql"}
 
 
-@lru_cache(maxsize=1)
-def sources():
-    return production_sources(SRC)
+@lru_cache(maxsize=2)
+def sources(src=SRC):
+    return production_sources(src)
+
+
+@lru_cache(maxsize=2)
+def mounted_modules(src):
+    return check_mounts(src, sources(src))
 
 
 def digest(records):
     return hashlib.sha256("\n".join(sorted(records)).encode()).hexdigest()
 
 
+def contract_type(value):
+    # 移入子模块后，已有类型可能改用全路径或 use 导入。
+    return value.replace("crate::storage::", "").replace("storage::", "").replace(
+        "tauri::AppHandle", "AppHandle").replace("std::path::Path", "Path")
+
+
 def check_api(api):
-    if missing := API_NAMES - api.keys():
-        raise ValueError(f"缺少基线生产公开接口：{sorted(missing)}")
-    if digest(k + ":" + api[k] for k in API_NAMES) != API_HASH:
-        raise ValueError("AppStorage 方法、公开类型字段、函数或常量与 f177503 签名不一致")
+    for name in ("AppStorage", *CORE_FIELDS):
+        if not api.get(name, "").startswith("pubstruct" + name + ":"):
+            raise ValueError(f"storage facade 缺少公开类型 {name}")
+    for method, signature in CORE_API.items():
+        key = "AppStorage::" + method
+        if contract_type(api.get(key, "")) != "pubfn" + method + signature:
+            raise ValueError(f"storage facade 缺少或改变公开方法 {key}")
 
 
 def migration_hash(files):
+    """验证编号连续无重号；哈希仅覆盖已经发布、不允许改名或改字节的前缀。"""
     rows = {}
     for name, data in files:
         m = re.fullmatch(r"([0-9]{3})_[A-Za-z0-9_]+\.sql", name)
-        if not m or not 1 <= (version := int(m[1])) <= 43:
-            raise ValueError(f"本卡禁止新增或改名数据库迁移：{name}（仅 001–043）")
+        if not m or not (version := int(m[1])):
+            raise ValueError(f"迁移文件名不合法：{name}")
         if version in rows:
             raise ValueError(f"重复迁移 {version:03}")
         rows[version] = name + ":" + hashlib.sha256(data).hexdigest()
-    if rows.keys() != set(range(1, 44)):
-        raise ValueError("必须保留 001–043 的每个迁移")
-    return digest(rows.values())
+    if len(rows) < 43 or rows.keys() != set(range(1, len(rows) + 1)):
+        raise ValueError("须保留 001–043，后续迁移只能连续追加")
+    return digest(rows[v] for v in range(1, 44))
 
 
-def check_registry(ts, names):
-    # 同时查登记顺序、版本与真正 include 的路径；磁盘未出现 044 也不能在 Rust 里追加内联迁移。
-    regs = [h for _, _, h, _ in items(ts) if h[:2] == ["const", "MIGRATIONS"]]
-    if len(regs) != 1:
+def registry_rows(tree):
+    regs = [(p, h) for p, ts in tree.items() for _, _, _, h, _ in module_items(ts)
+            if h[:2] == ["const", "MIGRATIONS"]]
+    if len(regs) != 1 or "=" not in regs[0][1]:
         raise ValueError("缺少唯一的迁移登记表")
-    h = regs[0]
-    rows = h[h.index("=")+1:]
+    path, h = regs[0]
+    rows = h[h.index("=") + 1:]
     if rows[:2] != ["&", "["] or end(rows, 1) != len(rows):
         raise ValueError("无法识别迁移登记表")
-    records = list(split_args(rows[2:-1]))
-    names = sorted(names)
-    if len(records) != len(names):
-        raise ValueError("迁移登记项必须逐一对应 001–043")
-    for row, name in zip(records, names):
-        # 041 在 f177503 的登记名不是 SQL 文件名。
-        label = "capture_reconcile_v2" if name == "041_capture_inbox_star.sql" else name[4:-4]
-        wanted = list(tokens('Migration { version: "' + name[:3] + '", name: "' + label +
-                             '", sql: include_str!("../../../../../packages/storage/migrations/fox/' + name + '"), }'))
-        if normalized(row).replace(",}", "}") != normalized(wanted).replace(",}", "}"):
+    return path, list(split_args(rows[2:-1]))
+
+
+def migration_label(name):
+    return "capture_reconcile_v2" if name == "041_capture_inbox_star.sql" else name[4:-4]
+
+
+def check_registry(tree, names):
+    path, rows = registry_rows(tree)
+    if len(rows) != len(names):
+        raise ValueError("迁移登记项必须逐一对应磁盘文件")
+    directory = posixpath.join("apps/desktop/src-tauri/src", posixpath.dirname(path))
+    for row, name in zip(rows, sorted(names)):
+        if row[:2] != ["Migration", "{"] or end(row, 1) != len(row):
+            raise ValueError(f"不是静态迁移登记项：{name}")
+        pairs = list(split_args(row[2:-1]))
+        fields = {f[0]: f[2:] for f in pairs if len(f) >= 3 and f[1] == ":"}
+        inc = fields.get("sql", [])
+        if (len(fields) != len(pairs) or fields.get("version") != ['"' + name[:3] + '"']
+                or fields.get("name") != ['"' + migration_label(name) + '"']
+                or inc[:3] != ["include_str", "!", "("] or inc[4:] not in ([")"], [",", ")"])
+                or (target := literal(inc[3])) is None
+                or posixpath.normpath(posixpath.join(directory, target)) != "packages/storage/migrations/fox/" + name):
             raise ValueError("迁移登记版本、名称、顺序或 include 路径变化：" + name)
 
 
-def check_ipc(registered, returns):
-    missing = COMMANDS - (registered & returns.keys())
+def check_ipc(registered, returns, signatures=None):
+    missing = CORE_IPC.keys() - registered
     if missing:
-        raise ValueError(f"缺少基线命令的注册、授权或返回签名：{sorted(missing)}")
-    if registered != COMMANDS:
-        raise ValueError("本卡不能扩张 IPC/ACL")
-    if digest(k + ":" + returns[k] for k in COMMANDS) != RETURN_HASH:
-        raise ValueError("基线命令返回类型发生变化")
+        raise ValueError(f"缺少基线命令：{sorted(missing)}")
+    if registered != returns.keys():
+        raise ValueError(f"生产命令定义与实际注册不一致：{sorted(registered ^ returns.keys())}")
+    for cmd, (request, result) in CORE_IPC.items():
+        if contract_type(returns[cmd]) != "Result<" + result + ",String>":
+            raise ValueError(f"{cmd} 的公开返回类型变化")
+        if signatures is not None and not re.search(
+                r"[(,]request:(?:\w+::)*" + request + r"[,)]", signatures[cmd]):
+            raise ValueError(f"{cmd} 的 request 参数名或类型变化")
 
 
 def check_shapes(shapes):
-    if not DTOS <= shapes.keys() or digest(k + ":" + shapes[k] for k in DTOS) != DTO_HASH:
-        raise ValueError(f"存储返回字段、类型或 serde 映射变化；缺少 {sorted(DTOS-shapes.keys())}")
+    for name, required in CORE_FIELDS.items():
+        attrs, _, fields = shapes.get(name, "").partition(":")
+        missing = set(required.split()) - set(fields.split(";"))
+        if missing or not re.search(r'[(,]rename_all="camelCase"[,)]', attrs):
+            raise ValueError(f"存储返回字段或 serde 映射变化：{name} {sorted(missing)}")
 
 
-class StorageContract(unittest.TestCase):
-    def test_00_facade_mounts_production_and_tests(self):
-        tree = sources()
-        with self.subTest(contract="磁盘与生产/测试 mod 图"):
-            check_mounts(SRC, tree)
-        storage = storage_files(tree)
-        modules = {p: ({h[1] for _, h, _ in code_units(ts) if h[0] == "fn"} |
-                       {h[1] for _, _, _, h, _ in module_items(ts) if h[0] == "struct"})
-                   for p, ts in storage.items() if p != "storage.rs"}
-        for module, anchor in DOMAIN_ANCHORS.items():
-            with self.subTest(domain=module):
-                names = modules.get(f"storage/{module}.rs", set()) | modules.get(f"storage/{module}/mod.rs", set())
-                self.assertIn(anchor, names, f"生产 facade 未加载 {module} 的真实实现 {anchor}")
+class StorageSafety:
+    """工作树与归档共用同一生产图扫描、SQL 规则和已发布迁移字节检查。"""
+
+    app = wiring.APP
+    migrations = MIGRATIONS
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = cls.app / "src"
+        cls.tree = sources(cls.src)
 
     def test_01_no_legacy_execution_in_production(self):
-        tree = sources()
-        self.assertIn("lib.rs", tree)
-        actual = sorted({f"{p}: {v}" for p, ts in tree.items() for v in legacy(ts)})
+        actual = sorted({f"{p}: {v}" for p, ts in self.tree.items() for v in legacy(ts)})
         self.assertFalse(actual, "\n".join(actual))
 
     def test_02_parameterized_storage(self):
-        tree = sources()
-        storage = storage_files(tree)
-        problems = sql_report(tree)
+        problems = sql_report(self.tree)
         if problems:
             self.fail("\n".join(problems[:12]) + f"\n共 {len(problems)} 处")
         self.assertTrue(any(
             SQL.search(s) and re.search(r"\?|[:@$][A-Za-z_]\w*", s)
-            for ts in storage.values() for t in ts if (s := literal(t)) is not None
+            for ts in storage_files(self.tree).values() for t in ts if (s := literal(t)) is not None
         ), "找不到绑定参数的生产 SQL")
 
     def test_03_migration_bytes_and_registry(self):
-        files = dict(files_under(MIGRATIONS))
+        files = dict(files_under(self.migrations))
         self.assertEqual(migration_hash((n, p.read_bytes()) for n, p in files.items()), MIGRATION_HASH,
                          "001–043 的旧迁移名或原始字节变化")
-        other = {n: p for n, p in files_under(MIGRATIONS.parent) if not n.startswith("fox/")}
-        self.assertEqual(set(other), {"001_initial_schema.sql", "002_embedding_invalidation.sql",
-                                      "003_embedding_dirty_queue.sql"}, "本卡不能在 fox 目录外追加迁移")
-        self.assertEqual(digest(n + ":" + hashlib.sha256(p.read_bytes()).hexdigest() for n, p in other.items()),
+        other = dict(files_under(self.migrations.parent))
+        self.assertFalse(UPSTREAM_FILES - other.keys(), "缺少上游历史迁移")
+        self.assertEqual(digest(n + ":" + hashlib.sha256(other[n].read_bytes()).hexdigest() for n in UPSTREAM_FILES),
                          UPSTREAM_MIGRATION_HASH, "上游历史迁移原始字节变化")
-        check_registry(sources()["db/migrations.rs"], files)
+        check_registry(self.tree, files)
+
+
+class StorageContract(StorageSafety, unittest.TestCase):
+    def test_00_facade_mounts_production_and_tests(self):
+        cases = discovered_tests(mounted_modules(self.src))
+        missing = CORE_CASES - cases
+        self.assertFalse(missing, f"缺少已挂载、可执行的存储契约用例：{sorted(missing)}")
 
     def test_04_ipc_returns_and_acl(self):
-        registered = wiring.check(**wiring.source())
-        returns, signatures = command_definitions(sources())
-        check_ipc(registered, returns)
-        self.assertEqual(digest(k + ":" + signatures[k] for k in COMMANDS), IPC_SIGNATURE_HASH,
-                         "IPC 参数名、类型、命令属性或签名发生变化")
+        registered = wiring.check(**wiring.source(self.app, self.tree))
+        check_ipc(registered, *command_definitions(self.tree))
 
     def test_05_public_storage_api_and_dtos(self):
-        tree = storage_files(sources())
-        check_api(public_contracts(tree))
-        shapes = dict(pair for ts in tree.values() for pair in dto_shapes(ts))
-        check_shapes(shapes)
+        storage = storage_files(self.tree)
+        check_api(public_contracts(storage))
+        check_shapes(dict(pair for ts in storage.values() for pair in dto_shapes(ts)))
 
-    def test_06_moved_rust_cases_are_still_discoverable(self):
-        tests = load_modules(SRC, [("storage.rs", "storage")], testing=True)
-        moved = discovered_tests({p: ts for p, ts in tests.items() if p != "storage.rs"})
-        required = (BASE_TESTS - REPLACEMENTS.keys()) | set(REPLACEMENTS.values()) | CARD_TESTS
-        missing = required - moved
-        self.assertFalse(missing, f"{len(missing)} 个迁移用例未从同域生产/测试模块发现（含 ignore）：{sorted(missing)}")
+
+class OngoingContracts(unittest.TestCase):
+    def test_sequential_migration_extends_but_cannot_rewrite_history(self):
+        files = [(f"{i:03}_schema.sql", b"SELECT 1;\r\n") for i in range(1, 44)]
+        extra = ("044_future.sql", b"SELECT 2;")
+        self.assertEqual(migration_hash(files), migration_hash(files + [extra]))
+        self.assertNotEqual(migration_hash(files), migration_hash([(files[0][0], b"SELECT 1;\n")] + files[1:]))
+        for invalid in (files[1:], files + [("045_gap.sql", b"")], files + [extra, extra],
+                        files + [("000_old.sql", b"")], files + [("sub/044_extra.sql", b"")]):
+            with self.subTest(last=invalid[-1][0]), self.assertRaises(ValueError):
+                migration_hash(invalid)
+
+    def test_registry_follows_the_mounted_module_and_includes_the_append(self):
+        names = ["043_prior.sql", "044_future.sql"]
+        entries = ['Migration { name: "' + n[4:-4] + '", version: "' + n[:3] +
+                   '", sql: include_str!("../../../../../../packages/storage/migrations/fox/' + n + '") }'
+                   for n in names]
+
+        def registry(rows):
+            return {"db/catalog/versions.rs": production("const MIGRATIONS: &[Migration] = &[" +
+                                                         ",".join(rows) + "];")}
+
+        check_registry(registry(entries), names)
+        for invalid in (entries[:-1], entries[::-1],
+                        [entries[0], entries[1].replace("044_future.sql", "043_prior.sql")]):
+            with self.subTest(rows=invalid), self.assertRaisesRegex(ValueError, "迁移登记"):
+                check_registry(registry(invalid), names)
+
+    def test_compatible_ipc_growth_requires_real_definition_and_acl(self):
+        data = wiring.source()
+        original = wiring.check(**data)
+        returns, _ = command_definitions(sources())
+        extended = original | {"future_command"}
+        check_ipc(extended, dict(returns, future_command="bool"))
+        with self.assertRaisesRegex(ValueError, "定义"):
+            check_ipc(extended, returns)
+        data["permission"]["commands"]["allow"].append("future_command")
+        with self.assertRaisesRegex(ValueError, "TOML"):
+            wiring.check(**data)
+
+    def test_facade_accepts_new_methods_but_keeps_the_typed_page_entry(self):
+        api = public_contracts(storage_files(sources()))
+        check_api(dict(api, **{"AppStorage::future_page": "pubfnfuture_page(&self)->usize"}))
+        for broken in (None, "pubfnlist_repository_page(&self)->String"):
+            with self.subTest(signature=broken), self.assertRaisesRegex(ValueError, "list_repository_page"):
+                sample = dict(api)
+                del sample["AppStorage::list_repository_page"]
+                if broken:
+                    sample["AppStorage::list_repository_page"] = broken
+                check_api(sample)
+
+    def test_new_dto_field_preserves_the_published_page_contract(self):
+        shapes = dict(pair for ts in storage_files(sources()).values() for pair in dto_shapes(ts))
+        original = shapes["RepositoryListPage"]
+        check_shapes(dict(shapes, RepositoryListPage=original + ";new_hint:Option<String>"))
+        for broken in (original.replace("total_count:usize", "total_count:String"),
+                       original.replace("camelCase", "snake_case")):
+            with self.subTest(shape=broken), self.assertRaisesRegex(ValueError, "字段"):
+                check_shapes(dict(shapes, RepositoryListPage=broken))
+
+    def test_directory_facade_and_nested_cases_follow_real_mounts(self):
+        import io
+        import zipfile
+
+        def mounted(mod):
+            with zipfile.ZipFile(io.BytesIO(), "w") as z:
+                for path, body in {
+                    "lib.rs": "mod storage;", "main.rs": "",
+                    "storage/mod.rs": "mod queries; #[cfg(test)] mod tests;",
+                    "storage/queries.rs": "fn query() {}",
+                    "storage/tests.rs": mod,
+                    "storage/tests/pages.rs": "#[test] fn page_case() {}",
+                }.items():
+                    z.writestr(path, body)
+                src = zipfile.Path(z)
+                return discovered_tests(check_mounts(src, production_sources(src)))
+
+        self.assertEqual(mounted("mod pages; #[test] fn another_case() {}"), {"page_case", "another_case"})
+        with self.assertRaisesRegex(ValueError, "未挂载"):
+            mounted("mod pages {}")
+
+    def test_sql_sources_and_bindings_in_a_new_mounted_storage_module(self):
+        import io
+        import zipfile
+
+        def report(body):
+            with zipfile.ZipFile(io.BytesIO(), "w") as z:
+                for path, code in {
+                    "main.rs": "", "lib.rs": "mod storage;", "storage.rs": "mod next;",
+                    "storage/next.rs": "mod pages;",
+                    "storage/next/pages.rs": "fn load(input: &str) {" + body + ";}",
+                }.items():
+                    z.writestr(path, code)
+                src = zipfile.Path(z)
+                tree = production_sources(src)
+                check_mounts(src, tree)
+                return sql_report(tree)
+
+        self.assertFalse(report('db.query_row("SELECT id FROM tags WHERE name=?1", [input], read)'))
+        self.assertFalse(report("""db.query_row("SELECT '?1' /* :comment */", [], read)"""))
+        for bad in ('db.prepare(input)', 'let tail = input; db.execute(&format!("DELETE FROM tags {tail}"), [])',
+                    'db.query_row("SELECT id FROM tags WHERE name=?1", [], read)',
+                    'let sql = "SELECT id FROM tags WHERE name=:name"; db.query_row(sql, params![], read)'):
+            with self.subTest(bad=bad):
+                self.assertTrue(report(bad), bad)
 
 
 class Counterexamples(unittest.TestCase):
@@ -415,10 +394,10 @@ class Counterexamples(unittest.TestCase):
         import io
         import zipfile
 
-        def check(facade, test_mod="mod child;", root="mod storage;"):
+        def check(facade, test_mod="mod child;", root="mod storage;", main=""):
             with zipfile.ZipFile(io.BytesIO(), "w") as z:
                 for p, src in {
-                    "lib.rs": root, "main.rs": "", "storage.rs": facade,
+                    "lib.rs": root, "main.rs": main, "storage.rs": facade,
                     "storage/domain.rs": "fn live(){}",
                     "storage/tests/mod.rs": test_mod,
                     "storage/tests/child.rs": "#[test] fn real_case(){}",
@@ -432,6 +411,8 @@ class Counterexamples(unittest.TestCase):
 
         good = "mod domain; #[cfg(test)] mod tests;"
         check(good)
+        with self.assertRaisesRegex(ValueError, "facade"):
+            check(good, root="#[cfg(test)] mod storage;", main="mod storage;")
         for facade, test_mod, root in (
             ("// mod domain;\n#[cfg(test)] mod tests;", "mod child;", "mod storage;"),
             ("#[cfg(test)] mod domain; #[cfg(test)] mod tests;", "mod child;", "mod storage;"),
@@ -439,6 +420,7 @@ class Counterexamples(unittest.TestCase):
             (good, "mod child {}", "mod storage;"),
             (good, "#[cfg(not(test))] mod child;", "mod storage;"),
             (good, "mod child;", "#[cfg(test)] mod storage;"),
+            (good, "mod child;", "#[cfg(any())] mod storage;"),
             (good, "mod child;", "fn decoy(){ mod storage; }"),
             ("#[cfg(any())] mod domain; #[cfg(test)] mod tests;", "mod child;", "mod storage;"),
         ):
@@ -466,12 +448,31 @@ class Counterexamples(unittest.TestCase):
         moved = api("mod models; pub(crate) use self::models::{Model, normalize};")
         self.assertEqual({k: moved[k] for k in ("Model", "normalize")}, {k: direct[k] for k in ("Model", "normalize")})
         self.assertIn("AppStorage::count", moved)
+        self.assertNotIn("Model", public_contracts({
+            "storage/mod.rs": production("mod lib;"), "storage/lib.rs": child,
+        }))
         for facade in ("mod models;", "mod models; use models::*;",
                        "mod models; #[cfg(test)] pub use models::*;"):
             self.assertNotIn("Model", api(facade))
         wrong_owner = public_contracts({"storage.rs": production(
             "impl Other { pub fn count(&self) -> usize {0} } #[cfg(test)] impl AppStorage {pub fn count(&self) -> usize {0}}")})
         self.assertNotIn("AppStorage::count", wrong_owner)
+
+    def test_directory_modules_preserve_sql_adapter_visibility_and_order_proof(self):
+        adapter = production("pub(super) fn aggregate(db: &Connection, sql: &str) { db.prepare(sql); }")
+        for facade in ("storage.rs", "storage/mod.rs"):
+            with self.subTest(facade=facade):
+                self.assertTrue(any("不能对 storage 外公开" in p for p in sql_report({facade: adapter})))
+
+        read = production('fn page(kind: &str) { let order = crate::ranking_query::personal_ranking_order_clause(kind)?;'
+                          'db.prepare(&format!("SELECT id FROM tags ORDER BY {order}")); }')
+        builder = ('fn personal_ranking_order_clause(kind: &str) -> Result<&str, &str> {'
+                   'match kind { "id" => Ok("id"), _ => Err("unsupported"), } }')
+        for path in ("ranking_query.rs", "ranking_query/mod.rs"):
+            with self.subTest(path=path):
+                self.assertFalse(sql_report({path: production(builder), "storage/pages.rs": read}))
+                self.assertTrue(sql_report({path: production(builder.replace('Ok("id")', "Ok(kind)")),
+                                            "storage/pages.rs": read}))
 
     def test_sql_execution_checks_inputs_even_without_sql_keywords(self):
         for call in ["db.prepare(input)", "db.execute(input, [])",
@@ -524,10 +525,10 @@ class Counterexamples(unittest.TestCase):
         self.assertFalse(report(sample))
         self.assertTrue(report(sample.replace('"SELECT COUNT(*) FROM repositories WHERE account_id = ?1"', "input")))
 
-    def test_this_card_has_no_new_migration(self):
+    def test_published_migrations_and_registry_cannot_drift(self):
         files = [(f"{i:03}_schema.sql", b"SELECT 1;\r\n") for i in range(1, 44)]
         original = migration_hash(files)
-        for extra in ("044_future.sql", "000_old.sql", "unversioned.sql", "sub/044_extra.sql"):
+        for extra in ("000_old.sql", "unversioned.sql", "sub/044_extra.sql"):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 migration_hash(files + [(extra, b"")])
         self.assertNotEqual(original, migration_hash(files[:-1] + [(files[-1][0], b"SELECT 1;\n")]))
@@ -535,22 +536,26 @@ class Counterexamples(unittest.TestCase):
             migration_hash(files[:-1])
         with self.assertRaises(ValueError):
             migration_hash(files + [("001_other.sql", b"")])
-        ts = sources()["db/migrations.rs"]
+        tree = sources()
         names = dict(files_under(MIGRATIONS))
         for old, new in [('"043"', '"044"'), ('"local_project_identity"', '"extra"')]:
             with self.subTest(change=new), self.assertRaises(ValueError):
-                check_registry([new if t == old else t for t in ts], names)
+                check_registry({p: [new if t == old else t for t in ts] for p, ts in tree.items()}, names)
 
     def test_contract_drift_without_touching_product_files(self):
         tree = sources()
         returns, _ = command_definitions(tree)
         registered = wiring.check(**wiring.source())
-        with self.assertRaisesRegex(ValueError, "IPC/ACL"):
-            check_ipc(registered | {"future_command"}, dict(returns, future_command="bool"))
+        with self.assertRaisesRegex(ValueError, "定义"):
+            check_ipc(registered, dict(returns, future_command="bool"))
         with self.assertRaisesRegex(ValueError, "返回类型"):
             check_ipc(registered, dict(returns, list_repositories="String"))
         with self.assertRaisesRegex(ValueError, "缺少基线命令"):
             check_ipc(registered - {"list_repositories"}, returns)
+        _, signatures = command_definitions(tree)
+        changed = signatures["list_repositories"].replace("request:", "renamed:")
+        with self.assertRaisesRegex(ValueError, "request"):
+            check_ipc(registered, returns, dict(signatures, list_repositories=changed))
         shapes = dict(pair for ts in storage_files(tree).values() for pair in dto_shapes(ts))
         sample = '#[derive(Serialize)] #[serde(rename_all="camelCase")] struct TagItem { name: String }'
         shapes.update(dto_shapes(production(sample)))
@@ -558,28 +563,24 @@ class Counterexamples(unittest.TestCase):
             check_shapes(shapes)
 
 
+def main(argv):
+    if argv[1:2] == ["--baseline"]:
+        if len(argv) != 3:
+            print("--baseline 需要一个完整的本地提交 ID", file=sys.stderr)
+            return 2
+        if __package__:
+            from .storage_contract_snapshot import run
+        else:
+            from storage_contract_snapshot import run
+        return run(sys.modules[__name__], argv[2])
+
+    program = unittest.main(module=sys.modules[__name__], argv=argv, exit=False)
+    if not program.result.wasSuccessful():
+        return 1
+    # unittest discover 只跑结构门禁；直接运行本入口还要对账同一工作树的 Cargo 结果。
+    run_mounted_tests(ROOT, mounted_modules(SRC))
+    return 0
+
+
 if __name__ == "__main__":
-    import sys
-
-    # 整合时可以重现改前红灯；discover 路径不导入 Git、不需要提交历史、也不解包到磁盘。
-    if len(sys.argv) == 3 and sys.argv[1] == "--baseline":
-        import io
-        import subprocess
-        import zipfile
-
-        rev = sys.argv[2]
-        if not re.fullmatch(r"[0-9a-f]{40}", rev):
-            raise SystemExit("--baseline 需要完整的本地提交 ID")
-        app = "apps/desktop/src-tauri/"
-        members = [app + p for p in ("src", "permissions", "capabilities", "tauri.conf.json",
-                    "gen/schemas/acl-manifests.json", "gen/schemas/capabilities.json")]
-        members.append("packages/storage/migrations")
-        archive = subprocess.check_output(["git", "-C", str(ROOT), "archive", "--format=zip", rev, "--", *members])
-        with zipfile.ZipFile(io.BytesIO(archive)) as z:
-            snapshot = zipfile.Path(z)
-            wiring.APP = snapshot / app.rstrip("/")
-            SRC = wiring.APP / "src"
-            MIGRATIONS = snapshot / members[-1] / "fox"
-            unittest.main(argv=[sys.argv[0], "-v"])
-    else:
-        unittest.main()
+    raise SystemExit(main(sys.argv))

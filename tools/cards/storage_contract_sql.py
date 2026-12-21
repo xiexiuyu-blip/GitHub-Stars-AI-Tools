@@ -4,12 +4,12 @@ from string import Formatter
 
 if __package__:
     from .storage_contract_rust import (
-        PAIRS, end, exported_paths, items, literal, module_items, normalized,
+        PAIRS, end, exported_paths, items, literal, module_items, module_scope, normalized,
         split_args, storage_files, typed_parts,
     )
 else:
     from storage_contract_rust import (
-        PAIRS, end, exported_paths, items, literal, module_items, normalized,
+        PAIRS, end, exported_paths, items, literal, module_items, module_scope, normalized,
         split_args, storage_files, typed_parts,
     )
 
@@ -219,6 +219,30 @@ def origins(fn, signature, constants):
         known.update(new)
 
 
+# SQLite 的引号、标识符与注释中的问号并不需要绑定。
+SQL_TOKEN = re.compile(r'''--[^\n]*|/\*.*?(?:\*/|$)|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^]]*\]'''
+                       r'''|(?P<slot>\?\d*|[:@$]\w+)''', re.S)
+
+
+def literal_needs_binding(expr, assignments):
+    """追踪传给执行器的字面量及局部别名；运行时绑定由实跑的 Rust 用例核验。"""
+    pending, seen = [expr], set()
+    while pending:
+        value = pending.pop()
+        while value[:1] == ["&"]:
+            value = value[1:]
+        if len(value) != 1:
+            continue
+        token = value[0]
+        if (sql := literal(token)) is not None:
+            if any(m.lastgroup == "slot" for m in SQL_TOKEN.finditer(sql)):
+                return True
+        elif token not in seen:
+            seen.add(token)
+            pending.extend(assignments.get(token, ()))
+    return False
+
+
 def sql_problems(fn, known, assignments, appends, adapters):
     for name, values in appends.items():
         builds_sql = BUILDER.match(name) or any(
@@ -274,6 +298,15 @@ def sql_problems(fn, known, assignments, appends, adapters):
                 slot = SQL_SLOT[t] + int(t in {"and", "bind"} and not method)
             if slot >= len(args) or not fixed(args[slot], known):
                 yield f"{t} 的 SQL 参数不是可证实的固定片段或占位符"
+                continue
+            if t == "execute_batch":
+                empty = True
+            elif t in {"execute", "query_row", "query_row_and_then", "query_rows"} and slot + 1 < len(args):
+                empty = normalized(args[slot + 1]).removeprefix("rusqlite::") in {"[]", "()", "params![]", "named_params![]"}
+            else:
+                empty = False
+            if empty and literal_needs_binding(args[slot], assignments):
+                yield f"{t} 的 SQL 有占位符但未传绑定值"
         if t in assignments and fn[i+1:i+2] == ["="] and t not in known:
             for expr in assignments[t]:
                 if (("+" in expr or "replace" in expr) and
@@ -295,7 +328,7 @@ def code_units(ts):
 
 def sql_report(tree):
     report = []
-    ranking = fixed_ranking_order(tree.get("ranking_query.rs", []))
+    ranking = any(fixed_ranking_order(ts) for p, ts in tree.items() if module_scope(p) == ("ranking_query",))
     for path, ts in storage_files(tree).items():
         # 只认本模块以字符串字面量初始化的常量，不因别处恰好有同名 const 而信任输入。
         constants = {h[1] for _, _, _, h, _ in module_items(ts) if h[:1] == ["const"] and
@@ -328,7 +361,7 @@ def sql_report(tree):
         for vis, sig, body in functions:
             name = sig[1] if len(sig) >= 2 else sig[0]
             incoming = forwarded(sig)
-            if incoming and (vis in {"pub", "pub(crate)"} or (vis == "pub(super)" and path == "storage.rs")):
+            if incoming and (vis in {"pub", "pub(crate)"} or (vis == "pub(super)" and module_scope(path) == ("storage",))):
                 report.append(f"{path}::{name} · 接受 SQL 的适配器不能对 storage 外公开")
             env = origins(body, sig, constants | helpers | incoming)
             problems = set(sql_problems(body, *env, adapters))

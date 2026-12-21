@@ -115,6 +115,13 @@ def items(ts):
             yield attrs, vis, ts[first:stop], body
 
 
+def module_scope(path):
+    parts = PurePosixPath(path).with_suffix("").parts
+    if parts in {("lib",), ("main",)}:
+        return ()
+    return parts[:-1] if parts[-1] == "mod" else parts
+
+
 def module_items(ts, prefix=()):
     for attrs, vis, h, body in items(ts):
         yield prefix, attrs, vis, h, body
@@ -136,6 +143,8 @@ def load_modules(src, entries, *, testing=False):
             if h[0] != "mod" or body is not None:
                 continue
             module = directory.joinpath(*prefix, h[1])
+            if module == PurePosixPath("storage") and any(a[:1] in (["cfg"], ["cfg_attr"]) for a in attrs):
+                raise ValueError("crate::storage facade 必须在两个 profile 都实际挂载")
             if any(a[:1] == ["path"] for a in attrs):
                 raise ValueError(f"未核对的模块路径：{name}::{h[1]}")
             files = [p for p in (module.with_suffix(".rs"), module / "mod.rs")
@@ -153,7 +162,6 @@ def production_sources(src):
     return load_modules(src, [("lib.rs", "."), ("main.rs", ".")])
 
 
-
 def files_under(directory, prefix=""):
     # pathlib.Path 和 git archive 的 zipfile.Path 均可用；不依赖 Git 跟踪状态。
     if directory.is_dir():
@@ -168,19 +176,24 @@ def files_under(directory, prefix=""):
 
 
 def check_mounts(src, prod):
-    root = [(attrs, body) for attrs, _, h, body in items(prod["lib.rs"]) if h == ["mod", "storage"]]
-    if root != [([], None)] or "storage.rs" not in prod:
-        raise ValueError("lib.rs 必须在生产模块顶层直接加载 storage.rs")
-    tests = load_modules(src, [("storage.rs", "storage")], testing=True)
+    # 两个 profile 都从 crate 入口走；直接从磁盘的 storage.rs 起步会把死的挂载当成测试。
+    roots = {"storage.rs", "storage/mod.rs"}
+    tests = storage_files(load_modules(src, [("lib.rs", ".")], testing=True))
+    live = set(storage_files(load_modules(src, [("lib.rs", ".")])))
+    if live != storage_files(prod).keys() or len(roots & live & tests.keys()) != 1:
+        raise ValueError("crate::storage facade 未在生产和测试图中同时挂载")
     disk = {p for p, _ in files_under(src / "storage", "storage/") if p.endswith(".rs")}
     test_files = {p for p in disk if "tests" in PurePosixPath(p).parts or p.endswith("/tests.rs")}
-    live = set(load_modules(src, [("storage.rs", "storage")])) - {"storage.rs"}
-    if set(storage_files(prod)) - {"storage.rs"} != live:
-        raise ValueError("发现不是从 storage facade 加载的生产模块")
+    # 不要求业务用例放在固定目录；普通文件也可以由 cfg(test) 加载真实测试。
+    test_files.update(p for p in tests.keys() - live if discovered_tests({p: tests[p]}))
     missing, leaked = disk - test_files - live, live & test_files
     absent = test_files - tests.keys()
     if missing or leaked or absent:
         raise ValueError(f"生产域未挂载={sorted(missing)}；测试泄入生产={sorted(leaked)}；测试未挂载={sorted(absent)}")
+    for path, ts in tests.items():
+        if any(["test"] in attrs and any(a[:1] == ["ignore"] for a in attrs)
+               for _, attrs, _, _, _ in module_items(ts)):
+            raise ValueError(f"存储测试不能静默忽略：{path}")
     return tests
 
 
@@ -310,9 +323,7 @@ def public_contracts(tree):
     """按 crate::storage 名字查询；仅在 models.rs 里定义而没有公开重导出不算。"""
     visible, methods, imports = {}, {}, []
     for path, ts in storage_files(tree).items():
-        scope = tuple(PurePosixPath(path).with_suffix("").parts[1:])
-        if scope[-1:] == ("mod",):
-            scope = scope[:-1]
+        scope = module_scope(path)[1:]
         for inner, attrs, vis, h, body in module_items(ts, scope):
             if h in (["impl", "AppStorage"], ["impl", "super", "::", "AppStorage"]):
                 for _, v, m, block in items(body):

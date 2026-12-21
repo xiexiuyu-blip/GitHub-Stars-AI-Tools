@@ -307,15 +307,14 @@ fn language_items<T>(rows: Vec<(String, usize)>, item: impl Fn(String, usize, u3
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_scratch::Scratch;
     use rusqlite::{params, Connection};
-    use tempfile::TempDir;
 
     const ACCOUNT: &str = "fixture-a'_";
 
     // 与 arch-03-3 基线夹具使用同一组账号、时间和投影值。连接只打开临时目录里的库。
-    fn parity_fixture() -> (TempDir, AppStorage, Connection) {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("stats.db");
+    fn parity_fixture() -> (Scratch, AppStorage, Connection) {
+        let path = Scratch::database();
         crate::db::migrations::migrate_database(&path).unwrap();
         let mut db = Connection::open(&path).unwrap();
         let tx = db.transaction().unwrap();
@@ -363,7 +362,8 @@ mod tests {
         )
         .unwrap();
         tx.commit().unwrap();
-        (dir, AppStorage::for_test(path), db)
+        let storage = AppStorage::for_test(path.to_path_buf());
+        (path, storage, db)
     }
 
     fn ids(items: &[RepositoryListItem]) -> Vec<&str> {

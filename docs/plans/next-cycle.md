@@ -1,10 +1,10 @@
 # Fox Stars Lab 下一轮规划 · Mac 首发、架构专项与 Windows
 
-**Step 4 已随 #33 合入，Mac 正式版为 v2.2.0。** v2.2.1 小修候选仍独立验收。本轮只处理 B022 的存储段 ARCH-03.3，不合并或发版。
+**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** 附件为 `Fox-Stars-Lab_2.2.1_aarch64.dmg` 和 `SHA256SUMS`。
 
-**首发先解决三件事。** 朋友从 [GitHub Releases](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest) 下载 `v2.2.0`，能在 Apple Silicon、macOS 14 起的 Mac 上安装或覆盖，能不配 AI 使用基本功能，也能在国内网络下收到后续提醒。个人非商业分享，临时签名，应用只提醒，用户自行下载替换。首发即转日常维护。
+**安装与维护。** Apple Silicon、macOS 14 起；不配 AI 也能使用基本功能。个人非商业分享，临时签名；应用只提醒，用户按[安装说明](../release/mac-trial-checklist.md)校验后手动替换。
 
-**Windows 不必等整轮重构。** Mac 首发后，完成 `lib.rs` 拆分和外部 `curl` 退役，即可启动 WIN-01。存储、AI 与前端状态拆分仍要交付，见[首发后的分工](#after-mac)。
+**Windows 未启动。** WIN-01 只待 `lib.rs` 拆分和外部 `curl` 退役两项验收，不依赖存储、AI 或前端状态拆分。见[分批前置](#after-mac)。
 
 ## 1　执行会话接手顺序
 
@@ -12,17 +12,17 @@
 
 ### 当前基线与后续处理
 
-- **存储段 ARCH-03.3（待独立验收）**　仅拆分存储实现，保留对外接口。按[合成专项](../TEST_PLAN.md#storage-contract)验收查询、事务回滚、账本与备份恢复。真机安装与覆盖未测；B022 其余阶段和 Windows 前置另验。
-- **v2.2.1 小修分工**　共同起点 `0e47150`。`fix/v2.2.1-ux-small-fixes` 负责 B020 与 B044 复现；`fix/v2.2.1-update-regression` 只负责 B013。目录和收集操作只用替身；不进入架构拆分或平台扩展。
+- **当前主线与本轮**　`d5d2962` 在 v2.2.1 之后合入 ARCH-03.3 存储段（`0b01953`）。`fix/arch-03-3-p2-cleanup` 收口存储复审的四项小修：分开日常契约与历史快照（P2-1）、统一分页参数（P2-2）、移除未调用的归属包装（P2-3）、统一测试临时目录并保留坏库诊断（P2-4）。P2-5 同步文档。按[合成专项](../TEST_PLAN.md#storage-contract)独立验收，不发版。下一阶段 ARCH-03.4 不在本卡实施。
+- **v2.2.1 小修交付**　两支从 `0e47150`（#33，v2.2.0 首发）切出。`fix/v2.2.1-ux-small-fixes` 的 B020 和 `fix/v2.2.1-update-regression` 的 B013 已随版发布。目录和收集操作只用替身；[B044](../backlog/engineering.md#b044) 冷、热均未复现，仍未排期。
 - **Step 4 开发基线（历史）**　`bfaec25`，迁移 043，浏览器 239 项。旧过渡版 `2.2.0-fox.1` 的首次升级需手动下载。Step 4 保持同一 Mac 应用标识。
 - **性能基线**　`7a4fa97` 在同机留下四档浏览器及 Rust 临时 SQLite 样本。136 五轮各读 5,001 + 5,002 行。Step 4 同条件复测见[测试计划](../TEST_PLAN.md#perf-results)。
-- **合入前评审**　P2-1 后台队列已随 #32 合入。P2-2 打包检查与 P2-3 本次关闭更新浮层随 Step 4。P2-4 设置窄窗、目录操作和详情返回，P2-5 更多 Node 安装位置留 v2.2.1。P2-6 交接模板残句、旧更新组件与告警归 ARCH-03。首次点击超时另见 [B044](../backlog/engineering.md#b044)。
+- **首发评审（历史编号，非本轮存储 P2）**　P2-1 后台队列随 #32 合入；P2-2 打包检查与 P2-3 本次关闭更新浮层随 Step 4。P2-4 窄窗、目录操作和详情返回的实测范围见 [B020](../backlog/engineering.md#b020)。P2-5 更多 Node 安装位置是当时的跟进建议；P2-6 交接模板残句、旧更新组件与告警留 ARCH-03 后续。
 
 <a id="mac-steps"></a>
 
 ## 2　Mac 首发的五步顺序
 
-[19 项需求](../backlog/README.md)保持原顺序，B017 测两次只计一项。Step 1–4 各自用短分支和普通合并提交，Step 2 用验证包，正式升版和对外发布留在 Step 4。
+第 2–5 节保留 v2.2.0 首发的实施顺序与验收条件，不是本轮待办。[19 项需求](../backlog/README.md)中 B017 测两次只计一项。Step 1–4 各用短分支、普通合并；Step 2 用验证包，Step 4（#33）统一升版发布。
 
 | 步骤 | 需求 | 可演示结果 |
 |---|---|---|
@@ -70,7 +70,7 @@
 
 - **功能与性能。** [测试计划](../TEST_PLAN.md)中保留 #32 全部 239 项，新增 235 验证窄窗本次关闭更新浮层。按[用例 136](../SYNC_COMMANDS.md#reads)复测调用和读行；再与 Step 0 同机比较耗时、请求数、行数、内存。当前页、设置计数、README、Gist、备份和失败重试仍正常。`local_api.rs`、`v2_ops.rs`、`db/migrations.rs` 的测试在成功、失败、并发或中断后只回收自己的临时库及旁文件。
 - **最终验收。** 针对同一候选提交运行 `tools/cards/run.sh verify all`、`tools/cards/run.sh sync-native` 和 `python3 -B tools/cards/upgrade_rehearsal.py`。用最终 DMG 核对版本、隐私、许可、安装与覆盖。资料丢失、越权写入、意外收费或安装升级失败阻断发布。说明未测范围，保留复现证据。回退时先保全新增内容和费用记录，旧程序只配对应旧库。
-- **实际分享。** 先按[发布方案](../release/macos-trial-notice.md)核对准备用于公开的主线提交和制品。经 Fox 授权，把验过的 `Fox-Stars-Lab_2.2.0_aarch64.dmg` 上传为 `v2.2.0` 正式版附件并设为 Latest。从固定页匿名下载，SHA-256 与验收制品一致后即可分享。首发前用替身验证新版提醒，公开后核查真实入口和附件，下一次真实升版再核对上一版是否收到提示。朋友可以直接使用，自愿反馈。
+- **实际分享（首发验收条件）。** v2.2.0 的目标附件是 `Fox-Stars-Lab_2.2.0_aarch64.dmg`。按[发布方案](../release/macos-trial-notice.md)核对主线提交和制品，经授权发布；从固定页匿名下载，SHA-256 与验收制品一致后才分享。首发前用替身核对新版提醒，公开后核查真实入口与附件，收到下一版提醒须另以真实升版验证。
 
 <a id="after-mac"></a>
 
@@ -84,16 +84,16 @@
 
 | 工作 | 交付与验收 | Windows 前置 |
 |---|---|---|
-| 第 1 批 · 命令与装配 B022 | 同步、README、备份、设置、收集、检索和用量编排移交各域。`lib.rs` 只留启动、注册、装配，正文 ≤ 800 行。命令、权限、错误与事件顺序保持一致 | 是 |
-| 第 1 批 · 联网 M-04 | `inbox_fetch.rs` 的正文与短链、`rankings_live.rs`、`web_fetch.rs` 共四处启动外部 `curl`，全部改为进程内 HTTP。保留各自地址、重定向、超时和体积限制。测试时不依赖系统 curl | 是 |
-| 第 2 批 · 存储 B022 / ARCH-03.3（待独立验收） | `storage.rs` 保留对外入口，`storage/` 分域替换旧 `execute_sqlite` 与 `.mode json/list`。按[存储边界](../ARCHITECTURE.md#storage-parameterized)核对参数绑定、类型化行与事务；001–043、命令与数据契约不变。只用合成库验排序、回滚与重试、旧库恢复和账本对账 | 否 |
+| 第 1 批 · 命令与装配 B022 / ARCH-03.1（[#34](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/34) 草案） | 同步、README、备份、设置、收集、检索和用量编排移交各域。`lib.rs` 只留启动、注册、装配，正文 ≤ 800 行。命令、权限、错误与事件顺序保持一致 | 是 |
+| 第 1 批 · 联网 M-04 / ARCH-03.2（[#35](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/35) 草案） | `inbox_fetch.rs` 的正文与短链、`rankings_live.rs`、`web_fetch.rs` 共四处启动外部 `curl`，全部改为进程内 HTTP。保留各自地址、重定向、超时和体积限制。测试时不依赖系统 curl | 是 |
+| 第 2 批 · 存储 B022 / ARCH-03.3（已合入主线） | `storage.rs` 保留对外入口，`storage/` 分域替换旧 `execute_sqlite` 与 `.mode json/list`。按[存储边界](../ARCHITECTURE.md#storage-parameterized)核对参数绑定、类型化行与事务；001–043、命令与数据契约不变。只用合成库验排序、回滚与重试、旧库恢复和账本对账 | 否 |
 | 第 3 批 · 前端 B023 | 按账号、同步进度、页面查询与选择拆 `use-stars-workspace.ts`。断号重连、切页、迟到响应和失败重试不串数据，用例 136 保持零预取 | 否 |
 
-**O-04　按职责拆 AI 与测试。** `ai.rs` 分出供应商请求、短探测、响应解析与用量记录，保留费用、超时和停止回归。随各域迁移，把 `library_view.rs`、`solve.rs`、`jobs.rs`、`storage.rs`、`ai.rs` 等巨型内嵌 `mod tests` 移到同域 `tests/`，保持测试发现和覆盖。一般模块以千行以内为目标。只移动测试、转存到另一个大文件均不能算完成。此项不阻塞 Windows。本轮只核对存储同域用例；AI、其他域测试和 B023 不随存储段结项。
+**O-04　按职责拆 AI 与测试。** `ai.rs` 分出供应商请求、短探测、响应解析与用量记录，保留费用、超时和停止回归。随各域迁移，把 `library_view.rs`、`solve.rs`、`jobs.rs`、`storage.rs`、`ai.rs` 等巨型内嵌 `mod tests` 移到同域 `tests/`，保持测试发现和覆盖。一般模块以千行以内为目标。只移动测试、转存到另一个大文件均不能算完成。此项不阻塞 Windows；AI、其余同域测试和前端 B023 不随存储段结项。
 
 ### WIN-01　Mac 首发后按两项前置接入（O-01）
 
-[Windows / B052](../backlog/release.md#b052) 首测 x64。上表前两项通过即可开始，后两批可随后推进，同一文件只设一个写入人。先在无开发环境、未预装所需 VC++ 运行库的干净 Windows 验证 NSIS 安装与首次打开。核查 `zvec_c_api.dll` 和实际 ONNX 依赖，缺运行库时由安装程序处理或引导补齐。
+[Windows / B052](../backlog/release.md#b052) 首测 x64。上表前两项均通过后才能启动，存储段先行合入不改变这一前置；同一文件只设一个写入人。先在无开发环境、未预装所需 VC++ 运行库的干净 Windows 验证 NSIS 安装与首次打开。核查 `zvec_c_api.dll` 和实际 ONNX 依赖，缺运行库时由安装程序处理或引导补齐。
 
 验收覆盖连续收集 20 条链接、展开短链、刷新榜单时无黑框，中文路径、文件管理器、提示词和 MCP 配置可用。覆盖升级后能读取测试凭据、恢复旧库，卸载可保留资料，失败可回退。
 
