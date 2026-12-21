@@ -32,9 +32,26 @@ try {
         if (!(Select-String -LiteralPath $log -Pattern "^test .*::${case} \.\.\. ok$")) { throw "未实际执行 $case。" }
     }
     Save-Json @{ scope = 'full Windows library'; passed = [int]$summary.Matches[0].Groups[1].Value } (Join-Path $Evidence 'rust-win01.json')
-    $binaries = @(Get-ChildItem -LiteralPath (Join-Path $ExpectedCargo "$Target/release/deps") -File -Filter 'gsat_desktop_lib-*.exe')
-    if ($binaries.Count -ne 1) { throw '无法唯一识别本轮测试程序。' }
-    & python -B (Join-Path $PSScriptRoot 'no_console_children.py') $binaries[0].FullName |
+    $exe = Get-Win01TestExecutable
+    Save-Json @{ executable = $exe; sha256 = Get-Sha $exe } (Join-Path $Kit 'release-test.json')
+    $cases = @(
+        'local_api::tests::control::win01_windows_control_acl_and_locked_replacement',
+        'local_api::tests::control::win01_windows_reopening_legacy_control_protects_its_actual_dacl',
+        'local_api::tests::control::win01_windows_staging_acl_is_private_before_writing_any_bytes',
+        'local_api::tests::readonly::win01_readonly_windows_paths_are_absent_from_results_and_counts'
+    )
+    $receipts = foreach ($case in $cases) {
+        $output = & $exe --exact $case --test-threads=1 --color never
+        $rc = $LASTEXITCODE
+        $output | Out-Host
+        if ($rc -ne 0 -or $output -notcontains "test $case ... ok" -or
+            !(($output -join "`n") -match '(?m)^test result: ok\. 1 passed; 0 failed;')) {
+            throw "未观察到 $case 恰好通过一次。"
+        }
+        @{ case = $case; passed = 1 }
+    }
+    Save-Json @($receipts) (Join-Path $Evidence 'windows-exact.json')
+    & python -B (Join-Path $PSScriptRoot 'no_console_children.py') $exe |
         Tee-Object -FilePath (Join-Path $Evidence 'capture-20-processes.log')
     if ($LASTEXITCODE -ne 0) { throw '连续收集子进程核验失败。' }
     Write-Event $stage 'passed'

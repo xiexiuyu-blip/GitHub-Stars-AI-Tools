@@ -14,15 +14,22 @@ try {
         $stage = "build-$v"
         Write-Event $stage 'started'
         # 同源两次编译；只覆盖临时 Tauri 配置，不改 Cargo/package/正式版本。
+        $env:FSL_WIN01_CARGO_RECEIPT = Join-Path $Kit "cargo-$v.jsonl"
         $overlay = @{ identifier = $VerifyId; productName = $Product; bundle = @{ createUpdaterArtifacts = $false } }
         if ($v -eq $Previous) { $overlay.version = $v }
         $config = Join-Path $Kit "verify-$v.json"
         Save-Json $overlay $config
         Push-Location (Join-Path $Root 'apps/desktop')
         try {
-            & node node_modules/@tauri-apps/cli/tauri.js build --target $Target --bundles nsis --config $config -- --locked 2>&1 |
-                Tee-Object -FilePath (Join-Path $Work "$stage.log")
+            $cli = 'node_modules/@tauri-apps/cli/tauri.js'
+            & node $cli build --target $Target --no-bundle --config $config -- --locked --message-format=json-render-diagnostics > $env:FSL_WIN01_CARGO_RECEIPT
             if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败，退出码 $LASTEXITCODE。" }
+            $exe = Join-Path $ExpectedCargo "$Target/release/gsat-desktop.exe"
+            @{ reason = 'win01-executable'; sha256 = Get-Sha $exe } | ConvertTo-Json -Compress |
+                Add-Content -LiteralPath $env:FSL_WIN01_CARGO_RECEIPT -Encoding utf8NoBOM
+            & node $cli bundle --target $Target --bundles nsis --config $config 2>&1 |
+                Tee-Object -FilePath (Join-Path $Work "$stage.log")
+            if ($LASTEXITCODE -ne 0) { throw "NSIS 打包失败，退出码 $LASTEXITCODE。" }
         } finally { Pop-Location }
         $out = Join-Path $ExpectedCargo "$Target/release/bundle/nsis"
         $matchesForVersion = @(Get-ChildItem -LiteralPath $out -Filter "*_$($v)_x64-setup.exe" -File)

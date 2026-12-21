@@ -153,7 +153,17 @@ fn batch_freezes_job_ids_and_atomic_last_slot() {
         insert_repo(&c, &format!("acct:{n}"), "active");
     }
     let p = launch(&db);
-    c.execute("UPDATE ai_jobs SET status='failed',finished_at=updated_at,input_tokens=?1 WHERE target_id='acct:1'",[p.stop_tokens-12000]).unwrap();
+    let first = claim(&db).expect("首笔支出应由本批认领");
+    let start = jobs::read_control(&jobs::queue_control_path(db.path()))
+        .full_scan
+        .unwrap()
+        .started_at;
+    let spent = p.stop_tokens - 12000;
+    assert_eq!(c.execute(
+        "UPDATE ai_jobs SET status='failed',finished_at=started_at,input_tokens=?1 WHERE id=?2 AND status='running'",
+        params![spent, first.id],
+    ).unwrap(), 1);
+    assert_eq!(authorization::scan_tokens(&c, &start).unwrap(), spent);
     insert_repo(&c, "acct:4", "active");
     c.execute("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,priority,created_at) VALUES('late','acct','repo_card','repository','acct:4','queued',0,'2001')",[]).unwrap();
     let barrier = std::sync::Barrier::new(2);

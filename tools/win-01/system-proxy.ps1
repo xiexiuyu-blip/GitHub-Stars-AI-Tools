@@ -4,11 +4,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 # 直接启动已构建的测试程序；改代理期间不运行 Cargo 或其他联网工具。
-$deps = Join-Path $ExpectedCargo "$Target/release/deps"
-$bins = @(Get-ChildItem -LiteralPath $deps -File -Filter 'gsat_desktop_lib-*.exe' |
-    Where-Object { $_.Name -match '^gsat_desktop_lib-[0-9a-f]+\.exe$' })
-if ($bins.Count -ne 1) { throw '需要唯一的 WIN-01 release 库测试程序，请先完成 rust-tests.ps1。' }
-$exe = $bins[0].FullName
+$receipt = Get-Content -LiteralPath (Join-Path $Kit 'release-test.json') -Raw | ConvertFrom-Json
+$exe = Confirm-Win01TestPath $receipt.executable
+if ((Get-Sha $exe) -ne $receipt.sha256) { throw '当前程序与 Rust 专项实测的 release 程序不一致。' }
 $case = 'macos_notice::github::network::proxy_connect_uses_hostname_without_resolving_target'
 $script:canRemoveFence = $true
 

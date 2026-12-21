@@ -116,6 +116,62 @@ class PackagingTests(unittest.TestCase):
             self.assertRegex(info["librarySha256"], r"^[0-9a-f]{64}$")
             self.assertNotIn(tmp, json.dumps(info))
 
+    def test_cargo_receipt_binds_the_actual_binary_and_static_link_input(self):
+        from windows_runtime import EXE, ORT_DIST, TARGET, cargo_ort, digest
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / TARGET / "release" / EXE
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"this build")
+            library = root / "cache" / TARGET / ORT_DIST / "onnxruntime.lib"
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b"!<arch>\nfixture")
+            record = root / "build.jsonl"
+            ort = {"reason": "build-script-executed",
+                   "package_id": "registry+https://github.com/rust-lang/crates.io-index#ort-sys@2.0.0-rc.12",
+                   "linked_libs": ["static=onnxruntime"], "linked_paths": [f"native={library.parent}"]}
+            binary = {"reason": "compiler-artifact", "target": {"kind": ["bin"], "name": "gsat-desktop"},
+                      "executable": str(exe)}
+            finished = {"reason": "build-finished", "success": True}
+            seal = {"reason": "win01-executable", "sha256": digest(exe)}
+            def write(*rows):
+                record.write_text("frontend build complete\n" + "".join(json.dumps(r) + "\n" for r in rows),
+                                  encoding="utf-8")
+            write(ort, binary, finished, seal)
+            self.assertEqual(cargo_ort(record, exe)["librarySha256"], digest(library))
+            for rows in (
+                (binary, finished, seal),
+                (ort, ort, binary, finished, seal),
+                (dict(ort, package_id="path+file:///fixture#ort-sys@2.0.0-rc.12"), binary, finished, seal),
+                (dict(ort, linked_libs=["onnxruntime"]), binary, finished, seal),
+                (dict(ort, linked_paths=[f"native={root}"]), binary, finished, seal),
+                (ort, dict(binary, executable=str(root / EXE)), finished, seal),
+                (ort, binary, dict(finished, success=False), seal),
+                (ort, binary, finished),
+            ):
+                write(*rows)
+                with self.subTest(rows=rows), self.assertRaises(ValueError):
+                    cargo_ort(record, exe)
+            write(ort, binary, finished, seal)
+            exe.write_bytes(b"another build")
+            with self.assertRaises(ValueError):
+                cargo_ort(record, exe)
+
+    def test_native_probes_share_the_release_lib_test_artifact(self):
+        common = (HERE / "common.ps1").read_text("utf-8")
+        for token in ("--no-run", "--release", "--lib", "--message-format=json-render-diagnostics",
+                      "compiler-artifact", "profile.test", "gsat_desktop_lib"):
+            self.assertIn(token, common)
+        rust = (HERE / "rust-tests.ps1").read_text("utf-8")
+        for leaf in ("windows_control_acl_and_locked_replacement",
+                     "windows_reopening_legacy_control_protects_its_actual_dacl",
+                     "windows_staging_acl_is_private_before_writing_any_bytes",
+                     "readonly_windows_paths_are_absent_from_results_and_counts"):
+            self.assertIn("::win01_" + leaf, rust)
+        self.assertIn("--exact", rust)
+        for name in ("credential-smoke.ps1", "rust-tests.ps1", "system-proxy.ps1"):
+            self.assertNotIn("release/deps", (HERE / name).read_text("utf-8"))
+
     def test_smoke_database_requires_verify_identity_and_reopens_real_sqlite(self):
         from smoke_db import verify_db, VERIFY_ID
         with tempfile.TemporaryDirectory(dir=HERE) as tmp:

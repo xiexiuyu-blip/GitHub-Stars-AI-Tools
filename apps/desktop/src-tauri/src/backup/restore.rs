@@ -84,6 +84,9 @@ fn open_locked(path: &Path) -> Result<Connection, String> {
     let conn = open_existing(path)?;
     let err = |e| format!("当前资料库无法独占或收齐日志，已停止恢复：{e}");
     conn.busy_timeout(std::time::Duration::ZERO).map_err(err)?;
+    // 首次访问 WAL 时仍用共享索引；直接进入 EXCLUSIVE 会改用堆索引，留下旧的 -shm。
+    conn.query_row("PRAGMA main.schema_version", [], |row| row.get::<_, i64>(0))
+        .map_err(err)?;
     conn.execute_batch(
         "PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=EXTRA; BEGIN EXCLUSIVE; COMMIT;",
     )

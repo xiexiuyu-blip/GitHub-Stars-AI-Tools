@@ -44,6 +44,29 @@ function Get-Sha([string]$File) {
     (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+function Confirm-Win01TestPath([string]$File) {
+    $full = [IO.Path]::GetFullPath($File)
+    if (!$full.StartsWith("$ExpectedCargo\", [StringComparison]::OrdinalIgnoreCase) -or
+        [IO.Path]::GetFileName($full) -notmatch '^gsat_desktop_lib-[0-9a-f]+\.exe$' -or
+        !(Test-Path -LiteralPath $full -PathType Leaf)) { throw '测试程序不在本轮隔离的 Cargo 输出中。' }
+    return $full
+}
+
+function Get-Win01TestExecutable {
+    $manifest = Join-Path $Tauri 'Cargo.toml'
+    $messages = & cargo test --manifest-path $manifest --locked --target $Target --release --lib --no-run --message-format=json-render-diagnostics
+    if ($LASTEXITCODE -ne 0) { throw '未能构建本轮 Windows release 库测试程序。' }
+    $bins = @(foreach ($line in $messages) {
+        $msg = ConvertFrom-Json -InputObject $line
+        if ($msg.reason -eq 'compiler-artifact' -and $msg.profile.test -and
+            $msg.target.name -ceq 'gsat_desktop_lib' -and $msg.manifest_path -eq $manifest -and $msg.executable) {
+            Confirm-Win01TestPath $msg.executable
+        }
+    })
+    if ($bins.Count -ne 1) { throw "本次 cargo test 返回 $($bins.Count) 个目标测试程序，预期 1 个。" }
+    return $bins[0]
+}
+
 function Assert-Installer([string]$File, [string]$ExpectedVersion) {
     $v = (Get-Item -LiteralPath $File).VersionInfo
     if ($v.ProductName -cne $Product -or $v.ProductVersion -cne $ExpectedVersion) {

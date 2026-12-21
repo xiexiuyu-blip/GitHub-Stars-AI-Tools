@@ -70,10 +70,15 @@ def static_ort(build):
     if len(outputs) != 1:
         raise ValueError("未找到唯一的 ort-sys 构建记录，请使用独立的 Cargo 目标目录")
     lines = outputs[0].read_text("utf-8").splitlines()
-    if "cargo:rustc-link-lib=static=onnxruntime" not in lines:
+    lib, search = "cargo:rustc-link-lib=", "cargo:rustc-link-search="
+    return ort_linkage([line[len(lib):] for line in lines if line.startswith(lib)],
+                       [line[len(search):] for line in lines if line.startswith(search)])
+
+
+def ort_linkage(linked_libs: list[str], linked_paths: list[str]):
+    if "static=onnxruntime" not in linked_libs:
         raise ValueError("缺少 ONNX 静态链接的正向证据")
-    prefix = "cargo:rustc-link-search=native="
-    roots = {Path(line[len(prefix):]) for line in lines if line.startswith(prefix)}
+    roots = {Path(p.removeprefix("native=")) for p in linked_paths if p.startswith("native=")}
     libs = [d / "onnxruntime.lib" for d in roots if d.name == ORT_DIST and d.parent.name == TARGET]
     if len(libs) != 1 or not libs[0].is_file():
         raise ValueError("ONNX 链接输入与锁定的 Windows x64 CPU 分发不一致")
@@ -83,6 +88,32 @@ def static_ort(build):
     return {"name": "ONNX Runtime", "version": "1.24.2", "ortSys": "2.0.0-rc.12",
             "linkage": "static", "archiveSha256": ORT_DIST, "library": libs[0].name,
             "librarySha256": digest(libs[0]), "libraryBytes": libs[0].stat().st_size}
+
+
+ORT_PACKAGE = "registry+https://github.com/rust-lang/crates.io-index#ort-sys@2.0.0-rc.12"
+
+
+def cargo_ort(receipt: Path, exe: Path):
+    links, binaries, builds, seals = [], [], [], []
+    with receipt.open(encoding="utf-8") as stream:
+        for line in stream:
+            if not line.startswith("{"):
+                continue  # beforeBuildCommand 的普通前端构建输出不是 Cargo 消息。
+            msg = json.loads(line)
+            reason = msg.get("reason")
+            if reason == "build-script-executed" and msg["package_id"] == ORT_PACKAGE:
+                links.append((msg["linked_libs"], msg["linked_paths"]))
+            elif reason == "compiler-artifact" and msg["target"]["kind"] == ["bin"] and msg["target"]["name"] == exe.stem:
+                binaries.append(Path(msg["executable"]))
+            elif reason == "build-finished":
+                builds.append(msg["success"])
+            elif reason == "win01-executable":
+                seals.append(msg["sha256"])
+    if len(links) != 1:
+        raise ValueError(f"本次 Cargo 构建报告了 {len(links)} 条锁定版本的 ort-sys 链接记录，预期 1 条")
+    if builds != [True] or binaries != [exe] or seals != [digest(exe)]:
+        raise ValueError("Cargo 成功回执、release 程序路径或文件摘要不一致")
+    return ort_linkage(*links[0])
 
 
 def require_x64(path, gui=False):
@@ -168,7 +199,8 @@ def bundle(stage):
     if len(releases) != 1:
         raise ValueError("缺少唯一的 x64 release 主程序，请使用独立的 Cargo 目标目录")
     release = releases[0]
-    ort = static_ort(release / "build")
+    receipt = os.environ.get("FSL_WIN01_CARGO_RECEIPT")
+    ort = cargo_ort(Path(receipt), release / EXE) if receipt else static_ort(release / "build")
     dumpbin, redist, vc_version = vs_tools()
     files = {EXE: release / EXE, ZVEC: stage.parent / ZVEC, **redist}
     def inspect(name):
