@@ -1,4 +1,9 @@
-use crate::auth::{github_api_get, github_api_get_optional, github_api_post, github_api_put_empty};
+mod api;
+mod gist_raw;
+#[cfg(test)]
+mod request_tests;
+
+use api::ApiUrl;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,6 +23,16 @@ const REPOSITORY_BY_ID_API: &str = "https://api.github.com/repositories";
 pub(crate) const ANNOTATION_GIST_FILE: &str = "fox-stars-lab-annotations.json";
 pub(crate) const REPOSITORY_LIBRARY_GIST_FILE: &str = "fox-stars-lab-repositories.json";
 const PAGE_SIZE: u16 = 100;
+
+fn https_url_on(input: &str, host: &str) -> Option<url::Url> {
+    url::Url::parse(input).ok().filter(|url| {
+        url.scheme() == "https"
+            && url.host_str() == Some(host)
+            && url.port_or_known_default() == Some(443)
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
+}
 
 pub fn starred_page_size() -> usize {
     PAGE_SIZE as usize
@@ -110,6 +125,7 @@ pub struct GitHubRepositoryRecommendation {
 struct GistFileResponse {
     content: Option<String>,
     raw_url: Option<String>,
+    truncated: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -200,7 +216,7 @@ pub fn fetch_readme(
     full_name: &str,
 ) -> Result<Option<ReadmeDocument>, String> {
     let url = format!("https://api.github.com/repos/{full_name}/readme");
-    let body = match github_api_get_optional(token, &url, README_ACCEPT)? {
+    let body = match ApiUrl::parse(&url)?.get_optional(token, README_ACCEPT)? {
         Some(body) => body,
         None => return Ok(None),
     };
@@ -272,9 +288,8 @@ fn create_gist(
         "files": files,
     })
     .to_string();
-    let response_body = github_api_post(token, GIST_API, README_ACCEPT, &body)?;
-    let response = serde_json::from_str::<GistResponse>(&response_body)
-        .map_err(|error| format!("GitHub Gist 响应解析失败：{error}"))?;
+    let response_body = ApiUrl::parse(GIST_API)?.post(token, README_ACCEPT, &body)?;
+    let response = parse_gist(&response_body)?;
 
     Ok(GistExportResult {
         gist_id: response.id,
@@ -310,23 +325,48 @@ fn fetch_gist_file(
     empty_message: &str,
 ) -> Result<String, String> {
     let url = format!("{GIST_API}/{gist_id}");
-    let body = github_api_get(token, &url, README_ACCEPT)?;
-    let response = serde_json::from_str::<GistResponse>(&body)
-        .map_err(|error| format!("GitHub Gist 响应解析失败：{error}"))?;
-    let file = response
-        .files
-        .get(file_name)
-        .ok_or_else(|| missing_message.to_owned())?;
+    let body = ApiUrl::parse(&url)?.get(token, README_ACCEPT)?;
+    read_gist_content(
+        &body,
+        file_name,
+        missing_message,
+        empty_message,
+        gist_raw::read,
+    )
+}
 
-    if let Some(content) = file.content.clone() {
-        return Ok(content);
+fn parse_gist(body: &str) -> Result<GistResponse, String> {
+    serde_json::from_str(body).map_err(|error| {
+        format!(
+            "GitHub Gist 响应解析失败（第 {} 行，第 {} 列）。",
+            error.line(),
+            error.column()
+        )
+    })
+}
+
+fn read_gist_content(
+    body: &str,
+    file_name: &str,
+    missing_message: &str,
+    empty_message: &str,
+    read_raw: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    let file = parse_gist(body)?
+        .files
+        .remove(file_name)
+        .ok_or_else(|| missing_message.to_owned())?;
+    if file.truncated != Some(true) {
+        if let Some(content) = file.content {
+            return Ok(content);
+        }
     }
 
     let raw_url = file
         .raw_url
         .as_deref()
         .ok_or_else(|| empty_message.to_owned())?;
-    github_api_get(token, raw_url, README_ACCEPT)
+    read_raw(raw_url)
 }
 
 pub fn search_repositories(
@@ -361,7 +401,7 @@ pub fn search_repository_page(
     }
 
     let url = build_repository_search_page_url(normalized_query, sort, order, page, per_page)?;
-    let body = github_api_get(token, &url, README_ACCEPT)?;
+    let body = ApiUrl::parse(&url)?.get(token, README_ACCEPT)?;
     let response = serde_json::from_str::<GitHubSearchRepositoryResponse>(&body)
         .map_err(|error| format!("GitHub 搜索响应解析失败：{error}"))?;
 
@@ -389,20 +429,16 @@ pub fn search_repository_page(
 }
 
 pub(crate) fn star_repository(token: &str, full_name: &str) -> Result<(), crate::auth::PutError> {
-    github_api_put_empty(
-        token,
-        &repository_url(STAR_REPOSITORY_API, full_name).map_err(crate::auth::PutError::Rejected)?,
-        README_ACCEPT,
-    )
+    let url = repository_url(STAR_REPOSITORY_API, full_name)
+        .and_then(|url| ApiUrl::parse(&url))
+        .map_err(crate::auth::PutError::Rejected)?;
+    url.put_empty(token, README_ACCEPT)
 }
 
 pub(crate) fn repository_is_starred(token: &str, full_name: &str) -> Result<bool, String> {
-    github_api_get_optional(
-        token,
-        &repository_url(STAR_REPOSITORY_API, full_name)?,
-        README_ACCEPT,
-    )
-    .map(|response| response.is_some())
+    ApiUrl::parse(&repository_url(STAR_REPOSITORY_API, full_name)?)?
+        .get_optional(token, README_ACCEPT)
+        .map(|response| response.is_some())
 }
 
 pub(crate) fn fetch_repository(
@@ -430,7 +466,7 @@ fn fetch_repository_at(
     account_id: &str,
     url: &str,
 ) -> Result<StarredRepository, String> {
-    let body = github_api_get(token, url, README_ACCEPT)?;
+    let body = ApiUrl::parse(url)?.get(token, README_ACCEPT)?;
     let repo: GitHubRepository =
         serde_json::from_str(&body).map_err(|error| format!("GitHub 仓库信息解析失败：{error}"))?;
     map_starred_repository(
@@ -520,7 +556,7 @@ pub fn fetch_starred_repositories_page(
     let url = format!(
         "{STARRED_REPOSITORIES_API}?per_page={PAGE_SIZE}&page={page}&sort=created&direction=desc"
     );
-    let body = github_api_get(token, &url, STARRED_ACCEPT)?;
+    let body = ApiUrl::parse(&url)?.get(token, STARRED_ACCEPT)?;
     parse_starred_repositories(account_id, &body)
 }
 

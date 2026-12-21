@@ -166,7 +166,11 @@ fn win01_identity_fails_closed_before_setup_and_on_conflict() {
     // 单测入口只注入内存 store；跨身份拒绝在构造条目前发生。
     let provider = "openai-compatible";
     let embedding_account = format!("embedding-api-key:{provider}");
-    for account in [GITHUB_TOKEN_ACCOUNT, "ai-api-key:openai", embedding_account.as_str()] {
+    for account in [
+        GITHUB_TOKEN_ACCOUNT,
+        "ai-api-key:openai",
+        embedding_account.as_str(),
+    ] {
         assert!(
             read_secure_password(crate::dev_guard::PRODUCTION_CREDENTIAL_SERVICE, account).is_err()
         );

@@ -93,7 +93,8 @@ fn win01_windows_control_acl_and_locked_replacement() {
         }
         // 直接重读磁盘，不让生产读取路径先修好 DACL；失败时也不打印令牌。
         assert!(fs::read(&lock).unwrap().is_empty());
-        let expected = serde_json::to_vec(&std::collections::BTreeMap::from([("token", expected)])).unwrap();
+        let expected =
+            serde_json::to_vec(&std::collections::BTreeMap::from([("token", expected)])).unwrap();
         assert!(fs::read(&path).unwrap() == expected);
     };
     let first = rotate_token(&db).unwrap();
