@@ -1,12 +1,16 @@
 # REL-01 / REL-02 · GitHub 发布与 Mac 更新
 
-**当前正式版是 [v2.2.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.0)。v2.2.1 仅为候选，尚未发布。** 沿用[原许可](../../LICENSE)。
+**Mac 正式版 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)**　附件为 Apple 芯片 DMG 和 `SHA256SUMS`。沿用[原许可](../../LICENSE)。
 
-## v2.2.1 发布说明草稿
+## v2.2.1 发布说明
 
 - 修复设置分类跳转、资料库详情返回，以及窄窗滚动后的操作反馈。抽屉内提示条上的「撤销」按钮不再被遮住。
 - 在更新面板打开下载页失败后，重试成功即清除旧错误；不支持的平台不再误报「未配置」。针对国内网络，回归检查匿名发布接口、ETag 缓存及接口受限时的网页和附件跳转回退。
-- 仍支持 Apple Silicon、macOS 14 起，使用 Ad-hoc 临时签名，未经 Apple 公证。正式发布后，从 [GitHub Releases](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases) 下载 `Fox-Stars-Lab_2.2.1_aarch64.dmg`，退出应用后手动覆盖。应用只提示，不自动安装。详见[安装说明](mac-trial-checklist.md)。
+- 仍支持 Apple Silicon、macOS 14 起，使用 Ad-hoc 临时签名，未经 Apple 公证。从 [GitHub Releases](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases) 下载 `Fox-Stars-Lab_2.2.1_aarch64.dmg`，退出应用后手动覆盖。应用只提示，不自动安装。详见[安装说明](mac-trial-checklist.md)。
+
+### 下次发布页写什么
+
+第一段列支持的系统、架构和直接下载的附件名，附校验文件。接着写用户能看到的变化、手动升级步骤和已知限制。测试构建不放正式下载区。只更新一个平台时给另一个平台保留上次可用版本的链接。最后核对[首页](../../README.md)、安装说明和[公开计划](../ROADMAP.md#public-roadmap)是否一致。
 
 ## 上一正式版 v2.2.0
 
@@ -24,7 +28,7 @@
 
 从干净候选根目录运行 `python3 -B tools/cards/mac_trial.py --candidate`。正式标识为 `com.foxwork.fox-stars-lab`。完整性检查通过后，`target/verification/candidate-mac-*/` 中才会写入候选 DMG、SHA256SUMS、文件清单与检查记录。使用 `python3 -B tools/cards/mac_trial.py` 仅构建 `.verify` 身份、带 `VERIFY` 文件名的隔离包。两个模式共享[构建和挂载检查](../../tools/cards/mac_trial.py)，均不发布。[release.yml](../../.github/workflows/release.yml) 只校验配置。
 
-**待真机确认**　首次打开与系统提示、访达启动的真实代理、跨签名钥匙串读取和拒绝后重填、升级后重开两次。匿名下载和真实附件提醒须等公开发布。测试进程的断网与临时库演练单列。
+**待真机确认**　首次打开与系统提示、访达启动的真实代理、跨签名钥匙串读取和拒绝后重填、升级后重开两次。每次发布后分别记录匿名下载、摘要核对和旧版应用内提醒实测。测试进程的断网与临时库演练单列。
 
 ## 软件如何提醒
 

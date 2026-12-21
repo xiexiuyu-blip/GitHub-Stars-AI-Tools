@@ -6,6 +6,8 @@
 
 新需求与修复先查[需求池](docs/backlog/README.md)，按[接收流程](docs/WORKFLOW.md#intake)去重并评估。维护者把同类反馈归并到一个 B 编号。选入开发后在[路线图](docs/ROADMAP.md)和[测试计划](docs/TEST_PLAN.md)关联同一任务。提出反馈只需描述场景。
 
+从[需求评估与模板](docs/specs/README.md)选择最小记录。通用产品行为同时考虑 macOS 和 Windows，写明两端共用的期望、平台差异与实际未测项。先查已有模块和测试，业务规则只维护一份。小修在 PR 写复现与结果即可。
+
 ## 一、协作分支与提交流程
 
 1. **禁止直接向 `main` 提交或强推（force push）**：所有改动必须从最新 `main` 切出独立分支，通过 Pull Request 经审阅及自动检查后再合并。
@@ -27,7 +29,7 @@
 涉及以下范围，按 [.github/CODEOWNERS](.github/CODEOWNERS) 定位维护者并保留独立复核结果。单维护者项目由维护者决定合入，GitHub 检查以实际配置为准。
 
 ### 1. SQLite 数据库迁移（`packages/storage/migrations/fox/`）
-- **严禁修改已合入的迁移文件，当前到 041**，也禁止改名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
+- **严禁修改已合入的迁移文件，当前到 043**，也禁止改名或删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
 - 新增表或列须同步最新 `main` 后按顺序追加编号（以最新主线实际编号为准），并在 `apps/desktop/src-tauri/src/db/migrations.rs` 的 `MIGRATIONS` 中登记与补充迁移测试。
 - **并发编号冲突处理**：若两名协作者在同一时间基于 `main` 追加了相同编号的迁移文件，后合并的 PR 先合入最新 `origin/main`，只顺延尚未合入的迁移编号，更新登记、兼容用例与文档后重跑测试。
 

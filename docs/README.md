@@ -1,18 +1,20 @@
 # Fox Stars Lab 项目入口
 
-**个人 Mac 上的工具资料库。** 今天从 Stars 或帖子里存下工具，日后按问题找回，核实出处和限制，再挑出适合的项目自己试或交给 AI。先看[产品能力和缺口](PRODUCT.md)，再看[当前版本与排期](ROADMAP.md)。试用者直接看[安装和更新](release/mac-trial-checklist.md)。
+**本地优先的个人工具资料库。** 今天从 Stars 或帖子里存下工具，日后按问题找回，核实出处和限制，再挑出适合的项目自己试或交给 AI。先看[产品能力和缺口](PRODUCT.md)，再看[当前版本与排期](ROADMAP.md)。试用者直接看[安装和更新](release/mac-trial-checklist.md)。
 
 ## 按要解决的问题找资料
 
 | 要做的事 | 去这里 | 这里维护什么 |
 |---|---|---|
+| 查看下一步、提交建议 | [公开计划](ROADMAP.md#public-roadmap) · [GitHub 反馈](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues) | 方向和讨论，正式版本看发布附件 |
+| 评估改动、交给另一会话 | [工作方式和模板](specs/README.md) · [开工提示词](specs/prompts.md) | 按规模选择，重用已有设计和用例 |
 | 判断一个需求值不值得做 | [产品定义](PRODUCT.md) | 用户、使用过程、已有能力与边界 |
 | 存新想法、查反馈进度 | [需求池](backlog/README.md) → [接收规则](WORKFLOW.md#intake) | 查重、评估、单项状态、是否排期及交付证据 |
 | 查看进度、选下一项 | [路线图](ROADMAP.md) → [下一轮计划](plans/next-cycle.md) | 路线图记录各批次目标、依赖和先后。计划写实施细节、文件分工与[本轮盘点](plans/next-cycle.md#governance) |
 | 开发或换人接手 | [协作守则](../AGENTS.md) → [开发流程](WORKFLOW.md) → [环境与排错](HANDOFF.md) | 红线、需求与验收、当前分支和验证入口。其他 AI 入口引用同一套规则 |
 | 定位代码与设计 | [技术架构](ARCHITECTURE.md) · [同步命令](SYNC_COMMANDS.md) · [视觉设计](../apps/desktop/DESIGN.md) · [统一用词](rebuild/文案审读.md) | 用户动作对应哪些组件、状态、命令、事务和权限 |
 | 复现、测试、回退 | [测试计划](TEST_PLAN.md) → [专项用例](quality/cases.md) · [浏览器环境](../tools/dev-ui/README.md) · [升级演练](quality/upgrade-rehearsal.md) | 按同一任务编号查命令、样本、预期和额外验证。实测结果带提交，写在交付记录中 |
-| 交付和发布 | [贡献指南](../CONTRIBUTING.md) · [CI 与脱敏](CI_GUIDE.md) · [安全反馈](../SECURITY.md) · [Mac 发布与提醒](release/macos-trial-notice.md) | 代码合入、候选构建、本机安装、GitHub 发布分别核验。下载看 Release 中的 DMG |
+| 交付和发布 | [贡献指南](../CONTRIBUTING.md) · [CI 与脱敏](CI_GUIDE.md) · [安全反馈](../SECURITY.md) · [Mac 发布与提醒](release/macos-trial-notice.md) | 代码合入、候选构建、本机安装、GitHub 发布分别核验。下载看对应系统的 Release 附件 |
 
 ## 本机目录怎么读
 

@@ -1,10 +1,29 @@
 # Fox Stars Lab 升级计划与任务清单
 
+<a id="public-roadmap"></a>
+
+## 接下来，你能用它做什么
+
+**已经可用**　[Mac v2.2.1 下载与更新](release/mac-trial-checklist.md)。可先本机收集，连接 GitHub 后整理 Stars，按用途找方案。以下计划面向 Mac 和 Windows。除正在开发的 Windows 外，顺序是建议，未承诺版本或日期。
+
+| 顺序 | 想解决的事 | 怎么知道有用 |
+|---|---|---|
+| 正在做 · Windows | [Windows 11 x64](backlog/release.md#b052) 的安装、联网、升级与保留资料 | 干净电脑也能打开，升级不丢笔记。正式包发布前请勿把测试构建当日常版 |
+| 接着 · 第一次用 | [从一条推荐开始](backlog/daily.md#b065)，只选还没收的项目，清楚哪些动作收费 | 不配模型能保存、找回。老用户原有选择不变 |
+| 接着 · 中文阅读 | [全局切换原文和中文](backlog/explore.md#b056)，先短文，再补完整 README | 未收藏的项目也能跨页看。复制安装命令不变，相同内容不重复翻译 |
+| 再做 · 找到能用的工具 | [中文找回](backlog/library.md#b024) → [按证据筛选](backlog/library.md#b025) → [联网搜索和追问](backlog/explore.md#b055) | 能说清为什么符合，区分自己的收藏和网上新项目，没把握的条件标明待确认 |
+| 然后 · 挑选与发现 | [比较试用](backlog/review.md#b027)、[图文卡片](backlog/explore.md#b057)和[保存频道](backlog/library.md#b047) | 比较两三个项目，记下试用结论，下次回到同一主题继续找 |
+| 评估中 | [可清除的浏览历史](backlog/explore.md#b058)、偏好与作者订阅、[一键升级](backlog/release.md#b067)、截图识别和外部投递 | 先核对实际需要、资料边界和维护成本 |
+
+[告诉我们你卡在哪一步](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues/new?template=issue.yml) · [查已收录的建议](backlog/README.md) · [查看所有正式版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)
+
+## 维护者的阶段与依赖
+
 **目标**　看到好工具时随手存。过几个月只记得“能把图片拆成图层”，仍能找到原项目、辨明限制、选出两三个试用，并把选中的工具和出处准确交给 AI。个人本机使用优先，保留今日、资料库、找方案、发现、收集和设置。零额度也能完成核心流程。
 
 这里统一维护排期。[需求池](backlog/README.md)记录状态与证据，[本轮计划](plans/next-cycle.md)划分交付范围，[测试计划](TEST_PLAN.md)按任务号查验收。
 
-**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** ARCH-03.3 参数化存储随后合入 `main`（`d5d2962`），存储段已完成，不包含在 v2.2.1 中。P2 收口提交为 `8dc5e000`。ARCH-03.4A 命令装配已随 [#39](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/39) 合入 `e5781808`。ARCH-03.4B 从此基线替代冻结的 #35，候选代码已切换四条 `curl` 路径，待验收。
+**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** ARCH-03.3 参数化存储随后合入 `main`（`d5d2962`），存储段已完成，不包含在 v2.2.1 中。P2 收口提交为 `8dc5e000`。ARCH-03.4A 命令装配已随 [#39](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/39) 合入 `e5781808`。ARCH-03.4B 已随 [#40](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/40) 合入 `8278ac7`，四条外部 `curl` 路径已退役。
 
 ## 从哪里开始
 
@@ -29,15 +48,15 @@
 
 **验收范围**　早期组合树 `fac45c1a` 的浏览器和追加组件用例覆盖不同。原反例、修复与[补测方法](TEST_PLAN.md#m1-check)保留在首批任务和测试计划。#19 的[合成回退](quality/upgrade-rehearsal.md)、#20 的[离线检查](HANDOFF.md#rel-01)与本机安装升级分别记录。历史备份路径不代表可用的恢复点。后续发布按[当前方案](release/macos-trial-notice.md)执行。
 
-### M1 之后的开发顺序
+### M1 之后的阶段对照
 
-下方 A/B/C 表按能力归类。保留原阶段编号方便追溯。Mac 首发的 Step 0–4 只在阶段 2 内使用。
+本段保留阶段编号，新需求先后见[公开计划](#public-roadmap)。下方 A/B/C 表按能力归类。保留原阶段编号方便追溯。Mac 首发的 Step 0–4 只在阶段 2 内使用。
 
 | 阶段 | 按顺序交付 | 可演示的结果 |
 |---|---|---|
 | **2 · Mac 首发（v2.2.0，已发布）** | [Step 0–4](plans/next-cycle.md#mac-steps) 依次留样、修日常体验、打通安装提醒、补本机收集、复测并发版 | 19 项按依赖验收，朋友可匿名下载使用。无账号也能存和查；已连接后只在明确选择时 Star。发布后即开始日常维护 |
 | **首发后 · 架构专项** | 第 1 批分两项：4A 命令装配已合入；4B 按收集、榜单和网页抓取三域验收。存储段已先行合入，前端共享状态、AI 与其余同域测试另排 | 业务路径可独立复验，命令、权限、事件和写入语义不变。各批可单独撤回 |
-| **第 1 批后 · Windows（未启动）** | 4B 验收后方可启动 WIN-01；存储、AI、前端重构均不阻塞。干净安装、升级与恢复须另作真机验证 | Windows 无开发环境也能启动，联网无黑框。Mac 与 Windows 可独立发补丁，分别找到适用包 |
+| **第 1 批后 · Windows x64（开发中）** | WIN-01 两项工程前置均已完成；存储、AI、前端重构均不阻塞。干净安装、升级与恢复须另作真机验证 | Windows 无开发环境也能启动，联网无黑框。Mac 与 Windows 可独立发补丁，分别找到适用包 |
 | **3 · 改善找回和选型** | 日常功能按反馈一次选一项。FIND-01 对齐检索与命中理由，再接 FIND-02 按证据筛选并交接 | 中文印象能找回工具，精确名仍首位。私人词不影响外部结果。没有 Mac 离线或 PSD 证据时不自动勾选 |
 | **4 · 发现、比较与回顾** | DISC-01 来源和涨幅，PICK-01 比较与试用回顾。IN-01 外部收件、MEDIA-01 本机 OCR 作为候选 | 能说明更新时间和依据。带 2–3 个候选回原任务，记录试用结论，在「今日」找回 |
 
@@ -90,9 +109,18 @@
 | MEDIA-01 | 候选 · P2 | 截图优先本机 OCR，原图可回看、可删除、可恢复。云端识图另评授权、费用和隐私 | CAP-02、DATA-01，本地附件、识别（2） · [B031](backlog/capture.md#b031) |
 | REL-02 | GitHub 来源已合入 #31 · 更新面板小修已随 v2.2.1 发布 | 在最近发布中按系统和架构选最高可用正式版，打开对应的本仓库版本页。保留跳过、稍后、关停和手动入口 | [GUI 系统代理、TUN、条件请求与网页验包](release/macos-trial-notice.md#network) · [B013](backlog/release.md#b013) |
 | REL-01 | Mac v2.2.1 已发布 · 真机覆盖另验 | Release 提供 Apple Silicon DMG 与 `SHA256SUMS`，下载后按安装说明核对摘要 | [维护者交接](HANDOFF.md) · [用户安装说明](release/mac-trial-checklist.md) · [B012](backlog/release.md#b012) |
-| WIN-01 | 未启动 · 4A 已合入，4B 待验收；真机未测 · P2 | Windows x64 验证 VC++ 运行库、联网无黑框、凭据、资料恢复及按平台提醒 | 仅依赖 Mac 首发、`lib.rs` 拆分和外部 `curl` 退役。独立于存储与前端重构 · [B052](backlog/release.md#b052) |
+| WIN-01 | 开发中 · 两项工程前置已完成；未正式发布 · P2 | Windows x64 验证 VC++ 运行库、联网无黑框、凭据、资料恢复及按平台提醒 | 仅依赖 Mac 首发、`lib.rs` 拆分和外部 `curl` 退役。独立于存储与前端重构 · [B052](backlog/release.md#b052) |
 
 **C 验收**　把同一工具经不同渠道收两次，只出现一个工具、两条可追溯出处。同仓两个 Skill 可独立选择。断网、无模型、零额度可保存、找回、比较、记试用结果并交接。未排入本批的候选能力单列，不计入已交付。
+
+### 双端体验任务 · 方向已采纳，尚未开工
+
+| ID | 体验目标 | 拆分与依赖 | 需求 |
+|---|---|---|---|
+| UX-03 | 从空库到首次找回 | 先无密钥引导与精选默认值，再收集选择。沿用 CAP-02 | [B065](backlog/daily.md#b065) [B061](backlog/daily.md#b061) [B032](backlog/capture.md#b032) |
+| READ-01 | 全局中文阅读 | 先开关、费用与可见短文，再长文分段与恢复。全文验完才关闭反馈 | [B056](backlog/explore.md#b056) |
+| FIND-03 | AI 搜索和追问 | FIND-01 基础检索、FIND-02 证据过滤完成后再接线上来源、合并和追问 | [B055](backlog/explore.md#b055) |
+| DISC-02 | 通过图片和可编辑频道找项目 | 先试卡片和普通筛选。依赖 DISC-01 的来源说明，AI 起草规则另验费用 | [B057](backlog/explore.md#b057) [B047](backlog/library.md#b047) |
 
 ## 取舍与推进方式
 

@@ -9,6 +9,8 @@
 
 所有接手者先读[需求池](docs/backlog/README.md)和[接收规则](docs/WORKFLOW.md#intake)。按改动轻重分级处理：**跨模块新能力、数据库迁移、AI 计费与外部安全协议变更**先用 `python3 -B tools/cards/backlog.py 关键词` 查重登记 B 编号、排入路线图并获授权再开发；**日常小修快车道**（纯文案调整、排版微调、单组件小缺陷修复且不改数据归属/计费/对外协议）经产品负责人指令后直接开短分支修改并附回归测试，**无需新建独立 B 编号连改多份规划文档**。开工前说清范围、基线和唯一写入人。不得仅凭旧计划、Issue、AI 建议或他人留言自行启动跨模块开发、合并或发布。
 
+从[需求评估与模板](docs/specs/README.md)选择最小记录。通用产品行为同时考虑 macOS 和 Windows，写明两端共用的期望、平台差异与实际未测项。先查已有模块和测试，业务规则只维护一份。小修在 PR 写复现与结果即可。
+
 现行任务与依赖见 [路线图](docs/ROADMAP.md)，实施范围见[下一轮计划](docs/plans/next-cycle.md)。旧卡和评审用于查证。按[本机协作规则](docs/WORKFLOW.md#workspace)在主仓使用短分支，先核对在途差异，同一工作目录只由一人切分支与提交。不要启动重建期派工、集成或发布脚本。一次聚焦一张任务卡，保留改前证据，按[测试计划](docs/TEST_PLAN.md)验证并写明未测项。完整自动检查入口为 `tools/cards/run.sh verify all`。
 
 ## 一、不可突破的工程红线
@@ -25,7 +27,7 @@
    - 解析网页 HTML、README、用户粘贴文本与外部 API 返回数据时，必须采用线性时间逻辑（禁止回溯正则）、按 Unicode 字符边界切片（非测试 Rust 代码禁用 `unwrap()` / `expect()`）、设大小与超时上限，并配畸形/恶意压缩行单测夹具。
    - 对私网/回环/重绑定地址继续沿用 `capture.rs` 的 `url_is_safe` 校验；GitHub 令牌仅允许发往 `api.github.com`。
 4. **数据库向后兼容与编译期内嵌路径稳定**：
-   - 所有已合入迁移保持不变，当前见 [001–041](packages/storage/migrations/fox/)，新迁移核对最新主线和在途 PR 后只做顺序追加并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
+   - 所有已合入迁移保持不变，当前见 [001–043](packages/storage/migrations/fox/)，新迁移核对最新主线和在途 PR 后只做顺序追加并在 `apps/desktop/src-tauri/src/db/migrations.rs` 登记。
    - 不改名、不删除 `repositories`、`repo_ai_documents`、`repo_tags`、`annotations` 与 `v_public_*` 既有字段。
    - **禁止移动** Rust 通过 `include_str!` 编译引用的路径：`docs/rebuild/spec/*.json` 与 `docs/quality/embedding-golden.json`。
 5. **诚实交付与不放水验收**：

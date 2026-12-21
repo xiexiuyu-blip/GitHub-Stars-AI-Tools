@@ -1,12 +1,12 @@
 # Fox Stars Lab · Mac 一分钟上手
 
-**[从 GitHub 下载最新版](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)**　适用于 Apple 芯片、macOS 14 或更高版本的 Mac。此包使用临时签名。在 **Assets** 里选 `.dmg` 安装包。若只看到 Source code，说明该页还没有可用的 Mac 安装包，可查看[全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)。
+**[下载 Mac v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)**　适用于 Apple 芯片、macOS 14 或更高版本的 Mac。此包使用临时签名。在 **Assets** 里选 `.dmg` 安装包。若只看到 Source code，说明该页还没有可用的 Mac 安装包，可查看[全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)。
 
 ## v2.2.1 有哪些变化
 
 设置页跳转后会选中对应分类，窄窗也能从资料库详情返回列表。抽屉里的「撤销」不再被遮住，滚动后仍能看到保存反馈。检查更新时，如果没能打开下载页，再点「前往下载」成功后，旧错误会消失；不支持的平台会直接说明原因，不再提示「未配置」。
 
-本次回归检查了国内网络下的更新路径：复用发布列表缓存，以及接口受限时改查发布页和安装包。候选包仍为 Apple Silicon、macOS 14 起，使用 Ad-hoc 临时签名，未经 Apple 公证。v2.2.1 尚未公开发布；发布后在 GitHub Releases 下载 `Fox-Stars-Lab_2.2.1_aarch64.dmg`，按下方步骤手动替换。
+本次回归检查了国内网络下的更新路径：复用发布列表缓存，以及接口受限时改查发布页和安装包。正式包适用于 Apple Silicon、macOS 14 起，使用 Ad-hoc 临时签名，未经 Apple 公证。从上方发布页下载 `Fox-Stars-Lab_2.2.1_aarch64.dmg`，按下方步骤手动替换。
 
 ### 上一正式版 v2.2.0
 

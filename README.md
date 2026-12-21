@@ -1,60 +1,33 @@
 <div align="center">
   <img src="apps/desktop/public/icon.png" alt="Fox Stars Lab 应用图标" width="128" />
   <h1>Fox Stars Lab</h1>
-  <p><strong>在 Mac 上整理 GitHub Stars 和工具推荐</strong></p>
-  <p>收进来 · 看得懂 · 找得到 · 选得准 · 交出去给 AI 用</p>
-  <p>
-    <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-111827?style=for-the-badge" /></a>
-    <a href="https://tauri.app/"><img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white" /></a>
-    <a href="https://react.dev/"><img alt="React" src="https://img.shields.io/badge/React-19-087EA4?style=for-the-badge&logo=react&logoColor=white" /></a>
-    <a href="https://www.rust-lang.org/"><img alt="Rust" src="https://img.shields.io/badge/Rust-backend-B7410E?style=for-the-badge&logo=rust&logoColor=white" /></a>
-  </p>
+  <p><strong>把 GitHub 收藏和看到的推荐整理成自己的工具库。</strong></p>
+  <p>想不起项目名时，按用途找回来，带着原文和笔记去试。</p>
 </div>
 
-从 GitHub 同步收藏，或把群聊和帖子里的推荐保存起来。下次想找“能给图片批量加水印的工具”，可以从资料库查原文和说明，挑出要试的项目，再把要求和链接一起复制给 AI 助手。基础检索和生成交接单不需要模型。
+[下载 Mac v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.2.1/Fox-Stars-Lab_2.2.1_aarch64.dmg) · [安装与更新](docs/release/mac-trial-checklist.md) · [后续计划](docs/ROADMAP.md#public-roadmap) · [反馈与建议](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues/new?template=issue.yml)
 
-[Mac 安装与更新](docs/release/mac-trial-checklist.md) · [产品能力与限制](docs/PRODUCT.md) · [版本和开发进度](docs/ROADMAP.md) · [项目资料入口](docs/README.md)
+**适用设备**　Apple 芯片 Mac，macOS 14 或更高版本。使用临时签名，未经 Apple 公证。可从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)下载 `SHA256SUMS` 核对安装包。更新提醒会带你去下载，退出应用后手动拖入「应用程序」替换。
 
----
+**Windows 11 x64 正在开发**，尚无正式安装包。两端可以分别发布，请按[全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)里实际提供的安装包选择。
 
-## 一、核心工作台
+## 第一次用，试着找回一个工具
 
-应用主界面收敛为 **5 大核心工作台 + 单层 6 页签设置**，无多余嵌套入口：
+1. **存下推荐**　打开「收集」，粘贴帖子、文字或项目链接，保存原文。没连 GitHub 也能先收下，保存不会替你点 Star。
+2. **整理收藏**　想找过去点过 Star 的项目，在「设置 → 账号与同步」连接自己的 GitHub。到「资料库」搜索关键词、看 README、记下为什么想试。
+3. **拿去用**　比如只记得“图片加水印”，在「找方案」里检索并核对原文，选出想试的项目，预览后复制给 AI 助手。回到「今日」看待办，在「发现」浏览更多项目。
 
-| 入口 | 核心职责 |
-|---|---|
-| **今日** | 展示需要优先关注与“值得先看”的收藏、整理进度与待办入口 |
-| **资料库** | 按业务场景、我的状态（没看 / 想试 / 试过 / 在用 / 不要了）、中文说明状态、形态、维护状态多维筛选与排序；支持 `↑/↓` 与 `J/K` 导航、切页状态保持、查看/确认中文说明及一键「加入当前方案」 |
-| **找方案** | 任务驱动检索：描述要解决的事（如“把群聊记录整理成日报”），结合本地匹配、维护状态提醒与可选 AI 精选，一键生成可直接复制给 Claude / Codex 等 AI 助手的**任务交接单**（Markdown / AGENTS.md / JSON） |
-| **发现** | **热门趋势**（GitHub 今日飙升 / 本周热门 / 7 天新锐 / 30 天黑马 / HN Show 热门）、**自由搜索**（关键词 + 时间窗口 + 排序 + 语言）与 **按场景补缺**（经典高星 + 近 90 天新锐），支持复用已连接 GitHub 令牌 |
-| **收集** | 整段群聊/帖子粘贴抽取 GitHub / 网页链接、抓取标题摘要、提取文中提及的 GitHub 项目，并支持通过本机 HTTP 接口接收外部投递 |
-| **设置** | 单层 6 页签：**账号与同步** / **AI 设置** / **自动整理** / **备份与导出** / **外部连接** / **外观与关于** |
+## 数据、费用与许可
 
----
+- **本机保存**　收藏资料、笔记和收集记录存放在本机。同步和在线发现需要联网。使用外部 AI 前先看[会发送什么、哪些操作可能收费](docs/PRODUCT.md)。
+- **AI 可选**　基础检索和生成交接单不需要模型。每日自动额度默认 0。一次性整理、单张重做另行确认，模型连接测试也可能产生费用。
+- **使用范围**　源码按 [PolyForm Noncommercial 1.0.0](LICENSE) 提供。请勿在公开反馈里贴令牌、私人笔记或未遮挡的截图。[安全问题请私下反馈](SECURITY.md)。
 
-## 二、设计特性与边界
+## 参与改进
 
-- **本地优先与凭据隔离**　收藏仓库、README 缓存、中文说明、笔记与收集箱全量保存在本机 SQLite（发布标签 `v2.1.1-fox.1` 到 039，开发主线迁移见[路线图](docs/ROADMAP.md)）。GitHub 令牌与 AI 密钥写入系统钥匙串，不落明文配置。
-- **AI 花费**　每日额度默认为 0。一次性全部整理、单张重做单独确认。手动连接测试或包含模型探测的检查即使在零额度或暂停时也可能付费，详见[使用边界](docs/PRODUCT.md)。
-- **收集与同步**　当前收集依赖 GitHub 账号。收集箱可明确在 GitHub 上 Star，已有远端收藏可只补本机同步。无账号独立保存还在计划中。
-- **安全与只读兼容**：不可信网页/README 解析采用线性有限状态逻辑与安全切分；开发版（`com.foxwork.fox-stars-lab.dev`）与正式版（`com.foxwork.fox-stars-lab`）数据目录与钥匙串完全隔离。
+[看已有反馈](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues) · [需求池](docs/backlog/README.md) · [项目文档](docs/README.md) · [贡献指南](CONTRIBUTING.md) · [协作守则](AGENTS.md)
 
----
-
-## 三、开发与维护
-
-从[项目入口](docs/README.md)查资料和目录用途。接手先读[协作守则](AGENTS.md)与[环境说明](docs/HANDOFF.md)。新想法先查[需求池](docs/backlog/README.md)，按[开发流程](docs/WORKFLOW.md#intake)记录和评估，查调用看[技术架构](docs/ARCHITECTURE.md)，按[测试计划](docs/TEST_PLAN.md)验证。提交前阅读[贡献指南](CONTRIBUTING.md)，敏感问题按[安全策略](SECURITY.md)反馈。
-
----
-
-## 四、快速开始
-
-### 桌面端使用（最终用户）
-
-- 安装包以 GitHub Release 中的 DMG 为准。若尚无公开版本，最新版链接可能暂时打不开。
-- [GitHub 最新版](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest) · [全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases) · [Mac 一分钟安装与更新](docs/release/mac-trial-checklist.md)。本轮面向 Apple 芯片的 Mac，当前内置组件要求至少 macOS 14。以发布页实际提供的 `.dmg` 和系统说明为准。
-- 在「设置 → 账号与同步」连接自己的 GitHub 账号并同步收藏。需要 AI 功能时使用自己的服务商和密钥，按需设置额度。
-- 安装和更新都将应用拖入「应用程序」。升级前先退出，选择「替换」即可。未公证的版本首次打开可能出现提示，按[安装说明](docs/release/mac-trial-checklist.md)确认来源后处理。
+提建议时，写下当时想做的事、卡住的地方和期望结果就够了。请区分你用的电脑和你要找的工具所支持的平台。
 
 ### 开发者本地运行与验证
 
@@ -80,7 +53,7 @@ tools/cards/run.sh ui-test       # Playwright 隔离端到端验收（见 tools/
 
 ---
 
-## 五、许可证
+## 许可证
 
 本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。源码可用于个人学习、研究、非营利组织和非商业用途；涉及公司商业使用、商业再分发或商业产品集成前，须先核实并取得对应授权，同时保留原始许可证声明。
 
