@@ -1,0 +1,187 @@
+use crate::auth;
+use crate::commands::accounts::run_keychain_blocking;
+use serde::{Deserialize, Serialize};
+
+const DEFAULT_OPENAI_EMBEDDING_BASE_URL: &str = "https://api.openai.com/v1";
+
+const OPENAI_COMPATIBLE: &str = "openai-compatible";
+const AI_KEY_PROVIDERS: &[&str] = &["openai", OPENAI_COMPATIBLE, "anthropic"];
+
+// 钥匙串账号由用途和提供方组成；Embedding 即使连官方端点也沿用原兼容槽位。
+fn keychain_account(namespace: &str, provider: &str) -> String {
+    format!("{namespace}:{provider}")
+}
+
+fn embedding_keychain_account() -> String {
+    keychain_account("embedding-api-key", OPENAI_COMPATIBLE)
+}
+
+#[derive(Deserialize, Serialize)]
+struct StoredEmbeddingApiCredential {
+    scope: String,
+    api_key: String,
+}
+
+#[tauri::command]
+pub(crate) async fn has_ai_api_key(provider: String) -> Result<bool, String> {
+    run_keychain_blocking(move || has_ai_api_key_blocking(&provider)).await
+}
+
+fn has_ai_api_key_blocking(provider: &str) -> Result<bool, String> {
+    if provider.trim().eq_ignore_ascii_case("none") {
+        return Ok(false);
+    }
+    let account = ai_api_key_account(provider)?;
+    Ok(
+        auth::read_secure_password(auth::credential_service(), &account)?
+            .as_deref()
+            .is_some_and(|api_key| !api_key.trim().is_empty()),
+    )
+}
+
+#[tauri::command]
+pub(crate) async fn save_ai_api_key(provider: String, api_key: String) -> Result<(), String> {
+    run_keychain_blocking(move || {
+        let account = ai_api_key_account(&provider)?;
+        auth::save_secure_password(auth::credential_service(), &account, &api_key)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn has_embedding_api_key(
+    provider: String,
+    base_url: Option<String>,
+) -> Result<bool, String> {
+    run_keychain_blocking(move || {
+        Ok(read_embedding_api_key(&provider, base_url.as_deref())?.is_some())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn save_embedding_api_key(
+    provider: String,
+    base_url: Option<String>,
+    api_key: String,
+) -> Result<(), String> {
+    run_keychain_blocking(move || {
+        save_embedding_api_key_blocking(&provider, base_url.as_deref(), &api_key)
+    })
+    .await
+}
+
+fn save_embedding_api_key_blocking(
+    provider: &str,
+    base_url: Option<&str>,
+    api_key: &str,
+) -> Result<(), String> {
+    let normalized_api_key = api_key.trim();
+    if normalized_api_key.is_empty() {
+        return auth::delete_secure_password(
+            auth::credential_service(),
+            &embedding_keychain_account(),
+        );
+    }
+    let credential = StoredEmbeddingApiCredential {
+        scope: embedding_api_key_scope(provider, base_url)?,
+        api_key: normalized_api_key.to_owned(),
+    };
+    let serialized = serde_json::to_string(&credential)
+        .map_err(|error| format!("Embedding Key 安全记录序列化失败：{error}"))?;
+    auth::save_secure_password(
+        auth::credential_service(),
+        &embedding_keychain_account(),
+        &serialized,
+    )
+}
+
+#[tauri::command]
+pub(crate) async fn clear_embedding_api_key() -> Result<(), String> {
+    run_keychain_blocking(|| {
+        auth::delete_secure_password(auth::credential_service(), &embedding_keychain_account())
+    })
+    .await
+}
+
+pub(crate) fn read_embedding_api_key(
+    provider: &str,
+    base_url: Option<&str>,
+) -> Result<Option<String>, String> {
+    let expected_scope = embedding_api_key_scope(provider, base_url)?;
+    let Some(serialized) =
+        auth::read_secure_password(auth::credential_service(), &embedding_keychain_account())?
+    else {
+        return Ok(None);
+    };
+    Ok(embedding_api_key_from_serialized(
+        &serialized,
+        &expected_scope,
+    ))
+}
+
+fn embedding_api_key_from_serialized(serialized: &str, expected_scope: &str) -> Option<String> {
+    let credential = serde_json::from_str::<StoredEmbeddingApiCredential>(serialized).ok()?;
+    (credential.scope == expected_scope && !credential.api_key.trim().is_empty())
+        .then_some(credential.api_key)
+}
+
+fn embedding_api_key_scope(provider: &str, base_url: Option<&str>) -> Result<String, String> {
+    let provider = provider.trim().to_ascii_lowercase();
+    if !matches!(provider.as_str(), "openai" | "openai-compatible") {
+        return Err("Embedding Key 只能保存到 OpenAI 或 OpenAI 兼容接口配置。".to_owned());
+    }
+    let base_url = base_url
+        .map(str::trim)
+        .unwrap_or_default()
+        .trim_end_matches('/');
+    let base_url = if provider == "openai" && base_url.is_empty() {
+        DEFAULT_OPENAI_EMBEDDING_BASE_URL
+    } else {
+        base_url
+    };
+    Ok(format!("{provider}\n{base_url}"))
+}
+
+pub(crate) fn read_ai_api_key_for_provider(provider: &str) -> Result<Option<String>, String> {
+    let account = ai_api_key_account(provider)?;
+    auth::read_secure_password(auth::credential_service(), &account)
+}
+
+fn clear_all_ai_api_keys() -> Result<(), String> {
+    for provider in AI_KEY_PROVIDERS {
+        let account = ai_api_key_account(provider)?;
+        auth::delete_secure_password(auth::credential_service(), &account)?;
+    }
+    Ok(())
+}
+
+fn ai_api_key_account(provider: &str) -> Result<String, String> {
+    AI_KEY_PROVIDERS
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(provider.trim()))
+        .map(|known| keychain_account("ai-api-key", known))
+        .ok_or_else(|| "AI Key 只能保存到 OpenAI、OpenAI 兼容接口或 Anthropic 配置。".to_owned())
+}
+
+#[tauri::command]
+pub(crate) async fn clear_ai_api_key(provider: Option<String>) -> Result<(), String> {
+    run_keychain_blocking(move || {
+        match provider
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            Some(provider) if !provider.eq_ignore_ascii_case("none") => {
+                let account = ai_api_key_account(provider)?;
+                auth::delete_secure_password(auth::credential_service(), &account)
+            }
+            Some(_) => Ok(()),
+            None => clear_all_ai_api_keys(),
+        }
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests;

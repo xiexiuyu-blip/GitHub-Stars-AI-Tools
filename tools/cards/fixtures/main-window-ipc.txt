@@ -1,0 +1,153 @@
+#[tauri::command] fn get_backend_status() -> BackendStatus
+#[tauri::command] fn get_today_overview(app_handle: tauri::AppHandle) -> Result<library::TodayOverview,String>
+#[tauri::command] fn get_today_actions(app_handle: tauri::AppHandle) -> Result<v2_ops::TodayActions,String>
+#[tauri::command] fn list_workspace_cards(app_handle: tauri::AppHandle, keyword: Option<String>, language: Option<String>, reading: Option<String>, limit: Option<i64>, offset: Option<i64>) -> Result<v2_ops::WorkspacePage,String>
+#[tauri::command] fn get_workspace_detail(app_handle: tauri::AppHandle, id: String) -> Result<v2_ops::WorkspaceDetail,String>
+#[tauri::command] fn search_command_palette(app_handle: tauri::AppHandle, query: String) -> Result<Vec<v2_ops::PaletteHit>,String>
+#[tauri::command] fn list_ai_jobs(app_handle: tauri::AppHandle) -> Result<Vec<v2_ops::JobRow>,String>
+#[tauri::command] fn pause_ai_queue(app_handle: tauri::AppHandle) -> Result<(),String>
+#[tauri::command] fn resume_ai_queue(app_handle: tauri::AppHandle) -> Result<(),String>
+#[tauri::command] fn retry_failed_ai_jobs(app_handle: tauri::AppHandle) -> Result<usize,String>
+#[tauri::command] fn cancel_ai_job(app_handle: tauri::AppHandle, id: String) -> Result<(),String>
+#[tauri::command] fn set_ai_daily_budget(app_handle: tauri::AppHandle, tokens: u64) -> Result<u64,String>
+#[tauri::command] fn get_ai_queue_status(app_handle: tauri::AppHandle) -> Result<jobs::QueueStatus,String>
+#[tauri::command] fn get_local_api_status(app_handle: tauri::AppHandle) -> Result<local_api::LocalApiStatus,String>
+#[tauri::command] fn mcp_setup_status(app_handle: tauri::AppHandle) -> Result<Setup,String>
+#[tauri::command] async fn preview_local_capture(app_handle: tauri::AppHandle, request: Draft) -> Result<Vec<Target>,String>
+#[tauri::command] async fn save_local_capture(app_handle: tauri::AppHandle, request: Draft) -> Result<Receipt,String>
+#[tauri::command] async fn list_local_captures(app_handle: tauri::AppHandle, keyword: String, archived: bool, offset: u32, target_id: Option<String>) -> Result<Vec<Source>,String>
+#[tauri::command] async fn archive_local_capture(app_handle: tauri::AppHandle, id: String, archived: bool) -> Result<(),String>
+#[tauri::command] async fn star_local_repository(app_handle: tauri::AppHandle, account_id: String, target_id: String, repair: bool) -> Result<capture_inbox::StarInboxRepositoryResult,String>
+#[tauri::command] fn set_local_api_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<local_api::LocalApiStatus,String>
+#[tauri::command] fn get_local_api_token(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn rotate_local_api_token(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn get_local_api_capture_token(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn rotate_local_api_capture_token(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn get_local_api_search_token(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn rotate_local_api_search_token(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn export_library_csv(app_handle: tauri::AppHandle, destination: String) -> Result<usize,String>
+#[tauri::command] fn prepare_knowledge(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn commit_capture_batch(app_handle: tauri::AppHandle, text: String, source_context: Option<String>) -> Result<v2_ops::CaptureCommit,String>
+#[tauri::command] fn save_capture_source(app_handle: tauri::AppHandle, request: capture_source::SourceInput) -> Result<capture_source::SavedSource,String>
+#[tauri::command] fn get_capture_source(app_handle: tauri::AppHandle, id: String) -> Result<capture_source::SourceView,String>
+#[tauri::command] fn save_capture_source_body(app_handle: tauri::AppHandle, id: String, text: String) -> Result<capture_source::SourceView,String>
+#[tauri::command] fn collect_capture_candidates(app_handle: tauri::AppHandle, id: String, urls: Vec<String>) -> Result<capture_source::CollectedCandidates,String>
+#[tauri::command] fn preview_capture(app_handle: tauri::AppHandle, text: String) -> Result<inbox_view::CapturePreview,String>
+#[tauri::command] fn list_inbox(app_handle: tauri::AppHandle, status: Option<String>, limit: Option<i64>, offset: Option<i64>) -> Result<inbox_view::InboxPage,String>
+#[tauri::command] async fn fetch_inbox_pending(app_handle: tauri::AppHandle, id: Option<String>) -> Result<inbox_fetch::FetchSummary,String>
+#[tauri::command] fn set_inbox_status(app_handle: tauri::AppHandle, id: String, status: String) -> Result<(),String>
+#[tauri::command] fn set_inbox_note(app_handle: tauri::AppHandle, id: String, note: String) -> Result<(),String>
+#[tauri::command] fn get_graph_overview(app_handle: tauri::AppHandle) -> Result<Vec<v2_ops::CategoryBlock>,String>
+#[tauri::command] fn solve_problem(app_handle: tauri::AppHandle, question: String) -> Result<v2_ops::SolveAnswer,String>
+#[tauri::command] fn solve_v2(app_handle: tauri::AppHandle, query: String) -> Result<solve::SolveResult,String>
+#[tauri::command] async fn solve_rerank_v2(app_handle: tauri::AppHandle, request: solve_rerank::RerankRequest) -> Result<solve_rerank::RerankResult,String>
+#[tauri::command] fn create_reference_pack(app_handle: tauri::AppHandle, title: String, problem: String, question: String, format: Option<String>) -> Result<String,String>
+#[tauri::command] fn build_reference_pack_v2(app_handle: tauri::AppHandle, request: packs::PackRequest, format: packs::PackFormat, generated_on: Option<String>) -> Result<packs::PackOutput,String>
+#[tauri::command] fn copy_item_for_codex(app_handle: tauri::AppHandle, repo_id: String, problem: Option<String>) -> Result<String,String>
+#[tauri::command] fn create_dev_backup(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn list_backups(app_handle: tauri::AppHandle) -> Result<Vec<backup::BackupInfo>,String>
+#[tauri::command] fn create_backup_now(app_handle: tauri::AppHandle) -> Result<backup::BackupInfo,String>
+#[tauri::command] fn request_restore_backup(app_handle: tauri::AppHandle, file_name: String) -> Result<(),String>
+#[tauri::command] fn get_backup_status(app_handle: tauri::AppHandle) -> Result<backup::BackupStatus,String>
+#[tauri::command] fn export_library_markdown(app_handle: tauri::AppHandle, destination: String) -> Result<usize,String>
+#[tauri::command] fn log_repository_usage(app_handle: tauri::AppHandle, entity_id: String, verdict: String, note: Option<String>) -> Result<(),String>
+#[tauri::command] fn list_ranking_board(app_handle: tauri::AppHandle) -> Result<Vec<v2_ops::RankingRow>,String>
+#[tauri::command] fn get_health_summary(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn refresh_ranking_sources(app_handle: tauri::AppHandle) -> Result<String,String>
+#[tauri::command] fn set_repository_reading_status(app_handle: tauri::AppHandle, ids: Vec<String>, status: String) -> Result<usize,String>
+#[tauri::command] fn merge_knowledge_concepts(app_handle: tauri::AppHandle, source_id: String, target_id: String) -> Result<(),String>
+#[tauri::command] fn search_library_semantic(app_handle: tauri::AppHandle, query: String) -> Result<Vec<v2_ops::SolveHit>,String>
+#[tauri::command] fn enqueue_missing_cards(app_handle: tauri::AppHandle) -> Result<usize,String>
+#[tauri::command] fn confirm_library_card(app_handle: tauri::AppHandle, id: String) -> Result<(),String>
+#[tauri::command] fn regenerate_library_card(app_handle: tauri::AppHandle, id: String, confirmed: bool) -> Result<(),String>
+#[tauri::command] fn get_ai_automation(app_handle: tauri::AppHandle) -> Result<card_handler::AutomationStatus,String>
+#[tauri::command] fn set_ai_automation(app_handle: tauri::AppHandle, daily_budget_tokens: u64) -> Result<card_handler::AutomationStatus,String>
+#[tauri::command] fn enqueue_cards_now(app_handle: tauri::AppHandle, scope: String) -> Result<usize,String>
+#[tauri::command] fn start_full_scan(preview_id: Option<String>, app_handle: tauri::AppHandle, confirmed: bool) -> Result<card_handler::AutomationStatus,String>
+#[tauri::command] fn stop_full_scan(app_handle: tauri::AppHandle) -> Result<card_handler::AutomationStatus,String>
+#[tauri::command] fn list_scenarios(app_handle: tauri::AppHandle) -> Result<Vec<scenarios::ScenarioSummary>,String>
+#[tauri::command] fn reclassify_scenarios(app_handle: tauri::AppHandle) -> Result<scenarios::ClassifyStats,String>
+#[tauri::command] fn set_repository_scenario(app_handle: tauri::AppHandle, repo_id: String, scenario_id: String, status: String) -> Result<(),String>
+#[tauri::command] fn list_discover(app_handle: tauri::AppHandle, scenario_id: Option<String>) -> Result<discover::DiscoverView,String>
+#[tauri::command] async fn refresh_discover(app_handle: tauri::AppHandle, scenario_id: String) -> Result<discover::DiscoverRefreshReport,String>
+#[tauri::command] fn list_discover_feed(app_handle: tauri::AppHandle, feed_id: String, language: Option<String>) -> Result<discover_feeds::DiscoverFeedView,String>
+#[tauri::command] async fn refresh_discover_feed(app_handle: tauri::AppHandle, feed_id: String, language: Option<String>) -> Result<discover_feeds::DiscoverFeedRefreshReport,String>
+#[tauri::command] async fn search_discover_github(app_handle: tauri::AppHandle, query: String, time_range: Option<String>, sort: Option<String>, language: Option<String>) -> Result<discover_feeds::DiscoverSearchResult,String>
+#[tauri::command] async fn get_repo_community(app_handle: tauri::AppHandle, id: String, refresh: Option<bool>) -> Result<community::RepoCommunity,String>
+#[tauri::command] fn list_library_cards(app_handle: tauri::AppHandle, keyword: Option<String>, limit: Option<i64>, offset: Option<i64>) -> Result<library::LibraryPage,String>
+#[tauri::command] fn get_library_item(app_handle: tauri::AppHandle, id: String) -> Result<library::LibraryItem,String>
+#[tauri::command] fn list_library_view(app_handle: tauri::AppHandle, filters: library_view::LibraryFilters) -> Result<library_view::LibraryPage,String>
+#[tauri::command] fn get_library_detail(app_handle: tauri::AppHandle, id: String) -> Result<library_view::LibraryDetail,String>
+#[tauri::command] async fn get_item_progress(app_handle: tauri::AppHandle, account_id: String, repo_id: String) -> Result<Progress,String>
+#[tauri::command] async fn retry_item_step(app_handle: tauri::AppHandle, account_id: String, repo_id: String, step: Action, version: String) -> Result<(),String>
+#[tauri::command] fn set_library_reading(app_handle: tauri::AppHandle, ids: Vec<String>, group: String) -> Result<usize,String>
+#[tauri::command] fn get_today_view(app_handle: tauri::AppHandle) -> Result<library_view::TodayView,String>
+#[tauri::command] fn extract_links_from_text(text: String) -> Vec<capture::ExtractedLink>
+#[tauri::command] fn get_app_identity(app_handle: tauri::AppHandle) -> Result<AppIdentity,String>
+#[tauri::command] fn open_data_directory(app_handle: tauri::AppHandle) -> Result<(),String>
+#[tauri::command] async fn macos_update_notice(app: tauri::AppHandle, request: Request<'_>) -> Result<Notice,&'static str>
+#[tauri::command] async fn get_github_auth_state(app_handle: tauri::AppHandle) -> Result<auth::GitHubAuthState,String>
+#[tauri::command] async fn save_github_token(app_handle: tauri::AppHandle, token: String) -> Result<auth::GitHubUser,String>
+#[tauri::command] async fn clear_github_token(app_handle: tauri::AppHandle) -> Result<(),String>
+#[tauri::command] async fn has_ai_api_key(provider: String) -> Result<bool,String>
+#[tauri::command] async fn save_ai_api_key(provider: String, api_key: String) -> Result<(),String>
+#[tauri::command] async fn clear_ai_api_key(provider: Option<String>) -> Result<(),String>
+#[tauri::command] async fn has_embedding_api_key(provider: String, base_url: Option<String>) -> Result<bool,String>
+#[tauri::command] async fn save_embedding_api_key(provider: String, base_url: Option<String>, api_key: String) -> Result<(),String>
+#[tauri::command] async fn clear_embedding_api_key() -> Result<(),String>
+#[tauri::command] async fn test_embedding_connection(app_handle: tauri::AppHandle, request: TestEmbeddingConnectionRequest) -> Result<ai::EmbeddingTestResult,String>
+#[tauri::command] async fn get_embedding_runtime_status(app_handle: tauri::AppHandle, request: EmbeddingRuntimeRequest) -> Result<embedding::EmbeddingRuntimeStatus,String>
+#[tauri::command] async fn enable_local_embedding(app_handle: tauri::AppHandle, request: EmbeddingRuntimeRequest) -> Result<embedding::EmbeddingRuntimeStatus,String>
+#[tauri::command] fn disable_embedding_runtime(app_handle: tauri::AppHandle, request: EmbeddingRuntimeRequest) -> Result<embedding::EmbeddingRuntimeStatus,String>
+#[tauri::command] async fn retry_embedding_setup(app_handle: tauri::AppHandle, request: EmbeddingRuntimeRequest) -> Result<embedding::EmbeddingRuntimeStatus,String>
+#[tauri::command] fn delete_local_embedding_model(app_handle: tauri::AppHandle, request: EmbeddingRuntimeRequest) -> Result<embedding::EmbeddingRuntimeStatus,String>
+#[tauri::command] async fn rebuild_vector_index(app_handle: tauri::AppHandle, request: RebuildVectorIndexRequest) -> Result<VectorIndexBuildSummary,String>
+#[tauri::command] async fn get_vector_index_status(app_handle: tauri::AppHandle, request: VectorIndexStatusRequest) -> Result<VectorIndexStatusData,String>
+#[tauri::command] fn get_app_settings(app_handle: tauri::AppHandle) -> Result<Option<serde_json::Value>,String>
+#[tauri::command] fn save_app_settings(app_handle: tauri::AppHandle, settings: serde_json::Value) -> Result<(),String>
+#[tauri::command] fn clear_app_settings(app_handle: tauri::AppHandle) -> Result<(),String>
+#[tauri::command] fn clear_local_database(app_handle: tauri::AppHandle) -> Result<(),String>
+#[tauri::command] fn open_external_url(url: String) -> Result<(),String>
+#[tauri::command] async fn test_ai_connection(app_handle: tauri::AppHandle, request: TestAiConnectionRequest) -> Result<ai::AiSummaryDocument,String>
+#[tauri::command] fn diagnose_ai_request(app_handle: tauri::AppHandle, request: DiagnoseAiRequest) -> Result<ai::AiRequestDiagnostics,String>
+#[tauri::command] async fn list_ai_models(app_handle: tauri::AppHandle, request: ListAiModelsRequest) -> Result<Vec<ai::AiModelOption>,String>
+#[tauri::command] async fn check_runtime_readiness(app_handle: tauri::AppHandle, request: RuntimeReadinessCheckRequest) -> Result<RuntimeReadinessCheckResult,String>
+#[tauri::command] async fn sync_github_stars(app_handle: tauri::AppHandle, request_id: Option<u32>) -> Result<StarSyncSummary,String>
+#[tauri::command] async fn fetch_repository_readme(app_handle: tauri::AppHandle, request: RepositoryDetailRequest) -> Result<storage::RepositoryDetailView,String>
+#[tauri::command] async fn fetch_repository_readmes(app_handle: tauri::AppHandle, request: Option<FetchReadmesRequest>) -> Result<ReadmeFetchSummary,String>
+#[tauri::command] fn list_repositories(app_handle: tauri::AppHandle, request: RepositoryListRequest) -> Result<storage::RepositoryListPage,String>
+#[tauri::command] fn list_repository_languages(app_handle: tauri::AppHandle, request: ListTagsRequest) -> Result<Vec<String>,String>
+#[tauri::command] fn get_repository_filter_counts(app_handle: tauri::AppHandle, request: ListTagsRequest) -> Result<storage::RepositoryFilterCounts,String>
+#[tauri::command] fn get_repository_detail(app_handle: tauri::AppHandle, request: RepositoryDetailRequest) -> Result<storage::RepositoryDetailView,String>
+#[tauri::command] fn list_tags(app_handle: tauri::AppHandle, request: ListTagsRequest) -> Result<Vec<storage::TagItem>,String>
+#[tauri::command] fn create_tag(app_handle: tauri::AppHandle, request: CreateTagRequest) -> Result<storage::TagItem,String>
+#[tauri::command] fn update_tag(app_handle: tauri::AppHandle, request: UpdateTagRequest) -> Result<storage::TagItem,String>
+#[tauri::command] fn delete_tag(app_handle: tauri::AppHandle, request: DeleteTagRequest) -> Result<(),String>
+#[tauri::command] fn get_repository_annotation(app_handle: tauri::AppHandle, request: RepositoryAnnotationRequest) -> Result<storage::RepositoryAnnotationView,String>
+#[tauri::command] fn save_repository_annotation(app_handle: tauri::AppHandle, request: SaveRepositoryAnnotationRequest) -> Result<storage::RepositoryAnnotationView,String>
+#[tauri::command] fn set_repository_tags(app_handle: tauri::AppHandle, request: SetRepositoryTagsRequest) -> Result<storage::RepositoryAnnotationView,String>
+#[tauri::command] async fn export_annotation_gist(app_handle: tauri::AppHandle) -> Result<GistAnnotationExportSummary,String>
+#[tauri::command] async fn import_annotation_gist(app_handle: tauri::AppHandle, request: ImportAnnotationGistRequest) -> Result<GistAnnotationImportSummary,String>
+#[tauri::command] async fn export_repository_library_gist(app_handle: tauri::AppHandle) -> Result<GistRepositoryLibraryExportSummary,String>
+#[tauri::command] async fn import_repository_library_gist(app_handle: tauri::AppHandle, request: ImportAnnotationGistRequest) -> Result<GistRepositoryLibraryImportSummary,String>
+#[tauri::command] fn get_dashboard_stats(app_handle: tauri::AppHandle, request: ListTagsRequest) -> Result<storage::DashboardStatsData,String>
+#[tauri::command] fn get_tag_network_data(app_handle: tauri::AppHandle, request: ListTagsRequest) -> Result<storage::TagNetworkData,String>
+#[tauri::command] async fn generate_ai_tag_network(app_handle: tauri::AppHandle, request: GenerateAiTagNetworkRequest) -> Result<storage::ApplyAiTagAssignmentsSummary,String>
+#[tauri::command] fn get_profile_stats(app_handle: tauri::AppHandle, request: Option<ListTagsRequest>) -> Result<storage::ProfileStatsData,String>
+#[tauri::command] async fn generate_repository_ai_document(app_handle: tauri::AppHandle, request: GenerateAiDocumentRequest) -> Result<storage::RepositoryDetailView,String>
+#[tauri::command] async fn batch_generate_repository_ai_documents(app_handle: tauri::AppHandle, request: BatchGenerateAiDocumentsRequest) -> Result<BatchAiDocumentSummary,String>
+#[tauri::command] async fn explain_ai_search_topic(app_handle: tauri::AppHandle, request: ExplainAiSearchTopicRequest) -> Result<String,String>
+#[tauri::command] async fn search_repositories(app_handle: tauri::AppHandle, request: SearchRepositoriesRequest) -> Result<storage::AiSearchResponseData,String>
+#[tauri::command] async fn list_github_rankings(app_handle: tauri::AppHandle, request: ListGithubRankingsRequest) -> Result<RankingPage,String>
+#[tauri::command] fn list_personal_rankings(app_handle: tauri::AppHandle, request: ListPersonalRankingsRequest) -> Result<RankingPage,String>
+#[tauri::command] async fn fetch_github_ranking_readme(app_handle: tauri::AppHandle, request: FetchGithubRankingReadmeRequest) -> Result<GithubRecommendationReadme,String>
+#[tauri::command] async fn star_inbox_repository(app_handle: tauri::AppHandle, request: StarInboxRepositoryRequest) -> Result<StarInboxRepositoryResult,String>
+#[tauri::command] async fn reconcile_inbox_repository(app_handle: tauri::AppHandle, request: StarInboxRepositoryRequest) -> Result<StarInboxRepositoryResult,String>
+#[tauri::command] async fn star_github_ranking_repository(app_handle: tauri::AppHandle, request: StarGithubRankingRepositoryRequest) -> Result<RankingStarResult,String>
+#[tauri::command] async fn recommend_github_repositories(app_handle: tauri::AppHandle, request: RecommendGithubRepositoriesRequest) -> Result<GithubRecommendationResponse,String>
+#[tauri::command] fn list_github_recommendation_candidates(app_handle: tauri::AppHandle, request: ListGithubRecommendationCandidatesRequest) -> Result<GithubRecommendationPage,String>
+#[tauri::command] fn update_github_recommendation_candidate_status(app_handle: tauri::AppHandle, request: UpdateGithubRecommendationCandidateRequest) -> Result<storage::GithubRecommendationCandidateState,String>
+#[tauri::command] async fn fetch_github_recommendation_readme(app_handle: tauri::AppHandle, request: FetchGithubRecommendationReadmeRequest) -> Result<GithubRecommendationReadme,String>
+#[tauri::command] async fn translate_github_recommendation_readme(app_handle: tauri::AppHandle, request: TranslateGithubRecommendationReadmeRequest) -> Result<ai::AiReadmeTranslation,String>
+#[tauri::command] async fn star_github_recommendation_candidate(app_handle: tauri::AppHandle, request: StarGithubRecommendationCandidateRequest) -> Result<storage::GithubRecommendationCandidateState,String>
+#[tauri::command] fn scan_local_capabilities() -> Result<Vec<LocalCapabilityOut>,String>

@@ -4,7 +4,7 @@
 
 这里统一维护排期。[需求池](backlog/README.md)记录状态与证据，[本轮计划](plans/next-cycle.md)划分交付范围，[测试计划](TEST_PLAN.md)按任务号查验收。
 
-**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** ARCH-03.3 参数化存储随后合入 `main`（`d5d2962`），存储段已完成，不包含在 v2.2.1 中。本卡收口复审的 P2-1～P2-4，并同步发布状态；下一阶段是 ARCH-03.4，本卡不启动它或 Windows 开发。
+**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** ARCH-03.3 参数化存储随后合入 `main`（`d5d2962`），存储段已完成，不包含在 v2.2.1 中。P2 收口提交为 `8dc5e000`。ARCH-03.4A 只接续命令与装配，外部 HTTP 留给 4B，不启动 Windows 开发。
 
 ## 从哪里开始
 
@@ -36,7 +36,7 @@
 | 阶段 | 按顺序交付 | 可演示的结果 |
 |---|---|---|
 | **2 · Mac 首发（v2.2.0，已发布）** | [Step 0–4](plans/next-cycle.md#mac-steps) 依次留样、修日常体验、打通安装提醒、补本机收集、复测并发版 | 19 项按依赖验收，朋友可匿名下载使用。无账号也能存和查；已连接后只在明确选择时 Star。发布后即开始日常维护 |
-| **首发后 · 架构专项** | 第 1 批拆薄 `lib.rs`（ARCH-03.1）和退役外部 `curl`（ARCH-03.2），两项仍在草案评审中。存储段已先行合入，前端共享状态、AI 与其余同域测试另排 | 业务路径可独立复验，命令、权限、事件和写入语义不变。各批可单独撤回 |
+| **首发后 · 架构专项** | 第 1 批按命令装配（ARCH-03.4A）和外部 `curl`（留给 ARCH-03.4B）分别验收。存储段已先行合入，前端共享状态、AI 与其余同域测试另排 | 业务路径可独立复验，命令、权限、事件和写入语义不变。各批可单独撤回 |
 | **第 1 批后 · Windows（未启动）** | WIN-01 只待上述两项验收，不依赖存储或前端重构。先验证干净安装，再验升级与恢复 | Windows 无开发环境也能启动，联网无黑框。Mac 与 Windows 可独立发补丁，分别找到适用包 |
 | **3 · 改善找回和选型** | 日常功能按反馈一次选一项。FIND-01 对齐检索与命中理由，再接 FIND-02 按证据筛选并交接 | 中文印象能找回工具，精确名仍首位。私人词不影响外部结果。没有 Mac 离线或 PSD 证据时不自动勾选 |
 | **4 · 发现、比较与回顾** | DISC-01 来源和涨幅，PICK-01 比较与试用回顾。IN-01 外部收件、MEDIA-01 本机 OCR 作为候选 | 能说明更新时间和依据。带 2–3 个候选回原任务，记录试用结论，在「今日」找回 |
@@ -69,7 +69,7 @@
 |---|---|---|---|
 | LIB-01 | 已合入 #8 · P1 · [本地结果](plans/first-cycle.md#lib-01) | 全局搜索选中具体项目必能落到详情，允许返回旧筛选。修改状态后补齐下一页，换页回来定位原项目 | `28d47e8` 已补齐同步定位、宽窄屏返回、跨页写入和保存中撤销。日常 135/135，统筹浏览器 15/15 和原生临时库复验通过 |
 | ARCH-02 | 已合入 #33 · P2 | 核对旧 Hook 的实际调用方，再清理旧入口与无人使用的全库预取，按需查询，原来的设置计数、失败重试、Gist 和 README 仍有效 | ARCH-01、SYNC-01。[5,001 条对照](SYNC_COMMANDS.md#reads)旧列表从 10,003 行降至 0 行 · [B018](backlog/engineering.md#b018) |
-| ARCH-03 | B022 分期推进 · 存储段 ARCH-03.3 已合入 | 保留 `storage.rs` 入口、排序分页和事务回滚契约。`lib.rs` 正文 ≤ 800 行与三模块退役外部 `curl` 仍待验收；ARCH-03.4 未启动，前端共享状态、AI 与其余同域测试不随存储段结项 | ARCH-01、ARCH-02。[分批边界](plans/next-cycle.md#after-mac) · [存储验收](TEST_PLAN.md#storage-contract) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
+| ARCH-03 | B022 分期推进 · 存储段 ARCH-03.3 已合入 | 保留 `storage.rs` 入口、排序分页和事务回滚契约。[ARCH-03.4A](TEST_PLAN.md#command-assembly) 验 `lib.rs` ≤ 800 行和 153 个命令契约；4B 再验三模块退役外部 `curl`。前端共享状态、AI 与其余同域测试不随存储段结项 | ARCH-01、ARCH-02。[分批边界](plans/next-cycle.md#after-mac) · [存储验收](TEST_PLAN.md#storage-contract) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
 | API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) |
 | FIND-01 | 阶段 3 · P2 | 统一资料库、全局搜索、找方案与只读接口的基础召回，说明命中哪段。本人可找笔记、出处、正文，外部看不到私有命中痕迹 | DATA-01、API-01，先关键词与别名，再评估可选本地向量（2–3） · [B024](backlog/library.md#b024) |
 | FIND-02 | 阶段 3 · P1 | “能否导出 PSD、能否离线在 Mac 用”必须有依据。未知进入待核实，不自动勾选，交接单只含最终选择、引用与限制 | 可先补反例，结合 FIND-01、FLOW-01 接入（2） · [B025](backlog/library.md#b025) |

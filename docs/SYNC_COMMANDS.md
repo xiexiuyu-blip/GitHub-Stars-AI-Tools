@@ -33,7 +33,7 @@
 
 ## 2　窗口、返回值和阶段通知
 
-[前端类型](../apps/desktop/src/types.ts) · [Rust 命令与序列化](../apps/desktop/src-tauri/src/lib.rs) · [两端共用的样本](../tools/dev-ui/sync-wire.json)
+[前端类型](../apps/desktop/src/types.ts) · [Rust 同步命令](../apps/desktop/src-tauri/src/commands/sync.rs) · [进度载荷](../apps/desktop/src-tauri/src/events.rs) · [两端共用的样本](../tools/dev-ui/sync-wire.json)
 
 - **请求**　前端在连接内保存 `requestId` 和字符串账号 ID，只传顶层 `{ requestId }`。已有在途请求时返回。Rust 注入 `AppHandle`，读取 `request_id: Option<u32>`，返回 `Result<StarSyncSummary, String>`。账号以实际验真结果为准。旧调用可传 `{}`，负数在进入处理器前拒绝。序号仅供本窗口关联，不能据此授权。
 - **返回**　`accountId`、`accountLogin` 为字符串，`scenariosChanged` 为布尔值。`activeCount` 是库中该账号的活跃数。`scannedCount` 是去重后的本次 ID 数，`createdCount` 是旧快照完全没有的 ID 数，`updatedCount` 包含已存在和移除后重现的 ID，`removedCount` 是旧活跃 ID 在这次快照中缺失的数量。各计数在 Rust 是 `usize`，前端是 `number`。输入差集不能替代实际落库核对。
@@ -46,7 +46,7 @@
 
 ## 3　写库顺序与恢复边界
 
-[`lib.rs`](../apps/desktop/src-tauri/src/lib.rs) 的 `run_background_task_with_failure_progress` 经进程内共享队列依次调度。一个命令内有多次独立提交。页面先看到收藏，抓取和归类随后进行。
+[`background.rs`](../apps/desktop/src-tauri/src/background.rs) 的 `run_background_task_with_failure_progress` 经进程内共享队列依次调度。一个命令内有多次独立提交。页面先看到收藏，抓取和归类随后进行。
 
 | 顺序 | 处理器和读写 | 失败与恢复 |
 |---|---|---|
@@ -105,10 +105,10 @@
 
 ## 5　注册、授权和可复跑的检查
 
-1. [`run` 的处理器表](../apps/desktop/src-tauri/src/lib.rs) → [权限 TOML](../apps/desktop/src-tauri/permissions/gsat-commands.toml) → [生成 ACL](../apps/desktop/src-tauri/gen/schemas/acl-manifests.json) 的 `__app-acl__.permissions.allow-gsat-commands`。`92363bd` 静态核对三处各 146 个不同命令且集合一致，后续按 `script-test` 比对实际名称。[应用配置](../apps/desktop/src-tauri/tauri.conf.json) 的 `main` 由[能力源文件](../apps/desktop/src-tauri/capabilities/default.json)和[生成能力](../apps/desktop/src-tauri/gen/schemas/capabilities.json) 的 `main-window` 授权。
+1. [`run` 的处理器表](../apps/desktop/src-tauri/src/lib.rs) → [权限 TOML](../apps/desktop/src-tauri/permissions/gsat-commands.toml) → [生成 ACL](../apps/desktop/src-tauri/gen/schemas/acl-manifests.json) 的 `__app-acl__.permissions.allow-gsat-commands`。`92363bd` 静态核对三处各 146 个不同命令且集合一致，ARCH-03.4A 从 `8dc5e000` 固定[153 个真实签名](../tools/cards/fixtures/main-window-ipc.txt)，`script-test` 比对完整注册路径、参数、返回类型与顺序。[应用配置](../apps/desktop/src-tauri/tauri.conf.json) 的 `main` 由[能力源文件](../apps/desktop/src-tauri/capabilities/default.json)和[生成能力](../apps/desktop/src-tauri/gen/schemas/capabilities.json) 的 `main-window` 授权。
 2. 先执行 `tools/cards/run.sh script-test`。构建可能重新生成 ACL，先看原文件才能发现漏提交。[接线检查](../tools/cards/sync_contract_test.py) 比对集合及重复、作用域、拒绝项和 43 个保留命令。反例仅改内存样本。Rust 注册宏和通知顺序按当前源代码结构检查，重构时需一起迁移断言。Python 3.11 起使用内置 TOML 解析器，3.10 仅接受当前权限表的单段格式。
 3. `tools/cards/run.sh verify all` 包含 [Rust 序列化](../apps/desktop/src-tauri/src/sync_contract_tests.rs)、[TypeScript 类型](../apps/desktop/src/lib/sync-contract.test.ts)、[窗口事件与旧摘要](../tools/dev-ui/sync-contract.mjs)、[入口与独立重试](../tools/dev-ui/sync-entries.mjs) 和读量记录。Rust 单测使用本地代码与合成数据，浏览器使用实际前端构建和替身。
-4. macOS 桌面单独运行 `tools/cards/run.sh sync-native`。先具备 Web 构建、缓存的 Rust 依赖和项目本机运行库。[启动脚本](../tools/cards/sync_native.py) 离线构建并从 Cargo 输出定位测试程序。构建、运行都禁止网络。运行时只传临时主目录等白名单变量。[测试进程](../apps/desktop/src-tauri/examples/sync_acl/probe.rs)先锁定安全存储初始化错误，验证专用 `.dev` 身份和全新目录，再创建临时数据库与无痕 `main` 窗口。只装配四个真实命令与无害探针，不运行应用的后台启动逻辑。
+4. macOS 桌面单独运行 `tools/cards/run.sh sync-native`。先具备 Web 构建、缓存的 Rust 依赖和项目本机运行库。[启动脚本](../tools/cards/sync_native.py) 离线构建并从 Cargo 输出定位测试程序。构建、运行都禁止网络。运行时只传临时主目录等白名单变量。[测试进程](../apps/desktop/src-tauri/examples/sync_acl/probe.rs)先锁定安全存储初始化错误，验证专用 `.dev` 身份和全新目录，再创建临时数据库与无痕 `main` 窗口。只装配受测真实命令和未授权探针，不运行应用的后台启动逻辑。除同步、队列和权限外，还核对资料库分页、空收集箱、手动备份及请求不存在的备份时的字符串错误。
 5. [窗口操作](../apps/desktop/src-tauri/examples/sync_acl/probe.js) 实测 `get_backend_status` 正常返回。已注册但未授权的 `arch_sync_forbidden_probe` 必须收到含命令名的 `not allowed` 且处理器计数为 0。临时账号读取待办，按版本只重试排队，核对单行未授权、已入队、零额度等候、尚未生成。旧版本、错误账号、未知步骤和负数同步序号均被拒绝。有效序号和省略序号均进入真实同步处理器，收到两组 `queue → auth → error`，临时账号变为断开。此专项到认证失败为止，成功摘要的序列化和前端事件处理分别由 Rust 单测与浏览器替身覆盖。
 
 <a id="reads"></a>
