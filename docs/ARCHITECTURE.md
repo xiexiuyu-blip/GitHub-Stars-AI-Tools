@@ -51,7 +51,7 @@ flowchart LR
 
 ### Rust 入口
 
-路径相对 [apps/desktop/src-tauri/src](../apps/desktop/src-tauri/src)。从 `lib.rs` 的 `generate_handler!` 追到具体域，再进入原业务实现。IPC 请求与返回结构随命令存放；`events.rs` 管任务进度和 AI 流的序列化与发送，`background.rs` 管 FIFO 和失败回报。命令负责在原位置发通知，不由启动层统一补发。装配和协议验收见 [ARCH-03.4A](TEST_PLAN.md#command-assembly)。
+路径相对 [apps/desktop/src-tauri/src](../apps/desktop/src-tauri/src)。从 `lib.rs` 的 `generate_handler!` 追到具体域，再进入原业务实现。IPC 请求与返回结构随命令存放；`events.rs` 管任务进度和 AI 流的序列化与发送，`background.rs` 管 FIFO 和失败回报。命令负责在原位置发通知，不由启动层统一补发。[ARCH-03.4A 命令装配](TEST_PLAN.md#command-assembly)已随 #39 合入 `e5781808`。
 
 | 范围 | 当前代码 |
 |---|---|
@@ -183,6 +183,20 @@ flowchart LR
 **查询。** 数据值（含筛选、分页）用 `rusqlite` 参数绑定；可组合的只有固定谓词、白名单排序或占位符列表。`query_rows(db, sql, params, step, map)` 直接映射类型化行，`rows.rs` 中的内部行结构与公开模型分开，不经显示用的 JSON/list 文本中转。库内原有 JSON 字段仍按原格式读取。
 
 **事务。** [connection.rs](../apps/desktop/src-tauri/src/storage/connection.rs) 的 `self.read` / `self.write` 闭包均接收 `&rusqlite::Transaction`。前者使用只读连接，后者启用外键并以 `IMMEDIATE` 开启写事务。分页的总数与条目、同一份导出快照的各次读取共用读事务；归属校验、批量写入及结果回读共用写事务，不在子步骤重开连接。首次读取注解会补默认行，不能误改成纯读。数据库错误用 `rusqlite::Result<T>.at("具体中文步骤")` 标明失败位置；失败整笔回滚，保留对外业务错误和原有副作用。
+
+<a id="outbound-http"></a>
+
+#### ARCH-03.4B　进程内 HTTP
+
+4B 是冻结草案 #35 的替代候选。相对 `e5781808`，四条外部 `curl` 路径已在候选代码中改用进程内 `reqwest`；三域保留各自的请求边界。
+
+| 路径 | 边界 |
+|---|---|
+| [收集正文 GET、短链 HEAD](../apps/desktop/src-tauri/src/inbox_fetch.rs) | 仅 HTTPS:443，禁代理，手动最多 3 跳。每跳核验全部 DNS 地址，含非公网地址即拒绝；实际连接固定到已验 IP，Host、SNI 和证书校验仍用原域名。 |
+| [榜单，移除 curl 回退](../apps/desktop/src-tauri/src/rankings_live.rs) | 沿用基线 `reqwest` 默认跟随重定向；总时限 20 秒、正文最多 2 MB。最终非 2xx 或正文不是严格 UTF-8 时不替换旧快照。 |
+| [网页抓取，退役旧 curl 适配器](../apps/desktop/src-tauri/src/web_fetch.rs) | 起点和跳转均须 HTTPS，最多 5 跳；连接 8 秒、全程 20 秒、正文最多 2 MB。授权头仅限 `api.github.com:443`，不跨 origin（含同主机换端口）。 |
+
+[六项验收](TEST_PLAN.md#http-transport)分别核对请求行为、生产路径和公开契约；代码切换不代表 Windows 真机已测。
 
 ### FIND-01　统一可查范围与证据
 
