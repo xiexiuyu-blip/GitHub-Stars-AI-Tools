@@ -62,7 +62,8 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
   // 面板可回看历史；只有本进程的 check 回执能报新。计时器更新到期结果和暂缓状态。
   let displayedAt: number | null = null;
   let historical = false;
-  let dismissedVersion: string | undefined;
+  // 本次关闭只留在内存，作用域与版本选择一致，不影响稍后、跳过和自动检查。
+  const dismissedVersions = new Map<string, string>();
   const label = (message: string) => historical ? HISTORY + message : message;
   let expired: NoticeSnapshot | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -191,7 +192,7 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
       const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
       const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
       // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
-      const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersion !== r.version;
+      const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersions.get(active.key) !== r.version;
       const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
       const receivedAt = now();
       active.remember(details, receivedAt);
@@ -272,7 +273,8 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
       }
     },
     dismiss() {
-      dismissedVersion = getSnapshot().release?.version;
+      const version = getSnapshot().release?.version;
+      if (scope && version) dismissedVersions.set(scope.key, version);
       publish({ prompt: false });
     },
     view: () => choose('seen'),

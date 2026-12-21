@@ -392,7 +392,7 @@ export function AppIdentityDetails({ identity, errorMessage }: { identity: AppId
     { label: '配置文件夹', value: identity.configDir },
     { label: '资料库文件', value: identity.databasePath },
     { label: '设置文件', value: identity.settingsPath },
-    { label: '凭据服务名', value: identity.credentialService },
+    { label: `${desktop.credentialStore}中的名称`, value: identity.credentialService },
     { label: 'GitHub 备份文件名', value: identity.annotationGistFile },
     { label: '更新地址', value: identity.updateEndpoint },
     { label: '项目的 GitHub 页面', value: identity.repositoryUrl },

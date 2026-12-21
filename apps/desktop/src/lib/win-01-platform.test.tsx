@@ -87,6 +87,7 @@ describe('WIN-01 Windows 界面和实际交接文字', () => {
     expect(html).toContain('验证 应用.exe');
     expect(html).toContain('fixture_&lt;版本&gt;_x64-setup.exe');
     expect(html).toContain(identity.databasePath);
+    expect(html).toContain('凭据管理器中的名称');
     expect(html).toContain(identity.credentialService);
     expect(html).not.toMatch(/App Bundle|Bundle ID|钥匙串|\.dmg|访达/);
   });

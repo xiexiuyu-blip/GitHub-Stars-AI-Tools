@@ -844,7 +844,7 @@ fn build_prompt(query: &str, candidates: &[Candidate]) -> String {
 
 fn assemble(query: &str, candidates: &str) -> String {
     let host = crate::desktop_host::Host::current().name();
-    format!("用户当前操作系统：{host}。{PROMPT_HEAD}{query}{PROMPT_MID}{candidates}{PROMPT_TAIL}")
+    format!("用户当前使用的是 {host}。{PROMPT_HEAD}{query}{PROMPT_MID}{candidates}{PROMPT_TAIL}")
 }
 
 fn render_candidates(candidates: &[Candidate], limits: &Limits) -> String {
@@ -1689,6 +1689,29 @@ mod tests {
         assert!(prompt.contains("不适合：从零生成视频"));
         assert!(prompt.contains("注意：要装 ffmpeg"));
         assert!(!prompt.contains("这段说明有能力时不该出现"));
+    }
+
+    #[test]
+    fn host_prompt_rerank_keeps_host_out_of_candidate_fields() {
+        use crate::desktop_host::{fixture, Host};
+
+        let candidates = [candidate_from_row(
+            "a",
+            "fox/tool",
+            "",
+            r#"{"form":"cli","platforms":["linux"]}"#,
+            None,
+        )];
+        for (host, intro) in [
+            (Host::Mac, "用户当前使用的是 macOS。"),
+            (Host::Windows, "用户当前使用的是 Windows。"),
+        ] {
+            let _host = fixture::set(host);
+            assert_eq!(
+                build_prompt("找工具", &candidates),
+                format!("{intro}{PROMPT_HEAD}找工具{PROMPT_MID}A1 fox/tool\n形态：cli\n系统：linux{PROMPT_TAIL}")
+            );
+        }
     }
 
     #[test]

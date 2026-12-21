@@ -8,6 +8,8 @@ type Cache = { lastCheckedAt: number | null; snoozedAt: number | null; release: 
 
 export const NOTICE_DAY = 86_400_000;
 const RECORD_LIMIT = 2048;
+const RECORD_PREFIX = 'fsl.trial-notice.v1:';
+const AUTO_PREFIX = 'fsl.trial-notice.auto.v1:';
 const MAX_COMPONENT = 18_446_744_073_709_551_615n;
 
 // v1 仅在 Mac 提供过。沿用 Mac 的原键，保住既有关闭、暂缓和跳过选择；
@@ -21,7 +23,7 @@ function scopeParts(identity: Identity) {
 export function noticeKey(identity: Identity) {
   const parts = [...scopeParts(identity), identity.currentVersion];
   return parts.every(part => typeof part === 'string' && part.trim())
-    ? 'fsl.trial-notice.v1:' + JSON.stringify(parts) : null;
+    ? RECORD_PREFIX + JSON.stringify(parts) : null;
 }
 
 function get(storage: NoticeStorage, key: string) {
@@ -114,7 +116,7 @@ function history(record: Record<string, unknown> | null, key: string, identity: 
 
 // 旧版没有独立开关键。只读同源、同架构的版本记录；多份旧记录有分歧时尊重关闭。
 function legacyAllowsAuto(storage: NoticeStorage, scope: string, currentKey: string) {
-  const prefix = 'fsl.trial-notice.v1:' + scope.slice(0, -1) + ',"';
+  const prefix = RECORD_PREFIX + scope.slice(0, -1) + ',"';
   try {
     const count = storage.length;
     if (count > 4096) return false;
@@ -129,26 +131,38 @@ function legacyAllowsAuto(storage: NoticeStorage, scope: string, currentKey: str
   } catch { return false; }
 }
 
+// 旧 Mac 来源的两种键分别是 [来源, 架构]、[来源, 架构, 安装版]。
+// 不能用子串判架构，也不能把带平台段的 Windows 记录当作旧 Mac 记录。
+function oldMacSourceIsOff(storage: NoticeStorage, key: string | null, architecture: string) {
+  if (!key || key.length > RECORD_LIMIT) return false;
+  const auto = key.startsWith(AUTO_PREFIX);
+  const prefix = auto ? AUTO_PREFIX : RECORD_PREFIX;
+  if (!key.startsWith(prefix + '["friends-macos-v1:')) return false;
+  let parts: unknown;
+  try { parts = JSON.parse(key.slice(prefix.length)); } catch { return false; }
+  if (!Array.isArray(parts) || parts.length !== (auto ? 2 : 3) || parts[1] !== architecture) return false;
+  return auto ? get(storage, key) === 'off'
+    : typeof parts[2] === 'string' && !!versionParts(parts[2]) && parseRecord(get(storage, key), key)?.auto === false;
+}
+
 export function openNoticeStorage(storage: NoticeStorage, key: string, identity: Identity, now: number) {
   const raw = get(storage, key), record = parseRecord(raw, key);
   let prefs = history(record, key, identity, now);
   const scope = JSON.stringify(scopeParts(identity));
-  const autoKey = 'fsl.trial-notice.auto.v1:' + scope;
+  const autoKey = AUTO_PREFIX + scope;
   let savedAuto = get(storage, autoKey);
   if (savedAuto === null && identity.platform === 'macos' && identity.sourceKey === 'github-releases-v1') {
     try {
-      if (storage.length > 4096) savedAuto = 'off';
-      for (let i=0; i<Math.min(storage.length,4096); i++) {
-        const old=storage.key(i);
-        if (!old || !old.includes('friends-macos-v1:') || !old.includes(identity.architecture)) continue;
-        if ((old.startsWith('fsl.trial-notice.auto.v1:') && get(storage,old)==='off') ||
-          (old.startsWith('fsl.trial-notice.v1:') && parseRecord(get(storage,old),old)?.auto===false)) {
-          saveAutoOff();
+      const count = storage.length;
+      if (count > 4096) savedAuto = 'off';
+      else for (let i = 0; i < count; i++) {
+        if (oldMacSourceIsOff(storage, storage.key(i), identity.architecture)) {
+          savedAuto = 'off';
+          put(storage, autoKey, 'off');
           break;
         }
       }
     } catch { savedAuto = 'off'; }
-    function saveAutoOff() { savedAuto = 'off'; put(storage,autoKey,'off'); }
   }
   let auto = (raw === null || record !== null) && (savedAuto === 'on' ||
     (savedAuto === null && record?.auto !== false && (identity.platform !== 'macos' || legacyAllowsAuto(storage, scope, key))));
