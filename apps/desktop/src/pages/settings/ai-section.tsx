@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { useAppSettings } from '@/providers/settings-provider';
 import { Button } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
+import { desktop } from '@/lib/desktop-platform';
 import {
   AI_AUTO_ORGANIZE_POINTER,
   AI_PROVIDER_PRESETS,
@@ -184,7 +185,7 @@ export function AISettings({
     setTestMessage({
       type: 'success',
       text: preset.provider === 'none'
-        ? 'AI 已关闭，已保存的密钥还留在 Mac 的钥匙串里。'
+        ? `AI 已关闭，已保存的密钥还留在 ${desktop.credentialLocation}里。`
         : `已切换到 ${preset.label}，请填写密钥和模型名。`,
     });
     await settingsHook.updateAI({

@@ -18,6 +18,7 @@ import {
 import { getAiAutomationWithRecent } from '@/lib/api';
 import { COLOR_PRESETS, type ThemeSettings as ThemeSettingsValue } from '@/types-settings';
 import type { AppIdentity } from '@/types';
+import { desktop } from '@/lib/desktop-platform';
 import { errorText, Section, ToggleSwitch, toErrorMessage } from './shared';
 
 type Job = { id: string; jobType: string; status: string; errorKind: string | null };
@@ -28,7 +29,7 @@ const PROJECT_LICENSE_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-To
 const PROJECT_ACKNOWLEDGEMENTS_URL = 'https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/blob/main/README.md#五许可证';
 
 const SHORTCUT_ITEMS: Array<{ keys: string[]; label: string }> = [
-  { keys: ['⌘K'], label: '打开搜索与快捷命令面板' },
+  { keys: [desktop.paletteShortcut], label: '打开搜索与快捷命令面板' },
   { keys: ['/'], label: '在「资料库」聚焦搜索框' },
   { keys: ['J / K', '↑ / ↓'], label: '在「今日」和「资料库」列表上下切换项目' },
   { keys: ['T'], label: '把当前项目标为「想试」' },
@@ -53,6 +54,7 @@ export function GeneralAboutSection({
   const [localDataMessage, setLocalDataMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [appIdentity, setAppIdentity] = useState<AppIdentity | null>(null);
   const [appIdentityError, setAppIdentityError] = useState<string | null>(null);
+  const [openingDirectory, setOpeningDirectory] = useState(false);
   const [health, setHealth] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [automation, setAutomation] = useState<AutomationStatus | null>(null);
@@ -228,9 +230,17 @@ export function GeneralAboutSection({
                 </dd>
               </div>
             </dl>
-            <div className="mt-2 flex gap-2">
-              <Button variant="text" disabled={!appIdentity?.dataDir} onClick={() => void invoke('open_data_directory')
-                .catch(() => toast.show({ title: '无法打开目录，请复制路径后在访达中前往。' }))}>在访达中打开</Button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="text" disabled={!appIdentity?.dataDir} loading={openingDirectory} onClick={async () => {
+                setOpeningDirectory(true);
+                try {
+                  await invoke('open_data_directory');
+                } catch {
+                  toast.show({ title: `无法打开目录。请点「复制路径」，再到${desktop.fileManager}中打开。` });
+                } finally {
+                  setOpeningDirectory(false);
+                }
+              }}>在{desktop.fileManager}中打开</Button>
               <Button variant="text" disabled={!appIdentity?.dataDir} onClick={() => appIdentity?.dataDir && void navigator.clipboard.writeText(appIdentity.dataDir)
                 .then(() => toast.show({ title: '路径已复制' })).catch(() => toast.show({ title: '复制失败，请手动选择路径。' }))}>复制路径</Button>
             </div>
@@ -373,16 +383,16 @@ export function GeneralAboutSection({
   );
 }
 
-function AppIdentityDetails({ identity, errorMessage }: { identity: AppIdentity | null; errorMessage: string | null }) {
+export function AppIdentityDetails({ identity, errorMessage }: { identity: AppIdentity | null; errorMessage: string | null }) {
   const identityRows = identity ? [
     { label: '显示名称', value: identity.displayName },
-    { label: 'Bundle ID', value: identity.bundleIdentifier },
-    { label: 'App Bundle', value: identity.appBundleName },
+    { label: '应用标识', value: identity.bundleIdentifier },
+    { label: '应用文件名', value: identity.appBundleName },
     { label: '安装包命名', value: identity.dmgFilePattern },
     { label: '配置文件夹', value: identity.configDir },
     { label: '资料库文件', value: identity.databasePath },
     { label: '设置文件', value: identity.settingsPath },
-    { label: '钥匙串服务名', value: identity.credentialService },
+    { label: '凭据服务名', value: identity.credentialService },
     { label: 'GitHub 备份文件名', value: identity.annotationGistFile },
     { label: '更新地址', value: identity.updateEndpoint },
     { label: '项目的 GitHub 页面', value: identity.repositoryUrl },
@@ -417,7 +427,7 @@ function IdentityField({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 border-b border-outline-variant/20 pb-2">
       <dt className="text-xs font-medium text-on-surface-variant">{label}</dt>
-      <dd className="mt-1 break-words font-mono text-[12px] leading-5 text-on-surface [overflow-wrap:anywhere]" title={value}>
+      <dd className="mt-1 select-text break-words font-mono text-[12px] leading-5 text-on-surface [overflow-wrap:anywhere]" title={value}>
         {value}
       </dd>
     </div>

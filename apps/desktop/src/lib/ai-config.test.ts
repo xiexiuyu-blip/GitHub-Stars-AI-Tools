@@ -1,3 +1,4 @@
+import '@/test/mac-webview';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/types-settings';
 // 设置页源码原文：守住「哪一页用哪种说法」（Vite 的 ?raw，不用 node 的类型）

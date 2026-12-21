@@ -1,4 +1,5 @@
 import type { ReadingGroup } from '@/lib/contracts';
+import { desktop } from './desktop-platform';
 import { formatTokens } from '@/lib/automation-view';
 
 const READING_LABEL: Record<ReadingGroup, string> = {
@@ -369,7 +370,7 @@ export function copyButtonLabel(_form: string | null | undefined): string {
 }
 
 /** 复制不了（剪贴板不让写）时的提示。 */
-export const COPY_FAILED_NOTICE = '没能自动复制，请手动选中后按 ⌘C';
+export const COPY_FAILED_NOTICE = `没能自动复制，请手动选中后按 ${desktop.copyShortcut}`;
 
 /** 复制出去的是哪一种话：装好并试用 / 只评估 / 去查别人怎么用。 */
 export type CopyKind = 'install' | 'evaluate' | 'community';

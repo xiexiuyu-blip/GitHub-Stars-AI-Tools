@@ -1,7 +1,8 @@
 import type { NoticeRelease, NoticeReply } from './trial-notice';
+import type { DesktopPlatform } from './desktop-platform';
 
 export type NoticeStorage = Pick<Storage, 'getItem' | 'setItem' | 'length' | 'key'>;
-type Identity = Pick<NoticeReply, 'sourceKey' | 'architecture' | 'currentVersion'>;
+type Identity = Pick<NoticeReply, 'sourceKey' | 'architecture' | 'currentVersion'> & { platform: DesktopPlatform };
 type Choice = 'seen' | 'later' | 'skipped';
 type Cache = { lastCheckedAt: number | null; snoozedAt: number | null; release: NoticeRelease | null };
 
@@ -9,8 +10,16 @@ export const NOTICE_DAY = 86_400_000;
 const RECORD_LIMIT = 2048;
 const MAX_COMPONENT = 18_446_744_073_709_551_615n;
 
+// v1 仅在 Mac 提供过。沿用 Mac 的原键，保住既有关闭、暂缓和跳过选择；
+// 其他系统在同一来源与 CPU 架构下也使用不同的键，绝不迁入 Mac 的历史。
+function scopeParts(identity: Identity) {
+  return identity.platform === 'macos'
+    ? [identity.sourceKey, identity.architecture]
+    : [identity.sourceKey, identity.platform, identity.architecture];
+}
+
 export function noticeKey(identity: Identity) {
-  const parts = [identity.sourceKey, identity.architecture, identity.currentVersion];
+  const parts = [...scopeParts(identity), identity.currentVersion];
   return parts.every(part => typeof part === 'string' && part.trim())
     ? 'fsl.trial-notice.v1:' + JSON.stringify(parts) : null;
 }
@@ -123,10 +132,10 @@ function legacyAllowsAuto(storage: NoticeStorage, scope: string, currentKey: str
 export function openNoticeStorage(storage: NoticeStorage, key: string, identity: Identity, now: number) {
   const raw = get(storage, key), record = parseRecord(raw, key);
   let prefs = history(record, key, identity, now);
-  const scope = JSON.stringify([identity.sourceKey, identity.architecture]);
+  const scope = JSON.stringify(scopeParts(identity));
   const autoKey = 'fsl.trial-notice.auto.v1:' + scope;
   let savedAuto = get(storage, autoKey);
-  if (savedAuto === null && identity.sourceKey === 'github-releases-v1') {
+  if (savedAuto === null && identity.platform === 'macos' && identity.sourceKey === 'github-releases-v1') {
     try {
       if (storage.length > 4096) savedAuto = 'off';
       for (let i=0; i<Math.min(storage.length,4096); i++) {
@@ -142,7 +151,7 @@ export function openNoticeStorage(storage: NoticeStorage, key: string, identity:
     function saveAutoOff() { savedAuto = 'off'; put(storage,autoKey,'off'); }
   }
   let auto = (raw === null || record !== null) && (savedAuto === 'on' ||
-    (savedAuto === null && record?.auto !== false && legacyAllowsAuto(storage, scope, key)));
+    (savedAuto === null && record?.auto !== false && (identity.platform !== 'macos' || legacyAllowsAuto(storage, scope, key))));
   let unsavedAuto = false;
   function saveAuto(value: boolean) {
     auto = value;

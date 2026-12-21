@@ -1,3 +1,4 @@
+import '@/test/mac-webview';
 import { describe, expect, it } from 'vitest';
 import {
   ABOUT_ME,

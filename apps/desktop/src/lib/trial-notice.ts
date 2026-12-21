@@ -1,4 +1,5 @@
 import { freshNoticeTime, NOTICE_DAY as DAY, noticeKey, openNoticeStorage, type NoticeStorage } from './trial-notice-storage';
+import { desktop, type DesktopPlatform } from './desktop-platform';
 
 export type NoticeMode = 'config' | 'check';
 export type NoticeRelease = { version: string; date: string; summary: string; tag?: string };
@@ -46,9 +47,9 @@ function availableChoice(choice: NoticeChoice | 'seen' | null, snoozed: boolean)
 }
 
 type Intent = { manual: boolean; muted: boolean };
-type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage };
+type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage; platform?: DesktopPlatform };
 
-export function createTrialNotice({ read, now, storage }: Dependencies) {
+export function createTrialNotice({ read, now, storage, platform = desktop.platform }: Dependencies) {
   let state: NoticeSnapshot = {
     supported: false, configured: false, ready: false, auto: true, busy: false,
     currentVersion: '', lastCheckedAt: null, message: '', ...EMPTY,
@@ -116,14 +117,15 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
   }
   function configure(reply: NoticeReply) {
     if (unavailable(reply)) return null;
-    const key = reply.status === 'configured' && noticeKey(reply);
+    const identity = { ...reply, platform };
+    const key = reply.status === 'configured' && noticeKey(identity);
     if (!key) {
       clearConfig('未能确认更新来源，请稍后重试。');
       return null;
     }
     if (scope?.key !== key) {
       scope?.forgetRelease();
-      scope = openNoticeStorage(storage, key, reply, now());
+      scope = openNoticeStorage(storage, key, identity, now());
       if (initialAuto !== undefined) scope.save({ auto: initialAuto });
       initialAuto = undefined;
       clearResult({ ready: true, supported: true, configured: true, currentVersion: reply.currentVersion,
@@ -164,7 +166,7 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       clearResult({ lastCheckedAt: at, busy: true });
       const reply = await read('check');
       if (unavailable(reply)) return;
-      if (noticeKey(reply) !== active.key) {
+      if (noticeKey({ ...reply, platform }) !== active.key) {
         clearConfig('更新来源或本机版本已变化，请重新检查。');
         return;
       }

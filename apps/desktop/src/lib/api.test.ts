@@ -1,3 +1,4 @@
+import '@/test/mac-webview';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildReferencePack,

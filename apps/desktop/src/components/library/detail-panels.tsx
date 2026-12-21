@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { LibraryDetail } from '@/lib/contracts';
 import { INSTALL_COPY_HINT, buildCommunityPrompt, buildInstallPrompt } from '@/lib/codex-prompts';
 import { communityNote, groupCommunity, itemMeta, stateLabel } from '@/lib/community-view';
+import { desktop } from '@/lib/desktop-platform';
 import {
   INSTALL_NEEDS_README,
   README_DOWNLOAD_HOW,
@@ -129,7 +130,11 @@ export function InstallPanel(props: {
           </span>
           <span className="min-w-0 flex-1">
             <b className="block text-sm font-semibold text-foreground">下载安装包</b>
-            <span className="text-xs leading-[1.6] text-on-surface-variant">在 GitHub 页面右侧找「Releases（发行版）」，下载 .dmg（Mac 安装包）</span>
+            <span className="text-xs leading-[1.6] text-on-surface-variant">在 GitHub 页面右侧找「Releases（发行版）」，{{
+              macos: '下载 .dmg（Mac 安装包）前先核对支持的系统与芯片。',
+              windows: '查看有没有适合这台 Windows 电脑的安装包（.exe 或 .msi）。',
+              other: '查看有没有适合本机系统和芯片的安装包。',
+            }[desktop.platform]}</span>
           </span>
           <Icon name="open_in_new" size={16} className="shrink-0 text-on-surface-variant" />
         </a>
