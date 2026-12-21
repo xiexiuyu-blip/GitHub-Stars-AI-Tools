@@ -25,10 +25,11 @@ import { runSyncChecks } from './sync.mjs';
 import { runNativeNotice } from './macos-notice-wire.mjs';
 import { runMacosNotice } from './macos-notice.mjs';
 import { runUpgrade } from './upgrade.mjs';
+import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire]');
+if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -53,7 +54,7 @@ const results = [];
 try {
   browser = await chromium.launch({ headless: process.env.FSL_BROWSER_HEADED !== '1', ...(process.env.FSL_BROWSER_CHANNEL ? { channel: process.env.FSL_BROWSER_CHANNEL } : {}) });
   const run = async (name, test, options = {}) => {
-    const { prepare, prepareData, backend, welcome, ...contextOptions } = options;
+    const { prepare, prepareData, backend, welcome, desktopPlatform = 'macos', ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ...contextOptions });
     if (backend) await context.exposeFunction('captureIPC',backend);
     const firstClick = name === '01-today-and-library';
@@ -78,12 +79,11 @@ try {
         requestAnimationFrame(sample);
       });
     }
-    if (prepare) {
-      // 两个独立 init script 在页面中的执行顺序未定义。只串接仓内固定的夹具函数。
-      const id = JSON.stringify(name);
-      const extra = prepareData === undefined ? '' : ',' + JSON.stringify(prepareData);
-      await context.addInitScript({ content: `(${installFixture})(${id});(${prepare})(${id}${extra});` });
-    } else await context.addInitScript(installFixture, name);
+    // 按固定顺序装入平台、IPC 与用例夹具，不继承执行机的用户环境。
+    const id = JSON.stringify(name);
+    const extra = prepareData === undefined ? '' : ',' + JSON.stringify(prepareData);
+    const fixture = `(${installFixture})(${id},${JSON.stringify(desktopPlatform)});`;
+    await context.addInitScript({ content: prepare ? fixture + `(${prepare})(${id}${extra});` : fixture });
     await context.route('**/*', (route) => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
     const page = await context.newPage();
     const errors = [];
@@ -120,7 +120,8 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
-  if (args[0] === '--rework') await runRework({run,nav,output});
+  if (args[0] === '--windows-layout') await runWindowsLayout({run,nav,output});
+  else if (args[0] === '--rework') await runRework({run,nav,output});
   else if (args[0] === '--local') await runLocal({run,nav,output});
   else if (args[0] === '--mac-trial') await runMacTrial({run,nav,find,copyButton,output});
   else if (args[0] === '--reading') await runReadingChecks({run,nav});

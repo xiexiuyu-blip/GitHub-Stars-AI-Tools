@@ -1,5 +1,10 @@
 /* 隔离验收数据：所有 Tauri 调用在浏览器内响应，不访问实际数据库、账号或 AI。 */
-export function installFixture(testName) {
+export function installFixture(testName, desktopPlatform = 'macos') {
+  const windows = desktopPlatform === 'windows';
+  Object.defineProperty(navigator, 'platform', { configurable: true, value: windows ? 'Win32' : 'MacIntel' });
+  if (navigator.userAgentData) Object.defineProperty(navigator.userAgentData, 'platform', {
+    configurable: true, value: windows ? 'Windows' : 'macOS',
+  });
   const today = new Date().toISOString();
   const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
   const items = ['封面工具', '旧版配图工具', '归档海报工具', '待整理工具'].map((title, index) => ({

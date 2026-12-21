@@ -67,7 +67,7 @@ export async function runDaily({run,nav,find,copyButton,output}) {
     await p.keyboard.press('Control+k');await p.getByPlaceholder(/搜工具/).fill('>');
     await p.getByRole('option',{name:/暂停自动整理/}).click();
     await p.getByText('自动整理已暂停',{exact:true}).waitFor();assert.equal((await calls(p,'pause_ai_queue')).length,1);
-  });
+  }, { desktopPlatform: 'windows' });
   await run('201-about-directory',async p=>{
     await settings(p,'外观与关于');await nav(p,'在访达中打开');await nav(p,'复制路径');
     const read=()=>p.evaluate(()=>window.__FSL_ACCEPTANCE__.clipboard);
