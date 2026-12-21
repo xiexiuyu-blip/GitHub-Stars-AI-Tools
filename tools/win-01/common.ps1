@@ -29,6 +29,10 @@ $ExpectedCargo = Join-Path $env:RUNNER_TEMP 'win01-cargo'
 if (!$env:CARGO_TARGET_DIR -or [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) -ne $ExpectedCargo) {
     throw '必须使用流水线分配的独立 Cargo 目标目录。'
 }
+# 不把工作副本、Cargo 缓存路径或完整 PDB 路径嵌入要分发的第一方 PE。
+$flags = @("--remap-path-prefix=$Root=/src", "--remap-path-prefix=$env:USERPROFILE=/build-user",
+           "--remap-path-prefix=$env:RUNNER_TEMP=/build", '-C', 'link-arg=/PDBALTPATH:%_PDB%', '--cfg', 'win01_native_credentials')
+$env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
 [void][IO.Directory]::CreateDirectory($Evidence)
 
 function Save-Json($Value, [string]$File) {

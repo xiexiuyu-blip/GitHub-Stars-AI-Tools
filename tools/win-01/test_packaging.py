@@ -1,4 +1,5 @@
 """WIN-01 打包契约。只用合成文件；不下载 DLL、不启动桌面端。"""
+from contextlib import closing
 import json
 import sqlite3
 import sys
@@ -97,11 +98,11 @@ class PackagingTests(unittest.TestCase):
             db.parent.mkdir()
             with self.assertRaises((ValueError, FileNotFoundError)):
                 verify_db(db, appdata, "seed")
-            with sqlite3.connect(db) as cx:
+            with closing(sqlite3.connect(db)) as cx, cx:
                 cx.execute("CREATE TABLE repositories(id INTEGER PRIMARY KEY)")
             verify_db(db, appdata, "seed")
             verify_db(db, appdata, "check")
-            with sqlite3.connect(db) as cx:
+            with closing(sqlite3.connect(db)) as cx, cx:
                 cx.execute("DELETE FROM win_01_smoke")
             with self.assertRaises(ValueError):
                 verify_db(db, appdata, "check")

@@ -129,6 +129,10 @@ function Remove-App {
     Check-Db 'check'
 }
 
+. (Join-Path $PSScriptRoot 'credential-smoke.ps1')
+$credentialExe = New-CredentialProbe
+$credentialNonce = [Guid]::NewGuid().ToString('N')
+$credentialWritten = $false
 $stage = 'smoke-preflight'
 try {
     Write-Event $stage 'started'
@@ -161,6 +165,8 @@ try {
     foreach ($browser in $browsers) { Deny-Outbound $browser }
     Assert-Launch $old 'predecessor'
     Check-Db 'seed'
+    $credentialWritten = $true
+    Test-CredentialPhase $credentialExe $credentialNonce 'write'
     Write-Event $stage 'passed'
 
     $stage = 'upgrade-current'
@@ -169,6 +175,7 @@ try {
     $current = Assert-Installed $Version
     Check-Db 'check'
     Assert-Launch $current 'upgraded'
+    Test-CredentialPhase $credentialExe $credentialNonce 'replace'
     Check-Db 'check'
     Write-Event $stage 'passed'
 
@@ -182,14 +189,21 @@ try {
     Invoke-Setup $Predecessor "/S /NS /D=$install"
     $again = Assert-Installed $Previous
     Assert-Launch $again 'reinstalled-predecessor'
+    Test-CredentialPhase $credentialExe $credentialNonce 'delete'
+    Test-CredentialPhase $credentialExe $credentialNonce 'absent'
+    $credentialWritten = $false
     Remove-App
     Write-Event $stage 'passed'
     Save-Json @{ scope = 'hosted-runner; same-source predecessor; not a clean Windows machine'
                  identifier = $VerifyId; installer = $Asset; sha256 = $build.sha256; launches = $checks
-                 retainedSyntheticRow = $true; historicalMigrationTested = $false; credentialTested = $false } (Join-Path $Evidence 'smoke.json')
+                 retainedSyntheticRow = $true; historicalMigrationTested = $false; credentialTested = 'native verify probe across installer; not GUI sign-in' } (Join-Path $Evidence 'smoke.json')
 } catch {
     Write-Event $stage 'failed'
     throw
 } finally {
-    foreach ($name in $rules) { Remove-NetFirewallRule -Name $name }
+    try {
+        if ($credentialWritten) { Test-CredentialPhase $credentialExe $credentialNonce 'cleanup' }
+    } finally {
+        foreach ($name in $rules) { Remove-NetFirewallRule -Name $name }
+    }
 }

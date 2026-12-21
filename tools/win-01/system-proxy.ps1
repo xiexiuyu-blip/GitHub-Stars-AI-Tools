@@ -1,0 +1,112 @@
+# 在 rust-tests.ps1 之后执行。只验托管 Runner 的 HKCU 手动静态代理，不测 PAC 或交互桌面。
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+# 直接启动已构建的测试程序；改代理期间不运行 Cargo 或其他联网工具。
+$deps = Join-Path $ExpectedCargo "$Target/release/deps"
+$bins = @(Get-ChildItem -LiteralPath $deps -File -Filter 'gsat_desktop_lib-*.exe' |
+    Where-Object { $_.Name -match '^gsat_desktop_lib-[0-9a-f]+\.exe$' })
+if ($bins.Count -ne 1) { throw '需要唯一的 WIN-01 release 库测试程序，请先完成 rust-tests.ps1。' }
+$exe = $bins[0].FullName
+$case = 'macos_notice::github::network::hosted_proxy::hkcu_static_proxy'
+
+function Invoke-ProxyCase([string]$Phase, [int]$Port) {
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = $exe
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($arg in @('--ignored', '--exact', $case, '--color=never', '--test-threads=1')) {
+        $start.ArgumentList.Add($arg)
+    }
+    # 只修改子进程环境，不改 Runner 的永久/当前环境，也不输出原代理值。
+    foreach ($key in @($start.Environment.Keys)) {
+        if ($key -in @('ALL_PROXY', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'REQUEST_METHOD')) {
+            [void]$start.Environment.Remove($key)
+        }
+    }
+    $start.Environment['FSL_WIN01_PROXY_PHASE'] = $Phase
+    $start.Environment['FSL_WIN01_PROXY_PORT'] = [string]$Port
+    $start.Environment['PATH'] = "$(Join-Path $Tauri 'runtime');$(Join-Path $Tauri 'runtime/win-x64');$env:PATH"
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        $stdout = $child.StandardOutput.ReadToEndAsync()
+        $stderr = $child.StandardError.ReadToEndAsync()
+        if (!$child.WaitForExit(60000)) { throw "静态代理 $Phase 阶段超时。" }
+        $output = $stdout.GetAwaiter().GetResult()
+        Write-Host $output
+        Write-Host ($stderr.GetAwaiter().GetResult())
+        if ($child.ExitCode -ne 0 -or $output -notmatch ('(?m)^test ' + [regex]::Escape($case) + ' \.\.\. ok\s*$') -or
+            $output -notmatch '(?m)^test result: ok\. 1 passed; 0 failed;') {
+            throw "静态代理 $Phase 阶段未观察到指定用例通过。"
+        }
+    } finally {
+        try {
+            if (!$child.HasExited) {
+                $child.Kill($true)
+                if (!$child.WaitForExit(10000)) { throw '未能停止隔离的代理测试进程。' }
+            }
+        } finally { $child.Dispose() }
+    }
+}
+
+# 出口保护独立于受测 Rust 代码。仅限制该测试 EXE，IPv4 只留回环，IPv6 全禁。
+# 若 Runner 不能落实规则，拒绝写 HKCU，也不启动测试。禁止为测试开启整机防火墙。
+$profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore)
+if ($profiles.Count -ne 3 -or @($profiles | Where-Object { [string]$_.Enabled -ne 'True' }).Count -ne 0) {
+    throw '无法保证测试进程的非回环出口已封锁。'
+}
+$block = "FoxStarsLab-WIN01-$([Guid]::NewGuid().ToString('N'))"
+$deny = @('0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::/0')
+New-NetFirewallRule -Name $block -DisplayName $block -Direction Outbound -Program $exe -Profile Any `
+    -Action Block -RemoteAddress $deny -Enabled True | Out-Null
+try {
+    $rule = Get-NetFirewallRule -Name $block -PolicyStore ActiveStore
+    if ([string]$rule.Enabled -ne 'True' -or [string]$rule.Action -ne 'Block' -or [string]$rule.Direction -ne 'Outbound') {
+        throw '程序专属的出口封锁规则未生效。'
+    }
+    $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try {
+        $socket.Start()
+        $port = $socket.LocalEndpoint.Port
+    } finally { $socket.Stop() }
+    # 子进程在第一次请求前重新独占绑定；端口若已被占用将直接失败。
+    $reg = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Internet Settings', $true)
+    if ($null -eq $reg) { throw '无法打开 Runner 的 HKCU 静态代理配置。' }
+    try {
+        $names = @('ProxyServer', 'ProxyOverride', 'ProxyEnable')
+        $before = @{}
+        foreach ($name in $names) {
+            if ($reg.GetValueNames() -contains $name) {
+                $before[$name] = @{
+                    kind = $reg.GetValueKind($name)
+                    value = $reg.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                }
+            }
+        }
+        try {
+            $reg.SetValue('ProxyEnable', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $reg.SetValue('ProxyServer', "127.0.0.1:$port", [Microsoft.Win32.RegistryValueKind]::String)
+            $reg.SetValue('ProxyOverride', '', [Microsoft.Win32.RegistryValueKind]::String)
+            $reg.Flush()
+            Invoke-ProxyCase 'off' $port
+            $reg.SetValue('ProxyEnable', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $reg.Flush()
+            Invoke-ProxyCase 'on' $port
+        } finally {
+            # 不存在的原值恢复为不存在；按原始类型回写。某一项失败仍尝试其余两项。
+            $failed = @()
+            foreach ($name in $names) {
+                try {
+                    if ($before.ContainsKey($name)) {
+                        $reg.SetValue($name, $before[$name].value, $before[$name].kind)
+                    } else { $reg.DeleteValue($name, $false) }
+                } catch { $failed += $name }
+            }
+            $reg.Flush()
+            if ($failed.Count) { throw "未能完整恢复 HKCU：$($failed -join ', ')。" }
+        }
+    } finally { $reg.Dispose() }
+} finally {
+    Remove-NetFirewallRule -Name $block
+}
+Write-Host 'HKCU 静态代理验证完成：关闭时仅验选路，开启时四个固定域名均收到回环 CONNECT；未测 PAC 和交互真机。'

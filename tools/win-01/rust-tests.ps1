@@ -23,6 +23,11 @@ try {
         if (!(Select-String -LiteralPath $log -Pattern "^test .*::${case} \.\.\. ok$")) { throw "未实际执行 $case。" }
     }
     Save-Json @{ scope = 'full Windows library'; passed = [int]$summary.Matches[0].Groups[1].Value } (Join-Path $Evidence 'rust-win01.json')
+    $binaries = @(Get-ChildItem -LiteralPath (Join-Path $ExpectedCargo "$Target/release/deps") -File -Filter 'gsat_desktop_lib-*.exe')
+    if ($binaries.Count -ne 1) { throw '无法唯一识别本轮测试程序。' }
+    & python -B (Join-Path $PSScriptRoot 'no_console_children.py') $binaries[0].FullName |
+        Tee-Object -FilePath (Join-Path $Evidence 'capture-20-processes.log')
+    if ($LASTEXITCODE -ne 0) { throw '连续收集子进程核验失败。' }
     Write-Event $stage 'passed'
 } catch {
     Write-Event $stage 'failed'

@@ -33,6 +33,7 @@ NET = set("""reqwest hyper hyper_util ureq curl isahc surf awc reqwest_middlewar
 NETWORK_OWNERS = {
     "ai.rs": {"reqwest"}, "auth.rs": {"reqwest"}, "embedding.rs": {"reqwest", "hf_hub", "fastembed"},
     "local_api.rs": {"TcpStream", "TcpListener"},  # 回环服务/停机唤醒，不是外部下载器。
+    "github/gist_raw.rs": {"reqwest"},  # 独立的匿名 HTTPS 原文读取器，不允许重定向或附带 GitHub 授权。
     "macos_notice/github/network.rs": {"reqwest", "hyper_util"},
     "macos_notice/transport.rs": {"reqwest"},
 }
@@ -356,8 +357,8 @@ class Counterexamples(unittest.TestCase):
             ("commands/settings.rs", 'Command::new("rundll32")'),
             ("web_fetch/windows.rs", "ShellExecuteW(ptr::null_mut(), windows_open_verb().as_ptr(), wide.as_ptr(), ptr::null(), ptr::null(), 1)"),
         ]:
-            with self.subTest(path=path), self.assertRaises(AssertionError):
-                self.assertFalse(concerns(path, rust.production(code)))
+            with self.subTest(path=path):
+                self.assertTrue(concerns(path, rust.production(code)))
 
     def test_runtime_needs_every_named_pass_once(self):
         for passed, code in (([], 0), (["wire", "wire"], 0), (["wire"], 1)):

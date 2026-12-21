@@ -8,10 +8,6 @@ if ((Test-Path -LiteralPath $Kit) -or (Test-Path -LiteralPath $Package) -or
 [void][IO.Directory]::CreateDirectory($Package)
 $env:FSL_MACOS_NOTICE_URL = $null
 $env:FSL_MACOS_NOTICE_ORIGIN = $null
-# 不把工作副本、Cargo 缓存路径或完整 PDB 路径嵌入要分发的第一方 PE。
-$flags = @("--remap-path-prefix=$Root=/src", "--remap-path-prefix=$env:USERPROFILE=/build-user",
-           "--remap-path-prefix=$env:RUNNER_TEMP=/build", '-C', 'link-arg=/PDBALTPATH:%_PDB%')
-$env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
 $stage = 'build-init'
 try {
     foreach ($v in @($Previous, $Version)) {
