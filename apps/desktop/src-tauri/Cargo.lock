@@ -1754,8 +1754,8 @@ dependencies = [
  "getrandom 0.3.4",
  "hf-hub",
  "hyper-util",
- "keyring",
  "keyring-core",
+ "libc",
  "rcgen",
  "reqwest 0.13.4",
  "rusqlite",
@@ -1772,6 +1772,7 @@ dependencies = [
  "tokio",
  "url",
  "windows-native-keyring-store",
+ "windows-sys 0.61.2",
  "zbus-secret-service-keyring-store",
  "zvec-rust",
 ]
@@ -2431,18 +2432,6 @@ dependencies = [
  "bitflags 2.13.0",
  "serde",
  "unicode-segmentation",
-]
-
-[[package]]
-name = "keyring"
-version = "4.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1daef93704e6f6506d5b273175189bf8a5e00371930387fb77fd871e15c0d94"
-dependencies = [
- "apple-native-keyring-store",
- "keyring-core",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
 ]
 
 [[package]]

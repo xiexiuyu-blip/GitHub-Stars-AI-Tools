@@ -14,6 +14,7 @@ mod projection;
 mod recommendations;
 mod search;
 mod sync;
+mod win01_upgrade;
 
 fn temp_storage() -> (Scratch, AppStorage) {
     let scratch = Scratch::database();

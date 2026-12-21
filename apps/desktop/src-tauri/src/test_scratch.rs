@@ -43,6 +43,19 @@ impl AsRef<Path> for Scratch {
     }
 }
 
+pub(crate) fn non_unicode_filename() -> std::ffi::OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(b"lab-\xff.sqlite3".to_vec())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0x0061, 0xd800, 0x0062])
+    }
+}
+
 #[test]
 fn concurrent_databases_are_removed_on_success_and_unwind() {
     use std::{fs, thread};
