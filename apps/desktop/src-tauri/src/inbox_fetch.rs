@@ -3896,10 +3896,11 @@ Content-Type: text/html; charset=utf-8\r\n\
         let manifest = include_str!("../gen/schemas/acl-manifests.json");
         assert!(permissions.contains("\"fetch_inbox_pending\""));
         assert!(manifest.contains("\"fetch_inbox_pending\""));
-        let start = source
+        let commands = include_str!("commands/inbox.rs");
+        let start = commands
             .find("async fn fetch_inbox_pending(")
             .expect("应有命令");
-        let rest = &source[start..];
+        let rest = &commands[start..];
         let end = rest.find("\n#[tauri::command]").unwrap_or(rest.len());
         let body = &rest[..end];
         assert!(body.contains("spawn_blocking"));

@@ -1,5 +1,8 @@
 // 同一份样本交给 TypeScript 和浏览器。只比较协议字段，消息文案由测试指定。
-use super::*;
+use crate::commands::sync::{sync_github_stars, StarSyncSummary};
+use crate::events::{
+    StarSyncCommit, TaskProgressEvent, SYNC_SCENARIOS_CHANGED_EVENT, TASK_PROGRESS_EVENT,
+};
 use serde_json::{json, Value};
 
 #[test]

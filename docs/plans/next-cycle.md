@@ -12,7 +12,7 @@
 
 ### 当前基线与后续处理
 
-- **当前主线与本轮**　`d5d2962` 在 v2.2.1 之后合入 ARCH-03.3 存储段（`0b01953`）。`fix/arch-03-3-p2-cleanup` 收口存储复审的四项小修：分开日常契约与历史快照（P2-1）、统一分页参数（P2-2）、移除未调用的归属包装（P2-3）、统一测试临时目录并保留坏库诊断（P2-4）。P2-5 同步文档。按[合成专项](../TEST_PLAN.md#storage-contract)独立验收，不发版。下一阶段 ARCH-03.4 不在本卡实施。
+- **当前主线与本轮**　`d5d2962` 在 v2.2.1 之后合入 ARCH-03.3 存储段（`0b01953`）。`fix/arch-03-3-p2-cleanup` 收口存储复审的四项小修：分开日常契约与历史快照（P2-1）、统一分页参数（P2-2）、移除未调用的归属包装（P2-3）、统一测试临时目录并保留坏库诊断（P2-4）。P2-5 同步文档。按[合成专项](../TEST_PLAN.md#storage-contract)独立验收，不发版。ARCH-03.4A 从其收口提交 `8dc5e000` 单独开 `refactor/arch-03-4-lib-assembly`；只迁命令、事件与装配，原收口不重做。
 - **v2.2.1 小修交付**　两支从 `0e47150`（#33，v2.2.0 首发）切出。`fix/v2.2.1-ux-small-fixes` 的 B020 和 `fix/v2.2.1-update-regression` 的 B013 已随版发布。目录和收集操作只用替身；[B044](../backlog/engineering.md#b044) 冷、热均未复现，仍未排期。
 - **Step 4 开发基线（历史）**　`bfaec25`，迁移 043，浏览器 239 项。旧过渡版 `2.2.0-fox.1` 的首次升级需手动下载。Step 4 保持同一 Mac 应用标识。
 - **性能基线**　`7a4fa97` 在同机留下四档浏览器及 Rust 临时 SQLite 样本。136 五轮各读 5,001 + 5,002 行。Step 4 同条件复测见[测试计划](../TEST_PLAN.md#perf-results)。
@@ -84,7 +84,7 @@
 
 | 工作 | 交付与验收 | Windows 前置 |
 |---|---|---|
-| 第 1 批 · 命令与装配 B022 / ARCH-03.1（[#34](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/34) 草案） | 同步、README、备份、设置、收集、检索和用量编排移交各域。`lib.rs` 只留启动、注册、装配，正文 ≤ 800 行。命令、权限、错误与事件顺序保持一致 | 是 |
+| 第 1 批 · 命令与装配 B022 / ARCH-03.4A（早期草案 [#34](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/34)） | 同步、README、备份、设置、收集、检索和用量编排移交各域。`lib.rs` 只留启动、注册、装配，正文 ≤ 800 行。按[主窗口专项](../TEST_PLAN.md#command-assembly)验证 153 个签名、ACL、错误与事件顺序 | 是 |
 | 第 1 批 · 联网 M-04 / ARCH-03.2（[#35](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/35) 草案） | `inbox_fetch.rs` 的正文与短链、`rankings_live.rs`、`web_fetch.rs` 共四处启动外部 `curl`，全部改为进程内 HTTP。保留各自地址、重定向、超时和体积限制。测试时不依赖系统 curl | 是 |
 | 第 2 批 · 存储 B022 / ARCH-03.3（已合入主线） | `storage.rs` 保留对外入口，`storage/` 分域替换旧 `execute_sqlite` 与 `.mode json/list`。按[存储边界](../ARCHITECTURE.md#storage-parameterized)核对参数绑定、类型化行与事务；001–043、命令与数据契约不变。只用合成库验排序、回滚与重试、旧库恢复和账本对账 | 否 |
 | 第 3 批 · 前端 B023 | 按账号、同步进度、页面查询与选择拆 `use-stars-workspace.ts`。断号重连、切页、迟到响应和失败重试不串数据，用例 136 保持零预取 | 否 |

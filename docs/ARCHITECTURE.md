@@ -11,7 +11,7 @@
 ```mermaid
 flowchart LR
   App["App 与 WorkspaceProvider"] --> Hook["useStarsWorkspace"]
-  Hook -->|"sync_github_stars"| Sync["lib.rs 同步编排"]
+  Hook -->|"sync_github_stars"| Sync["commands/sync 同步编排"]
   Sync --> GitHub["github.rs"]
   Sync --> Snapshot["repository_snapshot 仓库身份和快照"]
   Capture["收集箱单仓 Star 或补本机"] --> Inbox["commands/capture_inbox"]
@@ -51,13 +51,13 @@ flowchart LR
 
 ### Rust 入口
 
-路径相对 [apps/desktop/src-tauri/src](../apps/desktop/src-tauri/src)。
+路径相对 [apps/desktop/src-tauri/src](../apps/desktop/src-tauri/src)。从 `lib.rs` 的 `generate_handler!` 追到具体域，再进入原业务实现。IPC 请求与返回结构随命令存放；`events.rs` 管任务进度和 AI 流的序列化与发送，`background.rs` 管 FIFO 和失败回报。命令负责在原位置发通知，不由启动层统一补发。装配和协议验收见 [ARCH-03.4A](TEST_PLAN.md#command-assembly)。
 
 | 范围 | 当前代码 |
 |---|---|
 | 启动与权限 | `main.rs` → `lib.rs::run`。先执行 `dev_guard.rs` 的身份检查与待恢复处理，再安装额度保护、启动后台工作。凭据由 `auth.rs` 处理 |
 | 存储与备份 | `storage.rs` 保留入口，查询与事务由 [`storage/` 分域实现](#storage-parameterized)。改前 `execute_sqlite` 在进程内解释 `.mode json/list`，并非系统 `sqlite3`。建库升级仍归 `db/migrations.rs`，整库备份与恢复仍归 `backup.rs` |
-| 同步与资料库 | `lib.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
+| 同步与资料库 | `commands/sync.rs::sync_github_stars_worker`、`github.rs`、[repository_snapshot](../apps/desktop/src-tauri/src/repository_snapshot/mod.rs)、[durable_followups](../apps/desktop/src-tauri/src/durable_followups/mod.rs)、`readme_follow.rs`、`scenarios.rs`、`library_view.rs`、`repo_facts.rs` |
 | 收集与发现 | `capture.rs`、`capture_source.rs`、`inbox_fetch.rs`、`inbox_view.rs` 处理来源和候选。[单仓命令](../apps/desktop/src-tauri/src/commands/capture_inbox.rs)分开显式 Star 和只读核对。`discover*.rs`、`rankings_live.rs`、`ranking_query.rs`、`community.rs`、`web_fetch.rs` 处理榜单、搜索与联网 |
 | 整理与计费 | `spend_contract.rs` 产生预览和收据，`jobs.rs` 认领和恢复任务，`card_handler.rs` 入队并调用 `card_pipeline.rs`，`card_view.rs` 处理展示。`ai.rs` 对接服务，`spend_guard.rs` 保护队列外请求 |
 | 检索与交接 | `v2_ops.rs` 服务命令面板等入口，外部只读检索走 `local_api/readonly.rs`，`solve.rs` 本地匹配，`solve_rerank.rs` 可选 AI 精选，`local_scan.rs` 只读盘点，`packs.rs` 与 `pack_guard.rs` 生成并校验交接单。向量相关实现位于 `embedding*.rs` 和 `vector_index.rs`，未统一接入这些查询入口 |

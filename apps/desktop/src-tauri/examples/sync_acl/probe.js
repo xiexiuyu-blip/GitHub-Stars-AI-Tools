@@ -4,20 +4,48 @@ window.addEventListener('DOMContentLoaded', async () => {
     try {
       await invoke(command, args);
       return '意外放行';
-    } catch (error) { return String(error); }
+    } catch (error) { return error; }
   }
-  const result = { stages: [] };
+  const result = { stages: [], searchProgress: [], searchStream: [] };
   try {
     await invoke('plugin:event|listen', {
       event: 'task-progress', target: { kind: 'Any' },
       handler: transformCallback(({ payload }) => {
         const { stage, taskId, taskType, status } = payload;
+        if (taskId === 'ai-search') {
+          result.searchProgress.push(taskType === 'ai' ? [stage, status] : null);
+          return;
+        }
         const ok = taskId === 'sync-stars' && taskType === 'sync' && !('syncCommit' in payload)
           && status === (stage === 'error' ? 'failed' : 'running');
         result.stages.push(ok ? stage : '事件格式错误');
       }),
     });
+    await invoke('plugin:event|listen', {
+      event: 'ai-stream', target: { kind: 'Any' },
+      handler: transformCallback(({ payload }) => {
+        const { requestId, taskType, stage, status, delta, text, message, repositoryId, createdAt } = payload;
+        const ok = requestId === 'wire-search' && taskType === 'ai-search' && delta === null
+          && text === null && repositoryId === null && typeof message === 'string' && Number.isFinite(Date.parse(createdAt));
+        result.searchStream.push(ok ? [stage, status] : null);
+      }),
+    });
     result.ready = (await invoke('get_backend_status')).backend;
+    const found = await invoke('search_repositories', {
+      request: { accountId: '42', requestId: 'wire-search', query: 'fixture/demo' },
+    });
+    result.search = [found.totalCount, found.results.map(row => row.repository.id), found.aiEnhanced, found.vectorApplied];
+    const page = await invoke('list_library_cards', { keyword: 'fixture', limit: 1, offset: 0 });
+    const end = await invoke('list_library_cards', { keyword: 'fixture', limit: 1, offset: 1 });
+    result.library = [page.totalCount, page.items.map(row => row.id), end.items];
+    result.missingItem = await rejection('get_library_item', { id: '42:absent' });
+    const inbox = await invoke('list_inbox', { limit: 1, offset: 0 });
+    result.inbox = [inbox.totalCount, inbox.items, inbox.counts.pending];
+    const backup = await invoke('create_backup_now');
+    const backups = await invoke('list_backups');
+    result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,
+      backup.bytes > 0 && backups.some(row => row.fileName === backup.fileName)];
+    result.missingBackup = await rejection('request_restore_backup', { fileName: 'missing.sqlite3' });
     result.denied = await rejection('arch_sync_forbidden_probe', {});
     // 隔离 HOME 内只比较测试值，窗口回执只传布尔结果。
     const read = await invoke('get_local_api_search_token');
@@ -52,7 +80,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.current = await rejection('sync_github_stars', { requestId: 7 });
     result.legacy = await rejection('sync_github_stars', {});
     // 同步命令回执与最后一条事件可乱序抵达。
-    for (let i = 0; i < 100 && result.stages.length < 6; i++) {
+    for (let i = 0; i < 100 && (result.stages.length < 6 || result.searchStream.length < 6 || result.searchProgress.length < 4); i++) {
       await new Promise((done) => setTimeout(done, 20));
     }
     result.noticeConfig = await invoke('macos_update_notice', { mode: 'config' });

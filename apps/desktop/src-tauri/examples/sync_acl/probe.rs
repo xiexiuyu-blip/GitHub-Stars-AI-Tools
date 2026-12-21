@@ -1,7 +1,10 @@
-use super::*;
+use crate::{
+    auth, commands, db, durable_followups, item_commands, macos_notice, spend_contract,
+    storage::AppStorage,
+};
 use serde_json::{json, Value};
-use std::sync::atomic::AtomicUsize;
-use tauri::Listener;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tauri::{Listener, Manager};
 
 const BLOCKED: &str = "同步隔离测试：凭据入口已关闭";
 const ID: &str = "com.foxwork.fsl.sync-acl.dev";
@@ -28,7 +31,35 @@ fn notice_passed(result: &Value, version: &str) -> bool {
 fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
     let denied = result["denied"].as_str().unwrap_or_default();
     let invalid = result["invalid"].as_str().unwrap_or_default();
-    result["ready"] == get_backend_status().backend
+    result["ready"] == "本地服务已就绪"
+        && result["search"] == json!([1, ["42:9"], false, false])
+        && result["searchProgress"]
+            == json!([
+                ["plan", "running"],
+                ["vector", "running"],
+                ["analyze", "running"],
+                ["done", "succeeded"]
+            ])
+        && result["searchStream"]
+            == json!([
+                ["plan", "started"],
+                ["vector", "started"],
+                ["vector", "finished"],
+                ["analyze", "started"],
+                ["analyze", "finished"],
+                ["done", "finished"]
+            ])
+        && result["library"] == json!([1, ["42:9"], []])
+        && result["missingItem"] == "没有找到这个条目"
+        && result["inbox"] == json!([0, [], 0])
+        && result["backup"]
+            == json!([
+                "manual",
+                1,
+                db::migrations::latest_migration().version,
+                true
+            ])
+        && result["missingBackup"] == "找不到这份备份"
         && notice_passed(result, version)
         && result["noticeInvalid"] == "更新检查参数无效。"
         && result["noticeExtra"] == "更新检查参数无效。"
@@ -91,13 +122,25 @@ pub(super) fn start() {
     assert_eq!(context.config().identifier, ID);
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            get_backend_status, get_ai_automation, start_full_scan, stop_full_scan,
+            commands::system::get_backend_status,
+            commands::search::search_repositories,
+            commands::library::list_library_cards,
+            commands::library::get_library_item,
+            commands::inbox::list_inbox,
+            commands::backup::create_backup_now,
+            commands::backup::list_backups,
+            commands::backup::request_restore_backup,
+            commands::jobs::get_ai_automation,
+            commands::jobs::start_full_scan,
+            commands::jobs::stop_full_scan,
             macos_notice::macos_update_notice,
             commands::capture_inbox::star_inbox_repository,
             commands::capture_inbox::reconcile_inbox_repository,
-            get_local_api_search_token,rotate_local_api_search_token,
-            get_local_api_capture_token,rotate_local_api_capture_token,
-            sync_github_stars,
+            commands::local_api::get_local_api_search_token,
+            commands::local_api::rotate_local_api_search_token,
+            commands::local_api::get_local_api_capture_token,
+            commands::local_api::rotate_local_api_capture_token,
+            commands::sync::sync_github_stars,
             item_commands::get_item_progress,
             item_commands::retry_item_step,
             arch_sync_forbidden_probe
@@ -112,7 +155,7 @@ pub(super) fn start() {
                  VALUES('42','fixture','none','connected')",
                 [],
             )?;
-            let settings=app_settings_path(app.handle())?;
+            let settings=commands::settings::app_settings_path(app.handle())?;
             assert!(settings.starts_with(&home));
             std::fs::create_dir_all(settings.parent().expect("隔离设置目录"))?;
             std::fs::write(settings, r#"{"ai":{"provider":"openai","model":"fixture"}}"#)?;

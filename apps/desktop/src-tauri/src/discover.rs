@@ -1699,13 +1699,14 @@ mod tests {
             );
             assert!(block.contains(command), "{command} 应登记");
         }
-        let refresh = command_body(source, "async fn refresh_discover(");
+        let commands = include_str!("commands/discovery.rs");
+        let refresh = command_body(commands, "async fn refresh_discover(");
         assert!(refresh.contains("async fn refresh_discover("));
         assert!(refresh.contains("spawn_blocking"));
-        let community = command_body(source, "async fn get_repo_community(");
+        let community = command_body(commands, "async fn get_repo_community(");
         assert!(community.contains("async fn get_repo_community("));
         assert!(community.contains("spawn_blocking"));
-        let list = command_body(source, "fn list_discover(");
+        let list = command_body(commands, "fn list_discover(");
         let list_fn = list.split("\n///").next().unwrap_or(list);
         assert!(list_fn.starts_with("fn list_discover("));
         assert!(!list_fn.contains("spawn_blocking"));
