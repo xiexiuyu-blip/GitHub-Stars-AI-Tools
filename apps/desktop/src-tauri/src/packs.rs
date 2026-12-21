@@ -3021,6 +3021,7 @@ mod tests {
 
     #[test]
     fn install_target_in_the_pack_follows_the_install_steps() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         let card = json!({
             "one_liner_zh": "一句话",
             "form": "app",
@@ -3048,6 +3049,7 @@ mod tests {
 
     #[test]
     fn instructions_for_another_system_and_unsigned_apps_become_notes() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         let card = json!({
             "one_liner_zh": "视频下载工具",
             "form": "app",
@@ -3083,6 +3085,7 @@ mod tests {
 
     #[test]
     fn a_project_that_does_not_support_macos_is_flagged_to_ask_first() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         let card = json!({
             "one_liner_zh": "只有 Windows 版的工具",
             "form": "app",
@@ -4474,6 +4477,7 @@ mod tests {
 
     #[test]
     fn direct_hints_for_batch_visual_and_unknown_name_sips() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         for problem in ["批量改图尺寸和压缩", "做小红书封面", "随便做点什么"] {
             let content = direct_output(problem, PackFormat::Markdown).content;
             assert!(
@@ -4487,6 +4491,7 @@ mod tests {
 
     #[test]
     fn direct_hint_for_video_names_ffmpeg() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         let content = direct_output("给短视频加字幕", PackFormat::Markdown).content;
         assert!(
             content.contains("ffmpeg（剪辑、转码、烧字幕）"),
@@ -4499,6 +4504,7 @@ mod tests {
 
     #[test]
     fn direct_hint_for_records_and_writing_names_pandoc() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         for problem in ["把群聊记录整理成日报", "写爆款标题"] {
             let content = direct_output(problem, PackFormat::Markdown).content;
             if problem == "把群聊记录整理成日报" {

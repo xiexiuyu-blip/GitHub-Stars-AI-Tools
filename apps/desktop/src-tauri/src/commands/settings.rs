@@ -135,12 +135,12 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
         command
     };
 
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        let mut command = std::process::Command::new("rundll32");
-        command.args(["url.dll,FileProtocolHandler", url]);
-        command
-    };
+    #[cfg(windows)]
+    {
+        return super::windows_open::open(std::ffi::OsStr::new(url))
+            .then_some(())
+            .ok_or_else(|| "系统浏览器打开失败，请复制链接手动打开".to_owned());
+    }
 
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = {
@@ -149,6 +149,7 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
         command
     };
 
+    #[cfg(not(windows))]
     command
         .spawn()
         .map(|_| ())

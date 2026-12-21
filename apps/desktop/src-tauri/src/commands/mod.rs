@@ -30,6 +30,8 @@ pub(crate) mod sync;
 pub(crate) mod system;
 pub(crate) mod tag_network;
 pub(crate) mod vector_build;
+#[cfg(any(windows, test))]
+mod windows_open;
 
 #[cfg(test)]
 mod permissions_tests;

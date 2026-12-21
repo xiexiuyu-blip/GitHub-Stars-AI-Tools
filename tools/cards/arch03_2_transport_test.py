@@ -37,7 +37,7 @@ NETWORK_OWNERS = {
     "macos_notice/transport.rs": {"reqwest"},
 }
 # 非抓取器：系统浏览器打开链接、Finder 打开本地目录。按程序和次数放行，不豁免整个文件。
-OPENERS = Counter({("commands/settings.rs", '"' + s + '"'): 1 for s in ("open", "rundll32", "xdg-open")})
+OPENERS = Counter({("commands/settings.rs", '"' + s + '"'): 1 for s in ("open", "xdg-open")})
 OPENERS["commands/system.rs", '"/usr/bin/open"'] = 1
 PROCESS = set("""Command CommandExt CommandBuilder Stdio ShellExt tauri_plugin_shell duct subprocess
     async_process xshell cmd_lib popen execve posix_spawn posix_spawnp system CreateProcessA CreateProcessW
@@ -97,10 +97,21 @@ def concerns(path, ts):
                    if domain else NETWORK_OWNERS.get(path, set()))
     issues = Counter()
     openers = Counter()
+    # Windows 文件夹和 HTTP(S) URL 共用系统的 open 动作；没有命令行参数，也不能任选 verb。
+    signature = list(rust.tokens("fn ShellExecuteW(window: *mut c_void, verb: *const u16, file: *const u16, parameters: *const u16, directory: *const u16, show: i32,) -> *mut c_void;"))
+    call = list(rust.tokens("ShellExecuteW(ptr::null_mut(), windows_open_verb().as_ptr(), wide.as_ptr(), ptr::null(), ptr::null(), 1)"))
+    native_open = Counter()
     for i, t in enumerate(ts):
         if t == "Command" and ts[i+1:i+4] == ["::", "new", "("]:
             program = ts[i+4] if ts[i+5:i+6] == [")"] else "<动态程序>"
             openers[path, program] += 1
+        elif t == "ShellExecuteW" and path == "commands/windows_open.rs":
+            if ts[i-1:i-1+len(signature)] == signature:
+                native_open["declaration"] += 1
+            elif ts[i:i+len(call)] == call or ts[i:i+len(call)+1] == call[:-1] + [",", ")"]:
+                native_open["call"] += 1
+            else:
+                issues["未核对的 Windows 系统打开动作"] += 1
         elif t in PROCESS or (ts[i:i+2] == ["system", "("] and ts[i-1:i] == ["::"]):
             issues["进程 API " + t] += 1
         if t in NET - allowed_net:
@@ -114,6 +125,8 @@ def concerns(path, ts):
             value = rust.literal(t)
             if value is not None and (m := PROGRAM.search(value)):
                 issues["程序字面量 " + m[0]] += 1
+    if path == "commands/windows_open.rs" and native_open != Counter(declaration=1, call=1):
+        issues["Windows 打开动作必须只有一处声明和一次固定调用"] += 1
     for (_, program), count in (openers - OPENERS).items():
         issues["子进程 Command::new(" + program + ")"] += count
     return [f"{path}: {label} ×{n}" for label, n in sorted(issues.items())]
@@ -336,6 +349,15 @@ class Counterexamples(unittest.TestCase):
             self.assertTrue(concerns("inbox_fetch/nested/worker.rs", rust.production(code)), code)
         self.assertTrue(concerns("future.rs", rust.production("use reqwest as http;")))
         self.assertTrue(concerns("commands/settings.rs", rust.production('Command::new("other")')))
+
+    def test_windows_open_is_not_a_general_process_exception(self):
+        for path, code in [
+            ("commands/windows_open.rs", "ShellExecuteW(hwnd, verb, file, args, dir, show)"),
+            ("commands/settings.rs", 'Command::new("rundll32")'),
+            ("web_fetch/windows.rs", "ShellExecuteW(ptr::null_mut(), windows_open_verb().as_ptr(), wide.as_ptr(), ptr::null(), ptr::null(), 1)"),
+        ]:
+            with self.subTest(path=path), self.assertRaises(AssertionError):
+                self.assertFalse(concerns(path, rust.production(code)))
 
     def test_runtime_needs_every_named_pass_once(self):
         for passed, code in (([], 0), (["wire", "wire"], 0), (["wire"], 1)):

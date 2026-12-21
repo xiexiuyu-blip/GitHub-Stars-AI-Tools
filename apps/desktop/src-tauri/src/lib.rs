@@ -10,6 +10,7 @@ mod card_view;
 mod commands;
 mod community;
 mod db;
+mod desktop_host;
 mod dev_guard;
 mod discover;
 mod discover_feeds;

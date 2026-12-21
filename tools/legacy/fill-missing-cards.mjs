@@ -9,10 +9,12 @@ if (process.env.FSL_ALLOW_SPEND !== '1') {
 // 只写 dev 库。缺 README 的不调用模型。已确认的卡不覆盖。密钥不打印。
 import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { isDevDatabase } from './dev-database.mjs';
 
 const dbPath = process.argv[2];
 const limit = Number(process.argv[3] || 150);
-if (!dbPath || !dbPath.includes('.dev')) {
+if (!isDevDatabase(dbPath, homedir(), process.platform)) {
   console.error('拒绝：数据库路径必须是 dev 库');
   process.exit(2);
 }

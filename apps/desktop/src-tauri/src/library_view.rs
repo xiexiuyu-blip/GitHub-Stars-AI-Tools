@@ -4158,7 +4158,10 @@ mod tests {
         let elapsed = started.elapsed();
         let millis = elapsed.as_millis();
         eprintln!("list_library_view 3000 elapsed_ms={millis}");
-        let _ = fs::write("/tmp/fsl-07-library-view-bench.txt", format!("{millis}"));
+        let _ = fs::write(
+            std::env::temp_dir().join("fsl-07-library-view-bench.txt"),
+            format!("{millis}"),
+        );
         assert!(
             elapsed.as_secs_f64() < 1.0,
             "默认查询耗时 {millis} ms，超过 1 秒"
@@ -4290,7 +4293,8 @@ mod tests {
             chatcut_detail.problems_solved,
             chatcut_detail.how_to_try,
         );
-        fs::write("/tmp/fsl-15-library.txt", &evidence).expect("应能写下核对文本");
+        fs::write(std::env::temp_dir().join("fsl-15-library.txt"), &evidence)
+            .expect("应能写下核对文本");
     }
 
     fn assert_no_legacy_phrases(json: &str) {

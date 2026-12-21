@@ -167,9 +167,8 @@ pub fn refresh_default_sources(path: &Path) -> Result<String, String> {
 
 fn check_refresh_path(path: &Path) -> Result<(), String> {
     if path
-        .to_string_lossy()
-        .contains("/com.foxwork.fox-stars-lab/")
-        && !path.to_string_lossy().contains(".dev")
+        .parent()
+        .is_some_and(crate::dev_guard::is_production_data_dir)
     {
         return Err("拒绝刷新正式库榜单".to_owned());
     }
@@ -306,6 +305,48 @@ mod transport_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn win01_refresh_uses_native_identity_components_before_io() {
+        let roots = [
+            Path::new("测试 用户")
+                .join("Library")
+                .join("Application Support"),
+            Path::new("测试 用户").join("AppData").join("Roaming"),
+            Path::new("测试 用户.dev").join("有空格"),
+            std::path::PathBuf::new(),
+        ];
+        for base in roots {
+            for (id, protected) in [
+                (crate::dev_guard::PRODUCTION_BUNDLE_ID, true),
+                (crate::dev_guard::DEV_BUNDLE_ID, false),
+                ("com.foxwork.fox-stars-lab.verify", false),
+                ("prefix-com.foxwork.fox-stars-lab", false),
+                ("com.foxwork.fox-stars-lab.preview", false),
+            ] {
+                let db = base.join(id).join("fixture.sqlite3");
+                assert_eq!(check_refresh_path(&db).is_err(), protected, "{db:?}");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn win01_windows_drive_unc_and_extended_paths() {
+        for root in [
+            r"C:\合成账号\中文 用户.dev\AppData\Roaming",
+            r"\\fixture\share\中文 空间",
+            r"\\?\C:\长路径\中文 用户",
+        ] {
+            let base = Path::new(root);
+            assert!(
+                check_refresh_path(&base.join("COM.FOXWORK.FOX-STARS-LAB").join("db")).is_err()
+            );
+            assert!(
+                check_refresh_path(&base.join(crate::dev_guard::DEV_BUNDLE_ID).join("db")).is_ok()
+            );
+        }
+    }
 
     #[test]
     fn parsers_keep_real_names_and_ossinsight_outage_is_an_error() {
