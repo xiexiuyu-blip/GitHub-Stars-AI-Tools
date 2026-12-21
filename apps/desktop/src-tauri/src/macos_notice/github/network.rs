@@ -52,22 +52,35 @@ where
     builder.build().map_err(|_| ERROR)
 }
 
-pub(super) async fn send(q: Query) -> NoticeResult<Reply> {
-    let host = q.url.domain().ok_or(ERROR)?;
-    let dst = q.url.as_str().parse().map_err(|_| ERROR)?;
-    // Matcher 会在访达启动时读取 SystemConfiguration。先按目标选路，代理自行解析域名。
-    let proxy = Matcher::from_system()
+fn system_proxy(url: &Url) -> NoticeResult<Option<String>> {
+    let dst = url.as_str().parse().map_err(|_| ERROR)?;
+    // 保留访达的 SystemConfiguration 和 Windows 的 HKCU 静态代理；逐目标选路。
+    Ok(Matcher::from_system()
         .intercept(&dst)
-        .map(|p| p.uri().to_string());
+        .map(|p| p.uri().to_string()))
+}
+
+pub(super) async fn send(q: Query) -> NoticeResult<Reply> {
+    send_with_lookup(q, |host| async move {
+        Ok(tokio::net::lookup_host((host, 443))
+            .await
+            .map_err(|_| ERROR)?
+            .take(33)
+            .collect())
+    })
+    .await
+}
+
+async fn send_with_lookup<F, T>(q: Query, lookup: F) -> NoticeResult<Reply>
+where
+    F: FnOnce(String) -> T,
+    T: Future<Output = NoticeResult<Vec<SocketAddr>>>,
+{
+    let host = q.url.domain().ok_or(ERROR)?;
+    let proxy = system_proxy(&q.url)?;
     let client = tokio::time::timeout(
         Duration::from_secs(3),
-        route(host, proxy, || async {
-            Ok(tokio::net::lookup_host((host, 443))
-                .await
-                .map_err(|_| ERROR)?
-                .take(33)
-                .collect())
-        }),
+        route(host, proxy, || lookup(host.to_owned())),
     )
     .await
     .map_err(|_| ERROR)??;
@@ -76,6 +89,12 @@ pub(super) async fn send(q: Query) -> NoticeResult<Reply> {
     } else {
         client.get(q.url)
     };
+    if q.kind == Kind::Releases {
+        // 用 GitHub 英文发布状态判断 Pre-release/Draft，不依赖用户系统语言。
+        req = req
+            .header(header::ACCEPT, "text/html")
+            .header(header::ACCEPT_LANGUAGE, "en");
+    }
     if let Some(tag) = q.etag {
         req = req.header(header::IF_NONE_MATCH, tag)
     }
@@ -112,16 +131,16 @@ pub(super) async fn send(q: Query) -> NoticeResult<Reply> {
         return Err(ERROR);
     }
     let limit = match (q.kind, code) {
-        (Kind::List, 200) => LIMIT,
+        (Kind::List | Kind::Releases, 200) => q.body_limit,
         (Kind::Byte, 206) => 1,
         _ => return Ok(r),
     };
     if r.size.is_some_and(|n| n > limit as u64) {
-        return Err(ERROR);
+        return Err(requests::INCOMPLETE_BODY);
     }
-    while let Some(chunk) = resp.chunk().await.map_err(|_| ERROR)? {
+    while let Some(chunk) = resp.chunk().await.map_err(|_| requests::INCOMPLETE_BODY)? {
         if chunk.len() > limit - r.body.len() {
-            return Err(ERROR);
+            return Err(requests::INCOMPLETE_BODY);
         }
         r.body.extend_from_slice(&chunk);
     }
@@ -130,6 +149,10 @@ pub(super) async fn send(q: Query) -> NoticeResult<Reply> {
 
 #[test]
 fn proxy_connect_uses_hostname_without_resolving_target() {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if std::env::var_os("FSL_WIN01_PROXY_PHASE").is_some() {
+        hosted_proxy::check_static_proxy();
+    }
     use std::io::{Read, Write};
     for domain in [
         "api.github.com",
@@ -189,3 +212,6 @@ fn direct_and_tun_addresses() {
 
 #[cfg(test)]
 mod dual_stack;
+#[cfg(test)]
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod hosted_proxy;
