@@ -3,17 +3,41 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::path::Path;
 
+// 只有多字母 URI scheme 后的 // 才不当作 UNC；单字母前缀按 Windows 盘符处理。
+fn follows_url_scheme(prefix: &[u8]) -> bool {
+    let Some(before_colon) = prefix.strip_suffix(b":") else {
+        return false;
+    };
+    let name = before_colon
+        .rsplit(|b| !b.is_ascii_alphanumeric() && !b"+-.".contains(b))
+        .next()
+        .unwrap_or_default();
+    name.len() > 1 && name[0].is_ascii_alphabetic()
+}
+
 fn public_text(input: Option<&str>) -> Option<&str> {
     input.filter(|value| {
         let lower = value.to_ascii_lowercase();
         // 整个字段不参与检索及输出，避免删掉路径后仍能通过总数、摘要和排序推断命中。
         let bytes = lower.as_bytes();
+        let mut drive_prefix = false;
         for (i, &ch) in bytes.iter().enumerate() {
+            if ch == b':' {
+                drive_prefix = i >= 1
+                    && bytes[i - 1].is_ascii_alphabetic()
+                    && (i == 1 || !bytes[i - 2].is_ascii_alphanumeric());
+            } else if ch.is_ascii_whitespace() {
+                drive_prefix = false;
+            }
             if ch == b'\\' {
                 return false;
             }
             if ch != b'/' {
                 continue;
+            }
+            if drive_prefix || (bytes.get(i + 1) == Some(&b'/') && !follows_url_scheme(&bytes[..i]))
+            {
+                return false;
             }
             let prev = i.checked_sub(1).and_then(|pos| bytes.get(pos)).copied();
             // 两侧都有空白的斜杠是词间分隔符，继续检查同一字段中的其他路径。

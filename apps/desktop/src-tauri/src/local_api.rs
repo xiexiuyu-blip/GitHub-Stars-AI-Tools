@@ -3,11 +3,12 @@
 //! 安全模型（默认关闭，开启后也只在本机）：
 //! - 只监听 127.0.0.1；
 //! - 除 `GET /v1/health` 外都要 `Authorization: Bearer <令牌>`。
-//!   完整令牌 256 位随机，存在 0600 权限的控制文件里，能访问全部接口。
-//!   `POST /v1/capture` 另外接受一把独立的「收集专用令牌」（同样 256 位、同样 0600）。
+//!   完整令牌 256 位随机，保存在当前用户专用的控制文件（Unix 0600，Windows 受保护的 DACL）。
+//!   `POST /v1/capture` 另外接受一把独立的「收集专用令牌」（同样 256 位、同样的文件保护）。
 //!   这把令牌只能往收集箱里放链接，访问其它接口返回 403。两把令牌互不影响。
 //! - 校验 `Host`（防 DNS 重绑定）；带 `Origin` 头的请求一律拒绝（网页脚本发起的请求都会带），
 //!   响应也不带任何 CORS 头，浏览器里的页面既写不进来也读不出去。
+mod control_file;
 mod readonly;
 use crate::v2_ops;
 use serde_json::{json, Value};
@@ -42,7 +43,6 @@ struct Runtime {
 }
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
-static CONTROL_LOCK: Mutex<()> = Mutex::new(());
 pub const SEARCH_SCOPE: &str = "search:read";
 
 #[derive(Debug, serde::Serialize)]
@@ -71,43 +71,24 @@ fn control_path(database_path: &Path) -> PathBuf {
     database_path.with_file_name("fox-stars-lab.local-api.json")
 }
 
+// 查状态或处理请求时拒绝不可信配置；写入方必须区分“首次启动”和“不能读取”。
 fn read_control(database_path: &Path) -> Value {
-    std::fs::read_to_string(control_path(database_path))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}))
+    try_read_control(database_path).unwrap_or_else(|_| json!({}))
 }
 
-#[cfg(unix)]
-fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(content.as_bytes())
+fn try_read_control(database_path: &Path) -> Result<Value, String> {
+    control_file::read(&control_path(database_path))
 }
 
-#[cfg(not(unix))]
-fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
-    std::fs::write(path, content)
-}
-
-/// 先写临时文件再改名：新文件一出生就是 0600，旧的宽权限文件被整个替换掉。
 fn write_control(database_path: &Path, value: &Value) -> Result<(), String> {
-    let path = control_path(database_path);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("本地 API 配置目录创建失败：{error}"))?;
-    }
-    let temp = path.with_extension("json.tmp");
-    let _ = std::fs::remove_file(&temp);
-    write_private(&temp, &value.to_string())
-        .map_err(|error| format!("本地 API 配置写入失败：{error}"))?;
-    std::fs::rename(&temp, &path).map_err(|error| format!("本地 API 配置替换失败：{error}"))
+    control_file::write(&control_path(database_path), value)
+}
+
+fn token_value<'a>(control: &'a Value, key: &str) -> Option<&'a str> {
+    control
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|value| value.len() >= 32)
 }
 
 fn generate_token() -> Result<String, String> {
@@ -117,18 +98,12 @@ fn generate_token() -> Result<String, String> {
 }
 
 pub fn token(database_path: &Path) -> Option<String> {
-    read_control(database_path)
-        .get("token")
-        .and_then(Value::as_str)
-        .filter(|value| value.len() >= 32)
-        .map(str::to_owned)
+    token_value(&read_control(database_path), "token").map(str::to_owned)
 }
 
 pub fn rotate_token(database_path: &Path) -> Result<String, String> {
-    let _guard = CONTROL_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut control = read_control(database_path);
+    let _guard = control_file::lock(&control_path(database_path))?;
+    let mut control = try_read_control(database_path)?;
     let fresh = generate_token()?;
     control["token"] = json!(fresh);
     write_control(database_path, &control)?;
@@ -136,18 +111,12 @@ pub fn rotate_token(database_path: &Path) -> Result<String, String> {
 }
 
 pub fn capture_token(database_path: &Path) -> Option<String> {
-    read_control(database_path)
-        .get("captureToken")
-        .and_then(Value::as_str)
-        .filter(|value| value.len() >= 32)
-        .map(str::to_owned)
+    token_value(&read_control(database_path), "captureToken").map(str::to_owned)
 }
 
 pub fn ensure_capture_token(database_path: &Path) -> Result<String, String> {
-    let _guard = CONTROL_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut control = read_control(database_path);
+    let _guard = control_file::lock(&control_path(database_path))?;
+    let mut control = try_read_control(database_path)?;
     if let Some(existing) = control
         .get("captureToken")
         .and_then(Value::as_str)
@@ -162,10 +131,8 @@ pub fn ensure_capture_token(database_path: &Path) -> Result<String, String> {
 }
 
 pub fn rotate_capture_token(database_path: &Path) -> Result<String, String> {
-    let _guard = CONTROL_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut control = read_control(database_path);
+    let _guard = control_file::lock(&control_path(database_path))?;
+    let mut control = try_read_control(database_path)?;
     let fresh = generate_token()?;
     control["captureToken"] = json!(fresh);
     write_control(database_path, &control)?;
@@ -174,18 +141,12 @@ pub fn rotate_capture_token(database_path: &Path) -> Result<String, String> {
 
 /// 检索专用只读令牌（仅允许 `GET /v1/search`，供只读 MCP 桥接器使用）。
 pub fn search_token(database_path: &Path) -> Option<String> {
-    read_control(database_path)
-        .get("searchToken")
-        .and_then(Value::as_str)
-        .filter(|value| value.len() >= 32)
-        .map(str::to_owned)
+    token_value(&read_control(database_path), "searchToken").map(str::to_owned)
 }
 
 pub fn ensure_search_token(database_path: &Path) -> Result<String, String> {
-    let _guard = CONTROL_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut control = read_control(database_path);
+    let _guard = control_file::lock(&control_path(database_path))?;
+    let mut control = try_read_control(database_path)?;
     if let Some(existing) = control
         .get("searchToken")
         .and_then(Value::as_str)
@@ -200,10 +161,8 @@ pub fn ensure_search_token(database_path: &Path) -> Result<String, String> {
 }
 
 pub fn rotate_search_token(database_path: &Path) -> Result<String, String> {
-    let _guard = CONTROL_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut control = read_control(database_path);
+    let _guard = control_file::lock(&control_path(database_path))?;
+    let mut control = try_read_control(database_path)?;
     let fresh = generate_token()?;
     control["searchToken"] = json!(fresh);
     write_control(database_path, &control)?;
@@ -239,10 +198,8 @@ pub fn status(database_path: &Path) -> LocalApiStatus {
 
 pub fn set_enabled(database_path: &Path, enabled: bool) -> Result<LocalApiStatus, String> {
     {
-        let _guard = CONTROL_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut control = read_control(database_path);
+        let _guard = control_file::lock(&control_path(database_path))?;
+        let mut control = try_read_control(database_path)?;
         control["enabled"] = json!(enabled);
         control["host"] = json!(HOST);
         control["port"] = json!(PORT);
@@ -264,8 +221,9 @@ pub fn set_enabled(database_path: &Path, enabled: bool) -> Result<LocalApiStatus
 }
 
 pub fn start_if_enabled(database_path: &Path) -> Result<(), String> {
-    if is_enabled(database_path) {
-        if token(database_path).is_none() {
+    let control = try_read_control(database_path)?;
+    if control["enabled"].as_bool() == Some(true) {
+        if token_value(&control, "token").is_none() {
             rotate_token(database_path)?;
         }
         start(database_path.to_path_buf())?;
@@ -521,7 +479,8 @@ fn error_body(message: &str) -> String {
 }
 
 pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
-    if !is_enabled(database_path) {
+    let control = read_control(database_path);
+    if control["enabled"].as_bool() != Some(true) {
         return (403, error_body("本地 API 默认关闭"));
     }
     let request = match parse_request(raw) {
@@ -551,9 +510,10 @@ pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
         .header("authorization")
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or("");
-    let full_token = token(database_path);
-    let capture_only = capture_token(database_path);
-    let search_only = search_token(database_path);
+    // 一次授权只看一个已提交版本，不能拼接轮换前后的三把令牌。
+    let full_token = token_value(&control, "token");
+    let capture_only = token_value(&control, "captureToken");
+    let search_only = token_value(&control, "searchToken");
     let full_ok = full_token
         .as_deref()
         .is_some_and(|expected| token_matches(presented, expected));
@@ -815,6 +775,7 @@ fn write_raw(mut stream: &TcpStream, status: u16, body: &str) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
+    mod control;
     mod readonly;
     use super::*;
     use crate::test_scratch::Scratch;
