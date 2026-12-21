@@ -15,7 +15,7 @@
 
 B001–B011、B013–B019 的首版改动已合入。B012 的 Mac 首发和 B020 小修已发布。Windows 进度查 [B052](release.md#b052)，公开版以[发布附件](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)为准。
 
-**新反馈怎么接**　[#42](explore.md#b055) 延伸 B024/B025，补齐在线搜索和追问。[#43](explore.md#b056) 解决全文阅读，保留原中文说明。图文发现沿用 [B026](library.md#b026) 的榜单和 [B047](library.md#b047) 的筛选，收集操作复用 [B032](capture.md#b032)。新增用户能力默认在 Mac 和 Windows 上验同一场景，平台专属能力注明例外。
+**新反馈怎么接**　[#42](explore.md#b055) 延伸 B024/B025，补齐在线搜索和追问。[#43](explore.md#b056) 解决全文阅读，保留原中文说明。图文发现沿用 [B026](library.md#b026) 的榜单和 [B047](library.md#b047) 的筛选，收集操作复用 [B032](capture.md#b032)。[按需 AI 与后台整理](organize.md#b068)独立验收。B063 的试用笔记并入 [B028](review.md#b028)，只保留原编号供追溯。暂缓通用剪藏与全盘点。新增用户能力默认在 Mac 和 Windows 上验同一场景，平台专属能力注明例外。
 
 ## 先查再记
 

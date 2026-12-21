@@ -30,18 +30,25 @@ tools/cards/run.sh verify all
 
 ## 2　按任务找验收
 
-下表记录各任务立项时的基线。WIN-01 的工程前置已随 #39 和 #40 合入，当前进度见[路线图](ROADMAP.md#public-roadmap)。Windows 干净机与可见桌面分别留证。
+下表记录各任务立项时的基线。WIN-01 的工程前置已随 #39 和 #40 合入，当前进度见[路线图](ROADMAP.md#public-roadmap)。Windows 干净机与可见桌面分别留证。双端备份互导另验 DATA-01.6，原有老库回退记录保留。
 
 ### 新增双端场景 · 尚待开发验证
 
 | ID | 验证方法 | 通过条件 |
 |---|---|---|
-| UX-03 | 空库、旧偏好和混合候选，见 UX-03.1–2 | 不配密钥能走通首次使用，保留旧设置，两个入口不重复入库 |
-| READ-01 | 固定翻译替身，记录调用、分页、缓存和账本，见 READ-01.1–3 | 原文可还原，短文和全文各自通过，未翻完可见，保留可运行命令 |
-| FIND-03 | 双源固定仓库与网页、模型替身，见 FIND-03.1–3 | 条件延续、去重、证据、降级和费用均可核对，目标系统与宿主独立 |
+| COST-02 | 模型替身、旧偏好、费用账本和后台队列，见 COST-02.1–3 | 调整按需额度不启后台，默认不消费，取消与迟到回执可对账 |
+| UX-03 | 原位笔记、空库和混合候选，见 UX-03.1–3 | 不重做五态，不丢手改，不串仓，两个入口不重复入库 |
+| READ-01 | 固定翻译替身，见 READ-01.1–5 | 原文、锚点和代码保真，私密字段不发出，可续读、取消和复用缓存 |
+| FIND-03 | A 段验 FIND-03.1、.3–4 与 .2 的公开范围，B 段补齐双源和追问 | 搜索平台与宿主独立，硬条件可核实，偏好不误删。限流时可降级 |
 | DISC-02 | 固定图源和规则，见 DISC-02.1–2 | 看图不改变结果顺序，规则可人工编辑和离线复用 |
 
 详见[双端样本](quality/cases.md#dual-platform)。双端共用底层样本，分别记录 macOS、Windows 上的可见交互、快捷键与剪贴板。只跑了自动化就注明覆盖层级。
+
+<a id="release-pages"></a>
+
+### 双端候选的更新列表验证
+
+按 #41 的候选协议测试，区别于已发 Mac 版。每页 5 条，若满页且没有适用附件，只向固定仓库本地构造下一页 API 地址，最多 4 页。构造首页 304、后续页附件新增、移除、替换及错平台的样本。未遍历完即达上限时不能报“已是最新版”。这里只约束本软件更新，不限制搜索其他项目的证据来源。
 
 ### 原有任务
 
@@ -57,7 +64,7 @@ tools/cards/run.sh verify all
 | FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
 | SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
-| DATA-01 | Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。按已合入的 #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
+| DATA-01 | 双端备份恢复新增 DATA-01.6 待验。Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。按已合入的 #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
 | LIB-01 | UI-03、UI-04、原 03、13、16、23、[84–92](../tools/dev-ui/library-navigation.mjs)、[93–113](../tools/dev-ui/library-reading.mjs)、[114–120、128](../tools/dev-ui/library-target.mjs)、[121–127、129–130](../tools/dev-ui/library-receipts.mjs)、`library-session.test.ts`、`library-reading-queue.test.ts`、Rust `library_view` | 明确选中按 ID 定位，普通回车搜词。同步后检查改名、非首项和页外重现、人工改选。返回时恢复原筛选和浏览位置。分别测试首页插入两条和 720×560 下详情隐藏列表，原行偏差不超过 1 像素。真实阅读筛选下修改与撤销后逐项核对顺序、计数和详情。先确认抽屉已保存新状态，再放行上一笔回执。新状态保存中点旧撤销，失败时可再撤销原操作，成功时只能撤销新状态。切换账号不能误报。同步打断场景首读后失败时结束加载，重试只读本地 |
 | INBOX-01 | [143–159 内部页签](../tools/dev-ui/inbox-pagination.mjs)、[160–161 导航往返](../tools/dev-ui/inbox-navigation.mjs) | 复验 [INBOX-01.1–2](quality/cases.md#inbox-01)，经主导航离页再返回，核对两处撤销入口所在列表、计数、实际写入与换号失效 |
 | LIB-02 | [162–163 进度与翻页](../tools/dev-ui/library-progress-pages.mjs)、[单项目进度](../tools/dev-ui/item-progress.mjs)和 UI-04 | 复验 [LIB-02.1–2](quality/cases.md#lib-02)，说明生成后核对 82 条样本的顺序、末页、有效选择和重读失败恢复 |

@@ -65,6 +65,19 @@ class PlanTests(unittest.TestCase):
                             sections[path] = set(section_ids(path))
                         self.assertIn(unquote(link.fragment), sections[path], where)
 
+    def test_mac_download_matches_install_guide(self):
+        home = (ROOT / "README.md").read_text(encoding="utf-8")
+        guide = (ROOT / "docs/release/mac-trial-checklist.md").read_text(encoding="utf-8")
+        version = re.search(r"\[.*?Mac.*?(v[0-9]+\.[0-9]+\.[0-9]+).*?\]\(", guide)
+        self.assertIsNotNone(version, "安装指南缺少 Mac 正式版入口")
+        tag = version[1]
+        repo = "https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases"
+        asset = f"Fox-Stars-Lab_{tag[1:]}_aarch64.dmg"
+        self.assertIn(f"]({repo}/tag/{tag})", guide)
+        self.assertIn(f"]({repo}/download/{tag}/{asset})", home)
+        self.assertRegex(home, rf"\[[^\]]*Mac[^\]]*{re.escape(tag)}[^\]]*\]\(")
+        self.assertIn(asset, guide)
+
     def test_each_planned_change_has_an_acceptance_row(self):
         tasks = self.rows("docs/ROADMAP.md", TASK)
         matrix = self.rows("docs/TEST_PLAN.md", TASK)

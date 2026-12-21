@@ -34,6 +34,8 @@
 
 **现状**　`2.2.0-fox.1` 本机包没有配置正式来源，旧版不会因 GitHub 新增附件自动获得提醒能力，第一次升级可直接访问固定页面。新包使用 [固定 GitHub 来源](../../apps/desktop/src-tauri/src/macos_notice/github.rs)，旧版 [JSON 样例](friends-macos-notice.example.json) 仅作已有格式的离线回归。GitHub Release 响应与样例结构不同，不能只改 URL。
 
+[双端分页样本](../TEST_PLAN.md#release-pages)记录 Windows 候选的新行为，Mac v2.2.1 只读首批结果。核对安装版时按标签区分。
+
 ### O-02　按系统和架构选发布包
 
 - 正常检查只发一次匿名请求，查[本仓库发布列表](https://api.github.com/repos/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases?per_page=5)。[GitHub 列表接口](https://docs.github.com/en/rest/releases/releases#list-releases)的 `per_page=5` 限定每页数量。页面返回顺序不作为版本顺序。使用不含个人信息的 `User-Agent`，限制响应大小和总耗时，旧清单的 16 KiB 上限需按列表样本验证。

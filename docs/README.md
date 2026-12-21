@@ -4,6 +4,8 @@
 
 ## 按要解决的问题找资料
 
+Windows 测试人员可查 [#41 的安装、升级与恢复演练](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/blob/579a25b9d2fc0aef55a1dc966b93f2ff81cb9902/docs/release/windows-x64.md)。这是候选分支的验收资料。合入后按当前提交的 `docs/release/windows-x64.md` 执行。
+
 | 要做的事 | 去这里 | 这里维护什么 |
 |---|---|---|
 | 查看下一步、提交建议 | [公开计划](ROADMAP.md#public-roadmap) · [GitHub 反馈](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues) | 方向和讨论，正式版本看发布附件 |

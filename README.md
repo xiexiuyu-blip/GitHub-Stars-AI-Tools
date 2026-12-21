@@ -5,17 +5,30 @@
   <p>想不起项目名时，按用途找回来，带着原文和笔记去试。</p>
 </div>
 
-[下载 Mac v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.2.1/Fox-Stars-Lab_2.2.1_aarch64.dmg) · [安装与更新](docs/release/mac-trial-checklist.md) · [后续计划](docs/ROADMAP.md#public-roadmap) · [反馈与建议](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues/new?template=issue.yml)
+[下载 Mac 版 v2.2.1（Apple 芯片 .dmg）](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.2.1/Fox-Stars-Lab_2.2.1_aarch64.dmg) · [安装与更新](docs/release/mac-trial-checklist.md) · [后续计划](docs/ROADMAP.md#public-roadmap) · [反馈与建议](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues/new?template=issue.yml)
 
 **适用设备**　Apple 芯片 Mac，macOS 14 或更高版本。使用临时签名，未经 Apple 公证。可从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)下载 `SHA256SUMS` 核对安装包。更新提醒会带你去下载，退出应用后手动拖入「应用程序」替换。
 
 **Windows 11 x64 正在开发**，尚无正式安装包。两端可以分别发布，请按[全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)里实际提供的安装包选择。
 
-## 第一次用，试着找回一个工具
+## 第一次用，从这里开始
 
-1. **存下推荐**　打开「收集」，粘贴帖子、文字或项目链接，保存原文。没连 GitHub 也能先收下，保存不会替你点 Star。
-2. **整理收藏**　想找过去点过 Star 的项目，在「设置 → 账号与同步」连接自己的 GitHub。到「资料库」搜索关键词、看 README、记下为什么想试。
-3. **拿去用**　比如只记得“图片加水印”，在「找方案」里检索并核对原文，选出想试的项目，预览后复制给 AI 助手。回到「今日」看待办，在「发现」浏览更多项目。
+**只想存一条推荐？** 打开「收集」，粘贴帖子、文字或链接，保存原文。无需登录，回来时在「收集」里按关键词找。保存不会自动点 Star，单独收下的条目也不会自动出现在「资料库」或「找方案」。
+
+**已经在 GitHub 收藏过很多项目？** 在「设置 → 账号与同步」连接 GitHub 并同步 Stars。到「资料库」筛选项目、查看中文说明和推荐出处，给想试的工具做个标记。
+
+**想用收藏解决问题？** 在「找方案」输入“批量制作文章封面”，从已同步的收藏里核对候选，选好后预览并复制交接单，决定是否发给 AI 助手。
+
+![找方案界面，左侧按用途选择两个工具，右侧预览交接单](docs/images/solve-v2.2.1.png)
+
+<details>
+<summary>展开查看资料库中的中文说明、推荐出处和「怎么试」入口</summary>
+
+![资料库界面，查看工具说明和推荐出处](docs/images/library-v2.2.1.png)
+
+</details>
+
+两图来自 v2.2.1 前端的浏览器演示，项目、来源和检索结果为示例数据。AI 精选可关闭，当前版本暂停自动整理也会暂停精选。
 
 ## 数据、费用与许可
 

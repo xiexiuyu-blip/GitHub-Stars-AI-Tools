@@ -46,7 +46,7 @@
 已合入 · 改进 · P1 · 中 · REL-02 · [发布和提醒](../release/macos-trial-notice.md)、[专项用例](../quality/cases.md)
 
 - **场景**　从访达启动时可能没有终端代理变量。现有 `transport.rs` 禁用代理并预先解析目标。共享出口还可能触发 403 或 429，附件会遇到跨域跳转。
-- **方案**　读取 macOS 系统代理。代理路径直接按域名 CONNECT，直连和 TUN 单独处理。`releases?per_page=5` 按 `(os, arch)` 选包，缓存 ETag 和有效结果。限流或不可达时按[网页回退与附件跳转规则](../release/macos-trial-notice.md#network)检查。
+- **方案**　读取 macOS 系统代理。代理路径直接按域名 CONNECT，直连和 TUN 单独处理。`releases?per_page=5` 是首发查询入口。[双端候选验证](../TEST_PLAN.md#release-pages)另验后续页和首页 304。按 `(os, arch)` 选包，缓存 ETag 和有效结果。限流或不可达时按[网页回退与附件跳转规则](../release/macos-trial-notice.md#network)检查。
 - **前置**　与 REL-01 约定前导 `v`、`2.2.0 > 2.2.0-fox.1`、`Fox-Stars-Lab_<版本>_aarch64.dmg`。Windows 仅预留匹配规则，无需出包。
 - **验收**　无环境变量时双击 .app，走系统代理且不先解析目标。覆盖 304、403、429、接口不可达、合法 CDN 跳转与错误目标。只提示本机能用的非空正式版，打开对应版本页。跳过与关闭重启后有效。
 - **交付**　#31，GitHub 来源与隔离网络测试。bdd32d1 增加窄窗关闭。
