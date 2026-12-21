@@ -1,4 +1,4 @@
-use super::{AppStorage, Connection, SqlStep};
+use super::{AppStorage, Connection};
 use std::collections::HashSet;
 
 const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
@@ -138,59 +138,55 @@ const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
 impl AppStorage {
     pub(super) fn migrate(&self) -> Result<(), String> {
         crate::db::migrations::migrate_database(&self.database_path)?;
-        if !self.database_uses_current_schema() {
-            return Err("本地数据库初始化后仍缺少当前版本所需表结构".to_owned());
-        }
-        Ok(())
-    }
-
-    fn database_uses_current_schema(&self) -> bool {
-        !self.database_path.exists()
-            || self
-                .read(|db| sqlite_database_uses_current_schema(db))
-                .unwrap_or(false)
+        self.read(|tx| verify_schema(tx))
     }
 }
 
-fn sqlite_database_uses_current_schema(connection: &Connection) -> Result<bool, String> {
-    if !sqlite_schema_has_current_marker(connection)? {
-        return Ok(false);
-    }
-
-    for (table_name, required_columns) in REQUIRED_SCHEMA_COLUMNS {
-        if !sqlite_table_has_columns(connection, table_name, required_columns)? {
-            return Ok(false);
-        }
-    }
-
-    Ok(true)
+fn schema_read_error(step: &str, error: rusqlite::Error) -> String {
+    // SQLite 原文可能包含坏视图引用的私人名称；报告检查的表、阶段和引擎错误码。
+    let cause = error
+        .sqlite_error()
+        .map(ToString::to_string)
+        .unwrap_or_else(|| "无法读取 SQLite 结构元数据".to_owned());
+    format!("本地数据库结构核验失败：{step}：{cause}")
 }
 
-fn sqlite_schema_has_current_marker(connection: &Connection) -> Result<bool, String> {
+fn missing_schema(detail: &str) -> String {
+    format!(
+        "本地数据库初始化后仍缺少当前版本所需表结构：{detail}。请保留原库，核对应用版本和备份。"
+    )
+}
+
+fn verify_schema(db: &Connection) -> Result<(), String> {
     let latest = crate::db::migrations::latest_migration();
-    let count = connection
+    let count: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM schema_migrations WHERE version = ?1 AND name = ?2",
             [latest.version, latest.name],
-            |row| row.get::<_, i64>(0),
+            |row| row.get(0),
         )
-        .at("SQLite schema_migrations 读取失败")?;
-    Ok(count == 1)
-}
+        .map_err(|e| schema_read_error("SQLite schema_migrations 读取失败", e))?;
+    if count != 1 {
+        return Err(missing_schema(&format!(
+            "迁移标记 {} {} 应有一条记录",
+            latest.version, latest.name
+        )));
+    }
 
-fn sqlite_table_has_columns(
-    db: &Connection,
-    table_name: &str,
-    required_columns: &[&str],
-) -> Result<bool, String> {
-    let existing: HashSet<String> = super::query_rows(
-        db,
-        "SELECT name FROM pragma_table_info(?1)",
-        [table_name],
-        "SQLite 表结构读取失败",
-        |row| row.get(0),
-    )?
-    .into_iter()
-    .collect();
-    Ok(!existing.is_empty() && required_columns.iter().all(|name| existing.contains(*name)))
+    let mut statement = db
+        .prepare("SELECT name FROM pragma_table_info(?1)")
+        .map_err(|e| schema_read_error("SQLite 表结构读取失败", e))?;
+    for &(table, required) in REQUIRED_SCHEMA_COLUMNS {
+        let columns = statement
+            .query_map([table], |row| row.get::<_, String>(0))
+            .and_then(|rows| rows.collect::<rusqlite::Result<HashSet<_>>>())
+            .map_err(|e| schema_read_error(&format!("SQLite 表结构读取失败（{table}）"), e))?;
+        if columns.is_empty() {
+            return Err(missing_schema(&format!("缺少表 {table}")));
+        }
+        if let Some(column) = required.iter().find(|&&column| !columns.contains(column)) {
+            return Err(missing_schema(&format!("缺少列 {table}.{column}")));
+        }
+    }
+    Ok(())
 }

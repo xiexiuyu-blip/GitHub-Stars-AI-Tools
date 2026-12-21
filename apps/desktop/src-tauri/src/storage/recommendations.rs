@@ -379,10 +379,9 @@ mod tests {
 
     #[test]
     fn failed_state_read_rolls_back_the_whole_replacement() -> Result<(), String> {
-        let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let path = dir.path().join("recommendations.sqlite3");
+        let path = crate::test_scratch::Scratch::database();
         crate::db::migrations::migrate_database(&path)?;
-        let storage = AppStorage::for_test(path);
+        let storage = AppStorage::for_test(path.to_path_buf());
         let account = "fixture-account";
         storage.write(|tx| {
             tx.execute(

@@ -47,6 +47,124 @@ fn initialization_preserves_incompatible_local_test_database() {
     assert_eq!(summary, "旧测试数据");
 }
 
+const MISSING_SCHEMA: &str = "本地数据库初始化后仍缺少当前版本所需表结构";
+
+#[test]
+fn schema_diagnostic_corrupt_file_fails_during_migration_without_cleanup() {
+    let scratch = Scratch::database();
+    let bytes = b"not a SQLite database; private-fixture-content";
+    std::fs::write(&*scratch, bytes).unwrap();
+    let sidecars = install_sidecars(&scratch);
+    // SQLite 自身可能回收格式无效的日志；与直接读取同样坏库的结果逐文件比较。
+    let control = Scratch::database();
+    std::fs::write(&*control, bytes).unwrap();
+    let control_sidecars = install_sidecars(&control);
+    let cause = Connection::open(&control)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap_err();
+    let storage = AppStorage::for_test(scratch.to_path_buf());
+
+    let error = storage.migrate().unwrap_err();
+    assert!(error.contains("SQLite 迁移表检查失败"), "{error}");
+    assert!(cause.to_string().contains("file is not a database"));
+    assert!(error.contains(&cause.to_string()), "{error}");
+    assert!(!error.contains(MISSING_SCHEMA));
+    assert!(!error.contains("private-fixture-content"));
+    assert!(!error.contains(scratch.to_str().unwrap()));
+    assert_eq!(std::fs::read(&*scratch).unwrap(), bytes);
+    for (actual, reference) in sidecars.into_iter().zip(control_sidecars) {
+        assert_eq!(
+            actual.try_exists().unwrap(),
+            reference.try_exists().unwrap()
+        );
+        if reference.is_file() {
+            assert_eq!(
+                std::fs::read(actual).unwrap(),
+                std::fs::read(reference).unwrap()
+            );
+        }
+    }
+}
+
+fn assert_incomplete_current_schema(change: &str, expected: &str, repair: &str) {
+    let (scratch, storage) = temp_storage();
+    let db = connection(&storage);
+    seed_account(&db, "private-fixture-login");
+    db.execute_batch(change).unwrap();
+    let name = scratch.file_name().unwrap().to_str().unwrap();
+    let wal = scratch.with_file_name(format!("{name}-wal"));
+    let shm = scratch.with_file_name(format!("{name}-shm"));
+    let wal_before = std::fs::read(&wal).expect("夹具的写连接应持有真实 WAL");
+    assert!(shm.is_file());
+
+    let error = storage.migrate().unwrap_err();
+    assert!(error.starts_with(MISSING_SCHEMA), "{error}");
+    assert!(error.contains(expected), "{error}");
+    assert!(!error.contains("private"));
+    assert!(!error.contains(scratch.to_str().unwrap()));
+    assert_eq!(std::fs::read(wal).unwrap(), wal_before);
+    assert!(shm.is_file());
+    let login: String = connection(&storage)
+        .query_row("SELECT login FROM github_accounts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(login, "private-fixture-login");
+
+    db.execute_batch(repair).unwrap();
+    storage.migrate().expect("修正结构后原库可重试");
+}
+
+#[test]
+fn schema_diagnostic_current_marker_reports_missing_table() {
+    assert_incomplete_current_schema(
+        "ALTER TABLE github_recommendation_candidates RENAME TO private_fixture_table",
+        "缺少表 github_recommendation_candidates",
+        "ALTER TABLE private_fixture_table RENAME TO github_recommendation_candidates",
+    );
+}
+
+#[test]
+fn schema_diagnostic_current_marker_reports_missing_column() {
+    assert_incomplete_current_schema(
+        "ALTER TABLE github_recommendation_candidates RENAME COLUMN rationale_zh TO private_fixture_column",
+        "缺少列 github_recommendation_candidates.rationale_zh",
+        "ALTER TABLE github_recommendation_candidates RENAME COLUMN private_fixture_column TO rationale_zh",
+    );
+}
+
+#[test]
+fn schema_diagnostic_failed_table_info_is_not_a_missing_table() {
+    let (_scratch, storage) = temp_storage();
+    let db = connection(&storage);
+    db.execute_batch(
+        "ALTER TABLE repo_readmes RENAME TO saved_readmes;
+         CREATE VIEW repo_readmes AS SELECT * FROM private_fixture_source;",
+    )
+    .unwrap();
+    // 迁移记录完好；查询此视图的元数据时，SQLite 才会解析其已失效的来源。
+    let sqlite_error = db
+        .query_row(
+            "SELECT name FROM pragma_table_info('repo_readmes')",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap_err();
+    assert!(sqlite_error.to_string().contains("private_fixture_source"));
+
+    let error = storage.migrate().unwrap_err();
+    assert!(!error.contains(MISSING_SCHEMA), "{error}");
+    assert!(error.contains("SQLite 表结构读取失败"), "{error}");
+    assert!(error.contains("repo_readmes"), "{error}");
+    assert!(
+        error.contains(&sqlite_error.sqlite_error().unwrap().to_string()),
+        "{error}"
+    );
+    assert!(!error.contains("private_fixture_source"));
+    assert!(!error.contains(storage.database_path().to_str().unwrap()));
+}
+
 #[test]
 fn startup_removes_legacy_local_test_database_without_migrating() {
     let data_dir = Scratch::directory();

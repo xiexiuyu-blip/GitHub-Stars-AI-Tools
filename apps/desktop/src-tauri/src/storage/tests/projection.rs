@@ -67,9 +67,25 @@ fn seeded_storage(path: &Path) -> AppStorage {
 }
 
 #[test]
+fn wrong_account_cannot_overwrite_annotation_or_clear_tags() {
+    let path = crate::test_scratch::Scratch::database();
+    let store = seeded_storage(&path);
+    let before = store.get_repository_annotation("r1", ACCOUNT).unwrap();
+    assert_eq!(before.tags.len(), 1);
+    for result in [
+        store.save_repository_annotation("r1", "b", "不应写入", "unread"),
+        store.set_repository_tags("r1", "b", &[]),
+    ] {
+        assert_eq!(result.err().as_deref(), Some("仓库注解不存在或账号不匹配"));
+    }
+    let after = store.get_repository_annotation("r1", ACCOUNT).unwrap();
+    assert_eq!(json!(after), json!(before));
+}
+
+#[test]
 fn arch_03_3_projection_parity() {
-    let root = tempfile::tempdir().unwrap();
-    let store = seeded_storage(&root.path().join("projection.db"));
+    let path = crate::test_scratch::Scratch::database();
+    let store = seeded_storage(&path);
     let page = |offset, keyword, language, tag_id, reading_status| {
         let filters = RepositoryListFilters {
             account_id: Some(ACCOUNT),
