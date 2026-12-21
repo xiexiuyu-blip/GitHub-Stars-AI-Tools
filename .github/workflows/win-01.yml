@@ -1,0 +1,68 @@
+name: WIN-01 Windows x64 NSIS
+
+on:
+  push:
+    branches: [feat/win-01-windows-x64]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-01-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.8.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Run packaging contract tests
+        run: python -B -m unittest discover -s tools/win-01 -p 'test_*.py' -v
+      - name: Set isolated build directory
+        run: |
+          "CARGO_TARGET_DIR=$(Join-Path $env:RUNNER_TEMP win01-cargo)" >> $env:GITHUB_ENV
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+
+      - name: Build isolated predecessor and current x64 installers
+        run: ./tools/win-01/build.ps1
+      - name: Install, open, upgrade, reopen and uninstall on the hosted runner
+        run: ./tools/win-01/smoke.ps1
+      - name: Run Windows-specific Rust contracts on synthetic data
+        run: ./tools/win-01/rust-tests.ps1
+
+      - name: Retain tested verification installer (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-01-x64-verify-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/verification/win-01/work/packaging/package/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Retain diagnostic evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-01-x64-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/verification/win-01/work/packaging/evidence/
+          if-no-files-found: warn
+          retention-days: 7

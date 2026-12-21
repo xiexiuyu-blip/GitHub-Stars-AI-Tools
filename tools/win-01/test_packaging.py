@@ -1,0 +1,111 @@
+"""WIN-01 打包契约。只用合成文件；不下载 DLL、不启动桌面端。"""
+import json
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+TAURI = ROOT / "apps/desktop/src-tauri"
+sys.path.insert(0, str(TAURI.parent / "scripts"))
+
+
+class PackagingTests(unittest.TestCase):
+    def test_branch_only_readonly_actions_and_isolated_smoke(self):
+        workflow = (ROOT / ".github/workflows/win-01.yml").read_text("utf-8")
+        self.assertIn("feat/win-01-windows-x64", workflow)
+        self.assertIn("contents: read", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertIn("windows-2022", workflow)
+        self.assertIn("build.ps1", workflow)
+        self.assertIn("smoke.ps1", workflow)
+        self.assertIn("if: always()", workflow)
+        for forbidden in ("workflow_dispatch", "secrets.", "gh release", "contents: write"):
+            self.assertNotIn(forbidden, workflow)
+
+    def test_nsis_offline_current_user_resources_and_guard(self):
+        config = json.loads((TAURI / "tauri.windows.conf.json").read_text("utf-8"))
+        bundle = config["bundle"]
+        self.assertNotIn("version", config)
+        self.assertEqual(["nsis"], bundle["targets"])
+        self.assertEqual("offlineInstaller", bundle["windows"]["webviewInstallMode"]["type"])
+        nsis = bundle["windows"]["nsis"]
+        self.assertEqual("currentUser", nsis["installMode"])
+        hooks = (TAURI / nsis["installerHooks"]).read_text("utf-8")
+        self.assertIn("NSIS_HOOK_POSTINSTALL", hooks)
+        self.assertIn("$INSTDIR", hooks)
+        self.assertNotRegex(hooks, r"(?i)RMDir|\$APPDATA|\$LOCALAPPDATA")
+        self.assertEqual("zvec_c_api.dll", bundle["resources"]["runtime/zvec_c_api.dll"])
+        self.assertEqual(".", bundle["resources"]["runtime/win-x64"])
+        self.assertIn("windows_runtime.py", config["build"]["beforeBundleCommand"])
+
+    def test_dependency_closure_covers_transitive_delay_and_os_contract(self):
+        from windows_runtime import import_closure, parse_dependents
+        lines = ("  Image has the following dependencies:\r\n    KERNEL32.dll\r\n"
+                 "  Image has the following delay load dependencies:\r\n    MSVCP140.dll\r\n"
+                 "  Summary\r\n")
+        self.assertEqual(["kernel32.dll", "msvcp140.dll"], parse_dependents(lines))
+        imports = {"gsat-desktop.exe": ["zvec_c_api.dll", "kernel32.dll"],
+                   "zvec_c_api.dll": ["msvcp140.dll"],
+                   "msvcp140.dll": ["vcruntime140_1.dll", "api-ms-win-crt-heap-l1-1-0.dll"],
+                   "vcruntime140_1.dll": ["kernel32.dll"]}
+        graph, vc, os_names = import_closure(imports.__getitem__, set(imports) - {"gsat-desktop.exe", "zvec_c_api.dll"})
+        self.assertEqual(set(imports), set(graph))
+        self.assertEqual({"msvcp140.dll", "vcruntime140_1.dll"}, vc)
+        self.assertEqual({"kernel32.dll", "api-ms-win-crt-heap-l1-1-0.dll"}, os_names)
+
+    def test_missing_vc_must_not_fall_back_to_runner_and_dynamic_ort_is_not_static(self):
+        from windows_runtime import import_closure
+        for missing in ("vcruntime140_1.dll", "onnxruntime.dll"):
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing):
+                import_closure(lambda n: ["zvec_c_api.dll", missing] if n.endswith(".exe") else [], set())
+
+    def test_static_ort_requires_positive_link_record_and_locked_x64_distribution(self):
+        from windows_runtime import ORT_DIST, TARGET, static_ort
+        with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+            root = Path(tmp)
+            record = root / "build" / "ort-sys-fixture" / "output"
+            record.parent.mkdir(parents=True)
+            libdir = root / TARGET / ORT_DIST
+            libdir.mkdir(parents=True)
+            (libdir / "onnxruntime.lib").write_bytes(b"!<arch>\nfixture")
+            def write(link, directory):
+                record.write_text(f"cargo:rustc-link-search=native={directory}\ncargo:rustc-link-lib={link}\n", encoding="utf-8")
+            write("onnxruntime", libdir)
+            with self.assertRaises(ValueError):
+                static_ort(root / "build")
+            write("static=onnxruntime", root / "other")
+            with self.assertRaises(ValueError):
+                static_ort(root / "build")
+            write("static=onnxruntime", libdir)
+            info = static_ort(root / "build")
+            self.assertEqual("static", info["linkage"])
+            self.assertEqual(ORT_DIST, info["archiveSha256"])
+            self.assertRegex(info["librarySha256"], r"^[0-9a-f]{64}$")
+            self.assertNotIn(tmp, json.dumps(info))
+
+    def test_smoke_database_requires_verify_identity_and_reopens_real_sqlite(self):
+        from smoke_db import verify_db, VERIFY_ID
+        with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+            appdata = Path(tmp)
+            wrong = appdata / "other" / "fox-stars-lab.sqlite3"
+            with self.assertRaises(ValueError):
+                verify_db(wrong, appdata, "check")
+            db = appdata / VERIFY_ID / "fox-stars-lab.sqlite3"
+            db.parent.mkdir()
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                verify_db(db, appdata, "seed")
+            with sqlite3.connect(db) as cx:
+                cx.execute("CREATE TABLE repositories(id INTEGER PRIMARY KEY)")
+            verify_db(db, appdata, "seed")
+            verify_db(db, appdata, "check")
+            with sqlite3.connect(db) as cx:
+                cx.execute("DELETE FROM win_01_smoke")
+            with self.assertRaises(ValueError):
+                verify_db(db, appdata, "check")
+
+
+if __name__ == "__main__":
+    unittest.main()
