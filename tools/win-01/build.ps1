@@ -26,6 +26,9 @@ try {
             & node $cli build --target $Target --no-bundle --config $config -- --locked --message-format=json-render-diagnostics > $env:FSL_WIN01_CARGO_RECEIPT
             if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败，退出码 $LASTEXITCODE。" }
             $exe = Join-Path $ExpectedCargo "$Target/release/gsat-desktop.exe"
+            Write-Host "隐私预检 $v 输入 1：Cargo 主程序。"
+            & python -B (Join-Path $PSScriptRoot 'package_privacy.py') --cargo-exe $exe
+            if ($LASTEXITCODE -ne 0) { throw 'Cargo 主程序隐私预检失败，不生成候选包。' }
             $cargoSha = Get-Sha $exe
             @{ reason = 'win01-executable'; sha256 = $cargoSha } | ConvertTo-Json -Compress |
                 Add-Content -LiteralPath $env:FSL_WIN01_CARGO_RECEIPT -Encoding utf8NoBOM
@@ -64,6 +67,7 @@ try {
         if ($actual.Count -ne 1) { throw "NSIS 内有 $($actual.Count) 个 $($entry.name)，预期 1 个。" }
         if ((Get-Sha $actual[0].FullName) -ne $entry.sha256) { throw "NSIS 内 $($entry.name) 的 SHA-256 与预期分发字节不符。" }
     }
+    Write-Host "最终隐私核验 $Version 输入 1：NSIS 解包目录；输入 2：网页 dist。"
     & python -B (Join-Path $PSScriptRoot 'package_privacy.py') $extract (Join-Path $Root 'apps/desktop/dist') |
         Tee-Object -FilePath (Join-Path $Evidence 'package-privacy.json')
     if ($LASTEXITCODE -ne 0) { throw '最终 NSIS 内容隐私核验失败。' }

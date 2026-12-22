@@ -41,6 +41,50 @@ class PackagingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(root, [])
 
+    def test_privacy_failure_identifies_the_input_without_logging_private_bytes(self):
+        from package_privacy import check
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "gsat-desktop.exe"
+            prefix = r"R:\fixture-home"
+            tail = r"\.cargo\registry\src\example\libsqlite3-sys-0.0.0\private-filename.c"
+            for encoding, sep in (("utf-8", "/"), ("utf-16le", "\\")):
+                exe.write_bytes((prefix + tail).replace("\\", sep).encode(encoding))
+                for path, options in ((root, {}), (exe, {"cargo_exe": True})):
+                    with self.assertRaises(ValueError) as err:
+                        check(path, [None, prefix, None], **options)
+                    message = str(err.exception)
+                    for label in ("主程序", "构建账号目录", "libsqlite3-sys"):
+                        self.assertIn(label, message)
+                    for private in ("fixture-home", "private-filename", tmp):
+                        self.assertNotIn(private, message)
+            exe.unlink()
+            (root / "private-filename").write_bytes(b"win01_039_to_043")
+            with self.assertRaisesRegex(ValueError, "验收夹具") as err:
+                check(root, [])
+            self.assertNotIn("private-filename", str(err.exception))
+
+    def test_privacy_cli_identifies_input_index_without_echoing_paths(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = (Path(tmp) / name for name in ("extract", "dist"))
+            for directory in (first, second):
+                directory.mkdir()
+                (directory / "private-filename").write_bytes(b"clean")
+            cmd = [sys.executable, "-B", HERE / "package_privacy.py", first, second]
+            clean = subprocess.run(cmd, capture_output=True, check=True)
+            self.assertEqual(json.loads(clean.stdout), {"scannedFiles": [1, 1], "hits": 0})
+            for i, directory in enumerate((first, second), 1):
+                item = directory / "private-filename"
+                item.write_bytes(b"win01_039_to_043")
+                denied = subprocess.run(cmd, capture_output=True, encoding="utf-8")
+                self.assertNotEqual(denied.returncode, 0)
+                self.assertIn(f"输入 {i}", denied.stderr)
+                self.assertIn("验收夹具", denied.stderr)
+                for private in (tmp, "private-filename", "win01_039_to_043", "Traceback"):
+                    self.assertNotIn(private, denied.stderr + denied.stdout)
+                item.write_bytes(b"clean")
+
     def test_branch_only_readonly_actions_and_isolated_smoke(self):
         workflow = (ROOT / ".github/workflows/win-01.yml").read_text("utf-8")
         self.assertIn("feat/win-01-windows-x64", workflow)
