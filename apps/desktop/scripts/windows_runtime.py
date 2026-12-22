@@ -1,6 +1,7 @@
 """为 Windows NSIS 准备应用同目录的 VC DLL，以实际 PE 导入和 Cargo 链接记录为准。"""
 import hashlib
 import json
+import mmap
 import os
 import re
 import shutil
@@ -20,9 +21,25 @@ MANIFEST = "win-01-dependencies.json"
 VC = re.compile(r"(?:vcruntime|msvcp|msvcr|concrt|vcomp|vcamp|vccorlib)\d[\w.]*\.dll\Z", re.I)
 
 
-def digest(path):
+def digest(path: Path) -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def nsis_file_hashes(name: str, path: Path) -> dict[str, str]:
+    if name != EXE:
+        return {"sha256": digest(path)}
+    # Tauri 在 beforeBundleCommand 之后只替换打包类型标记，打完包会还原 Cargo 原件。
+    marker = b"__TAURI_BUNDLE_TYPE_VAR_UNK"
+    with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        pos = data.find(marker)
+        if pos < 0 or data.find(marker, pos + 1) >= 0:
+            raise ValueError("主程序缺少唯一的 Tauri 打包类型标记")
+        with memoryview(data) as view:
+            shipped = hashlib.sha256(view[:pos])
+            shipped.update(b"__TAURI_BUNDLE_TYPE_VAR_NSS")
+            shipped.update(view[pos + len(marker):])
+            return {"cargoSha256": hashlib.sha256(view).hexdigest(), "sha256": shipped.hexdigest()}
 
 
 def parse_dependents(output):
@@ -213,7 +230,7 @@ def bundle(stage):
     info = {
         "schemaVersion": 1, "target": TARGET, "onnxRuntime": ort, "vcRedistVersion": vc_version,
         "vcDeployment": "app-local", "webView2": "offlineInstaller", "systemImports": sorted(system),
-        "files": [{"name": n, "bytes": files[n].stat().st_size, "sha256": digest(files[n]),
+        "files": [{"name": n, "bytes": files[n].stat().st_size, **nsis_file_hashes(n, files[n]),
                    "imports": graph[n]} for n in sorted(graph)],
     }
     # 只替换本脚本管理的再分发项；拒绝把残留文件或链接带进安装包。

@@ -71,6 +71,49 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(".", bundle["resources"]["runtime/win-x64"])
         self.assertIn("windows_runtime.py", config["build"]["beforeBundleCommand"])
 
+    def test_nsis_manifest_binds_the_bundled_exe_and_the_unchanged_cargo_input(self):
+        import hashlib
+        import os
+        from unittest.mock import patch
+        from windows_runtime import EXE, MANIFEST, TARGET, ZVEC, bundle
+        marker = b"__TAURI_BUNDLE_TYPE_VAR_UNK"
+        nsis = b"__TAURI_BUNDLE_TYPE_VAR_NSS"
+        before = b"MZ\0" + nsis + b"\0app\0" + marker + b"\0end"
+        shipped = b"MZ\0" + nsis + b"\0app\0" + nsis + b"\0end"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage = root / "runtime/win-x64"
+            exe = root / TARGET / "release" / EXE
+            stage.mkdir(parents=True)
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(before)
+            (stage.parent / ZVEC).write_bytes(marker)
+            graph = {EXE: [ZVEC], ZVEC: []}
+            with patch.dict(os.environ, CARGO_TARGET_DIR=tmp, FSL_WIN01_CARGO_RECEIPT=""), \
+                    patch("windows_runtime.static_ort", return_value={"linkage": "static"}), \
+                    patch("windows_runtime.vs_tools", return_value=(None, {}, "fixture")), \
+                    patch("windows_runtime.import_closure", return_value=(graph, set(), set())), \
+                    patch("windows_runtime.validate_sources"):
+                bundle(stage)
+                files = {v["name"]: v for v in json.loads((stage / MANIFEST).read_bytes())["files"]}
+                self.assertEqual(files[EXE]["sha256"], hashlib.sha256(shipped).hexdigest())
+                self.assertEqual(files[EXE]["cargoSha256"], hashlib.sha256(before).hexdigest())
+                self.assertEqual(exe.read_bytes(), before)
+                self.assertEqual(files[ZVEC]["sha256"], hashlib.sha256(marker).hexdigest())
+                for invalid in (b"no marker", before + marker):
+                    exe.write_bytes(invalid)
+                    with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "类型标记"):
+                        bundle(stage)
+
+    def test_proxy_requires_program_scoped_all_address_fence_before_changing_hkcu(self):
+        script = (HERE / "system-proxy.ps1").read_text("utf-8").replace("`\n", " ")
+        rule, = [line for line in script.splitlines() if line.startswith("New-NetFirewallRule ")]
+        for token in ("-Program $exe", "-Profile Any", "-Direction Outbound", "-Action Block", "-RemoteAddress Any"):
+            self.assertIn(token, rule)
+        self.assertLess(script.index("Get-NetFirewallAddressFilter"), script.index("OpenSubKey"))
+        self.assertLess(script.index("Get-NetFirewallApplicationFilter"), script.index("OpenSubKey"))
+        self.assertIn("Remove-NetFirewallRule -Name $block", script)
+
     def test_dependency_closure_covers_transitive_delay_and_os_contract(self):
         from windows_runtime import import_closure, parse_dependents
         lines = ("  Image has the following dependencies:\r\n    KERNEL32.dll\r\n"

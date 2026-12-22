@@ -53,7 +53,7 @@ function Invoke-ProxyCase([string]$Phase, [int]$Port) {
     }
 }
 
-# 出口保护独立于受测 Rust 代码。仅限制该测试 EXE，IPv4 只留回环，IPv6 全禁。
+# 封锁该 EXE 的所有出站地址，不依赖手写地址前缀；若本机回环也被拦截，测试必须失败。
 # 若 Runner 不能落实规则，拒绝写 HKCU，也不启动测试。禁止为测试开启整机防火墙。
 $profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore)
 if ($profiles.Count -ne 3 -or @($profiles | Where-Object {
@@ -62,12 +62,14 @@ if ($profiles.Count -ne 3 -or @($profiles | Where-Object {
     throw '无法保证测试进程的非回环出口已封锁。'
 }
 $block = "FoxStarsLab-WIN01-$([Guid]::NewGuid().ToString('N'))"
-$deny = @('0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::/0')
 New-NetFirewallRule -Name $block -DisplayName $block -Direction Outbound -Program $exe -Profile Any `
-    -Action Block -RemoteAddress $deny -Enabled True | Out-Null
+    -Action Block -RemoteAddress Any -Enabled True | Out-Null
 try {
     $rule = Get-NetFirewallRule -Name $block -PolicyStore ActiveStore
-    if ([string]$rule.Enabled -ne 'True' -or [string]$rule.Action -ne 'Block' -or [string]$rule.Direction -ne 'Outbound') {
+    $remote = @(($rule | Get-NetFirewallAddressFilter).RemoteAddress)
+    $program = ($rule | Get-NetFirewallApplicationFilter).Program
+    if ([string]$rule.Enabled -ne 'True' -or [string]$rule.Action -ne 'Block' -or [string]$rule.Direction -ne 'Outbound' -or
+        [string]$rule.Profile -ne 'Any' -or $remote.Count -ne 1 -or $remote[0] -ne 'Any' -or $program -ne $exe) {
         throw '程序专属的出口封锁规则未生效。'
     }
     $socket = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -123,5 +125,8 @@ try {
 } finally {
     if (!$script:canRemoveFence) { throw '子进程未确认退出，保留其出口封锁直至临时 Runner 销毁。' }
     Remove-NetFirewallRule -Name $block
+    if (@(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object Name -eq $block).Count) {
+        throw '本轮出站规则在活动策略中仍存在。'
+    }
 }
-Write-Host 'HKCU 静态代理验证完成：关闭时仅验选路，开启时四个固定域名均收到回环 CONNECT；未测 PAC 和交互真机。'
+Write-Host '三个防火墙配置均开启；HKCU 关闭时仅验选路，开启时四个固定域名均由回环 CONNECT 返回 502。注册表原值和类型已恢复，临时规则已清除。未测 PAC 和交互真机。'

@@ -26,7 +26,8 @@ try {
             & node $cli build --target $Target --no-bundle --config $config -- --locked --message-format=json-render-diagnostics > $env:FSL_WIN01_CARGO_RECEIPT
             if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败，退出码 $LASTEXITCODE。" }
             $exe = Join-Path $ExpectedCargo "$Target/release/gsat-desktop.exe"
-            @{ reason = 'win01-executable'; sha256 = Get-Sha $exe } | ConvertTo-Json -Compress |
+            $cargoSha = Get-Sha $exe
+            @{ reason = 'win01-executable'; sha256 = $cargoSha } | ConvertTo-Json -Compress |
                 Add-Content -LiteralPath $env:FSL_WIN01_CARGO_RECEIPT -Encoding utf8NoBOM
             & node $cli bundle --target $Target --bundles nsis --config $config 2>&1 |
                 Tee-Object -FilePath (Join-Path $Work "$stage.log")
@@ -38,7 +39,11 @@ try {
         Assert-Installer $matchesForVersion[0].FullName $v
         $dest = if ($v -eq $Previous) { $Predecessor } else { $Candidate }
         Move-Item -LiteralPath $matchesForVersion[0].FullName -Destination $dest
-        Copy-Item -LiteralPath (Join-Path $Tauri "runtime/win-x64/$NativeManifest") -Destination (Join-Path $Evidence "native-$v.json")
+        $manifest = Join-Path $Tauri "runtime/win-x64/$NativeManifest"
+        $deps = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+        $main = @($deps.files | Where-Object name -eq 'gsat-desktop.exe')
+        if ($main.Count -ne 1 -or $main[0].cargoSha256 -ne $cargoSha) { throw '依赖清单与本次 Cargo 原件不符。' }
+        Copy-Item -LiteralPath $manifest -Destination (Join-Path $Evidence "native-$v.json")
         Write-Event $stage 'passed'
     }
 
@@ -56,9 +61,8 @@ try {
     $native = Get-Content -LiteralPath (Join-Path $Evidence "native-$Version.json") -Raw | ConvertFrom-Json
     foreach ($entry in $native.files) {
         $actual = @($installedFiles | Where-Object Name -eq $entry.name)
-        if ($actual.Count -ne 1 -or (Get-Sha $actual[0].FullName) -ne $entry.sha256) {
-            throw "NSIS 内容与原生依赖清单不符：$($entry.name)。"
-        }
+        if ($actual.Count -ne 1) { throw "NSIS 内有 $($actual.Count) 个 $($entry.name)，预期 1 个。" }
+        if ((Get-Sha $actual[0].FullName) -ne $entry.sha256) { throw "NSIS 内 $($entry.name) 的 SHA-256 与预期分发字节不符。" }
     }
     & python -B (Join-Path $PSScriptRoot 'package_privacy.py') $extract (Join-Path $Root 'apps/desktop/dist') |
         Tee-Object -FilePath (Join-Path $Evidence 'package-privacy.json')
