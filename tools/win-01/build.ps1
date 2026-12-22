@@ -8,6 +8,7 @@ if ((Test-Path -LiteralPath $Kit) -or (Test-Path -LiteralPath $Package) -or
 [void][IO.Directory]::CreateDirectory($Package)
 $env:FSL_MACOS_NOTICE_URL = $null
 $env:FSL_MACOS_NOTICE_ORIGIN = $null
+$env:FSL_WIN01_PWSH = Join-Path $PSHOME 'pwsh.exe'
 $stage = 'build-init'
 try {
     foreach ($v in @($Previous, $Version)) {

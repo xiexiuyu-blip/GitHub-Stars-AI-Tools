@@ -118,7 +118,16 @@ function Check-Db([string]$Mode) {
     & python -B (Join-Path $PSScriptRoot 'smoke_db.py') $Mode
     if ($LASTEXITCODE -ne 0) { throw '独立资料库验证失败。' }
 }
-function Remove-App {
+function Preserve-VerifyProfile([string]$Label) {
+    $profile = Get-Item -LiteralPath $verifyData
+    if (!$profile.PSIsContainer -or $profile.Name -cne $VerifyId -or ($profile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw '隔离资料目录身份异常，不移动任何数据。'
+    }
+    # 在原卷保全已关闭的整个资料目录，不逐个移动 WAL，也不覆盖其它演练。
+    [IO.Directory]::Move($profile.FullName, "$verifyData.win01-$credentialNonce-$Label")
+}
+
+function Remove-App([string]$ExpectedData = 'check') {
     Invoke-Setup (Join-Path $install 'uninstall.exe') '/S'
     # NSIS 默认复制到临时目录卸载，初始进程退出不等于卸载完成。
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -126,7 +135,7 @@ function Remove-App {
         if ($clock.Elapsed.TotalSeconds -gt 45) { throw '卸载后程序目录或登记仍存在。' }
         Start-Sleep -Milliseconds 250
     }
-    Check-Db 'check'
+    Check-Db $ExpectedData
 }
 
 . (Join-Path $PSScriptRoot 'credential-smoke.ps1')
@@ -167,12 +176,7 @@ try {
     Assert-Launch $first 'fresh-candidate-second-open'
     Check-Db 'seed'
     Remove-App
-    # 这是预检确认为不存在、刚由本次 .verify 安装创建且已校验的合成资料。
-    $profile = Get-Item -LiteralPath $verifyData
-    if ($profile.Name -cne $VerifyId -or ($profile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        throw '隔离资料目录身份异常，不移动任何数据。'
-    }
-    Move-Item -LiteralPath $verifyData -Destination (Join-Path $Kit 'candidate-first-open-data')
+    Preserve-VerifyProfile 'candidate-first-open'
     $webData = Join-Path $Kit '前序 WebView2'
     Write-Event $stage 'passed'
 
@@ -184,6 +188,9 @@ try {
     Check-Db 'seed'
     $credentialWritten = $true
     Test-CredentialPhase $credentialExe $credentialNonce 'write'
+    Check-Db 'save-pair'
+    $pair = Join-Path $Kit 'predecessor-paired.sqlite3'
+    $pairSha = Get-Sha $pair
     Write-Event $stage 'passed'
 
     $stage = 'upgrade-current'
@@ -193,26 +200,39 @@ try {
     Check-Db 'check'
     Assert-Launch $current 'upgraded'
     Test-CredentialPhase $credentialExe $credentialNonce 'replace'
-    Check-Db 'check'
+    Check-Db 'mark-upgraded'
     Write-Event $stage 'passed'
 
     $stage = 'uninstall-retain'
     Write-Event $stage 'started'
-    Remove-App
+    Remove-App 'check-upgraded'
     Write-Event $stage 'passed'
 
-    $stage = 'reinstall-predecessor'
+    $stage = 'reinstall-current'
     Write-Event $stage 'started'
-    Invoke-Setup $Predecessor "/S /NS /D=$install"
-    $again = Assert-Installed $Previous
-    Assert-Launch $again 'reinstalled-predecessor'
+    Invoke-Setup $Candidate "/S /NS /D=$install"
+    $again = Assert-Installed $Version
+    Assert-Launch $again 'reinstalled-candidate'
     Test-CredentialPhase $credentialExe $credentialNonce 'delete'
     Test-CredentialPhase $credentialExe $credentialNonce 'absent'
     $credentialWritten = $false
+    Remove-App 'check-upgraded'
+    Write-Event $stage 'passed'
+
+    $stage = 'paired-rollback'
+    Write-Event $stage 'started'
+    if ((Get-Sha $pair) -ne $pairSha) { throw '前序包配对快照摘要不一致。' }
+    Preserve-VerifyProfile 'upgraded'
+    Check-Db 'restore-pair'
+    $webData = Join-Path $Kit '回退 WebView2'
+    Invoke-Setup $Predecessor "/S /NS /D=$install"
+    $rollback = Assert-Installed $Previous
+    Assert-Launch $rollback 'paired-predecessor'
     Remove-App
     Write-Event $stage 'passed'
     Save-Json @{ scope = 'hosted-runner; same-source predecessor; not a clean Windows machine'
                  identifier = $VerifyId; installer = $Asset; sha256 = $build.sha256; launches = $checks
+                 pairedSnapshotSha256 = $pairSha; preservedUpgradedProfile = $true
                  retainedSyntheticRow = $true; historicalMigrationTested = $false; credentialTested = 'native verify probe across installer; not GUI sign-in' } (Join-Path $Evidence 'smoke.json')
 } catch {
     Write-Event $stage 'failed'

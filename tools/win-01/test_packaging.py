@@ -92,6 +92,26 @@ class PackagingTests(unittest.TestCase):
             with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing):
                 import_closure(lambda n: ["zvec_c_api.dll", missing] if n.endswith(".exe") else [], set())
 
+    def test_vc_signature_uses_build_shell_and_propagates_validation_failure(self):
+        import os
+        from unittest.mock import patch
+        from windows_runtime import validate_sources
+        shell = str(Path("fixture") / "PowerShell" / "7" / "pwsh.exe")
+        with patch.dict(os.environ, {"FSL_WIN01_PWSH": shell}), \
+                patch("windows_runtime.command", side_effect=RuntimeError("rejected")) as invoke:
+            with self.assertRaisesRegex(RuntimeError, "rejected"):
+                validate_sources({"kernel32.dll"}, [Path("redist") / "vcruntime140.dll"])
+        invoke.assert_called_once()
+        args, payload = invoke.call_args.args
+        self.assertEqual(args[0], shell)
+        self.assertIn("Microsoft.PowerShell.Security.psd1", args[-1])
+        self.assertIn("Get-AuthenticodeSignature", args[-1])
+        self.assertIn("$sig.Status -ne 'Valid'", args[-1])
+        self.assertIn("O=Microsoft Corporation", args[-1])
+        self.assertEqual(json.loads(payload)["system"], ["kernel32.dll"])
+        build = (HERE / "build.ps1").read_text("utf-8")
+        self.assertIn("Join-Path $PSHOME 'pwsh.exe'", build)
+
     def test_static_ort_requires_positive_link_record_and_locked_x64_distribution(self):
         from windows_runtime import ORT_DIST, TARGET, static_ort
         with tempfile.TemporaryDirectory(dir=HERE) as tmp:
@@ -191,6 +211,33 @@ class PackagingTests(unittest.TestCase):
                 cx.execute("DELETE FROM win_01_smoke")
             with self.assertRaises(ValueError):
                 verify_db(db, appdata, "check")
+
+
+    def test_rollback_never_installs_over_the_upgraded_profile(self):
+        from smoke_db import NAME, VERIFY_ID, paired_db, verify_db
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kit = root / "kit"
+            kit.mkdir()
+            db = root / VERIFY_ID / NAME
+            db.parent.mkdir()
+            with closing(sqlite3.connect(db)) as cx, cx:
+                cx.execute("PRAGMA journal_mode=WAL")
+                cx.execute("CREATE TABLE repositories(id INTEGER PRIMARY KEY)")
+            verify_db(db, root, "seed")
+            paired_db(root, kit, restore=False)
+            verify_db(db, root, "mark-upgraded")
+            with self.assertRaises(FileExistsError):
+                paired_db(root, kit, restore=True)
+            verify_db(db, root, "check-upgraded")
+            preserved = root / "preserved"
+            db.parent.rename(preserved)
+            paired_db(root, kit, restore=True)
+            verify_db(db, root, "check")
+            with self.assertRaises(ValueError):
+                verify_db(db, root, "check-upgraded")
+            with closing(sqlite3.connect((preserved / NAME).as_uri() + "?mode=ro", uri=True)) as cx:
+                self.assertEqual(cx.execute("SELECT count(*) FROM win_01_smoke").fetchone(), (2,))
 
 
 if __name__ == "__main__":

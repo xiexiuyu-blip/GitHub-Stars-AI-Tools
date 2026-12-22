@@ -172,6 +172,7 @@ def validate_sources(system, vc_files):
     # System32 里也可能有开发机单独安装的运行库；不能只用 Test-Path 判作系统库。
     script = r'''
 $ErrorActionPreference = 'Stop'
+Import-Module ([IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Security', 'Microsoft.PowerShell.Security.psd1')) -ErrorAction Stop
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $inputSet = [Console]::In.ReadToEnd() | ConvertFrom-Json
@@ -189,7 +190,8 @@ foreach ($path in $inputSet.vc) {
     }
 }
 '''
-    command(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+    shell = os.environ.get("FSL_WIN01_PWSH") or str(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+    command([shell, "-NoProfile", "-NonInteractive", "-Command", script],
             json.dumps({"system": sorted(system), "vc": list(map(str, vc_files))}))
 
 
