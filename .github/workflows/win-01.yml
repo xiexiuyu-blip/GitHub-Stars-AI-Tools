@@ -72,8 +72,8 @@ jobs:
         if: ${{ !cancelled() && steps.native_tests.outcome == 'success' }}
         run: ./tools/win-01/system-proxy.ps1
 
-      - name: Retain isolated candidate (check installation and test receipts separately)
-        if: ${{ !cancelled() && steps.build_installers.outcome == 'success' }}
+      - name: Retain isolated candidate after all acceptance checks
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: win-01-x64-verify-${{ github.run_id }}-${{ github.run_attempt }}

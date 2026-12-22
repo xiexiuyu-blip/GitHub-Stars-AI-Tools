@@ -85,6 +85,35 @@ class PackagingTests(unittest.TestCase):
                     self.assertNotIn(private, denied.stderr + denied.stdout)
                 item.write_bytes(b"clean")
 
+    def test_aws_lc_native_file_macro_is_remapped_before_linking(self):
+        import os
+        import subprocess
+        from package_privacy import check
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            profile = base / "build account"
+            source = profile / ".cargo/registry/src/example/aws-lc-sys-0.42.0/fixture.c"
+            source.parent.mkdir(parents=True)
+            source.write_text('const char *error_source(void) { return __FILE__; }\n', encoding="ascii")
+            output = base / "objects"
+            output.mkdir()
+            obj = output / "fixture.obj"
+            cc = ["clang-cl"] if os.name == "nt" else ["clang", "--driver-mode=cl"]
+            cmd = [*cc, "--target=x86_64-pc-windows-msvc", "/nologo", "/WX", "/c", f"/Tc{source}", f"/Fo{obj}"]
+            self.assertEqual(subprocess.run(cmd, cwd=base, capture_output=True).returncode, 0,
+                             "未编译未映射的对照样本")
+            with self.assertRaisesRegex(ValueError, "构建账号目录.*aws-lc-sys"):
+                check(output, [None, str(profile), None])
+            from native_paths import write_response
+            rsp = base / "win01-aws-lc.rsp"
+            write_response(rsp, profile)
+            obj.unlink()
+            self.assertEqual(subprocess.run([*cmd, f"@{rsp}"], cwd=base, capture_output=True).returncode, 0,
+                             "未编译应用隐私映射的样本")
+            self.assertEqual(check(output, [None, str(profile), None]), 1)
+            self.assertIn(b"/build-user/.cargo/registry/src/example/aws-lc-sys-0.42.0/fixture.c",
+                          obj.read_bytes().replace(b"\\", b"/"))
+
     def test_branch_only_readonly_actions_and_isolated_smoke(self):
         workflow = (ROOT / ".github/workflows/win-01.yml").read_text("utf-8")
         self.assertIn("feat/win-01-windows-x64", workflow)
@@ -96,6 +125,9 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("if: always()", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'", workflow)
+        candidate_step = workflow.split("- name: Retain isolated candidate", 1)[1].split("- name:", 1)[0]
+        self.assertNotIn("!cancelled()", candidate_step)
+        self.assertIn("if: success()", candidate_step)
         for forbidden in ("pull_request_target", "secrets.", "gh release", "contents: write"):
             self.assertNotIn(forbidden, workflow)
 

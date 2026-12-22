@@ -9,6 +9,46 @@ if ((Test-Path -LiteralPath $Kit) -or (Test-Path -LiteralPath $Package) -or
 $env:FSL_MACOS_NOTICE_URL = $null
 $env:FSL_MACOS_NOTICE_ORIGIN = $null
 $env:FSL_WIN01_PWSH = Join-Path $PSHOME 'pwsh.exe'
+function Test-InstallerContents([string]$Installer, [string]$v, [string]$Manifest) {
+    # 检查安装包真正内嵌的离线运行时，而非构建机已有的 WebView2。
+    $extract = Join-Path $Kit "nsis-$v"
+    $wvName = 'MicrosoftEdgeWebView2RuntimeInstaller.exe'
+    & 7z.exe x $Installer "-o$extract" -y | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "无法检查 NSIS 内嵌 WebView2，7-Zip 退出码 $LASTEXITCODE。" }
+    $installedFiles = @(Get-ChildItem -LiteralPath $extract -Recurse -File)
+    $webInstallers = @($installedFiles | Where-Object Name -eq $wvName)
+    if ($webInstallers.Count -ne 1) { throw '安装包内未找到唯一的 WebView2 离线安装器。' }
+    $wv = $webInstallers[0]
+    $embedded = @($installedFiles | Where-Object Name -eq $NativeManifest)
+    if ($embedded.Count -ne 1 -or (Get-Sha $embedded[0].FullName) -ne (Get-Sha $Manifest)) {
+        throw 'NSIS 内嵌依赖清单与本次构建不符。'
+    }
+    $native = Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json
+    foreach ($entry in $native.files) {
+        $actual = @($installedFiles | Where-Object Name -eq $entry.name)
+        if ($actual.Count -ne 1) { throw "NSIS 内有 $($actual.Count) 个 $($entry.name)，预期 1 个。" }
+        if ((Get-Sha $actual[0].FullName) -ne $entry.sha256) { throw "NSIS 内 $($entry.name) 的 SHA-256 与预期分发字节不符。" }
+    }
+    Write-Host "最终隐私核验 $v 输入 1：NSIS 解包目录；输入 2：网页 dist。"
+    $suffix = if ($v -eq $Version) { '' } else { "-$v" }
+    & python -B (Join-Path $PSScriptRoot 'package_privacy.py') $extract (Join-Path $Root 'apps/desktop/dist') |
+        Tee-Object -FilePath (Join-Path $Evidence "package-privacy$suffix.json") | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw '最终 NSIS 内容隐私核验失败。' }
+    Save-Json @($installedFiles | ForEach-Object {
+        @{ name = [IO.Path]::GetRelativePath($extract, $_.FullName); bytes = $_.Length }
+    }) (Join-Path $Evidence "package-contents$suffix.json")
+    $sig = Get-AuthenticodeSignature -LiteralPath $wv.FullName
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(,|$)') {
+        throw '离线 WebView2 不是有效的 Microsoft 签名程序。'
+    }
+    $signature = (Get-AuthenticodeSignature -LiteralPath $Installer).Status.ToString()
+    if ($signature -ne 'NotSigned') { throw '隔离安装器不是预期的未签名状态。' }
+    return @{ sha256 = Get-Sha $Installer; bytes = (Get-Item -LiteralPath $Installer).Length; signature = $signature
+              webView2 = @{ mode = 'offlineInstaller'; bytes = $wv.Length; sha256 = Get-Sha $wv.FullName
+                            version = $wv.VersionInfo.FileVersion; signature = $sig.Status.ToString(); vendor = 'Microsoft' } }
+}
+
+$checked = @{}
 $stage = 'build-init'
 try {
     foreach ($v in @($Previous, $Version)) {
@@ -48,47 +88,22 @@ try {
         if ($main.Count -ne 1 -or $main[0].cargoSha256 -ne $cargoSha) { throw '依赖清单与本次 Cargo 原件不符。' }
         Copy-Item -LiteralPath $manifest -Destination (Join-Path $Evidence "native-$v.json")
         Write-Event $stage 'passed'
+        $stage = "inspect-$v"
+        Write-Event $stage 'started'
+        $checked[$v] = Test-InstallerContents $dest $v (Join-Path $Evidence "native-$v.json")
+        Write-Event $stage 'passed'
     }
 
-    $stage = 'inspect-webview2'
+    $stage = 'seal-candidate'
     Write-Event $stage 'started'
-    # 检查安装包真正内嵌的离线运行时，而非构建机已有的 WebView2。
-    $extract = Join-Path $Kit 'webview2'
-    $wvName = 'MicrosoftEdgeWebView2RuntimeInstaller.exe'
-    & 7z.exe x $Candidate "-o$extract" -y
-    if ($LASTEXITCODE -ne 0) { throw "无法检查 NSIS 内嵌 WebView2，7-Zip 退出码 $LASTEXITCODE。" }
-    $installedFiles = @(Get-ChildItem -LiteralPath $extract -Recurse -File)
-    $webInstallers = @($installedFiles | Where-Object Name -eq $wvName)
-    if ($webInstallers.Count -ne 1) { throw '安装包内未找到唯一的 WebView2 离线安装器。' }
-    $wv = $webInstallers[0]
-    $native = Get-Content -LiteralPath (Join-Path $Evidence "native-$Version.json") -Raw | ConvertFrom-Json
-    foreach ($entry in $native.files) {
-        $actual = @($installedFiles | Where-Object Name -eq $entry.name)
-        if ($actual.Count -ne 1) { throw "NSIS 内有 $($actual.Count) 个 $($entry.name)，预期 1 个。" }
-        if ((Get-Sha $actual[0].FullName) -ne $entry.sha256) { throw "NSIS 内 $($entry.name) 的 SHA-256 与预期分发字节不符。" }
-    }
-    Write-Host "最终隐私核验 $Version 输入 1：NSIS 解包目录；输入 2：网页 dist。"
-    & python -B (Join-Path $PSScriptRoot 'package_privacy.py') $extract (Join-Path $Root 'apps/desktop/dist') |
-        Tee-Object -FilePath (Join-Path $Evidence 'package-privacy.json')
-    if ($LASTEXITCODE -ne 0) { throw '最终 NSIS 内容隐私核验失败。' }
-    Save-Json @($installedFiles | ForEach-Object {
-        @{ name = [IO.Path]::GetRelativePath($extract, $_.FullName); bytes = $_.Length }
-    }) (Join-Path $Evidence 'package-contents.json')
-    $sig = Get-AuthenticodeSignature -LiteralPath $wv.FullName
-    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(,|$)') {
-        throw '离线 WebView2 不是有效的 Microsoft 签名程序。'
-    }
-    $sha = Get-Sha $Candidate
-    "$sha  $Asset" | Set-Content -LiteralPath (Join-Path $Package 'SHA256SUMS') -Encoding ascii
-    $candidateSignature = (Get-AuthenticodeSignature -LiteralPath $Candidate).Status.ToString()
-    if ($candidateSignature -ne 'NotSigned') { throw '候选包不是预期的未签名状态。' }
+    $current = $checked[$Version]
+    "$($current.sha256)  $Asset" | Set-Content -LiteralPath (Join-Path $Package 'SHA256SUMS') -Encoding ascii
     $build = [ordered]@{
         commit = $env:GITHUB_SHA; runnerImage = $env:ImageVersion; target = $Target
         productName = $Product; identifier = $VerifyId; version = $Version; predecessorVersion = $Previous
-        candidate = $Asset; signature = $candidateSignature; bytes = (Get-Item -LiteralPath $Candidate).Length; sha256 = $sha
-        predecessorSha256 = Get-Sha $Predecessor
-        webView2 = @{ mode = 'offlineInstaller'; bytes = $wv.Length; sha256 = Get-Sha $wv.FullName
-                      version = $wv.VersionInfo.FileVersion; signature = $sig.Status.ToString(); vendor = 'Microsoft' }
+        candidate = $Asset; signature = $current.signature; bytes = $current.bytes; sha256 = $current.sha256
+        predecessorSha256 = $checked[$Previous].sha256; predecessor = $checked[$Previous]
+        webView2 = $current.webView2
     }
     Save-Json $build (Join-Path $Evidence 'build.json')
     Write-Event $stage 'passed'

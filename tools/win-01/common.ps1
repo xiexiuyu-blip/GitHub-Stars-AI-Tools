@@ -34,6 +34,13 @@ if (!$env:CARGO_TARGET_DIR -or [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) -ne
 $flags = @("--remap-path-prefix=$Root=/src", "--remap-path-prefix=$env:USERPROFILE=/build-user",
            "--remap-path-prefix=$env:RUNNER_TEMP=/build", '-C', 'link-arg=/PDBALTPATH:%_PDB%', '--cfg', 'win01_native_credentials')
 $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
+# Rust 的 remap 不处理 C 错误记录中的 __FILE__。参数文件只留在 Runner，不让依赖把账号路径打印进编译日志。
+& python -B (Join-Path $PSScriptRoot 'native_paths.py')
+if ($LASTEXITCODE -ne 0) { throw '原生路径映射未就绪。' }
+$env:AWS_LC_SYS_CC_x86_64_pc_windows_msvc = (Get-Command clang-cl.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$rsp = (Join-Path $env:RUNNER_TEMP 'win01-aws-lc.rsp').Replace('\', '/')
+$env:CC_SHELL_ESCAPED_FLAGS = '1'
+$env:AWS_LC_SYS_CFLAGS_x86_64_pc_windows_msvc = '"@' + $rsp + '"'
 [void][IO.Directory]::CreateDirectory($Evidence)
 
 function Save-Json($Value, [string]$File) {
