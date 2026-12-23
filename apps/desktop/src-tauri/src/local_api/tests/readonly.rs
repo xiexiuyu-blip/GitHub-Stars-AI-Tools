@@ -158,6 +158,57 @@ fn phase1_p2_public_slashes_remain_searchable_in_description_and_summary() {
 }
 
 #[test]
+fn win01_readonly_windows_paths_are_absent_from_results_and_counts() {
+    let (lab, read) = sample();
+    let c = v2_ops::open_db(&lab.0).unwrap();
+    for path in [
+        r"C:\Profiles\fixture-user\private-marker",
+        "d:/Profiles/fixture-user/private-marker",
+        r"\\fixture.invalid\share\private-marker",
+        "共享：//fixture.invalid/share/private-marker",
+        r"\\?\UNC\fixture.invalid/share\private-marker",
+        r"说明：C:/Profiles\fixture-user/private-marker",
+        "说明：D://fixture-folder/private-marker",
+        "C:fixture-folder/private-marker",
+    ] {
+        let text = format!("CI / CD · {path}");
+        c.execute(
+            "UPDATE repositories SET description=?1,language=?1,html_url=?1 WHERE id='acct:1'",
+            [&text],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE repo_ai_documents SET summary_zh=?1,one_liner_zh=?1 WHERE repo_id='acct:1'",
+            [&text],
+        )
+        .unwrap();
+        assert_eq!(
+            find(&lab.0, &read, "private-marker"),
+            json!({"items":[],"totalCount":0})
+        );
+        let page = find(&lab.0, &read, "vector");
+        assert_eq!(page["totalCount"], 1);
+        assert_eq!(page["items"][0]["matchedFields"], json!(["fullName"]));
+        for field in ["description", "language", "oneLiner"] {
+            assert!(page["items"][0][field].is_null(), "{field}");
+        }
+        assert_eq!(page["items"][0]["htmlUrl"], "");
+    }
+
+    // HTTPS 的双斜杠和仓库名不是本地 UNC，不影响原有公开命中。
+    let public = "CI / CD · https://example.invalid/public-docs";
+    c.execute(
+        "UPDATE repositories SET description=?1 WHERE id='acct:1'",
+        [public],
+    )
+    .unwrap();
+    assert_eq!(
+        find(&lab.0, &read, "public-docs")["items"][0]["description"],
+        public
+    );
+}
+
+#[test]
 fn phase1_p2_separator_does_not_make_a_path_public() {
     let (lab, read) = sample();
     let c = v2_ops::open_db(&lab.0).unwrap();

@@ -24,7 +24,7 @@ function fixture() {
   };
   const check = vi.fn(async (): Promise<NoticeReply> => ({ ...host.config, ...host.answer }));
   const read = vi.fn(async (mode: NoticeMode) => mode === 'config' ? host.config : check());
-  const open = () => createTrialNotice({ now: () => clock.time, storage, read });
+  const open = () => createTrialNotice({ platform: 'macos', now: () => clock.time, storage, read });
   return { clock, host, storage, values, check, read, open, notice: open() };
 }
 

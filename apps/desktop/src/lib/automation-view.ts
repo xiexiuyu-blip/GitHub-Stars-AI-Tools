@@ -1,4 +1,5 @@
 import type { SpendPreview } from './contracts';
+import { desktop } from './desktop-platform';
 /**
  * 「自动整理与备份」「设置」「顶栏」「今日 / 资料库横幅」里用到的纯函数：额度档位、一次性全部整理、状态文案、
  * 同步结果、备份时间、运行检查各行、数字和日期格式。不碰网络、不碰界面，方便单测。
@@ -865,11 +866,11 @@ export const GITHUB_TOKEN_EXPLAINER = '令牌是 GitHub 给你的一串密码，
 export const GITHUB_TOKEN_EXTRA_SCOPES = '勾「repo」（读你的私有收藏）和「gist」（上传备份用）';
 export const GITHUB_TOKEN_SCOPES = `创建令牌时，只读公开收藏的话一个权限都不用勾；还需要的话再${GITHUB_TOKEN_EXTRA_SCOPES}。`;
 /** 已经连接上之后，令牌区域那一句。令牌是什么上面已经说过，这里不重复。 */
-export const GITHUB_TOKEN_SAVED_NOTE = '令牌已保存在 Mac 的钥匙串里，界面不会显示它。';
+export const GITHUB_TOKEN_SAVED_NOTE = `令牌已保存在 ${desktop.credentialLocation}里，界面不会显示它。`;
 /** 还没连接时（欢迎引导里），输入框下面那一句。这里是第一次提到令牌，所以带着它是什么。 */
-export const GITHUB_TOKEN_WILL_SAVE_NOTE = `${GITHUB_TOKEN_EXPLAINER}它只会保存在 Mac 的钥匙串里，不会上传到任何服务器。`;
+export const GITHUB_TOKEN_WILL_SAVE_NOTE = `${GITHUB_TOKEN_EXPLAINER}它只会保存在 ${desktop.credentialLocation}里，仅在访问 GitHub 时发送给 GitHub。`;
 export const CONNECT_VERIFYING = '正在验证 GitHub 令牌…';
-export const CONNECT_SAVING_KEYCHAIN = '正在把令牌存进钥匙串。如果弹出授权框，请点「允许」。';
+export const CONNECT_SAVING_KEYCHAIN = `正在连接 GitHub，令牌将存入${desktop.credentialStore}。${desktop.platform === 'macos' ? '如果弹出授权框，请点「允许」。' : ''}`;
 export const CONNECT_SLOW = 'GitHub 这会儿比较慢，请再等一会儿';
 export const CONNECT_SLOW_WELCOME = 'GitHub 这会儿比较慢，请再等一会儿，或先进入，连接会在后台继续';
 

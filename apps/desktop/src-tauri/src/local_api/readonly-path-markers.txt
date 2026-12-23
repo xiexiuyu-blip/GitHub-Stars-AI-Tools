@@ -1,0 +1,12 @@
+file:
+/users/
+/home/
+/tmp/
+/private/
+/volumes/
+/var/
+/mnt/
+/root/
+/opt/
+/etc/
+/applications/

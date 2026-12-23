@@ -116,6 +116,71 @@ fn redirect_response(code: u16, location: &str) -> Vec<u8> {
 }
 
 #[test]
+fn twenty_sequential_captures_fetch_and_reopen_without_external_tools() {
+    struct LoopbackPage<'a>(&'a TlsFixture);
+
+    impl PageFetcher for LoopbackPage<'_> {
+        fn get(&self, url: &str) -> Result<PageResponse, FetchProblem> {
+            let dns = Answers::new([("inbox.test", &[A][..])]);
+            let result = fetch_guarded(url, &dns, &|next, addr| {
+                wire(self.0, PageRequest::Get, next, addr)
+            });
+            dns.exhausted();
+            result
+        }
+    }
+
+    let service = TlsFixture::new(|req| {
+        let path = request_path(req);
+        let html = format!("<html><title>合成文章 {path}</title><body><article><p>验证连续收集与正文保存 {path}</p></article></body></html>");
+        body_response(
+            "Content-Type: text/html; charset=utf-8\r\n",
+            html.as_bytes(),
+        )
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("验收 资料库.sqlite3");
+    crate::db::migrations::migrate_database(&db).unwrap();
+    crate::db::migrations::insert_test_account(&db);
+    for i in 0..20 {
+        let path = format!("/article-{i:02}");
+        let url = format!("https://inbox.test{path}");
+        let receipt = crate::v2_ops::commit_capture(&db, &url, "合成推荐").unwrap();
+        assert_eq!(receipt.created, 1, "{url}");
+        let summary = fetch_pending(&db, &LoopbackPage(&service), None, 1).unwrap();
+        assert_eq!(
+            (
+                summary.done,
+                summary.failed,
+                summary.skipped,
+                summary.remaining
+            ),
+            (1, 0, 0, 0),
+            "{url}"
+        );
+    }
+    let conn = Connection::open(&db).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT normalized_url, title, source_context FROM inbox_items ORDER BY normalized_url",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<Vec<(String, String, String)>, _>>()
+        .unwrap();
+    let requests = starts(&service);
+    assert_eq!((rows.len(), requests.len()), (20, 20));
+    for (i, (url, title, context)) in rows.iter().enumerate() {
+        assert_eq!(url, &format!("https://inbox.test/article-{i:02}"));
+        assert_eq!(title, &format!("合成文章 /article-{i:02}"));
+        assert_eq!(context, "合成推荐");
+        assert_eq!(requests[i], format!("GET /article-{i:02} HTTP/1.1"));
+    }
+}
+
+#[test]
 fn pinned_get_uses_original_tls_name_and_host_not_proxy_or_credentials() {
     let body = gz(&encoding_rs::GBK.encode("合成正文").0);
     let encoding_headers = "Content-Type: text/html; charset=gbk\r\nContent-Encoding: gzip\r\n";

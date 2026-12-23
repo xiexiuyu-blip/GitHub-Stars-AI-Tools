@@ -3,6 +3,10 @@
 //! 这个模块不依赖 Tauri：路径都由调用方传入。前端只能把备份文件名交给
 //! `request_restore`，含路径的名字会在这里被拒绝。
 
+mod atomic_io;
+mod restore;
+mod snapshot;
+
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -75,6 +79,10 @@ struct PendingRestore {
     backup_created_at: Option<String>,
     #[serde(default)]
     replacement_hash: Option<String>,
+    #[serde(default)]
+    install_id: Option<String>,
+    #[serde(default)]
+    report_error: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +93,7 @@ enum RestorePhase {
     Prepared,
     Switching,
     ResetPending,
+    Reporting,
 }
 
 pub fn create_backup(
@@ -101,16 +110,9 @@ fn create_backup_at(
     kind: BackupKind,
     now: time::OffsetDateTime,
 ) -> Result<BackupInfo, String> {
-    let now = now.replace_nanosecond(0).unwrap_or(now);
-    fs::create_dir_all(backups_dir).map_err(|error| format!("备份目录创建失败：{error}"))?;
-    let file_name = reserve_backup_name(backups_dir, kind, now)?;
-    let partial = backups_dir.join(format!("{file_name}.partial"));
-    let destination = backups_dir.join(&file_name);
-    if let Err(error) = publish_backup(db_path, &partial, &destination) {
-        remove_partial(&partial);
-        return Err(error);
-    }
-    backup_info(&destination, kind, &file_name, now)
+    let source = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|error| format!("打开备份源库失败：{error}"))?;
+    snapshot::publish(&source, backups_dir, kind, now)
 }
 
 pub fn list_backups(backups_dir: &Path) -> Vec<BackupInfo> {
@@ -234,8 +236,11 @@ pub fn request_restore(
         pre_restore_file_name: None,
         backup_created_at: None,
         replacement_hash: None,
+        install_id: None,
+        report_error: None,
     };
-    if data_dir.join(PENDING_RESTORE_FILE).exists() {
+    let _lock = restore::lock(data_dir)?;
+    if restore::exists(&data_dir.join(PENDING_RESTORE_FILE))? {
         return Err("已有待完成的恢复，请先重启应用完成恢复".to_owned());
     }
     write_json(&data_dir.join(PENDING_RESTORE_FILE), &pending)?;
@@ -248,91 +253,12 @@ pub fn apply_pending_restore(
     backups_dir: &Path,
     reset_authorization: impl FnOnce() -> Result<(), String>,
 ) -> Result<Option<RestoreReport>, String> {
-    let marker_path = data_dir.join(PENDING_RESTORE_FILE);
-    if !marker_path.exists() {
-        return Ok(None);
-    }
-    let mut pending: PendingRestore = read_json(&marker_path)
-        .map_err(|error| format!("待恢复标记读不出来，已停止启动：{error}"))?;
-    if pending.phase == RestorePhase::Requested {
-        recover_legacy_asides(data_dir)?;
-        let backup_path = match located_backup(backups_dir, &pending.file_name).and_then(|path| {
-            validate_backup_file(&path, pending.app_max_schema_version)?;
-            Ok(path)
-        }) {
-            Ok(path) => path,
-            Err(error) => {
-                return Ok(Some(finish_with_error(
-                    data_dir,
-                    &pending.file_name,
-                    None,
-                    error,
-                )))
-            }
-        };
-        pending.pre_restore_file_name =
-            snapshot_current_database(data_dir, backups_dir, time::OffsetDateTime::now_utc())?;
-        pending.backup_created_at = created_at_for_named_file(&pending.file_name, &backup_path);
-        pending.phase = RestorePhase::Prepared;
-        write_json(&marker_path, &pending)?;
-    }
-    if pending.phase == RestorePhase::Prepared {
-        let backup_path = located_backup(backups_dir, &pending.file_name)?;
-        validate_backup_file(&backup_path, pending.app_max_schema_version)?;
-        let partial = restore_partial(data_dir);
-        if partial.exists() {
-            fs::remove_file(&partial).map_err(|error| format!("清理恢复临时文件失败：{error}"))?;
-        }
-        fs::copy(&backup_path, &partial).map_err(|error| format!("复制备份失败：{error}"))?;
-        ensure_writable(&partial)?;
-        integrity_is_ok(&partial).map_err(|error| format!("恢复文件完整性检查失败：{error}"))?;
-        sync_file(&partial)?;
-        pending.replacement_hash = Some(file_hash(&partial)?);
-        pending.phase = RestorePhase::Switching;
-        write_json(&marker_path, &pending)?;
-    }
-    if pending.phase == RestorePhase::Switching {
-        let expected = pending
-            .replacement_hash
-            .as_deref()
-            .ok_or_else(|| "恢复阶段缺少校验值，已停止启动".to_owned())?;
-        let partial = restore_partial(data_dir);
-        if partial.exists() {
-            if file_hash(&partial)? != expected {
-                return Err("恢复临时文件校验失败，已停止启动".to_owned());
-            }
-            // 可能是在旧应用的替换前中断。即使文件哈希一致也要重新核对当前应用支持的结构。
-            validate_backup_file(&partial, pending.app_max_schema_version)?;
-            replace_database_file(data_dir, &partial)?;
-        } else if file_hash(&data_dir.join(DATABASE_FILE_NAME))? != expected {
-            return Err("无法确认资料库是否已替换，已停止启动".to_owned());
-        }
-        // 改名成功后即使中断，也只清理旧辅助文件并进入额度重置。
-        cleanup_asides(data_dir)?;
-        pending.phase = RestorePhase::ResetPending;
-        write_json(&marker_path, &pending)?;
-    }
-    clear_restored_job_authorizations(&data_dir.join(DATABASE_FILE_NAME))?;
-    reset_authorization()
-        .map_err(|error| format!("恢复后额度授权重置失败，已停止启动：{error}"))?;
-    let report = RestoreReport {
-        ok: true,
-        file_name: pending.file_name,
-        backup_created_at: pending.backup_created_at,
-        pre_restore_file_name: pending.pre_restore_file_name,
-        error: None,
-    };
-    write_json(&data_dir.join(RESTORE_RESULT_FILE), &report)?;
-    fs::remove_file(&marker_path).map_err(|error| format!("清除恢复标记失败：{error}"))?;
-    sync_dir(data_dir)?;
-    Ok(Some(report))
+    restore::apply(data_dir, backups_dir, reset_authorization)
 }
 
 /// 仅保留消费历史。单张和全量授权一起撤销、回读，失败时保留待恢复标记。
-fn clear_restored_job_authorizations(db_path: &Path) -> Result<(), String> {
+fn clear_restored_job_authorizations(conn: &mut Connection) -> Result<(), String> {
     let failure = |error| format!("清除恢复资料中的单张额度授权失败，已停止启动：{error}");
-    let mut conn =
-        Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(failure)?;
     let tx = conn.transaction().map_err(failure)?;
     let has_single:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('ai_jobs') WHERE name='spend_authorized_until')",[],|r|r.get(0)).map_err(failure)?;
     if has_single {
@@ -424,61 +350,6 @@ pub(crate) fn parse_rfc3339(text: &str) -> Option<time::OffsetDateTime> {
     let clock = time::Time::from_hms(hour, minute, second).ok()?;
     let offset = time::UtcOffset::from_whole_seconds(offset_seconds).ok()?;
     Some(time::PrimitiveDateTime::new(date, clock).assume_offset(offset))
-}
-
-fn publish_backup(db_path: &Path, partial: &Path, destination: &Path) -> Result<(), String> {
-    if partial.exists() {
-        remove_partial(partial);
-    }
-    vacuum_into(db_path, partial)?;
-    if let Err(error) = integrity_is_ok(partial) {
-        return Err(format!("备份完整性检查失败：{error}"));
-    }
-    #[cfg(test)]
-    if FAIL_BEFORE_PUBLISH.with(|flag| flag.get()) {
-        return Err("备份在写完临时文件后失败".to_owned());
-    }
-    if destination.exists() {
-        return Err("备份文件名冲突，没有覆盖已有备份".to_owned());
-    }
-    fs::rename(partial, destination).map_err(|error| format!("备份改名失败：{error}"))?;
-    Ok(())
-}
-
-fn vacuum_into(db_path: &Path, destination: &Path) -> Result<(), String> {
-    let connection =
-        Connection::open(db_path).map_err(|error| format!("数据库打开失败：{error}"))?;
-    connection
-        .busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|error| format!("数据库忙等待设置失败：{error}"))?;
-    let escaped = destination.to_string_lossy().replace('\'', "''");
-    connection
-        .execute_batch(&format!("VACUUM INTO '{escaped}'"))
-        .map_err(|error| format!("备份失败：{error}"))?;
-    Ok(())
-}
-
-fn reserve_backup_name(
-    backups_dir: &Path,
-    kind: BackupKind,
-    now: time::OffsetDateTime,
-) -> Result<String, String> {
-    let base = backup_file_name(kind, now, None);
-    if !name_taken(backups_dir, &base) {
-        return Ok(base);
-    }
-    for index in 2..10_000 {
-        let candidate = backup_file_name(kind, now, Some(index));
-        if !name_taken(backups_dir, &candidate) {
-            return Ok(candidate);
-        }
-    }
-    Err("同一秒内备份太多，请稍后再试".to_owned())
-}
-
-fn name_taken(backups_dir: &Path, file_name: &str) -> bool {
-    backups_dir.join(file_name).exists()
-        || backups_dir.join(format!("{file_name}.partial")).exists()
 }
 
 fn backup_file_name(kind: BackupKind, now: time::OffsetDateTime, suffix: Option<u32>) -> String {
@@ -579,11 +450,28 @@ fn parse_epoch_digits(digits: &str) -> Option<time::OffsetDateTime> {
 
 fn reject_untrusted_file_name(file_name: &str) -> Result<(), String> {
     let path = Path::new(file_name);
+    // DOS 设备名不区分大小写，扩展名和设备名后的空格都不能使它成为普通文件。
+    let stem = file_name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    let device = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+    ) || matches!(
+        port,
+        Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+    );
     let invalid = file_name.is_empty()
-        || file_name == "."
-        || file_name.contains('/')
-        || file_name.contains('\\')
-        || file_name.contains('\0')
+        || device
+        || file_name.ends_with(['.', ' '])
+        || file_name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || file_name.chars().any(|ch| ch.is_ascii_control())
         || file_name.contains("..")
         || path.is_absolute()
         || path.components().count() != 1;
@@ -667,60 +555,20 @@ fn read_stats(path: &Path) -> (Option<i64>, Option<String>) {
     (repository_count, schema_version)
 }
 
+// 旧版 Switching 中断夹具：先留下旧版格式的快照/标记，再由当前实现接手。
+#[cfg(test)]
 fn snapshot_current_database(
     data_dir: &Path,
     backups_dir: &Path,
     now: time::OffsetDateTime,
 ) -> Result<Option<String>, String> {
-    let db_path = data_dir.join(DATABASE_FILE_NAME);
-    if !db_path.is_file() {
-        return Ok(None);
-    }
-    fs::create_dir_all(backups_dir).map_err(|error| format!("备份目录创建失败：{error}"))?;
-    let scratch_db = stage_consistent_copy(&db_path)?;
-    let scratch_dir = scratch_db.parent().map(Path::to_path_buf);
-    let result = create_backup_at(&scratch_db, backups_dir, BackupKind::PreRestore, now);
-    if let Some(dir) = scratch_dir {
-        let _ = fs::remove_dir_all(dir);
-    }
-    let info = result?;
-    sync_file(&backups_dir.join(&info.file_name))?;
-    sync_dir(backups_dir)?;
-    Ok(Some(info.file_name))
-}
-
-/// 把活动库连同 `-wal` / `-shm` 拷到临时目录再导出，避免打开活动库本身。
-fn stage_consistent_copy(db_path: &Path) -> Result<PathBuf, String> {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let scratch =
-        std::env::temp_dir().join(format!("fsl-pre-restore-{}-{nanos}", std::process::id()));
-    fs::create_dir_all(&scratch).map_err(|error| format!("恢复前备份临时目录创建失败：{error}"))?;
-    let scratch_db = scratch.join(DATABASE_FILE_NAME);
-    let copied = (|| -> Result<(), String> {
-        fs::copy(db_path, &scratch_db).map_err(|error| format!("复制当前资料库失败：{error}"))?;
-        for suffix in ["-wal", "-shm"] {
-            let Some(source) = sidecar(db_path, suffix) else {
-                continue;
-            };
-            if !source.is_file() {
-                continue;
-            }
-            let Some(destination) = sidecar(&scratch_db, suffix) else {
-                continue;
-            };
-            fs::copy(&source, &destination)
-                .map_err(|error| format!("复制资料库辅助文件失败：{error}"))?;
-        }
-        Ok(())
-    })();
-    if let Err(error) = copied {
-        let _ = fs::remove_dir_all(&scratch);
-        return Err(error);
-    }
-    Ok(scratch_db)
+    create_backup_at(
+        &data_dir.join(DATABASE_FILE_NAME),
+        backups_dir,
+        BackupKind::PreRestore,
+        now,
+    )
+    .map(|info| Some(info.file_name))
 }
 
 // 旧版可能在写阶段标记前已移走 WAL。临时主库仍在时可以确认尚未替换，
@@ -824,11 +672,14 @@ fn sync_dir(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("保存恢复目录失败：{error}"))
 }
 
+// Windows 不能在普通目录句柄上调用 FlushFileBuffers；发布由同卷、写穿的原子移动完成。
 #[cfg(windows)]
 fn sync_dir(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// 仅供旧版本“已改名、未更新阶段”中断夹具使用。生产代码不改名已存在的主库。
+#[cfg(test)]
 fn replace_database_file(data_dir: &Path, partial: &Path) -> Result<(), String> {
     let db_path = data_dir.join(DATABASE_FILE_NAME);
     for (suffix, name) in [("-wal", "wal-aside"), ("-shm", "shm-aside")] {
@@ -856,32 +707,6 @@ fn cleanup_asides(data_dir: &Path) -> Result<(), String> {
         }
     }
     sync_dir(data_dir)
-}
-
-fn finish_with_error(
-    data_dir: &Path,
-    file_name: &str,
-    pre_restore_file_name: Option<String>,
-    error: String,
-) -> RestoreReport {
-    finish_restore(
-        data_dir,
-        RestoreReport {
-            ok: false,
-            file_name: file_name.to_owned(),
-            backup_created_at: None,
-            pre_restore_file_name,
-            error: Some(error),
-        },
-    )
-}
-
-fn finish_restore(data_dir: &Path, report: RestoreReport) -> RestoreReport {
-    if let Err(error) = write_json(&data_dir.join(RESTORE_RESULT_FILE), &report) {
-        eprintln!("写入恢复结果失败：{error}");
-    }
-    let _ = fs::remove_file(data_dir.join(PENDING_RESTORE_FILE));
-    report
 }
 
 fn read_restore_result(data_dir: &Path) -> Option<RestoreReport> {
@@ -921,15 +746,6 @@ fn backup_info(
         repository_count,
         schema_version,
     })
-}
-
-fn remove_partial(partial: &Path) {
-    let _ = fs::remove_file(partial);
-    for suffix in ["-wal", "-shm", "-journal"] {
-        if let Some(path) = sidecar(partial, suffix) {
-            let _ = fs::remove_file(path);
-        }
-    }
 }
 
 fn sidecar(path: &Path, suffix: &str) -> Option<PathBuf> {
@@ -1010,29 +826,18 @@ fn backup_time_desc(left: &BackupInfo, right: &BackupInfo) -> std::cmp::Ordering
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("write");
-    let partial = path.with_file_name(format!("{file_name}.partial"));
-    let text = serde_json::to_string_pretty(value).map_err(|error| format!("编码失败：{error}"))?;
-    let write_result = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&partial)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()
-    })();
-    if let Err(error) = write_result {
-        let _ = fs::remove_file(&partial);
-        return Err(format!("写入失败：{error}"));
-    }
-    if let Err(error) = fs::rename(&partial, path) {
-        let _ = fs::remove_file(&partial);
-        return Err(format!("写入失败：{error}"));
-    }
-    if let Some(parent) = path.parent() {
-        sync_dir(parent)?;
-    }
-    Ok(())
+    let dir = path.parent().ok_or_else(|| "控制文件路径无效".to_owned())?;
+    let scratch = atomic_io::scratch(dir)?;
+    let tmp = scratch.path().join("control.partial");
+    let bytes = serde_json::to_vec_pretty(value).map_err(|error| format!("编码失败：{error}"))?;
+    let mut file =
+        fs::File::create_new(&tmp).map_err(|error| format!("创建控制文件失败：{error}"))?;
+    file.write_all(&bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|error| format!("保存控制文件失败：{error}"))?;
+    drop(file);
+    atomic_io::replace(&tmp, path).map_err(|error| format!("发布控制文件失败：{error}"))?;
+    sync_dir(dir)
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
@@ -1183,6 +988,8 @@ mod tests {
             pre_restore_file_name: None,
             backup_created_at: None,
             replacement_hash: None,
+            install_id: None,
+            report_error: None,
         };
         write_json(&data_dir.join(PENDING_RESTORE_FILE), &pending).expect("应能写入待恢复标记");
     }
@@ -1236,6 +1043,272 @@ mod tests {
             .filter_map(|entry| entry.ok())
             .count();
         assert_eq!(published, 0);
+    }
+
+    #[test]
+    fn win01_failed_result_publication_keeps_pending_marker() {
+        let dir = TempDir::new("结果锁");
+        let data = &dir.0;
+        let backups = data.join("backups");
+        fs::create_dir(&backups).unwrap();
+        let name = "manual-20261003-120000.sqlite3";
+        fs::write(backups.join(name), b"not sqlite").unwrap();
+        write_pending(data, name, 43);
+        fs::create_dir(data.join(RESTORE_RESULT_FILE)).unwrap();
+        assert!(apply_pending_restore(data, &backups, || panic!("不能重置")).is_err());
+        assert!(data.join(PENDING_RESTORE_FILE).exists());
+        fs::remove_dir(data.join(RESTORE_RESULT_FILE)).unwrap();
+        let report = apply_pending_restore(data, &backups, || panic!("不能重置"))
+            .unwrap()
+            .unwrap();
+        assert!(!report.ok && !data.join(PENDING_RESTORE_FILE).exists());
+    }
+
+    #[test]
+    fn result_retry_does_not_roll_back_new_writes_or_repeat_reset() {
+        let dir = TempDir::new("结果重试");
+        let data = &dir.0;
+        let db = data.join(DATABASE_FILE_NAME);
+        let backups = data.join("backups");
+        let name = "中文 Manual.sqlite3";
+        write_sample_db(&db, "029", "之前", 1);
+        write_sample_db(&backups.join(name), "029", "恢复内容", 1);
+        request_restore(data, &backups, name, 43).unwrap();
+        fs::create_dir(data.join(RESTORE_RESULT_FILE)).unwrap();
+        assert!(apply_pending_restore(data, &backups, || Ok(())).is_err());
+        assert_eq!(marker_of(&db), "恢复内容");
+        Connection::open(&db)
+            .unwrap()
+            .execute("UPDATE marker SET v='新增资料'", [])
+            .unwrap();
+        fs::remove_file(backups.join(name)).unwrap();
+        fs::remove_dir(data.join(RESTORE_RESULT_FILE)).unwrap();
+        let report = apply_pending_restore(data, &backups, || panic!("只应发布结果"))
+            .unwrap()
+            .unwrap();
+        assert!(report.ok);
+        assert_eq!(marker_of(&db), "新增资料");
+        assert_eq!(
+            marker_of(&backups.join(report.pre_restore_file_name.unwrap())),
+            "之前"
+        );
+        assert_eq!(list_backups(&backups).len(), 1);
+    }
+
+    #[test]
+    fn committed_install_recovers_without_staging_or_replacing_user_changes() {
+        let dir = TempDir::new("切换提交后中断");
+        let data = &dir.0;
+        let db = data.join(DATABASE_FILE_NAME);
+        let backups = data.join("backups");
+        let name = "manual-20261003-120000.sqlite3";
+        write_wal_db(&db, "原库");
+        write_sample_db(&backups.join(name), "029", "新库", 1);
+        request_restore(data, &backups, name, 43).unwrap();
+        restore::FAIL_AFTER_INSTALL.with(|flag| flag.set(true));
+        assert!(apply_pending_restore(data, &backups, || panic!("尚未重置")).is_err());
+        assert_eq!(marker_of(&db), "新库");
+        Connection::open(&db)
+            .unwrap()
+            .execute("UPDATE marker SET v='中断后提交'", [])
+            .unwrap();
+        fs::remove_file(backups.join(name)).unwrap();
+        fs::remove_file(restore::ready_path(data)).unwrap();
+        let report = apply_pending_restore(data, &backups, || Ok(()))
+            .unwrap()
+            .unwrap();
+        assert!(report.ok);
+        assert_eq!(marker_of(&db), "中断后提交");
+        assert_eq!(
+            marker_of(&backups.join(report.pre_restore_file_name.unwrap())),
+            "原库"
+        );
+        assert_eq!(list_backups(&backups).len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn idle_connection_keeps_the_same_live_database_after_restore() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = TempDir::new("旧连接");
+        let data = &dir.0;
+        let db = data.join(DATABASE_FILE_NAME);
+        let backups = data.join("backups");
+        let name = "manual-20261003-120000.sqlite3";
+        write_sample_db(&db, "029", "原库", 1);
+        write_sample_db(&backups.join(name), "029", "新库", 1);
+        let inode = fs::metadata(&db).unwrap().ino();
+        let idle = Connection::open(&db).unwrap();
+        assert_eq!(
+            idle.query_row("SELECT v FROM marker", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "原库"
+        );
+        request_restore(data, &backups, name, 43).unwrap();
+        assert!(
+            apply_pending_restore(data, &backups, || Ok(()))
+                .unwrap()
+                .unwrap()
+                .ok
+        );
+        assert_eq!(fs::metadata(&db).unwrap().ino(), inode);
+        assert_eq!(
+            idle.query_row("SELECT v FROM marker", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "新库"
+        );
+        idle.execute("UPDATE marker SET v='旧连接提交'", [])
+            .unwrap();
+        assert_eq!(marker_of(&db), "旧连接提交");
+    }
+
+    #[test]
+    fn failed_backup_leaves_another_writers_partial_and_sidecars_intact() {
+        let dir = TempDir::new("部分文件归属");
+        let db = dir.0.join("源.sqlite3");
+        let backups = dir.0.join("backups");
+        fs::create_dir(&backups).unwrap();
+        write_sample_db(&db, "029", "源", 1);
+        let now = time::OffsetDateTime::UNIX_EPOCH;
+        let name = backup_file_name(BackupKind::Manual, now, None);
+        let partial = backups.join(format!("{name}.partial"));
+        let wal = sidecar(&partial, "-wal").unwrap();
+        fs::write(&partial, b"owned-partial").unwrap();
+        fs::write(&wal, b"owned-wal").unwrap();
+        let _guard = FailBeforePublish::arm();
+        assert!(create_backup_at(&db, &backups, BackupKind::Manual, now).is_err());
+        assert_eq!(fs::read(&partial).unwrap(), b"owned-partial");
+        assert_eq!(fs::read(&wal).unwrap(), b"owned-wal");
+        assert!(list_backups(&backups).is_empty());
+    }
+
+    #[test]
+    fn win01_concurrent_backup_names_are_exclusive() {
+        let dir = TempDir::new("并行备份");
+        let backups = dir.0.join("backups");
+        let db = dir.0.join("源.sqlite3");
+        write_sample_db(&db, "029", "共享源", 1);
+        let now = time::OffsetDateTime::UNIX_EPOCH;
+        let barrier = std::sync::Barrier::new(4);
+        let names = std::thread::scope(|scope| {
+            (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        create_backup_at(&db, &backups, BackupKind::Manual, now)
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|h| h.join().unwrap().unwrap().file_name)
+                .collect::<HashSet<_>>()
+        });
+        assert_eq!(names.len(), 4);
+        for name in names {
+            assert_eq!(marker_of(&backups.join(name)), "共享源");
+        }
+        assert_no_partial(&backups);
+    }
+
+    #[test]
+    fn win01_missing_source_is_not_created_by_backup() {
+        let dir = TempDir::new("中文 空库");
+        let missing = dir.0.join("missing.sqlite3");
+        let backups = dir.0.join("backups");
+        assert!(create_backup(&missing, &backups, BackupKind::Manual).is_err());
+        assert!(!missing.exists());
+        assert!(list_backups(&backups).is_empty());
+    }
+
+    #[test]
+    fn win01_refuses_windows_device_and_stream_names_before_io() {
+        for name in [
+            "NUL",
+            "aux.db",
+            "cOn",
+            "COM1.sql",
+            "LPT².txt",
+            "CONIN$",
+            "x:stream",
+            "x.sqlite3 ",
+            "x.sqlite3.",
+            "a|b",
+            "a\nb",
+            "a?.sql",
+        ] {
+            assert!(reject_untrusted_file_name(name).is_err(), "{name:?}");
+        }
+        for name in ["中文 备份.sqlite3", "contact.sqlite3", "lpt10.sqlite3"] {
+            assert!(reject_untrusted_file_name(name).is_ok());
+        }
+    }
+
+    #[test]
+    fn win01_busy_wal_restore_keeps_old_writes_and_retries() {
+        let dir = TempDir::new("中文 锁");
+        let data = &dir.0;
+        let db = data.join(DATABASE_FILE_NAME);
+        let backups = data.join("backups");
+        let name = "manual-20261003-120000.sqlite3";
+        write_wal_db(&db, "已提交");
+        write_sample_db(&backups.join(name), "029", "恢复内容", 1);
+        request_restore(data, &backups, name, 43).unwrap();
+        let writer = Connection::open(&db).unwrap();
+        writer
+            .execute_batch("BEGIN IMMEDIATE; UPDATE marker SET v='占用时提交'")
+            .unwrap();
+        let attempt = apply_pending_restore(data, &backups, || Ok(()));
+        assert!(attempt.is_err(), "有在途写事务不能替换资料库：{attempt:?}");
+        assert!(data.join(PENDING_RESTORE_FILE).is_file());
+        assert!(!data.join(RESTORE_RESULT_FILE).exists());
+        writer.execute_batch("COMMIT").unwrap();
+        drop(writer);
+        assert_eq!(marker_of(&db), "占用时提交");
+        let report = apply_pending_restore(data, &backups, || Ok(()))
+            .unwrap()
+            .unwrap();
+        assert!(report.ok);
+        assert_eq!(
+            marker_of(&backups.join(report.pre_restore_file_name.unwrap())),
+            "占用时提交"
+        );
+        assert_eq!(marker_of(&db), "恢复内容");
+        assert!(
+            apply_pending_restore(data, &backups, || panic!("不能重复替换"))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn win01_windows_deny_delete_preserves_original_until_unlock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = TempDir::new("共享锁");
+        let data = &dir.0;
+        let db = data.join(DATABASE_FILE_NAME);
+        let backups = data.join("backups");
+        let name = "manual-20261003-120000.sqlite3";
+        write_wal_db(&db, "原库");
+        write_sample_db(&backups.join(name), "029", "已恢复", 0);
+        request_restore(data, &backups, name, 43).unwrap();
+        // FILE_SHARE_READ | FILE_SHARE_WRITE，不授予 FILE_SHARE_DELETE。
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&db)
+            .unwrap();
+        assert!(apply_pending_restore(data, &backups, || panic!("不能提前重置")).is_err());
+        assert!(data.join(PENDING_RESTORE_FILE).is_file());
+        assert_eq!(marker_of(&db), "原库");
+        drop(held);
+        assert!(
+            apply_pending_restore(data, &backups, || Ok(()))
+                .unwrap()
+                .unwrap()
+                .ok
+        );
+        assert_eq!(marker_of(&db), "已恢复");
     }
 
     #[test]

@@ -4,6 +4,9 @@
 //! 输出是几行固定措辞的提醒。认不出的不猜：宁可少标，也不要每个工具都标「先问我」，
 //! 标多了谁都不会再看。
 
+mod host_notes;
+use crate::desktop_host::Host;
+
 /// 开工前要先问 Fox 的几类事。和 `packs.rs` 里工作约定第 3 条「只有这几种情况先停下来问我」对应。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Caution {
@@ -30,6 +33,7 @@ impl Caution {
             Caution::Account => "要登录账号 / 扫码 / Cookie",
             Caution::DataOut => "内容可能外发或涉及隐私数据",
             Caution::Publish => "会往真实账号发内容",
+            Caution::Platform if host_notes::windows() => "不支持 Windows",
             Caution::Platform => "不支持 macOS",
         }
     }
@@ -45,6 +49,7 @@ impl Caution {
             Caution::Publish => {
                 "会往我的真实账号发布 / 评论 / 回复 / 私信（先只演练，发出去之前每一条都要我确认）"
             }
+            Caution::Platform if host_notes::windows() => "卡片写它不支持 Windows：先别装，问我换哪个",
             Caution::Platform => {
                 "卡片写它不支持 macOS（只有 Windows / Linux 版），这台是 Mac：先别装，问我换哪个"
             }
@@ -67,6 +72,7 @@ const SUDO_DOCKER_NOTE: &str =
 /// 装法写的是别的系统的命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ForeignOs {
+    Mac,
     Linux,
     Windows,
 }
@@ -124,10 +130,8 @@ impl Cautions {
         if self.claude_plugin {
             notes.push(CLAUDE_PLUGIN_NOTE.to_owned());
         }
-        match self.foreign {
-            Some(ForeignOs::Linux) => notes.push(LINUX_NOTE.to_owned()),
-            Some(ForeignOs::Windows) => notes.push(WINDOWS_NOTE.to_owned()),
-            None => {}
+        if let Some(os) = self.foreign {
+            notes.push(host_notes::foreign_note(os).to_owned());
         }
         if let Some(path) = &self.clone_outside {
             notes.push(format!(
@@ -135,10 +139,24 @@ impl Cautions {
             ));
         }
         if self.sudo_docker {
-            notes.push(SUDO_DOCKER_NOTE.to_owned());
+            notes.push(
+                if host_notes::windows() {
+                    "Windows 上不要照抄 sudo；请按 Docker Desktop 的说明检查 Docker 是否可用"
+                } else {
+                    SUDO_DOCKER_NOTE
+                }
+                .to_owned(),
+            );
         }
         if self.unsigned {
-            notes.push(UNSIGNED_NOTE.to_owned());
+            notes.push(
+                if host_notes::windows() {
+                    "请核实软件来源和 Windows 签名；若 SmartScreen 阻止运行，不要关闭防护，先告诉我"
+                } else {
+                    UNSIGNED_NOTE
+                }
+                .to_owned(),
+            );
         }
         notes
     }
@@ -156,18 +174,7 @@ impl Cautions {
 
     /// 理解卡写了它支持哪些系统，而里面没有 macOS（也不是跨平台 / 网页）：这台是 Mac，要先问。
     pub(crate) fn with_platforms(mut self, platforms: &[String]) -> Self {
-        let lowered: Vec<String> = platforms
-            .iter()
-            .map(|platform| platform.trim().to_lowercase())
-            .filter(|platform| !platform.is_empty())
-            .collect();
-        let usable = lowered.iter().any(|platform| {
-            matches!(
-                platform.as_str(),
-                "macos" | "mac" | "darwin" | "cross" | "web"
-            )
-        });
-        if !lowered.is_empty() && !usable {
+        if Host::current().excludes(platforms) {
             self.ask.push(Caution::Platform);
         }
         self
@@ -269,7 +276,7 @@ const WINDOWS_MARKERS: &[&str] = &[
     "windows 安装程序",
     "powershell",
 ];
-/// 跨平台或 macOS 上能用的写法：出现任何一个，就不说「装法是别的系统的」。
+/// 同时提供跨平台写法时，不将项目标记为只有外系统装法。
 const SAFE_MARKERS: &[&str] = &[
     "git clone",
     "npm ",
@@ -284,17 +291,13 @@ const SAFE_MARKERS: &[&str] = &[
     "cargo ",
     "go install",
     "docker",
-    "brew ",
     "curl ",
     "wget ",
-    "dmg",
-    ".app",
-    "macos",
-    "mac os",
     ".zip",
     "zip 包",
     ".tar.gz",
 ];
+const MAC_MARKERS: &[&str] = &["brew ", "dmg", ".app", ".pkg", "macos", "mac os"];
 /// 这些词紧挨在前面，说明后面那个词是被否定的（「无需 API Key」不算要 API Key）。
 const NEGATIONS: [&str; 7] = ["无需", "不需要", "不用", "无须", "不必", "避免", "without"];
 /// 看前面几个字符找否定词。
@@ -415,13 +418,18 @@ fn strip_foreign_sudo(how: &str) -> (String, bool, bool) {
 /// 装法只有别的系统的写法（Linux 的 apt / dnf / .deb / .rpm，Windows 的 winget / .exe / .msi），
 /// 没有任何跨平台或 macOS 的写法。
 fn foreign_install(how: &str, sudo_linux: bool) -> Option<ForeignOs> {
-    if SAFE_MARKERS.iter().any(|marker| how.contains(marker)) {
+    let has = |markers: &[&str]| markers.iter().any(|marker| how.contains(marker));
+    let win = host_notes::windows();
+    if has(SAFE_MARKERS) || has(if win { WINDOWS_MARKERS } else { MAC_MARKERS }) {
         return None;
     }
     if sudo_linux || LINUX_MARKERS.iter().any(|marker| how.contains(marker)) {
         return Some(ForeignOs::Linux);
     }
-    if WINDOWS_MARKERS.iter().any(|marker| how.contains(marker)) {
+    if win && has(MAC_MARKERS) {
+        return Some(ForeignOs::Mac);
+    }
+    if !win && has(WINDOWS_MARKERS) {
         return Some(ForeignOs::Windows);
     }
     None
@@ -648,6 +656,13 @@ pub(crate) fn install_target(
     let how = how_to_try.map(str::to_lowercase).unwrap_or_default();
     let uses_docker = contains_word(&how, "docker");
     let global_flag = how.contains(" -g") || how.contains("--global");
+    if let Some(base) = host_notes::install_base(form.unwrap_or("").trim(), &how) {
+        return if form.map(str::trim) == Some("app") {
+            format!("{base}{APP_NOTE}")
+        } else {
+            base.to_owned()
+        };
+    }
     match form.map(str::trim) {
         Some("skill") => {
             let mut text = format!("在独立目录安装 {repo_name}，先核实当前助手的技能目录");
@@ -710,7 +725,12 @@ pub(crate) fn install_target(
             } else if how.contains("cargo ") || how.contains("go install") {
                 RUST_TARGET.to_owned()
             } else {
-                CLI_DEFAULT.to_owned()
+                if host_notes::windows() {
+                    "按项目 Windows 安装说明使用独立环境，不要修改系统配置"
+                } else {
+                    CLI_DEFAULT
+                }
+                .to_owned()
             }
         }
         Some("library") => {
@@ -1186,7 +1206,8 @@ pub(crate) fn done_items(problem: &str) -> [&'static str; 3] {
 
 /// 没有合适的收藏、直接交给 Codex 时的三步。工具提示只看第一类任务，不写具体项目。
 pub(crate) fn direct_steps(problem: &str) -> [String; 3] {
-    let hint = match task_kinds(problem).first() {
+    let kinds = task_kinds(problem);
+    let hint = host_notes::windows_hint(kinds.first()).unwrap_or_else(|| match kinds.first() {
         Some(TaskKind::Video) => "ffmpeg（剪辑、转码、烧字幕），macOS 自带的 afconvert 处理音频",
         Some(TaskKind::Records) | Some(TaskKind::Writing) => {
             "macOS 自带的 textutil 可以转文档格式；常见的还有 pandoc、soffice（LibreOffice）"
@@ -1210,10 +1231,15 @@ pub(crate) fn direct_steps(problem: &str) -> [String; 3] {
         Some(TaskKind::Batch) | Some(TaskKind::Visual) | Some(TaskKind::General) | None => {
             "macOS 自带的 sips 可以改图片尺寸和格式；常见的还有 magick（ImageMagick）、cwebp"
         }
+    });
+    let lookup = if host_notes::windows() {
+        "Get-Command"
+    } else {
+        "which"
     };
     [
         format!(
-            "先查这台电脑上已经有什么：已装的 Skill 和 MCP（只看名字，不要读里面的密钥），以及命令行里现成的工具（{hint}）；用 which 查有没有。"
+            "先查这台电脑上已经有什么：已装的 Skill 和 MCP（只看名字，不要读里面的密钥），以及命令行里现成的工具（{hint}）；用 {lookup} 查有没有。"
         ),
         "现成的够用就直接做：可以把几条现成命令串起来完成这一次的活，但不要开发一个新软件，也不要为这件事装来路不明的东西。".to_owned(),
         "不够用就停下来，告诉我缺什么、已经试过什么，我来决定换办法，还是去找新工具。".to_owned(),
@@ -1361,6 +1387,7 @@ mod tests {
 
     #[test]
     fn install_target_follows_what_the_install_steps_say() {
+        let _host = crate::desktop_host::fixture::set(Host::Mac);
         let skill = install_target(Some(" skill "), "cover-skill", None);
         assert!(skill.contains("在独立目录安装 cover-skill"));
         assert!(skill.contains("当前助手的技能目录"));
@@ -1821,6 +1848,7 @@ mod tests {
 
     #[test]
     fn direct_steps_pick_a_hint_and_keep_the_other_two_lines() {
+        let _host = crate::desktop_host::fixture::set(Host::Mac);
         let batch = direct_steps("批量改图尺寸和压缩");
         assert!(batch[0].contains("sips"), "{}", batch[0]);
         assert!(batch[0].contains("magick"), "{}", batch[0]);
@@ -1903,6 +1931,7 @@ mod tests {
 
     #[test]
     fn sudo_in_front_of_docker_or_apt_is_not_a_mac_admin_request() {
+        let _host = crate::desktop_host::fixture::set(Host::Mac);
         let c = detect_cautions("sudo docker run -d --name crawler -p 8080:8080 x/y", "");
         assert!(c.ask.is_empty(), "{:?}", c.ask);
         assert!(c.sudo_docker);
@@ -1929,6 +1958,7 @@ mod tests {
 
     #[test]
     fn instructions_for_another_system_are_noticed_only_without_a_cross_platform_way() {
+        let _host = crate::desktop_host::fixture::set(Host::Mac);
         let c = detect_cautions("winget install aandrew-me.ytDownloader", "");
         assert_eq!(c.foreign, Some(ForeignOs::Windows));
         assert!(has_note(&c, WINDOWS_NOTE));
@@ -1956,6 +1986,7 @@ mod tests {
 
     #[test]
     fn unsigned_mac_apps_get_a_note_not_a_question() {
+        let _host = crate::desktop_host::fixture::set(Host::Mac);
         for text in [
             "应用未签名，macOS 首次打开需手动解除限制",
             "macOS 版本未签名，需手动绕过 Gatekeeper",
@@ -2003,6 +2034,7 @@ mod tests {
 
     #[test]
     fn platforms_without_macos_are_a_question() {
+        let _host = crate::desktop_host::fixture::set(Host::Mac);
         let platforms =
             |items: &[&str]| -> Vec<String> { items.iter().map(|s| (*s).to_owned()).collect() };
         for unsupported in [
@@ -2043,6 +2075,7 @@ mod tests {
 
     #[test]
     fn notes_come_in_a_fixed_order_and_join_the_json_labels() {
+        let _host = crate::desktop_host::fixture::set(Host::Mac);
         let all = Cautions {
             ask: vec![Caution::Admin],
             one_line_install: true,

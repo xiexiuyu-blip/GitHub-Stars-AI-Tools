@@ -1,26 +1,16 @@
+mod secure_store;
+#[cfg(test)]
+pub(crate) use secure_store::block_secure_store_for_test;
+pub use secure_store::{configure_credential_service, credential_service};
+use secure_store::{
+    delete_password_from_secure_store, read_password_from_secure_store,
+    save_password_to_secure_store,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::io::Read;
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 const GITHUB_TOKEN_ACCOUNT: &str = "github-pat";
-static CREDENTIAL_SERVICE: OnceLock<&'static str> = OnceLock::new();
-
-pub fn configure_credential_service(identifier: &str) {
-    let _ = CREDENTIAL_SERVICE.set(crate::dev_guard::credential_service_for(identifier));
-}
-
-pub fn credential_service() -> &'static str {
-    CREDENTIAL_SERVICE
-        .get()
-        .copied()
-        .unwrap_or(if cfg!(debug_assertions) {
-            crate::dev_guard::DEV_CREDENTIAL_SERVICE
-        } else {
-            crate::dev_guard::PRODUCTION_CREDENTIAL_SERVICE
-        })
-}
 const GITHUB_USER_API: &str = "https://api.github.com/user";
 const GITHUB_API_VERSION: &str = "2022-11-28";
 const GITHUB_CONNECT_TIMEOUT_SECONDS: u16 = 12;
@@ -31,8 +21,6 @@ const GITHUB_API_MAX_ATTEMPTS: usize = 3;
 const GITHUB_API_RETRY_BASE_DELAY_MS: u64 = 450;
 const GITHUB_API_RESPONSE_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 const GITHUB_API_MAX_REDIRECTS: usize = 5;
-static SECURE_PASSWORD_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-static SECURE_STORE_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -610,137 +598,13 @@ fn delete_github_token_from_secure_store() -> Result<(), String> {
     delete_password_from_secure_store(credential_service(), GITHUB_TOKEN_ACCOUNT)
 }
 
-fn read_password_from_secure_store(service: &str, account: &str) -> Result<Option<String>, String> {
-    let cache_key = secure_password_cache_key(service, account);
-    let cache = SECURE_PASSWORD_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(cached) = cache
-        .lock()
-        .map_err(|_| "安全凭据缓存已损坏".to_owned())?
-        .get(&cache_key)
-        .cloned()
-    {
-        return Ok(cached);
-    }
-
-    let entry = secure_password_entry(service, account)?;
-    let password = read_entry(entry.get_password())?;
-    cache
-        .lock()
-        .map_err(|_| "安全凭据缓存已损坏".to_owned())?
-        .insert(cache_key, password.clone());
-    Ok(password)
-}
-
-fn read_entry(result: keyring_core::Result<String>) -> Result<Option<String>, String> {
-    let password = match result {
-        Ok(password) => Some(password),
-        Err(keyring::Error::NoEntry) => None,
-        Err(error) => {
-            return Err(format_secure_store_error("读取", error));
-        }
-    };
-    Ok(password)
-}
-
-fn save_password_to_secure_store(
-    service: &str,
-    account: &str,
-    password: &str,
-) -> Result<(), String> {
-    let entry = secure_password_entry(service, account)?;
-    entry
-        .set_password(password)
-        .map_err(|error| format_secure_store_error("写入", error))?;
-    update_secure_password_cache(service, account, Some(password.to_owned()))
-}
-
-fn delete_password_from_secure_store(service: &str, account: &str) -> Result<(), String> {
-    let entry = secure_password_entry(service, account)?;
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => {}
-        Err(error) => {
-            return Err(format_secure_store_error("清除", error));
-        }
-    }
-    update_secure_password_cache(service, account, None)
-}
-
-fn secure_password_cache_key(service: &str, account: &str) -> String {
-    format!("{service}\n{account}")
-}
-
-fn update_secure_password_cache(
-    service: &str,
-    account: &str,
-    password: Option<String>,
-) -> Result<(), String> {
-    SECURE_PASSWORD_CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .map_err(|_| "安全凭据缓存已损坏".to_owned())?
-        .insert(secure_password_cache_key(service, account), password);
-    Ok(())
-}
-
-fn secure_password_entry(service: &str, account: &str) -> Result<keyring::Entry, String> {
-    ensure_secure_store_initialized()?;
-    keyring::Entry::new(service, account)
-        .map_err(|error| format_secure_store_error("初始化", error))
-}
-
-fn ensure_secure_store_initialized() -> Result<(), String> {
-    SECURE_STORE_INIT
-        .get_or_init(|| {
-            initialize_native_secure_store()
-                .map_err(|error| format_secure_store_error("初始化", error))
-        })
-        .clone()
-}
-
-fn initialize_native_secure_store() -> keyring::Result<()> {
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    {
-        let store = apple_native_keyring_store::keychain::Store::new()?;
-        keyring_core::set_default_store(store);
-        return Ok(());
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let store = windows_native_keyring_store::Store::new()?;
-        keyring_core::set_default_store(store);
-        return Ok(());
-    }
-
-    #[cfg(all(
-        unix,
-        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-    ))]
-    {
-        let store = zbus_secret_service_keyring_store::Store::new()?;
-        keyring_core::set_default_store(store);
-        return Ok(());
-    }
-
-    #[allow(unreachable_code)]
-    Err(keyring::Error::NoDefaultStore)
-}
-
-fn format_secure_store_error(action: &str, _error: keyring::Error) -> String {
-    format!(
-        "安全凭据{action}失败。请在系统钥匙串提示中允许当前应用访问。若仍无法读取，请在「账号与同步」重新连接 GitHub，或到「AI 设置」重新填写密钥。"
-    )
-}
-
-/// 只在独立原生测试进程里调用。已有初始化或缓存时拒绝启动。
 #[cfg(test)]
-pub(crate) fn block_secure_store_for_test(message: &str) {
-    assert!(SECURE_PASSWORD_CACHE.get().is_none());
-    assert!(SECURE_STORE_INIT.set(Err(message.to_owned())).is_ok());
-}
+mod credential_tests;
 
 #[cfg(test)]
+#[allow(unexpected_cfgs, reason = "macOS 原生凭据测试仅由专项命令编译")]
 mod tests {
+    use super::secure_store::read_entry;
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -761,7 +625,7 @@ mod tests {
                 Some(account)
             );
             let cred: &mock::Cred = next.as_any().downcast_ref().unwrap();
-            cred.set_error(keyring::Error::Invalid(
+            cred.set_error(keyring_core::Error::Invalid(
                 "denied".into(),
                 "private-details".into(),
             ));
@@ -1021,17 +885,18 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", macos_native_credentials))]
     #[test]
     fn macos_secure_store_initializes_keychain_before_entry_creation() {
-        let service = "fox-stars-lab-test";
-        let account = format!("default-store-check-{}", std::process::id());
-
-        initialize_native_secure_store().expect("macOS 必须能注册系统 Keychain 凭据后端");
-        keyring::Entry::new(service, &account).expect("注册 Keychain 后应能创建系统凭据条目");
-        let missing_password = read_secure_password(service, &account)
-            .expect("系统 Keychain 读取路径不应再报默认后端缺失");
-        assert!(missing_password.is_none());
+        configure_credential_service("com.foxwork.fox-stars-lab.verify");
+        secure_store::install_verify_native_store_for_test()
+            .expect("需要独占的托管 macOS 验证进程");
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).unwrap();
+        let account = format!("default-store-check-{nonce:02x?}");
+        assert!(read_secure_password(credential_service(), &account)
+            .unwrap()
+            .is_none());
     }
 
     fn spawn_http_server(

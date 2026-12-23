@@ -4062,8 +4062,14 @@ https://img.shields.io/github/stars/fox/demo
     #[test]
     fn prompt_with_two_categories_and_one_scenario_redacts_secret() {
         let request = build_prompt(&sample_input(true));
-        fs::write("/tmp/fsl-05-prompt-system.txt", &request.system).expect("应能写下系统提示");
-        fs::write("/tmp/fsl-05-prompt-user.txt", &request.user).expect("应能写下用户提示");
+        let output = tempfile::tempdir().expect("临时目录应可用");
+        fs::write(
+            output.path().join("fsl-05-prompt-system.txt"),
+            &request.system,
+        )
+        .expect("应能写下系统提示");
+        fs::write(output.path().join("fsl-05-prompt-user.txt"), &request.user)
+            .expect("应能写下用户提示");
         assert!(request.user.contains("content-creation — 内容创作"));
         assert!(request.user.contains("media-gen — 图像生成"));
         assert!(request.user.contains("xhs — 小红书"));

@@ -1,6 +1,20 @@
 use super::*;
 use std::{cell::RefCell, future::ready};
+mod pagination;
+mod win01;
 const MAC: &str = "macos/aarch64";
+fn select(bytes: &[u8], platform: &str) -> NoticeResult<Option<Pick>> {
+    pages::parse(bytes, platform, 1).map(|(pick, _)| pick)
+}
+
+async fn fallback<F, T>(platform: &str, get: &F) -> NoticeResult<Option<Pick>>
+where
+    F: Fn(Query) -> T,
+    T: Future<Output = NoticeResult<Reply>>,
+{
+    web::fallback(platform, &mut Requests::new(get)).await
+}
+
 fn row(tag: &str, platform: &str) -> serde_json::Value {
     serde_json::json!({"tag_name":tag,"draft":false,"prerelease":false,"published_at":"2026-12-01T12:00:00Z","assets":[{"state":"uploaded","size":9,"name":filename(platform,tag)}]})
 }

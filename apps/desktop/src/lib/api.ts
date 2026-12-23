@@ -1,4 +1,5 @@
 import { ABOUT_ME } from './codex-prompts';
+import { desktop } from './desktop-platform';
 import { personalize } from './handoff-profile';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import type {
@@ -366,7 +367,7 @@ export function classifyUpdaterError(error: unknown): UpdaterFailure {
     return 'network';
   }
   if (/valid release json|latest\.json|\b404\b|not found/.test(raw)) return 'not-found';
-  if (/permission|operation not permitted|access denied|read-only/.test(raw)) return 'permission';
+  if (/permission|operation not permitted|access (?:is )?denied|read-only/.test(raw)) return 'permission';
   return 'unknown';
 }
 
@@ -384,7 +385,9 @@ export function describeUpdaterError(error: unknown, phase: 'check' | 'install' 
     case 'signature':
       return '更新文件校验没通过，没有安装，现在用的版本和你的资料都不受影响。请稍后再试；一直不行，就到项目的 GitHub 页面手动下载新版本。';
     case 'permission':
-      return '更新文件没能写进应用所在的位置。请把应用放在「应用程序」文件夹里再试一次；还不行就手动下载新版本。';
+      return desktop.platform === 'macos'
+        ? '更新文件没能写进应用所在的位置。请把应用放在「应用程序」文件夹里再试一次；还不行就手动下载新版本。'
+        : '更新文件没能写进应用所在的位置。请先备份资料，再到项目的 GitHub 页面手动下载适合本机的安装包。';
     case 'unknown':
     default:
       return phase === 'install' ? UPDATE_INSTALL_FAILED_FALLBACK : UPDATE_FAILED_FALLBACK;

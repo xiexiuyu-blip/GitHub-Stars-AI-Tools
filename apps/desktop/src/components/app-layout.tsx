@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { ToastDock } from '@/components/kit/toast';
+import { desktop, matchesPaletteShortcut } from '@/lib/desktop-platform';
 import { BrandIcon } from '@/components/ui/brand-icon';
 import { Icon } from '@/components/ui/icon';
 import { formatSyncComplete, formatSyncStatus } from '@/lib/automation-view';
@@ -48,7 +49,7 @@ export function AppLayout(props: AppLayoutProps) {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if (!event.defaultPrevented && matchesPaletteShortcut(event)) {
         event.preventDefault();
         props.onOpenCommandPalette();
       }
@@ -104,13 +105,13 @@ export function AppLayout(props: AppLayoutProps) {
           type="button"
           className="app-search"
           onClick={props.onOpenCommandPalette}
-          title="打开命令面板（⌘K）"
+          title={`打开命令面板（${desktop.paletteShortcut}）`}
           aria-label="打开命令面板"
-          aria-keyshortcuts="Meta+K"
+          aria-keyshortcuts={desktop.paletteAriaShortcut}
         >
           <Icon name="search" size={16} />
           <span className="app-search-label">搜工具、说明或关键词</span>
-          <kbd>⌘K</kbd>
+          <kbd>{desktop.paletteShortcut}</kbd>
         </button>
         <div ref={topbarActionsRef} className="app-top-actions">
           <span className="app-sync">

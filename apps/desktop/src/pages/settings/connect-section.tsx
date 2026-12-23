@@ -1,32 +1,84 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, useToast } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
+import { desktop, type DesktopPlatform } from '@/lib/desktop-platform';
 import { errorText, Section, TokenRow } from './shared';
 
 type ApiStatus = { enabled: boolean; host: string; port: number; listening: boolean; hasToken: boolean };
 
+type McpSetup = { node: string | null; script: string | null; hasSearchToken: boolean };
+
+export function mcpSetupView(
+  setup: McpSetup | null, api: Pick<ApiStatus, 'enabled' | 'listening'> | null, checking: boolean,
+  platform: DesktopPlatform = desktop.platform,
+): { hint: string; config: string | null } {
+  const unavailable = (hint: string) => ({ hint, config: null });
+  if (checking) return unavailable('检测中…');
+  if (!setup || !api) return unavailable('没能读取接入状态。请点「重新检测」。');
+  if (!setup.node?.trim()) {
+    return unavailable(platform === 'windows'
+      ? '未在标准安装位置找到 node.exe。需要接入助手时，请安装 Windows 版 Node.js 20 或更高版本，再点「重新检测」。'
+      : '未找到 Node.js。需要接入助手时，请安装 Node.js 20 或更高版本，再点「重新检测」。');
+  }
+  if (!setup.script?.trim()) return unavailable('找不到随包脚本，请重新安装完整应用。');
+  if (!api.enabled) return unavailable('请先开启上方的本地接口。');
+  if (!api.listening) return unavailable('本地接口还没开始监听。请点「重新检测」，仍未监听时关闭后再开启。');
+  if (!setup.hasSearchToken) return unavailable('请先复制上方的只读检索口令。');
+  // 绝对路径来自宿主。交给 JSON 编码反斜杠，不拼命令行，也不读取口令。
+  return {
+    hint: '把配置粘到信任的本机助手中，再自行填入只读检索口令。',
+    config: JSON.stringify({ mcpServers: { stars: {
+      command: setup.node, args: [setup.script],
+      env: { FSL_MCP_API_URL: 'http://127.0.0.1:39217', FSL_MCP_READ_TOKEN: '' },
+    } } }, null, 2),
+  };
+}
+
 export function ConnectSection() {
   const toast = useToast();
-  const [setup,setSetup] = useState<{node?:string;script?:string;hasSearchToken:boolean} | null>(null);
+  const [setup, setSetup] = useState<McpSetup | null>(null);
   const [api, setApi] = useState<ApiStatus | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [changingApi, setChangingApi] = useState(false);
+  const revision = useRef(0);
 
   function say(title: string) {
     toast.show({ title });
   }
 
-  function loadStatus() {
-    invoke<NonNullable<typeof setup>>('mcp_setup_status').then(setSetup).catch(()=>setSetup(null));
-    invoke<ApiStatus>('get_local_api_status').then(setApi).catch((reason: unknown) => say(errorText(reason)));
+  const loadStatus = useCallback(async () => {
+    const id = ++revision.current;
+    setChecking(true);
+    const [nextSetup, nextApi] = await Promise.all([
+      invoke<McpSetup>('mcp_setup_status').catch(() => null),
+      invoke<ApiStatus>('get_local_api_status').catch(() => null),
+    ]);
+    if (id !== revision.current) return;
+    setSetup(nextSetup);
+    setApi(nextApi);
+    setChecking(false);
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+    return () => { revision.current++; };
+  }, [loadStatus]);
+
+  async function toggleApi() {
+    if (!api || checking || changingApi) return;
+    setChangingApi(true);
+    try {
+      setApi(await invoke<ApiStatus>('set_local_api_enabled', { enabled: !api.enabled }));
+    } catch (reason) {
+      say(errorText(reason));
+    } finally {
+      setChangingApi(false);
+    }
   }
 
-  useEffect(loadStatus, []);
-  const missing = !setup?.node ? '未找到 Node.js，请先安装 Node.js 20 或更高版本。'
-    : !setup.script ? '找不到随包脚本，请重新安装完整应用。'
-    : !api?.enabled || !api.listening ? '请开启本地接口并确认正在监听。'
-    : !setup.hasSearchToken ? '请先复制上方的只读检索口令。' : '';
-  const config = () => JSON.stringify({mcpServers:{stars:{command:setup?.node,args:[setup?.script],
-    env:{ FSL_MCP_API_URL:'http://127.0.0.1:39217', FSL_MCP_READ_TOKEN:'' }}}},null,2);
+  const { config, hint } = mcpSetupView(setup, api, checking || changingApi);
+  const apiLabel = checking ? '检测中…' : !api ? '状态读取失败，请重新检测' : api.enabled ? '已开启' : '已关闭';
 
   return (
     <div className="space-y-6">
@@ -36,15 +88,13 @@ export function ConnectSection() {
         title="本地接口与外部工具接入"
         hint="默认关闭，需要让本机其他程序（例如本机脚本或 AI 助手）连进来时再开启。"
         actions={
-          <Button
-            onClick={() => void invoke<ApiStatus>('set_local_api_enabled', { enabled: !api?.enabled }).then((next) => setApi(next)).catch((reason: unknown) => say(errorText(reason)))}
-          >
+          <Button disabled={!api || checking} loading={changingApi} onClick={() => void toggleApi()}>
             {api?.enabled ? '关闭' : '开启'}
           </Button>
         }
       >
         <p className="m-0 text-sm text-on-surface-variant">
-          现在：{api?.enabled ? '已开启' : '已关闭'}。开启后，只在本机地址（127.0.0.1:39217）接收请求，局域网或外网访问不到。
+          现在：{apiLabel}。开启后，只在本机地址（127.0.0.1:39217）接收请求，局域网或外网访问不到。
         </p>
         {api?.enabled ? (
           <div className="mt-3 flex flex-col gap-2.5">
@@ -84,10 +134,19 @@ export function ConnectSection() {
         title="AI 助手只读接入（MCP）"
         hint="仅接入外部助手时需要 Node.js。平时使用无需安装。"
       >
-        <p className="mb-2 text-sm">{missing || '把配置粘到信任的本机助手中，再自行填入只读检索口令。'}</p>
-        <Button variant="text" onClick={loadStatus}>重新检测</Button>
-        <Button disabled={!!missing} onClick={()=>void navigator.clipboard.writeText(config())
-          .then(()=>say('配置已复制，口令留空')).catch(()=>say('未能复制，请重试'))}>复制只读配置</Button>
+        <p className="mb-2 text-sm" role="status">{hint}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="text" disabled={checking || changingApi} onClick={() => void loadStatus()}>重新检测</Button>
+          <Button disabled={!config} onClick={async () => {
+            if (!config) return;
+            try {
+              await navigator.clipboard.writeText(config);
+              say('配置已复制，口令留空');
+            } catch {
+              say('未能复制，请重试');
+            }
+          }}>复制只读配置</Button>
+        </div>
       </Section>
     </div>
   );
