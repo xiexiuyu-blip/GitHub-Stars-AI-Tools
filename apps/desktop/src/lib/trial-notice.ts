@@ -1,4 +1,5 @@
 import { freshNoticeTime, NOTICE_DAY as DAY, noticeKey, openNoticeStorage, type NoticeStorage } from './trial-notice-storage';
+import { desktop, type DesktopPlatform } from './desktop-platform';
 
 export type NoticeMode = 'config' | 'check';
 export type NoticeRelease = { version: string; date: string; summary: string; tag?: string };
@@ -46,9 +47,9 @@ function availableChoice(choice: NoticeChoice | 'seen' | null, snoozed: boolean)
 }
 
 type Intent = { manual: boolean; muted: boolean };
-type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage };
+type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage; platform?: DesktopPlatform };
 
-export function createTrialNotice({ read, now, storage }: Dependencies) {
+export function createTrialNotice({ read, now, storage, platform = desktop.platform }: Dependencies) {
   let state: NoticeSnapshot = {
     supported: false, configured: false, ready: false, auto: true, busy: false,
     currentVersion: '', lastCheckedAt: null, message: '', ...EMPTY,
@@ -61,7 +62,8 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
   // 面板可回看历史；只有本进程的 check 回执能报新。计时器更新到期结果和暂缓状态。
   let displayedAt: number | null = null;
   let historical = false;
-  let dismissedVersion: string | undefined;
+  // 本次关闭只留在内存，作用域与版本选择一致，不影响稍后、跳过和自动检查。
+  const dismissedVersions = new Map<string, string>();
   const label = (message: string) => historical ? HISTORY + message : message;
   let expired: NoticeSnapshot | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,14 +118,15 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
   }
   function configure(reply: NoticeReply) {
     if (unavailable(reply)) return null;
-    const key = reply.status === 'configured' && noticeKey(reply);
+    const identity = { ...reply, platform };
+    const key = reply.status === 'configured' && noticeKey(identity);
     if (!key) {
       clearConfig('未能确认更新来源，请稍后重试。');
       return null;
     }
     if (scope?.key !== key) {
       scope?.forgetRelease();
-      scope = openNoticeStorage(storage, key, reply, now());
+      scope = openNoticeStorage(storage, key, identity, now());
       if (initialAuto !== undefined) scope.save({ auto: initialAuto });
       initialAuto = undefined;
       clearResult({ ready: true, supported: true, configured: true, currentVersion: reply.currentVersion,
@@ -164,7 +167,7 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       clearResult({ lastCheckedAt: at, busy: true });
       const reply = await read('check');
       if (unavailable(reply)) return;
-      if (noticeKey(reply) !== active.key) {
+      if (noticeKey({ ...reply, platform }) !== active.key) {
         clearConfig('更新来源或本机版本已变化，请重新检查。');
         return;
       }
@@ -189,7 +192,7 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
       const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
       // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
-      const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersion !== r.version;
+      const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersions.get(active.key) !== r.version;
       const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
       const receivedAt = now();
       active.remember(details, receivedAt);
@@ -270,7 +273,8 @@ export function createTrialNotice({ read, now, storage }: Dependencies) {
       }
     },
     dismiss() {
-      dismissedVersion = getSnapshot().release?.version;
+      const version = getSnapshot().release?.version;
+      if (scope && version) dismissedVersions.set(scope.key, version);
       publish({ prompt: false });
     },
     view: () => choose('seen'),

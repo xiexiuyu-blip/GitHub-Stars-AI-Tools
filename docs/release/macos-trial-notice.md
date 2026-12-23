@@ -38,9 +38,9 @@
 
 ### O-02　按系统和架构选发布包
 
-- 正常检查只发一次匿名请求，查[本仓库发布列表](https://api.github.com/repos/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases?per_page=5)。[GitHub 列表接口](https://docs.github.com/en/rest/releases/releases#list-releases)的 `per_page=5` 限定每页数量。页面返回顺序不作为版本顺序。使用不含个人信息的 `User-Agent`，限制响应大小和总耗时，旧清单的 16 KiB 上限需按列表样本验证。
-- 解析一处实现。先排除草稿、预发布和无效标签，去掉单个前导 `v` 比较版本，保留原标签用于构造地址。验证 `2.2.0 > 2.2.0-fox.1`、`-fox.10 > -fox.9`。按 `(os, arch)` 生成同版本的预期文件名，`macos/aarch64` 只匹配 `Fox-Stars-Lab_<版本>_aarch64.dmg`，`windows/x86_64` 预留 `_x64-setup.exe` 规则，WIN-01 用实际成品核对。Step 2 只用合成 Windows 附件验证分流。
-- 从本页包含已上传、非空、名称和版本完全匹配附件的正式发布中取最高版本。只有高于本机才提示。最近 5 条全是另一平台或缺包时显示“近期未找到本机可用的安装包”，可打开[全部发布](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)，不能误报最新版或引导下载其他系统的包。
+- 正常检查先发一次匿名请求，查[本仓库发布列表](https://api.github.com/repos/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases?per_page=5)。[GitHub 列表接口](https://docs.github.com/en/rest/releases/releases#list-releases)的 `per_page=5` 限定每页数量。页面返回顺序不作为版本顺序。使用不含个人信息的 `User-Agent`，限制响应大小和总耗时，旧清单的 16 KiB 上限需按列表样本验证。
+- 解析一处实现。先排除草稿、预发布和无效标签，去掉单个前导 `v` 比较版本，保留原标签用于构造地址。验证 `2.2.0 > 2.2.0-fox.1`、`-fox.10 > -fox.9`。按 `(os, arch)` 生成同版本的预期文件名，`macos/aarch64` 只匹配 `Fox-Stars-Lab_<版本>_aarch64.dmg`，`windows/x86_64` 只匹配 `Fox-Stars-Lab_<版本>_x64-setup.exe`。Windows 候选包作为 Actions 验收产物，不创建正式 Release。
+- 从本页包含已上传、非空、名称和版本完全匹配附件的正式发布中取最高版本。只有高于本机才提示。首页满 5 条且没有本平台附件时，只用本地构造的 API 地址翻页（最多四页）；首页 304 不会冻结后页结果。到时间、字节或页数上限不宣称已查完。确认近期无本平台包时，可打开[全部发布](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)，不能误报最新版或引导下载其他系统的包。
 - 提醒与设置页只从已校验标签拼出本仓库 `/releases/tag/<原标签>`，由浏览器打开。设置中始终保留手动入口。发布说明只用简短纯文本，忽略正文链接和任意 `downloadUrl`。应用不下载完整安装包、不执行安装或重启。
 - 保留自动检查开关、24 小时间隔、手动检查、稍后、按版本跳过与重叠请求合并。更换来源后尊重用户已关闭的选择，清除不适用的旧提示。
 
@@ -51,7 +51,7 @@
 1. **先选路，再解析（M-02）。** 从访达双击 GUI，进程中没有终端的 `HTTPS_PROXY` 也须按 macOS 系统设置选路。优先复用依赖已有的系统代理支持，必要时读取 SystemConfiguration。对 API、网页、附件和每次跳转分别按目标 URL 选路。系统 HTTPS 代理生效时，交给代理 `CONNECT 目标域名:443` 并由代理解析目标。不得先对目标运行 `lookup_host`、`resolve_to_addrs` 或要求本地 DNS 成功。显式系统代理本身可以是本机服务，不把它当成内容目标。
 2. **直连与 TUN。** 更新客户端移除 `.no_proxy()`。仅在未选中代理的直连或 TUN 路径解析目标。只对固定 GitHub 更新目标兼容 `198.18.0.0/15` Fake-IP，始终保留 HTTPS、主机名校验及回环和内网目标限制。通用网页收集器继续逐跳校验公网地址。
 3. **条件请求。** 按来源、查询参数和平台持久化成功响应的 `ETag` 与已核验结果。重启后用 `If-None-Match` 查询，304 只复用匹配的有效缓存并按当前版本重新比较。缓存损坏时无条件重取一次。失败不覆盖有效缓存，网页结果不得沿用 API 的 ETag。[匿名额度](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#primary-rate-limit-for-unauthenticated-users)由出口共享，[304 免扣主额度](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests)只对正确认证请求有明确保证。始终匿名，不借用用户令牌。
-4. **网页回退。** 遇到 API 403、429 或不可达，直接访问[本仓库最新正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)，不轮询其他 API。读取 `302 Location`，只接受 `https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/<标签>`。用同一版本与平台规则构造本仓库 `releases/download/<原标签>/<预期文件名>`。网页只指向一个版本，若缺本机包就提供全部发布入口，不把另一端的包当成当前端更新。
+4. **网页回退。** 遇到 API 403、429 或不可达，直接访问[本仓库最新正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/latest)，不轮询其他 API。读取 `302 Location`，只接受 `https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/<标签>`。用同一版本与平台规则构造本仓库 `releases/download/<原标签>/<预期文件名>`。另核对本仓库公开发布列表里的正式版本标记及本平台附件，Latest 没有本机包时仍有机会找到上一可用版本。无法确认时不提示下载，绝不把另一端的包当成本机更新。
 5. **附件跳转（M-03）。** 匿名 `HEAD` 探测，必要时用 `Range: bytes=0-0`。支持直接响应和跨域 302。保留手动逐跳校验，只有附件探测可从固定下载地址跳到 `objects.githubusercontent.com` 或 `release-assets.githubusercontent.com`，精确匹配 HTTPS 443，禁止通配子域、用户信息及越界跳转。限制跳数、读取量和总耗时。不携带登录凭据，不记录带签名的临时地址，不把它交给浏览器。
 6. **非空证据。** 仅接受最终成功的附件响应。HEAD 显示正长度，或 206 的 `Content-Range` 表示首字节且总量为正。跳转本身、HTML 错误页、空包、无效范围都不能触发提醒。两路都不可用时提示“暂时无法检查更新”，仍可手动进入发布页。
 

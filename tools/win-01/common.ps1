@@ -1,0 +1,88 @@
+# 仅用于新分配的 GitHub 托管 Runner。固定验证身份，拒绝本机或自托管执行。
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$Product = 'Fox Stars Lab WIN-01'
+$VerifyId = 'com.foxwork.fox-stars-lab.verify'
+$Target = 'x86_64-pc-windows-msvc'
+$Previous = '0.0.1'
+if (!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -ne 'true' -or
+    $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
+    $env:GITHUB_REPOSITORY -ne 'xiexiuyu-blip/GitHub-Stars-AI-Tools' -or
+    ($env:GITHUB_REF -ne 'refs/heads/feat/win-01-windows-x64' -and !($env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')) -or !$env:RUNNER_TEMP -or
+    !$env:GITHUB_WORKSPACE -or [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE) -ne $Root) {
+    throw '此脚本只在 WIN-01 分支的 GitHub 托管 Windows x64 Runner 上运行。'
+}
+$Tauri = Join-Path $Root 'apps/desktop/src-tauri'
+$Version = (Get-Content -LiteralPath (Join-Path $Tauri 'tauri.conf.json') -Raw | ConvertFrom-Json).version
+if ($Version -notmatch '^\d+\.\d+\.\d+$' -or [version]$Version -le [version]$Previous) {
+    throw '候选版本不满足本轮合成前序版本的覆盖条件。'
+}
+$Kit = Join-Path $env:RUNNER_TEMP 'win01-package'
+$Work = Join-Path $Root 'target/verification/win-01/work/packaging'
+$Evidence = Join-Path $Work 'evidence'
+$Package = Join-Path $Work 'package'
+$Asset = "Fox-Stars-Lab_$($Version)_x64-setup.exe"
+$Candidate = Join-Path $Package $Asset
+$Predecessor = Join-Path $Kit 'predecessor.exe'
+$NativeManifest = 'win-01-dependencies.json'
+$ExpectedCargo = Join-Path $env:RUNNER_TEMP 'win01-cargo'
+if (!$env:CARGO_TARGET_DIR -or [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) -ne $ExpectedCargo) {
+    throw '必须使用流水线分配的独立 Cargo 目标目录。'
+}
+# 不把工作副本、Cargo 缓存路径或完整 PDB 路径嵌入要分发的第一方 PE。
+$flags = @("--remap-path-prefix=$Root=/src", "--remap-path-prefix=$env:USERPROFILE=/build-user",
+           "--remap-path-prefix=$env:RUNNER_TEMP=/build", '-C', 'link-arg=/PDBALTPATH:%_PDB%', '--cfg', 'win01_native_credentials')
+$env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
+# Rust 的 remap 不处理 C 错误记录中的 __FILE__。参数文件只留在 Runner，不让依赖把账号路径打印进编译日志。
+& python -B (Join-Path $PSScriptRoot 'native_paths.py')
+if ($LASTEXITCODE -ne 0) { throw '原生路径映射未就绪。' }
+$env:AWS_LC_SYS_CC_x86_64_pc_windows_msvc = (Get-Command clang-cl.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$rsp = (Join-Path $env:RUNNER_TEMP 'win01-aws-lc.rsp').Replace('\', '/')
+$env:CC_SHELL_ESCAPED_FLAGS = '1'
+$env:AWS_LC_SYS_CFLAGS_x86_64_pc_windows_msvc = '"@' + $rsp + '"'
+[void][IO.Directory]::CreateDirectory($Evidence)
+
+function Save-Json($Value, [string]$File) {
+    ConvertTo-Json -InputObject $Value -Depth 12 | Set-Content -LiteralPath $File -Encoding utf8NoBOM
+}
+
+function Get-Sha([string]$File) {
+    (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Confirm-Win01TestPath([string]$File) {
+    $full = [IO.Path]::GetFullPath($File)
+    if (!$full.StartsWith("$ExpectedCargo\", [StringComparison]::OrdinalIgnoreCase) -or
+        [IO.Path]::GetFileName($full) -notmatch '^gsat_desktop_lib-[0-9a-f]+\.exe$' -or
+        !(Test-Path -LiteralPath $full -PathType Leaf)) { throw '测试程序不在本轮隔离的 Cargo 输出中。' }
+    return $full
+}
+
+function Get-Win01TestExecutable {
+    $manifest = Join-Path $Tauri 'Cargo.toml'
+    $messages = & cargo test --manifest-path $manifest --locked --target $Target --release --lib --no-run --message-format=json-render-diagnostics
+    if ($LASTEXITCODE -ne 0) { throw '未能构建本轮 Windows release 库测试程序。' }
+    $bins = @(foreach ($line in $messages) {
+        $msg = ConvertFrom-Json -InputObject $line
+        if ($msg.reason -eq 'compiler-artifact' -and $msg.profile.test -and
+            $msg.target.name -ceq 'gsat_desktop_lib' -and $msg.manifest_path -eq $manifest -and $msg.executable) {
+            Confirm-Win01TestPath $msg.executable
+        }
+    })
+    if ($bins.Count -ne 1) { throw "本次 cargo test 返回 $($bins.Count) 个目标测试程序，预期 1 个。" }
+    return $bins[0]
+}
+
+function Assert-Installer([string]$File, [string]$ExpectedVersion) {
+    $v = (Get-Item -LiteralPath $File).VersionInfo
+    if ($v.ProductName -cne $Product -or $v.ProductVersion -cne $ExpectedVersion) {
+        throw '安装包产品名或版本与独立验证配置不符，拒绝安装。'
+    }
+}
+
+function Write-Event([string]$Stage, [string]$State) {
+    $entry = [ordered]@{ utc = [DateTime]::UtcNow.ToString('o'); stage = $Stage; state = $State }
+    $entry | ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $Evidence 'steps.jsonl') -Encoding utf8NoBOM
+    Write-Host "$Stage $State"
+}

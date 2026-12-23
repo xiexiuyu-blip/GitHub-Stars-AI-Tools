@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, type AISettings, type EmbeddingSettings } from '@/types-settings';
+import { desktop } from './desktop-platform';
 
 export const SAVED_AI_API_KEY_PLACEHOLDER = '__FSL_SAVED_AI_API_KEY__';
 
@@ -428,17 +429,20 @@ export function aiBaseUrlHelp(provider: AISettings['provider']): string {
     : '也可以直接填完整的接口地址，应用会自动处理，不会重复拼接。';
 }
 
-/** 密钥输入框下面的帮助。「密钥」指 AI 服务商给的，GitHub 给的叫「令牌」；保存的地方叫「钥匙串」。 */
+/** AI 服务商给的叫「密钥」，GitHub 给的叫「令牌」。仅随平台改变保存处的叫法。 */
 export function aiKeyHelpText(input: { hasSavedKey: boolean; provider: AISettings['provider'] }): string {
   if (input.hasSavedKey) return '已保存密钥；输入新密钥可替换，或清除后重新设置。';
   if (input.provider === 'openai-compatible') {
-    return '连接 Ollama、LM Studio 等本机服务时可以留空；填了的话，只保存在 Mac 的钥匙串里。';
+    return `连接 Ollama、LM Studio 等本机服务时可以留空；填了的话，只保存在 ${desktop.credentialLocation}里。`;
   }
-  return '密钥（AI 服务商给你的一串密码）只保存在 Mac 的钥匙串里，设置文件里只记请求地址和模型名。';
+  return `密钥（AI 服务商给你的一串密码）只保存在 ${desktop.credentialLocation}里，设置文件里只记请求地址和模型名。`;
 }
 
-/** 读写钥匙串失败时要让人照着做的那一句。 */
-export const KEYCHAIN_PERMISSION_HELP = '没能读写钥匙串。请在弹出的授权框里点「允许」，或到「钥匙串访问」里检查 Fox Stars Lab 的权限。';
+export const KEYCHAIN_PERMISSION_HELP = {
+  macos: '没能读写钥匙串。请在弹出的授权框里点「允许」，或到「钥匙串访问」里检查 Fox Stars Lab 的权限。',
+  windows: '没能读写 Windows 凭据管理器。请确认能打开「凭据管理器」，再回到 AI 设置重新填写密钥。',
+  other: '没能读写系统安全存储。请解锁后重试，或回到 AI 设置重新填写密钥。',
+}[desktop.platform];
 
 export function keychainFailureText(action: 'read' | 'save'): string {
   return `${action === 'read' ? '密钥状态读取失败' : '密钥保存失败'}，${KEYCHAIN_PERMISSION_HELP}`;
@@ -450,9 +454,9 @@ export type AiKeySaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 export function aiKeySaveStatusText(status: AiKeySaveStatus): string | null {
   switch (status) {
     case 'saving':
-      return '正在把密钥存进钥匙串…';
+      return `正在把密钥存进${desktop.credentialStore}…`;
     case 'saved':
-      return '密钥已保存在 Mac 的钥匙串里。';
+      return `密钥已保存在 ${desktop.credentialLocation}里。`;
     case 'error':
       return KEYCHAIN_PERMISSION_HELP;
     case 'idle':

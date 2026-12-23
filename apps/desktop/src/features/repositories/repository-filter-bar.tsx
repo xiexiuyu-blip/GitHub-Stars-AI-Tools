@@ -39,14 +39,11 @@ export function RepositoryFilterBar(props: RepositoryFilterBarProps) {
       <div className="relative min-w-0 flex-[1_1_260px]">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
-          className="h-10 rounded-lg pl-10 pr-12 shadow-sm transition-shadow focus-visible:shadow-md"
+          className="h-10 rounded-lg pl-10 pr-3.5 shadow-sm transition-shadow focus-visible:shadow-md"
           value={draftFilters.keyword}
           placeholder="搜索名称、描述、Topics、笔记"
           onChange={(event) => setDraftFilters((current) => ({ ...current, keyword: event.target.value }))}
         />
-        <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground shadow-sm">
-          ⌘K
-        </kbd>
       </div>
 
       <Select value={draftFilters.language || 'all'} onValueChange={(value) => setDraftFilters((current) => ({ ...current, language: value === 'all' ? '' : value }))}>

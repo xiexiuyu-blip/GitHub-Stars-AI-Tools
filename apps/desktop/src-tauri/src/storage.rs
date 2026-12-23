@@ -115,9 +115,10 @@ fn sqlite_database_files(database_path: &Path) -> Vec<PathBuf> {
     let mut paths = vec![database_path.to_path_buf()];
 
     if let Some(file_name) = database_path.file_name() {
-        let file_name = file_name.to_string_lossy();
         for suffix in ["-wal", "-shm", "-journal"] {
-            paths.push(database_path.with_file_name(format!("{file_name}{suffix}")));
+            let mut name = file_name.to_os_string();
+            name.push(suffix);
+            paths.push(database_path.with_file_name(name));
         }
     }
 

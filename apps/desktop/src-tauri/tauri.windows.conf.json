@@ -1,8 +1,23 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "pnpm build && node scripts/prepare-native-runtime.mjs --bootstrap && python -B scripts/windows_runtime.py init",
+    "beforeBundleCommand": "node scripts/prepare-native-runtime.mjs --bootstrap && python -B scripts/windows_runtime.py bundle"
+  },
   "bundle": {
+    "targets": ["nsis"],
     "resources": {
-      "runtime/zvec_c_api.dll": "zvec_c_api.dll"
+      "../../../docs/release/mac-trial-checklist.md": null,
+      "../../../docs/release/windows-x64.md": "windows-x64.md",
+      "runtime/zvec_c_api.dll": "zvec_c_api.dll",
+      "runtime/win-x64": "."
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "offlineInstaller", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/installer-hooks.nsh"
+      }
     }
   }
 }

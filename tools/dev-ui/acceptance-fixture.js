@@ -1,5 +1,15 @@
 /* 隔离验收数据：所有 Tauri 调用在浏览器内响应，不访问实际数据库、账号或 AI。 */
-export function installFixture(testName) {
+export function installFixture(testName, desktopPlatform = 'macos') {
+  const windows = desktopPlatform === 'windows';
+  // 覆盖 navigator 上的入口。只改一次读取到的 UAData，在 Chrome 下随后读取仍会拿到宿主平台。
+  Object.defineProperties(navigator, {
+    platform: { configurable: true, value: windows ? 'Win32' : 'MacIntel' },
+    userAgentData: { configurable: true, value: Object.freeze({ platform: windows ? 'Windows' : 'macOS' }) },
+    userAgent: { configurable: true, value: windows
+      ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' : 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
+  });
+  const dataDir = windows ? 'C:\\夹具 空间\\资料' : '/fixture/data';
+  const separator = windows ? '\\' : '/';
   const today = new Date().toISOString();
   const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
   const items = ['封面工具', '旧版配图工具', '归档海报工具', '待整理工具'].map((title, index) => ({
@@ -164,7 +174,25 @@ export function installFixture(testName) {
       items.splice(0, items.length, { ...items[0], id: 'second:1', fullName: 'fixture/second', oneLiner: '第二账号的工具' });
       return auth.user;
     },
-    get_app_identity: () => ({ productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.2.0', isDev: true }),
+    get_app_identity: () => ({
+      displayName: '隔离验收', bundleIdentifier: 'invalid.fixture.desktop',
+      appBundleName: windows ? 'Fixture.exe' : 'Fixture.app',
+      dmgFilePattern: windows ? 'Fixture_<version>_x64-setup.exe' : 'Fixture_<version>_aarch64.dmg',
+      dataDir, configDir: dataDir, databaseFile: 'fixture.db', databasePath: dataDir + separator + 'fixture.db',
+      settingsFile: 'fixture.json', settingsPath: dataDir + separator + 'fixture.json',
+      credentialService: 'fixture-service', annotationGistFile: 'fixture-marks.json',
+      updateEndpoint: '隔离验收', repositoryUrl: 'https://example.invalid/fixture',
+    }),
+    macos_update_notice: (args) => {
+      if (Object.keys(args).length !== 1 || !['config', 'check'].includes(args.mode)) throw new Error('无效的检查模式');
+      // 与 Rust 的回执同形：选包与 CPU 由宿主裁决，不从 Win32 / MacIntel 推测。
+      const identity = { currentVersion: '2.2.1', architecture: windows ? 'x86_64' : 'aarch64',
+        sourceKey: windows ? 'github-releases-v1' : null };
+      if (!windows) return { ...identity, status: 'unconfigured', release: null };
+      if (args.mode === 'config') return { ...identity, status: 'configured', release: null };
+      return { ...identity, status: 'available', release: { version: '2.2.2', tag: 'v2.2.2',
+        date: '2026-12-20', summary: '隔离验收：已找到适用的 Windows x64 安装包。' } };
+    },
     get_backend_status: () => ({ backend: '隔离验收', storage: '测试夹具', worker: '未启动', provider: '无真实服务' }),
     has_ai_api_key: () => false, has_embedding_api_key: () => false,
     list_repositories: () => ({ items: [], totalCount: 0, limit: 80, offset: 0 }),

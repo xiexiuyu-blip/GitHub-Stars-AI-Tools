@@ -64,7 +64,8 @@ pub fn scan_from_home_str(home: &str) -> Vec<LocalCapabilityOut> {
 }
 
 fn scan_from_env() -> Vec<LocalCapabilityOut> {
-    match std::env::var("HOME") {
+    let home_variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    match std::env::var(home_variable) {
         Ok(home) => scan_from_home_str(&home),
         Err(_) => Vec::new(),
     }
@@ -347,7 +348,11 @@ fn tilde_home(path: &Path, home: &Path) -> String {
     }
     match path.strip_prefix(home) {
         Ok(rest) => {
-            let rest = rest.to_string_lossy();
+            let rest = rest
+                .iter()
+                .map(|part| part.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
             if rest.is_empty() {
                 "~".to_owned()
             } else {
@@ -601,6 +606,11 @@ mod tests {
         assert!(!json.contains("other"));
     }
 
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as link_dir;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_dir as link_dir;
+
     #[test]
     fn follows_symlinked_skill_directory() {
         let tmp = TempDir::new();
@@ -614,7 +624,7 @@ mod tests {
         .expect("目标说明应能写入");
         let skills = home.join(".agents").join("skills");
         fs::create_dir_all(&skills).expect("技能目录应能创建");
-        std::os::unix::fs::symlink(&real, skills.join("ai-draw")).expect("符号链接应能创建");
+        link_dir(&real, skills.join("ai-draw")).expect("符号链接应能创建");
         let item = only(scan_at(&home, &skills, &tmp.path().join("no.toml")));
         assert_eq!(item.name, "linked-skill");
         assert_eq!(item.one_liner, "via link");
@@ -629,8 +639,7 @@ mod tests {
         fs::create_dir_all(skills.join("bare")).expect("空目录应能创建");
         fs::create_dir_all(&skills).expect("技能目录应能创建");
         fs::write(skills.join("notes.txt"), "not a skill").expect("文件应能写入");
-        std::os::unix::fs::symlink(skills.join("missing-target"), skills.join("broken"))
-            .expect("坏链接应能创建");
+        link_dir(skills.join("missing-target"), skills.join("broken")).expect("坏链接应能创建");
         write_skill(&skills, "kept", "---\nname: kept\ndescription: yes\n---\n");
         let item = only(scan_at(tmp.path(), &skills, &tmp.path().join("no.toml")));
         assert_eq!(item.name, "kept");

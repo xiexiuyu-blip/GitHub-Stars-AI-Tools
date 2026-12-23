@@ -83,7 +83,7 @@ tools/cards/run.sh verify all
 | MEDIA-01 | 待开发 | 固定中英截图含链接、坏图、超大图。无网络仍保存原图并标识 OCR 失败，删除与恢复一致。未授权外发 0 次 |
 | REL-02 | `rust-test macos_notice`、`web-test`、`ui-test --macos-notice`、`ui-test --macos-notice-wire`、原生主窗口权限 | [REL-02.1–7](quality/cases.md#rel-02-试用新版提醒)。保留 24 小时、稍后、跳过、关停和手动入口。补[国内网络与选包](#update-network)，分别标注替身结果和真机实测 |
 | REL-01 | [离线核验](HANDOFF.md#rel-01)、Python 发布替身、Node 更新清单测试 | Mac 单包挂载、脱敏、许可、随包资源与同路径不同 CDHash 覆盖。用隔离测试凭据分别验证 GitHub 和 AI 的读取、拒绝与恢复。记录真实弹窗和模拟分支。公开后匿名核对附件、摘要及版本 |
-| WIN-01 | 两项工程前置：4A 命令装配已合入，4B 四条 `curl` 路径已在候选代码切换，待独立验收。以下 Windows 真机项未测 | 干净 Windows x64 无开发工具及预装目标 VC++ 运行库。检查 `zvec_c_api.dll` 与实际 ONNX 库对 `VCRUNTIME140.dll`、`MSVCP140.dll` 的依赖。缺失时 NSIS 安装或引导补齐，验证首次启动。连续收集 20 条链接、展开短链、刷新榜单无黑框。测中文路径、实际选包下载、覆盖重开与凭据、旧库恢复、卸载保留和回退 |
+| WIN-01 | 两项工程前置均已合入（#39、#40）。按[Windows 安装演练](release/windows-x64.md)分别记录 Runner、无开发工具的干净系统、可见桌面三项结果 | 干净 Windows x64 无开发工具及预装目标 VC++ 运行库。检查 `zvec_c_api.dll` 与实际 ONNX 库对 `VCRUNTIME140.dll`、`MSVCP140.dll` 的依赖。缺失时 NSIS 安装或引导补齐，验证首次启动。连续收集 20 条链接、展开短链、刷新榜单无黑框。测中文路径、实际选包下载、覆盖重开与凭据、旧库恢复、卸载保留和回退 |
 
 <a id="command-assembly"></a>
 

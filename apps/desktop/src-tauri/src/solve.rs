@@ -498,8 +498,8 @@ struct RepoRecord {
     has_card: bool,
     /// GitHub 描述原文。没有理解卡时，命中的「一句话」取它的第一句。
     github_description: String,
-    /// 理解卡写了它支持哪些系统，而里面没有 macOS（也不是跨平台 / 网页）。这台是 Mac：列出来，但不默认勾选。
-    mac_unsupported: bool,
+    /// 理解卡明确排除当前系统时仍列出项目，不默认勾选。
+    host_unsupported: bool,
 }
 
 struct CardBits {
@@ -606,7 +606,7 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
     let mut hits = Vec::new();
     // 和 hits 一一对应：这条命中是不是只靠 README 里提到（见 `ScoreParts::readme_only`）。
     let mut readme_only = Vec::new();
-    let mut mac_unsupported = Vec::new();
+    let mut host_unsupported = Vec::new();
     let mut more_hits = Vec::new();
     for (rank, (index, parts)) in scored
         .into_iter()
@@ -617,7 +617,7 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
         let in_main_list = rank < HIT_LIMIT;
         if in_main_list {
             readme_only.push(parts.readme_only);
-            mac_unsupported.push(repo.mac_unsupported);
+            host_unsupported.push(repo.host_unsupported);
         }
         // 没有意图词时不知道用户要什么，不能说「全部对上」。
         let full_match = !main.is_empty() && parts.missing.is_empty();
@@ -656,13 +656,13 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
         })
         .cloned()
         .collect::<Vec<_>>();
-    // 默认勾选：全都对上、至少有一个意图词在内容里对上、卡片没写「不支持 macOS」的前 3 条。
+    // 默认勾选：全都对上、至少有一个意图词在内容里对上、卡片没写「不支持本机系统」的前 3 条。
     // 只靠 README 里提到几次的命中（「做表情包」「写周报」这类收藏里没有专门工具的问题）不默认勾选，免得
     // 一打开交接单里就是三个不太相关的工具；它们仍在列表里，要用自己勾。
     let preselected = hits
         .iter()
-        .zip(readme_only.iter().zip(&mac_unsupported))
-        .filter(|(hit, (weak, no_mac))| hit.full_match && !**weak && !**no_mac)
+        .zip(readme_only.iter().zip(&host_unsupported))
+        .filter(|(hit, (weak, unsupported))| hit.full_match && !**weak && !**unsupported)
         .take(3)
         .map(|(hit, _)| hit.id.clone())
         .collect::<Vec<_>>();
@@ -907,7 +907,7 @@ fn load_repos(
             scenario_ids,
             has_card,
             github_description: description.clone(),
-            mac_unsupported: lacks_macos(&card.platforms),
+            host_unsupported: excludes_host(&card.platforms),
             blocks: TextBlocks {
                 name: full_name.to_lowercase(),
                 one_liner: mask_negated(&shown.to_lowercase()),
@@ -1960,20 +1960,8 @@ fn mask_negated(text: &str) -> String {
     out
 }
 
-/// 理解卡写了支持哪些系统，而里面没有 macOS / 跨平台 / 网页。没写（空）不算不支持。
-fn lacks_macos(platforms: &[String]) -> bool {
-    let lowered: Vec<String> = platforms
-        .iter()
-        .map(|platform| platform.trim().to_lowercase())
-        .filter(|platform| !platform.is_empty())
-        .collect();
-    !lowered.is_empty()
-        && !lowered.iter().any(|platform| {
-            matches!(
-                platform.as_str(),
-                "macos" | "mac" | "darwin" | "cross" | "web"
-            )
-        })
+fn excludes_host(platforms: &[String]) -> bool {
+    crate::desktop_host::Host::current().excludes(platforms)
 }
 
 fn join_lower(parts: &[String]) -> String {
@@ -2838,7 +2826,7 @@ mod tests {
             summary.push_str("\n\n");
             results.push(result);
         }
-        let _ = fs::write("/tmp/fsl-08-solve-five.txt", &summary);
+        let _ = fs::write(std::env::temp_dir().join("fsl-08-solve-five.txt"), &summary);
 
         let q1 = &results[0];
         assert_eq!(
@@ -3685,7 +3673,7 @@ mod tests {
         let result = run(&db, "做小红书封面");
         let elapsed = started.elapsed();
         let _ = fs::write(
-            "/tmp/fsl-08-solve-perf.txt",
+            std::env::temp_dir().join("fsl-08-solve-perf.txt"),
             format!(
                 "{} ms\nhits {}\nfullMatchCount {}\n",
                 elapsed.as_millis(),
@@ -3800,7 +3788,8 @@ mod tests {
             junk.preselected,
             junk.full_match_count,
         );
-        fs::write("/tmp/fsl-15-solve.txt", evidence).expect("应能写下核对文本");
+        fs::write(std::env::temp_dir().join("fsl-15-solve.txt"), evidence)
+            .expect("应能写下核对文本");
     }
 
     #[test]
@@ -4997,7 +4986,7 @@ mod tests {
             },
             has_card: false,
             github_description: text.to_owned(),
-            mac_unsupported: false,
+            host_unsupported: false,
         }
     }
 
@@ -5904,6 +5893,7 @@ mod tests {
 
     #[test]
     fn projects_without_macos_are_listed_but_not_preselected() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         let windows_card = serde_json::json!({
             "form": "app",
             "platforms": ["windows"],
@@ -5960,20 +5950,25 @@ mod tests {
         );
         assert!(result.preselected.iter().any(|id| id == "mac"));
         assert!(result.preselected.iter().any(|id| id == "unk"));
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Windows);
+        let win = run(&db, "封面");
+        assert_eq!(win.preselected.len(), 3);
+        assert!(win.preselected.iter().any(|id| id == "win"));
     }
 
     #[test]
     fn lacks_macos_only_when_a_list_is_given_and_none_fits() {
+        let _host = crate::desktop_host::fixture::set(crate::desktop_host::Host::Mac);
         let list =
             |items: &[&str]| -> Vec<String> { items.iter().map(|s| (*s).to_owned()).collect() };
-        assert!(lacks_macos(&list(&["windows"])));
-        assert!(lacks_macos(&list(&["windows", "Linux"])));
-        assert!(lacks_macos(&list(&["android", "ios"])));
-        assert!(!lacks_macos(&list(&[])));
-        assert!(!lacks_macos(&list(&["", "  "])));
-        assert!(!lacks_macos(&list(&["cross"])));
-        assert!(!lacks_macos(&list(&["web"])));
-        assert!(!lacks_macos(&list(&["Linux", " MacOS "])));
+        assert!(excludes_host(&list(&["windows"])));
+        assert!(excludes_host(&list(&["windows", "Linux"])));
+        assert!(excludes_host(&list(&["android", "ios"])));
+        assert!(!excludes_host(&list(&[])));
+        assert!(!excludes_host(&list(&["", "  "])));
+        assert!(!excludes_host(&list(&["cross"])));
+        assert!(!excludes_host(&list(&["web"])));
+        assert!(!excludes_host(&list(&["Linux", " MacOS "])));
     }
 
     #[test]
@@ -6281,6 +6276,6 @@ mod tests {
         assert!(ranked.hits[0].score > ranked.hits[1].score);
         assert!(!ranked.hits[2].full_match, "{:?}", ranked.hits[2]);
         assert!(ranked.hits[1].score > ranked.hits[2].score);
-        fs::write("/tmp/fsl-27-vocab.txt", report).expect("应能写下词表对照");
+        fs::write(std::env::temp_dir().join("fsl-27-vocab.txt"), report).expect("应能写下词表对照");
     }
 }

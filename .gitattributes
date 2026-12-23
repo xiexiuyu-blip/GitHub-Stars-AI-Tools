@@ -1,0 +1,2 @@
+packages/storage/migrations/fox/*.sql text eol=lf
+*.sh text eol=lf
