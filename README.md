@@ -9,7 +9,7 @@
 
 **适用设备**　Apple 芯片 Mac，macOS 14 或更高版本。使用临时签名，未经 Apple 公证。可从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)下载 `SHA256SUMS` 核对安装包。更新提醒会带你去下载，退出应用后手动拖入「应用程序」替换。
 
-**Windows 11 x64 正在开发**，尚无正式安装包。两端可以分别发布，请按[全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)里实际提供的安装包选择。
+**Windows 11 x64 正在测试**，尚无正式安装包。两端可以分别发布，请按[全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)里实际提供的安装包选择。
 
 ## 第一次用，从这里开始
 
@@ -65,6 +65,8 @@ tools/cards/run.sh ui-test       # Playwright 隔离端到端验收（见 tools/
 > 请勿直接运行 `pnpm tauri dev`：该命令使用正式版 Bundle ID，会在调试期命中安全防护并退出。详细开发规范见 [CLAUDE.md](CLAUDE.md)、[AGENTS.md](AGENTS.md) 与 [docs/HANDOFF.md](docs/HANDOFF.md)。
 
 ---
+
+<a id="五许可证"></a>
 
 ## 许可证
 

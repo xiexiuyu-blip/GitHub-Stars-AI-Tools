@@ -4,7 +4,7 @@
 
 ## 按要解决的问题找资料
 
-Windows 测试人员可查 [#41 的安装、升级与恢复演练](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/blob/579a25b9d2fc0aef55a1dc966b93f2ff81cb9902/docs/release/windows-x64.md)。这是候选分支的验收资料。合入后按当前提交的 `docs/release/windows-x64.md` 执行。
+Windows 11 x64 的适配代码已合入主线。测试人员请按[安装、升级与恢复演练](release/windows-x64.md)核对安装包身份和测试范围。
 
 | 要做的事 | 去这里 | 这里维护什么 |
 |---|---|---|
