@@ -6,6 +6,20 @@ function populatedLibrary() {
   window.__FSL_ACCEPTANCE__.pagedLibrary = true;
 }
 
+async function checkNoticeNavigation(page, notice, width, height) {
+  await notice.waitFor();
+  const rail = page.getByRole('navigation', { name: '主导航' });
+  if (width <= 900) {
+    const toast = await notice.boundingBox();
+    const nav = await rail.boundingBox();
+    assert.ok(toast && nav && toast.y + toast.height <= nav.y,
+      `${width}×${height} 新版提醒不应遮挡底部主导航`);
+  }
+  for (const label of ['收集', '发现', '设置']) {
+    await button(rail, label).click({ trial: true });
+  }
+}
+
 export async function runWindowsLayout({ run, nav, output }) {
   for (const [width, height] of [[1280, 820], [720, 560]]) {
     for (const scale of [1, 1.25, 1.5]) {
@@ -19,6 +33,15 @@ export async function runWindowsLayout({ run, nav, output }) {
         assert.equal(await trigger.getAttribute('aria-keyshortcuts'), 'Control+K');
         await trigger.getByText('Ctrl+K', { exact: true }).waitFor({ state: 'attached' });
         const notice = page.getByRole('complementary', { name: '新版提醒' });
+        // 设备像素比不会压缩 CSS 视口。模拟缩放后的可用客户区，再恢复原截图尺寸。
+        if (width === 720 && scale === 1.5) {
+          for (const [w, h] of [[853, 547], [768, 560], [900, 560], [901, 560], [1200, 636]]) {
+            await page.setViewportSize({ width: w, height: h });
+            await checkNoticeNavigation(page, notice, w, h);
+          }
+          await page.setViewportSize({ width, height });
+        }
+        await checkNoticeNavigation(page, notice, width, height);
         await button(notice, '本次关闭新版提醒').click();
         await notice.waitFor({ state: 'hidden' });
         await page.keyboard.press('Control+k');

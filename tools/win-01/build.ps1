@@ -42,7 +42,7 @@ function Test-InstallerContents([string]$Installer, [string]$v, [string]$Manifes
         throw '离线 WebView2 不是有效的 Microsoft 签名程序。'
     }
     $signature = (Get-AuthenticodeSignature -LiteralPath $Installer).Status.ToString()
-    if ($signature -ne 'NotSigned') { throw '隔离安装器不是预期的未签名状态。' }
+    if ($signature -ne 'NotSigned') { throw '安装器不是预期的未签名状态。' }
     return @{ sha256 = Get-Sha $Installer; bytes = (Get-Item -LiteralPath $Installer).Length; signature = $signature
               webView2 = @{ mode = 'offlineInstaller'; bytes = $wv.Length; sha256 = Get-Sha $wv.FullName
                             version = $wv.VersionInfo.FileVersion; signature = $sig.Status.ToString(); vendor = 'Microsoft' } }
@@ -56,9 +56,9 @@ try {
         Write-Event $stage 'started'
         # 同源两次编译；只覆盖临时 Tauri 配置，不改 Cargo/package/正式版本。
         $env:FSL_WIN01_CARGO_RECEIPT = Join-Path $Kit "cargo-$v.jsonl"
-        $overlay = @{ identifier = $VerifyId; productName = $Product; bundle = @{ createUpdaterArtifacts = $false } }
+        $overlay = @{ identifier = $InstallerId; productName = $Product; bundle = @{ createUpdaterArtifacts = $false } }
         if ($v -eq $Previous) { $overlay.version = $v }
-        $config = Join-Path $Kit "verify-$v.json"
+        $config = Join-Path $Kit "installer-$v.json"
         Save-Json $overlay $config
         Push-Location (Join-Path $Root 'apps/desktop')
         try {
@@ -104,7 +104,7 @@ try {
     "$($current.sha256)  $Asset" | Set-Content -LiteralPath (Join-Path $Package 'SHA256SUMS') -Encoding ascii
     $build = [ordered]@{
         commit = $env:GITHUB_SHA; runnerImage = $env:ImageVersion; target = $Target
-        productName = $Product; identifier = $VerifyId; version = $Version; predecessorVersion = $Previous
+        mode = $identity.mode; productName = $Product; identifier = $InstallerId; version = $Version; predecessorVersion = $Previous
         candidate = $Asset; signature = $current.signature; bytes = $current.bytes; sha256 = $current.sha256
         predecessorSha256 = $checked[$Previous].sha256; predecessor = $checked[$Previous]
         webView2 = $current.webView2

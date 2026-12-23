@@ -1,6 +1,6 @@
 # 一次性托管账号、.verify 命名空间和随机条目标识由 Rust 探针再次校验。
 function New-CredentialProbe {
-    $env:TAURI_CONFIG = Get-Content -LiteralPath (Join-Path $Kit "verify-$Version.json") -Raw
+    $env:TAURI_CONFIG = $VerifyConfig
     $env:PATH = "$(Join-Path $Tauri 'runtime');$(Join-Path $Tauri 'runtime/win-x64');$env:PATH"
     return (Get-Win01TestExecutable)
 }

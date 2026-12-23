@@ -94,7 +94,7 @@ export function TrialNoticeToast({ onView }: { onView: () => void }) {
   }, [controller, version]);
   if (!version || !notice) return null;
   return (
-    <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg md:bottom-4">
+    <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg min-[901px]:bottom-4">
       <div className="flex items-center justify-between gap-3">
         <p role="status">有可领取的新版 <strong>{version}</strong></p>
         <Button variant="text" size="sm" aria-label="本次关闭新版提醒" title="本次关闭新版提醒"

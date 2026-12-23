@@ -3,17 +3,18 @@
 $install = Join-Path $Kit '中文 安装目录'
 $app = Join-Path $install 'gsat-desktop.exe'
 $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Product"
-$verifyData = Join-Path $env:APPDATA $VerifyId
-$db = Join-Path $verifyData 'fox-stars-lab.sqlite3'
+$profileData = Join-Path $env:APPDATA $InstallerId
+$db = Join-Path $profileData 'fox-stars-lab.sqlite3'
 $webData = Join-Path $Kit '临时 WebView2'
 $rules = [Collections.Generic.List[string]]::new()
 $checks = [Collections.Generic.List[object]]::new()
 $build = Get-Content -LiteralPath (Join-Path $Evidence 'build.json') -Raw | ConvertFrom-Json
-if ($build.identifier -cne $VerifyId -or (Get-Sha $Candidate) -ne $build.sha256 -or
+if ($build.mode -cne $identity.mode -or $build.candidate -cne $Asset -or
+    $build.commit -cne $env:GITHUB_SHA -or $build.identifier -cne $InstallerId -or (Get-Sha $Candidate) -ne $build.sha256 -or
     (Get-Sha $Predecessor) -ne $build.predecessorSha256) {
     throw '安装包与本次独立构建的证据不匹配。'
 }
-if ((Test-Path -LiteralPath $verifyData) -or (Test-Path -LiteralPath $install) -or
+if ((Test-Path -LiteralPath $profileData) -or (Test-Path -LiteralPath $install) -or
     (Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath $webData)) {
     throw '验证配置不是全新的；不访问或覆盖已有资料。'
 }
@@ -115,16 +116,17 @@ function Assert-Launch($Native, [string]$Label) {
     }
 }
 function Check-Db([string]$Mode) {
+    $env:FSL_RUNNER_SMOKE_ID = $InstallerId
     & python -B (Join-Path $PSScriptRoot 'smoke_db.py') $Mode
     if ($LASTEXITCODE -ne 0) { throw '独立资料库验证失败。' }
 }
-function Preserve-VerifyProfile([string]$Label) {
-    $profile = Get-Item -LiteralPath $verifyData
-    if (!$profile.PSIsContainer -or $profile.Name -cne $VerifyId -or ($profile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+function Preserve-RunnerProfile([string]$Label) {
+    $profile = Get-Item -LiteralPath $profileData
+    if (!$profile.PSIsContainer -or $profile.Name -cne $InstallerId -or ($profile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw '隔离资料目录身份异常，不移动任何数据。'
     }
     # 在原卷保全已关闭的整个资料目录，不逐个移动 WAL，也不覆盖其它演练。
-    [IO.Directory]::Move($profile.FullName, "$verifyData.win01-$credentialNonce-$Label")
+    [IO.Directory]::Move($profile.FullName, "$profileData.win01-$credentialNonce-$Label")
 }
 
 function Remove-App([string]$ExpectedData = 'check') {
@@ -176,7 +178,7 @@ try {
     Assert-Launch $first 'fresh-candidate-second-open'
     Check-Db 'seed'
     Remove-App
-    Preserve-VerifyProfile 'candidate-first-open'
+    Preserve-RunnerProfile 'candidate-first-open'
     $webData = Join-Path $Kit '前序 WebView2'
     Write-Event $stage 'passed'
 
@@ -222,7 +224,7 @@ try {
     $stage = 'paired-rollback'
     Write-Event $stage 'started'
     if ((Get-Sha $pair) -ne $pairSha) { throw '前序包配对快照摘要不一致。' }
-    Preserve-VerifyProfile 'upgraded'
+    Preserve-RunnerProfile 'upgraded'
     Check-Db 'restore-pair'
     $webData = Join-Path $Kit '回退 WebView2'
     Invoke-Setup $Predecessor "/S /NS /D=$install"
@@ -231,7 +233,7 @@ try {
     Remove-App
     Write-Event $stage 'passed'
     Save-Json @{ scope = 'hosted-runner; same-source predecessor; not a clean Windows machine'
-                 identifier = $VerifyId; installer = $Asset; sha256 = $build.sha256; launches = $checks
+                 identifier = $InstallerId; installer = $Asset; sha256 = $build.sha256; launches = $checks
                  pairedSnapshotSha256 = $pairSha; preservedUpgradedProfile = $true
                  retainedSyntheticRow = $true; historicalMigrationTested = $false; credentialTested = 'native verify probe across installer; not GUI sign-in' } (Join-Path $Evidence 'smoke.json')
 } catch {
