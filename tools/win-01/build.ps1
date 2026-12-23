@@ -67,9 +67,13 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败，退出码 $LASTEXITCODE。" }
             $exe = Join-Path $ExpectedCargo "$Target/release/gsat-desktop.exe"
             Write-Host "隐私预检 $v 输入 1：Cargo 主程序。"
-            & python -B (Join-Path $PSScriptRoot 'package_privacy.py') --cargo-exe $exe
-            if ($LASTEXITCODE -ne 0) { throw 'Cargo 主程序隐私预检失败，不生成候选包。' }
+            $scan = & python -B (Join-Path $PSScriptRoot 'package_privacy.py') --cargo-exe $exe
+            if ($LASTEXITCODE -ne 0) {
+                & python -B (Join-Path $PSScriptRoot 'trace_home.py') $exe
+                throw 'Cargo 主程序隐私预检失败，不生成候选包。'
+            }
             $cargoSha = Get-Sha $exe
+            Save-Json @{ version = $v; cargoSha256 = $cargoSha; privacy = ($scan | ConvertFrom-Json) } (Join-Path $Evidence "cargo-privacy-$v.json")
             @{ reason = 'win01-executable'; sha256 = $cargoSha } | ConvertTo-Json -Compress |
                 Add-Content -LiteralPath $env:FSL_WIN01_CARGO_RECEIPT -Encoding utf8NoBOM
             & node $cli bundle --target $Target --bundles nsis --config $config 2>&1 |

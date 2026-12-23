@@ -12,6 +12,14 @@ CREDENTIAL = re.compile(rb"(?:gh[pousr]_[A-Za-z0-9]{35,}|github_pat_[A-Za-z0-9_]
 
 
 HOME_PATH = re.compile(rb"(?:[a-z]:[\\/]+users[\\/]+|/(?:users|home)/)[\w\x80-\xff][\w. \x80-\xff-]{0,63}[\\/]", re.I)
+WIDE_SEP = rb"(?:[\\/]\x00)"
+WIDE_HOME_PATH = re.compile(
+    rb"(?:[a-z]\x00:\x00" + WIDE_SEP + rb"+u\x00s\x00e\x00r\x00s\x00" + WIDE_SEP +
+    rb"+|/\x00(?:u\x00s\x00e\x00r\x00s\x00|h\x00o\x00m\x00e\x00)/\x00)" +
+    rb"(?:[\w\x80-\xff]\x00|[\s\S][^\x00])(?:[\w. \x80-\xff-]\x00|[\s\S][^\x00]){0,63}" + WIDE_SEP, re.I)
+API_ORIGIN = "https://api.github.com"
+API_USER = re.compile(r"/users/[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/")
+
 KEY_BLOCK = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]{80,}-----END ")
 
 
@@ -39,7 +47,45 @@ def marker_hits(data: mmap.mmap, needles: set[tuple[bytes, str, str]]) -> list[s
     return sorted(hits)
 
 
-def check(root: Path, prefixes: Iterable[str | None], *, cargo_exe: bool = False) -> int:
+def is_public_repos_url(data: mmap.mmap, hit: re.Match[bytes], encoding: str) -> bool:
+    try:
+        user = hit[0].decode(encoding)
+    except UnicodeDecodeError:
+        return False
+    if not API_USER.fullmatch(user):
+        return False
+    origin, route = (s.encode(encoding) for s in (API_ORIGIN, "repos"))
+    start, end = hit.start() - len(origin), hit.end() + len(route)
+    if start < 0 or data[start:hit.start()] != origin or data[hit.end():end] != route:
+        return False
+    # 只认边界完整的单个 API 地址；不把相邻二进制、查询参数或后续路径当作网址放行。
+    unit = len("/".encode(encoding))
+    boundaries = {s.encode(encoding) for s in "\0\"' \r\n\t"}
+    return ((start == 0 or data[max(0, start-unit):start] in boundaries)
+            and (end == len(data) or data[end:end+unit] in boundaries))
+
+
+def check_home_paths(data: mmap.mmap) -> int:
+    urls = 0
+    for pattern, encoding in ((HOME_PATH, "utf-8"), (WIDE_HOME_PATH, "utf-16le")):
+        for hit in pattern.finditer(data):
+            if is_public_repos_url(data, hit, encoding):
+                urls += 1
+                continue
+            unit = len("/".encode(encoding))
+            left = data[max(0, hit.start()-128*unit):hit.start()].decode(encoding, errors="replace").split("\0")[-1]
+            tail = data[hit.end():hit.end()+512*unit].decode(encoding, errors="replace").split("\0", 1)[0]
+            tail = tail.replace("\\", "/").lower()
+            shape = "POSIX" if hit[0].startswith(b"/") else "Windows"
+            leading = hit[0][:4*unit].decode(encoding, errors="replace")
+            context = "网址上下文未证实" if "://" in left + leading else "未归类"
+            hints = [tag for tag in SOURCE_HINTS if tag in tail]
+            raise ValueError("第一方产物含绝对用户目录：" + "/".join([shape, encoding, context, *hints]))
+    return urls
+
+
+def check(root: Path, prefixes: Iterable[str | None], *, cargo_exe: bool = False,
+          verified_urls: list[int] | None = None) -> int:
     files = 0
     if root.is_symlink() or (cargo_exe and (root.name != "gsat-desktop.exe" or not root.is_file())):
         raise ValueError("预检目标不是本次主程序或扫描目录是链接")
@@ -64,8 +110,9 @@ def check(root: Path, prefixes: Iterable[str | None], *, cargo_exe: bool = False
                 component = COMPONENTS.get(item.name.lower(), "其他依赖或资源")
                 raise ValueError(f"{component}含构建机绝对路径或验收夹具标记：{', '.join(hits)}")
             if item.name.lower() == "gsat-desktop.exe" or item.suffix.lower() in {".js", ".mjs", ".css", ".html", ".md"}:
-                if HOME_PATH.search(data):
-                    raise ValueError("第一方产物含绝对用户目录；匹配内容已隐藏")
+                urls = check_home_paths(data)
+                if verified_urls is not None and urls:
+                    verified_urls.append(urls)
             if CREDENTIAL.search(data) or KEY_BLOCK.search(data):
                 raise ValueError("产物含疑似业务凭据；匹配值已隐藏")
     if not files:
@@ -82,11 +129,12 @@ if __name__ == "__main__":
     if not paths or (cargo_exe and len(paths) != 1):
         raise SystemExit("需要待扫描的目录，或 --cargo-exe 和唯一主程序")
     counts: list[int] = []
+    verified: list[int] = []
     for i, path in enumerate(paths, 1):
         try:
-            counts.append(check(Path(path), prefixes, cargo_exe=cargo_exe))
+            counts.append(check(Path(path), prefixes, cargo_exe=cargo_exe, verified_urls=verified))
         except ValueError as exc:
             raise SystemExit(f"输入 {i}：{exc}") from None
         except OSError:
             raise SystemExit(f"输入 {i}：无法完整读取待检产物") from None
-    print(json.dumps({"scannedFiles": counts, "hits": 0}))
+    print(json.dumps({"scannedFiles": counts, "hits": 0, **({"verifiedApiUrls": sum(verified)} if verified else {})}))
