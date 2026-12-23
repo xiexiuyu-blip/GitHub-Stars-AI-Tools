@@ -55,22 +55,10 @@ fn public_text(input: Option<&str>) -> Option<&str> {
                 return false;
             }
         }
-        ![
-            "file:",
-            "/users/",
-            "/home/",
-            "/tmp/",
-            "/private/",
-            "/volumes/",
-            "/var/",
-            "/mnt/",
-            "/root/",
-            "/opt/",
-            "/etc/",
-            "/applications/",
-        ]
-        .iter()
-        .any(|p| lower.contains(p))
+        // 换行属于内嵌数据，确保链接后不同规则不会拼成一个看似真实的账号路径。
+        !include_str!("readonly-path-markers.txt")
+            .lines()
+            .any(|marker| lower.contains(marker))
     })
 }
 
@@ -148,6 +136,30 @@ pub(super) fn search(path: &Path, q: &str) -> rusqlite::Result<Value> {
         }));
     }
     Ok(json!({"items":items,"totalCount":total}))
+}
+
+#[cfg(test)]
+#[test]
+fn win01_readonly_marker_boundaries_preserve_each_denial() {
+    for marker in [
+        "FILE:",
+        "/Users/",
+        "/home/",
+        "/tmp/",
+        "/private/",
+        "/Volumes/",
+        "/var/",
+        "/mnt/",
+        "/root/",
+        "/opt/",
+        "/etc/",
+        "/Applications/",
+    ] {
+        let text = format!("prefix{marker}private-marker");
+        assert_eq!(public_text(Some(&text)), None);
+    }
+    let public = Some("CI / CD with public/guide");
+    assert_eq!(public_text(public), public);
 }
 
 #[cfg(test)]

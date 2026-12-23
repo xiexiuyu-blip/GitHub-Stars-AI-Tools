@@ -48,6 +48,17 @@ class HomePathTests(unittest.TestCase):
                     for private in ("fixture-user", "example-user", "private-file", self.origin):
                         self.assertNotIn(private, message)
 
+    def test_packaged_readonly_markers_keep_their_boundaries(self):
+        root = Path(__file__).resolve().parents[2]
+        table = (root / "apps/desktop/src-tauri/src/local_api/readonly-path-markers.txt").read_bytes()
+        markers = table.splitlines()
+        self.assertTrue(markers and all(markers))
+        with self.assertRaisesRegex(ValueError, "绝对用户目录"):
+            self.scan(b"".join(markers))
+        self.assertEqual(self.scan(table), 1)
+        with self.assertRaisesRegex(ValueError, "绝对用户目录"):
+            self.scan(table + b"/home/" + b"fixture-user/private-file")
+
     def test_diagnostic_location_does_not_export_the_sample(self):
         import hashlib
         from trace_home import source_locations
