@@ -1,20 +1,25 @@
-# 仅用于新分配的 GitHub 托管 Runner。固定验证身份，拒绝本机或自托管执行。
+# 仅用于新分配的 GitHub 托管 Runner。分支决定安装包身份，拒绝本机或自托管执行。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$Product = 'Fox Stars Lab WIN-01'
+$VerifyProduct = 'Fox Stars Lab WIN-01'
 $VerifyId = 'com.foxwork.fox-stars-lab.verify'
 $Target = 'x86_64-pc-windows-msvc'
 $Previous = '0.0.1'
-if (!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -ne 'true' -or
-    $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64' -or
-    $env:GITHUB_REPOSITORY -ne 'xiexiuyu-blip/GitHub-Stars-AI-Tools' -or
-    ($env:GITHUB_REF -ne 'refs/heads/feat/win-01-windows-x64' -and !($env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')) -or !$env:RUNNER_TEMP -or
+if (!$IsWindows -or ![Environment]::Is64BitProcess -or !$env:RUNNER_TEMP -or
     !$env:GITHUB_WORKSPACE -or [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE) -ne $Root) {
-    throw '此脚本只在 WIN-01 分支的 GitHub 托管 Windows x64 Runner 上运行。'
+    throw '此脚本只在本仓库的托管 Windows x64 Runner 上运行。'
 }
+$identityJson = & python -B (Join-Path $PSScriptRoot 'installer_identity.py')
+if ($LASTEXITCODE -ne 0) { throw '安装包身份校验失败。' }
+$identity = $identityJson | ConvertFrom-Json
+$InstallerId = $identity.identifier
+$Product = $identity.product
+$Version = $identity.version
+$Asset = $identity.asset
+# 即便演练正式包，原生凭据测试和 Rust 测试也始终使用独立身份。
+$VerifyConfig = @{ identifier = $VerifyId; productName = $VerifyProduct; bundle = @{ createUpdaterArtifacts = $false } } | ConvertTo-Json -Compress
 $Tauri = Join-Path $Root 'apps/desktop/src-tauri'
-$Version = (Get-Content -LiteralPath (Join-Path $Tauri 'tauri.conf.json') -Raw | ConvertFrom-Json).version
 if ($Version -notmatch '^\d+\.\d+\.\d+$' -or [version]$Version -le [version]$Previous) {
     throw '候选版本不满足本轮合成前序版本的覆盖条件。'
 }
@@ -22,7 +27,6 @@ $Kit = Join-Path $env:RUNNER_TEMP 'win01-package'
 $Work = Join-Path $Root 'target/verification/win-01/work/packaging'
 $Evidence = Join-Path $Work 'evidence'
 $Package = Join-Path $Work 'package'
-$Asset = "Fox-Stars-Lab_$($Version)_x64-setup.exe"
 $Candidate = Join-Path $Package $Asset
 $Predecessor = Join-Path $Kit 'predecessor.exe'
 $NativeManifest = 'win-01-dependencies.json'

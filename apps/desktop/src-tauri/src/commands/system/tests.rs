@@ -1,5 +1,5 @@
 #[test]
-fn updater_endpoints_are_empty_and_version_matches_mac_release() {
+fn updater_endpoints_are_empty_and_version_matches_desktop_release() {
     let config: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tauri.conf.json"
@@ -32,5 +32,5 @@ fn updater_endpoints_are_empty_and_version_matches_mac_release() {
         .and_then(serde_json::Value::as_str)
         .expect("顶层 version 应当是字符串");
     assert_eq!(version, env!("CARGO_PKG_VERSION"));
-    assert_eq!(version, "2.2.1");
+    assert_eq!(version, "2.2.2");
 }

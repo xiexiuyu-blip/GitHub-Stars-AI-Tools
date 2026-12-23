@@ -9,7 +9,7 @@ try {
     $env:TEMP = $scratch
     $env:TMPDIR = $scratch
     $env:PATH = "$(Join-Path $Tauri 'runtime');$(Join-Path $Tauri 'runtime/win-x64');$env:PATH"
-    $env:TAURI_CONFIG = @{ identifier = $VerifyId; productName = $Product; bundle = @{ createUpdaterArtifacts = $false } } | ConvertTo-Json -Compress
+    $env:TAURI_CONFIG = $VerifyConfig
     # 打包失败也能独立诊断原生库测试，不借用正式身份或其它运行的资源。
     if (!(Test-Path -LiteralPath (Join-Path $Root 'apps/desktop/dist/index.html'))) {
         & pnpm --filter @gsat/desktop build

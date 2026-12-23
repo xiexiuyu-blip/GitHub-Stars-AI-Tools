@@ -5,11 +5,16 @@
   <p>想不起项目名时，按用途找回来，带着原文和笔记去试。</p>
 </div>
 
-[下载 Mac 版 v2.2.1（Apple 芯片 .dmg）](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.2.1/Fox-Stars-Lab_2.2.1_aarch64.dmg) · [安装与更新](docs/release/mac-trial-checklist.md) · [后续计划](docs/ROADMAP.md#public-roadmap) · [反馈与建议](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues/new?template=issue.yml)
+## 下载 v2.2.2
 
-**适用设备**　Apple 芯片 Mac，macOS 14 或更高版本。使用临时签名，未经 Apple 公证。可从[正式发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)下载 `SHA256SUMS` 核对安装包。更新提醒会带你去下载，退出应用后手动拖入「应用程序」替换。
+| 电脑 | 安装包 | 安装说明 |
+| --- | --- | --- |
+| Apple 芯片 Mac，macOS 14 及以上 | [下载 Mac 版 v2.2.2（.dmg）](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.2.2/Fox-Stars-Lab_2.2.2_aarch64.dmg) | [安装与更新](docs/release/mac-trial-checklist.md) · 临时签名，未经 Apple 公证 |
+| Windows 11 x64 | [下载 Windows 版 v2.2.2（.exe）](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.2.2/Fox-Stars-Lab_2.2.2_x64-setup.exe) | [首次安装](docs/release/windows-x64.md) · 首个公开 Windows 版本，安装程序未签名，尚未在干净的 Windows 11 真机上验证 |
 
-**Windows 11 x64 正在测试**，尚无正式安装包。两端可以分别发布，请按[全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)里实际提供的安装包选择。
+更新前请在「设置 → 备份与导出」备份资料，退出应用后手动安装。可在[发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2)下载 `SHA256SUMS` 核对文件。
+
+[后续计划](docs/ROADMAP.md#public-roadmap) · [反馈与建议](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues/new?template=issue.yml) · [全部版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)
 
 ## 第一次用，从这里开始
 

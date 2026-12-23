@@ -1,4 +1,4 @@
-"""只对托管 Runner 的 .verify 库写一个合成标记，绝不打开正式库或新建空库。"""
+"""只对一次性托管 Runner 上由当前安装包新建的空白测试库写入合成标记。"""
 import os
 import sqlite3
 import sys
@@ -6,16 +6,25 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-VERIFY_ID = "com.foxwork.fox-stars-lab.verify"
+from installer_identity import VERIFY_ID, runner_identity
 NAME = "fox-stars-lab.sqlite3"
 
 
+def smoke_identity() -> str:
+    if "FSL_RUNNER_SMOKE_ID" not in os.environ:
+        return VERIFY_ID
+    expected = runner_identity()["identifier"]
+    if os.environ["FSL_RUNNER_SMOKE_ID"] != expected:
+        raise ValueError("安装包与托管测试环境的身份不一致")
+    return expected
+
+
 def verify_db(db: Path, appdata: Path, mode: str) -> None:
-    if db != appdata / VERIFY_ID / NAME or mode not in {"seed", "check", "mark-upgraded", "check-upgraded"}:
+    if db != appdata / smoke_identity() / NAME or mode not in {"seed", "check", "mark-upgraded", "check-upgraded"}:
         raise ValueError("只接受独立身份生成的数据库")
     if not db.is_file():
         raise FileNotFoundError("应用没有生成验证库")
-    if db.resolve() != appdata.resolve() / VERIFY_ID / NAME or db.stat().st_nlink != 1:
+    if db.resolve() != appdata.resolve() / smoke_identity() / NAME or db.stat().st_nlink != 1:
         raise ValueError("验证库不是独立资料目录下的普通文件")
     uri = db.as_uri() + ("?mode=rw" if mode in {"seed", "mark-upgraded"} else "?mode=ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=10)) as cx, cx:
@@ -36,7 +45,7 @@ def verify_db(db: Path, appdata: Path, mode: str) -> None:
 
 
 def paired_db(appdata: Path, kit: Path, *, restore: bool) -> None:
-    db = appdata / VERIFY_ID / NAME
+    db = appdata / smoke_identity() / NAME
     pair = kit / "predecessor-paired.sqlite3"
     src, dst = (pair, db) if restore else (db, pair)
     if restore:
@@ -68,9 +77,11 @@ if __name__ == "__main__":
     if (sys.platform != "win32" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
             or os.environ.get("GITHUB_ACTIONS") != "true"):
         raise SystemExit("只允许在托管 Windows Runner 访问验证库")
+    if not os.environ.get("FSL_RUNNER_SMOKE_ID"):
+        raise SystemExit("缺少本次安装演练的身份")
     appdata = Path(os.environ["APPDATA"])
     mode = sys.argv[1]
     if mode in {"save-pair", "restore-pair"}:
         paired_db(appdata, Path(os.environ["RUNNER_TEMP"]) / "win01-package", restore=mode == "restore-pair")
     else:
-        verify_db(appdata / VERIFY_ID / NAME, appdata, mode)
+        verify_db(appdata / smoke_identity() / NAME, appdata, mode)

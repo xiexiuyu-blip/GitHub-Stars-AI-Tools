@@ -3,7 +3,7 @@ name: WIN-01 Windows x64 NSIS
 on:
   workflow_dispatch:
   push:
-    branches: [feat/win-01-windows-x64]
+    branches: [feat/win-01-windows-x64, release/v2.2.2-dual-platform]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   windows-x64:
-    if: github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && (github.ref == 'refs/heads/feat/win-01-windows-x64' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
+    if: github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && (github.ref == 'refs/heads/release/v2.2.2-dual-platform' || github.ref == 'refs/heads/feat/win-01-windows-x64' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
     runs-on: windows-2022
     env:
       PYTHONIOENCODING: utf-8
@@ -48,10 +48,10 @@ jobs:
       - id: web_inputs
         run: pnpm build:packages
 
-      - name: Build isolated predecessor and current x64 installers
+      - name: Build same-identity predecessor and current x64 installers
         id: build_installers
         run: ./tools/win-01/build.ps1
-      - name: Validate Windows browser layout on six viewport and scale combinations
+      - name: Validate Windows browser layout at multiple sizes and scales
         env:
           FSL_BROWSER_CHANNEL: msedge
           FSL_ACCEPTANCE_OUT: target/verification/win-01/work/packaging/evidence/windows-layout
@@ -72,11 +72,11 @@ jobs:
         if: ${{ !cancelled() && steps.native_tests.outcome == 'success' }}
         run: ./tools/win-01/system-proxy.ps1
 
-      - name: Retain isolated candidate after all acceptance checks
+      - name: Retain isolated candidate artifact after all acceptance checks
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: win-01-x64-verify-${{ github.run_id }}-${{ github.run_attempt }}
+          name: win-01-x64-${{ github.ref == 'refs/heads/release/v2.2.2-dual-platform' && 'candidate' || 'verify' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: target/verification/win-01/work/packaging/package/
           if-no-files-found: error
           retention-days: 7
