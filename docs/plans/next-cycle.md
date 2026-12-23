@@ -1,10 +1,10 @@
 # Fox Stars Lab 下一轮规划 · Mac 首发、架构专项与 Windows
 
-**Mac 正式版为 [v2.2.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.1)（`b86e892`）。** 附件为 `Fox-Stars-Lab_2.2.1_aarch64.dmg` 和 `SHA256SUMS`。
+**当前双端版本为 [v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2)。** 附件包含 Mac arm64 DMG、Windows x64 EXE 及 `SHA256SUMS`。
 
-**安装与维护。** Apple Silicon、macOS 14 起；不配 AI 也能使用基本功能。个人非商业分享，临时签名；应用只提醒，用户按[安装说明](../release/mac-trial-checklist.md)校验后手动替换。
+**安装与维护**　[Apple 芯片 Mac](../release/mac-trial-checklist.md) 需 macOS 14 或更高版本，使用临时签名。[Windows 11 x64](../release/windows-x64.md) 安装器未签名。两端都由用户收到提醒后手动下载安装。
 
-**Windows 11 x64 适配已随 #41 合入，托管安装通过，尚未发布。** WIN-01 的两项工程前置均已完成：命令装配 #39、外部 `curl` 退役 #40（`8278ac7`），不依赖存储、AI 或前端状态拆分。见[分批前置](#after-mac)。
+**Windows 11 x64 随 v2.2.2 首次发布，托管安装通过，干净真机待验。** WIN-01 的两项工程前置均已完成：命令装配 #39、外部 `curl` 退役 #40（`8278ac7`），不依赖存储、AI 或前端状态拆分。见[分批前置](#after-mac)。
 
 ## 1　执行会话接手顺序
 
@@ -99,11 +99,11 @@
 
 **单平台可独立发补丁（O-02）。** Mac 和 Windows 沿用同一仓库，各自选择匹配版本、系统和架构的包。提示打开命中的本仓库版本页。另一端未发新版也能找到自己的可用包，试验包不触发正式提醒。
 
-**双端更新验证**　前面的 Mac 首发记录只描述首发范围。Windows 候选按[分页样本](../TEST_PLAN.md#release-pages)验证。每页 5 条，满页无匹配时按条件继续，最多四页，首页缓存命中也要检查适用的后续页。保留 `docs/release/windows-x64.md` 与 `docs/release/macos-trial-notice.md` 各自的真机及协议细节。
+**双端更新验证**　前面的 Mac 首发记录只描述首发范围。v2.2.2 双端按[分页样本](../TEST_PLAN.md#release-pages)验证。每页 5 条，满页无匹配时按条件继续，最多四页，首页缓存命中也要检查适用的后续页。保留 `docs/release/windows-x64.md` 与 `docs/release/macos-trial-notice.md` 各自的真机及协议细节。
 
 ## Windows 之后如何接续
 
-当前保留 WIN-01 的开发边界。先按同一提交检查构建、干净机、可见桌面，再决定候选能否试用。其间可以梳理需求和验收样本，避免同时编辑 Windows 打包文件和运行中的工作目录。
+WIN-01 已在托管 Windows 环境完成正式身份安装、启动、合成升级、卸载保留与回退。干净系统安装和可见桌面交互留待设备到位后补测。跨平台整库备份互导另验 DATA-01.6。
 
 ### 第一批 · 花费控制和试用记录
 

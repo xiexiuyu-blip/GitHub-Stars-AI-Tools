@@ -1,10 +1,10 @@
 # Fox Stars Lab 项目入口
 
-**本地优先的个人工具资料库。** 今天从 Stars 或帖子里存下工具，日后按问题找回，核实出处和限制，再挑出适合的项目自己试或交给 AI。先看[产品能力和缺口](PRODUCT.md)，再看[当前版本与排期](ROADMAP.md)。试用者直接看[安装和更新](release/mac-trial-checklist.md)。
+**本地优先的个人工具资料库。** 今天从 Stars 或帖子里存下工具，日后按问题找回，核实出处和限制，再挑出适合的项目自己试或交给 AI。先看[产品能力和缺口](PRODUCT.md)，再看[当前版本与排期](ROADMAP.md)。试用者可查看 [Mac 安装与更新](release/mac-trial-checklist.md) 或 [Windows 安装与更新](release/windows-x64.md)。
 
 ## 按要解决的问题找资料
 
-Windows 11 x64 的适配代码已合入主线。测试人员请按[安装、升级与恢复演练](release/windows-x64.md)核对安装包身份和测试范围。
+双端安装包和校验文件请从 [v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2) 下载。Windows 已在托管环境验证安装与升级，干净 Windows 11 真机体验待补测。
 
 | 要做的事 | 去这里 | 这里维护什么 |
 |---|---|---|
