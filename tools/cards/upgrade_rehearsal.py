@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 
+from offline_runtime import offline_cargo_env
 from upgrade_check import check_path, compare, connect, version
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,17 +57,7 @@ fn m1_open_paired_preimage() {
 
 
 def run_case(root, case, env):
-    # Cargo 离线模式下 ort-sys 不会自动复用已下载的静态库。
-    if sys.platform == "darwin" and not env.get("ORT_LIB_PATH"):
-        paths = set()
-        for output in (ROOT / TAURI / "target/debug/build").glob("ort-sys-*/output"):
-            for line in output.read_text().splitlines():
-                if line.startswith("cargo:rustc-link-search=native="):
-                    path = Path(line.split("native=", 1)[1])
-                    if (path / "libonnxruntime.a").is_file():
-                        paths.add(path)
-        if len(paths) == 1:
-            env["ORT_LIB_PATH"] = str(paths.pop())
+    env = offline_cargo_env(env, root / TAURI / "Cargo.toml")
     # 本轮导出器校验目录必须直属临时根。演练已独占该根，不能再套一层测试目录。
     command = ["tools/cards/run.sh", "rust-test", case]
     if root == ROOT:
