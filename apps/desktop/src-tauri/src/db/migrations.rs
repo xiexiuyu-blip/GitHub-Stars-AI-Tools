@@ -426,12 +426,13 @@ pub(crate) fn validate_restore(conn: &Connection) -> Result<(), String> {
 fn validate_version_columns(conn: &Connection, version: &str) -> Result<(), String> {
     for (since, sql) in [
         ("039", "SELECT id,input_tokens,output_tokens,spend_authorized_until FROM ai_jobs LIMIT 0"),
+        ("039", "SELECT a.note_md,a.read_status,t.name,d.summary_zh FROM annotations a,tags t,repo_ai_documents d LIMIT 0"),
         ("040", "SELECT source_id,body FROM capture_sources LIMIT 0"),
         ("041", "SELECT receipt_id,account_id,repo_id,old_name FROM repository_renames LIMIT 0"),
         ("042", "SELECT c.body,t.url FROM local_captures c JOIN local_origins o ON c.id=o.source_id JOIN local_targets t ON t.id=o.target_id LIMIT 0"),
         ("043", "SELECT t.github_repository_id,u.url FROM local_targets t,local_project_urls u LIMIT 0"),
         ("044", "SELECT request_id,usage_scope,account_id,status,reserved_tokens,input_tokens,output_tokens,reserved_at,sent_at,settled_at,estimated FROM ai_spend_requests LIMIT 0"),
-        ("044", "SELECT reserved_tokens FROM ai_jobs LIMIT 0"),
+        ("044", "SELECT reserved_tokens,spend_scope FROM ai_jobs LIMIT 0"),
     ] {
         if version >= since {
             conn.prepare(sql).map_err(|_| format!("资料库缺少迁移 {since} 所需的表或列，已保留原库。"))?;

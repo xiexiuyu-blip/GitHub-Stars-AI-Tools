@@ -110,8 +110,15 @@ fn paired_preimage_and_preserved_writes() {
             crate::local_captures::check_restored(&lab.path());
         }
         crate::local_captures::seed_for_restore(&lab.path());
+        assert_eq!(
+            int(&lab.conn(), "SELECT count(*) FROM ai_spend_requests"),
+            0
+        );
+        let pristine =
+            backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
+        export_copy(&lab.backups().join(pristine.file_name), version, "upgraded");
+        lab.conn().execute_batch("INSERT INTO ai_spend_requests(request_id,usage_scope,status,reserved_tokens,input_tokens,output_tokens,reserved_at,sent_at,settled_at) VALUES('anonymous-spend','solve-rerank','succeeded',10000,700,300,'2026-01-02','2026-01-02','2026-01-02')").unwrap();
         let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
-        export_copy(&lab.backups().join(&saved.file_name), version, "upgraded");
         lab.conn().execute_batch("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type,user_note)
             VALUES ('later','acct','https://example.invalid/new','https://example.invalid/new','新增','webpage','升级后新增');
             UPDATE annotations SET note_md='升级后修改' WHERE repo_id='acct:42';
@@ -122,6 +129,7 @@ fn paired_preimage_and_preserved_writes() {
             .unwrap();
         let control = jobs::queue_control_path(&lab.path());
         jobs::set_daily_budget(&control, 90000).unwrap();
+        jobs::set_on_demand_budget(&control, 50000).unwrap();
         jobs::begin_full_scan(&control, &jobs::now_db_time(), 1).unwrap();
         fs::write(lab.backups().join("damaged.sqlite3"), b"broken").unwrap();
         assert!(
@@ -172,7 +180,9 @@ fn paired_preimage_and_preserved_writes() {
         export_copy(&preserved, version, "preserved");
         verify_fields(&lab.conn(), has_source, true);
         crate::local_captures::check_restored(&lab.path());
+        assert_eq!(int(&lab.conn(),"SELECT input_tokens+output_tokens FROM ai_spend_requests WHERE request_id='anonymous-spend' AND account_id IS NULL"),1000);
         let ctl = jobs::read_control(&control);
+        assert_eq!(ctl.on_demand_daily_budget_tokens, 0);
         assert!(ctl.full_scan.is_none() && ctl.daily_budget_tokens == 0);
         assert_eq!(
             int(

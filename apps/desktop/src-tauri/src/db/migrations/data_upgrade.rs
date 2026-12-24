@@ -301,6 +301,7 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
     let lab = Lab::old("040");
     lab.seed("040");
     migrate_database(&lab.path()).unwrap();
+    let clean = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
     lab.conn().execute_batch("CREATE TRIGGER stop_reset BEFORE UPDATE ON jobs WHEN OLD.id='batch' BEGIN SELECT RAISE(IGNORE);END").unwrap();
     let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
     lab.conn()
@@ -319,9 +320,29 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
         ),
         "2999-01-01"
     );
-    lab.conn()
-        .execute_batch("DROP TRIGGER stop_reset; UPDATE annotations SET note_md='替换后新增'")
-        .unwrap();
+    assert_eq!(
+        text(&lab.conn(), "SELECT note_md FROM annotations"),
+        "恢复前新增"
+    );
+    assert!(
+        backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("坏快照不能撤权或切库"))
+            .is_err()
+    );
+    fs::rename(
+        lab.backups().join(&saved.file_name),
+        lab.backups().join("rejected.sqlite3"),
+    )
+    .unwrap();
+    let rejected =
+        backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("不能撤销原库权限"))
+            .unwrap()
+            .unwrap();
+    assert!(!rejected.ok);
+    assert_eq!(
+        text(&lab.conn(), "SELECT note_md FROM annotations"),
+        "恢复前新增"
+    );
+    backup::request_restore(&lab.0, &lab.backups(), &clean.file_name, 44).unwrap();
     let result = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
         jobs::reset_spending_authorization(&jobs::queue_control_path(&lab.path()))
     })
@@ -333,6 +354,18 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
     assert_eq!(
         text(&before, "SELECT note_md FROM annotations"),
         "恢复前新增"
+    );
+    assert_eq!(
+        text(&lab.conn(), "SELECT note_md FROM annotations"),
+        "人工笔记"
+    );
+    lab.conn()
+        .execute("UPDATE annotations SET note_md='替换后新增'", [])
+        .unwrap();
+    assert!(
+        backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("不得再次替换"))
+            .unwrap()
+            .is_none()
     );
     assert_eq!(
         text(&lab.conn(), "SELECT note_md FROM annotations"),

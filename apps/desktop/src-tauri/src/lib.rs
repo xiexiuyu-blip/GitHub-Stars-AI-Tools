@@ -99,10 +99,12 @@ pub fn run() {
             // 旧版 AI 功能（整批解析、标签网络、AI 搜索……）和队列共用同一个每日额度：
             // 必须在起任何后台线程、打开数据库之前装上闸，并且只靠路径，不依赖数据库能不能打开。
             // 以前装在「打开数据库成功」的分支里，那一步失败时闸门就一直是开着的。
-            match AppStorage::database_path_from_app_handle(app.handle()) {
-                Ok(path) => spend_guard::install(&path),
-                Err(error) => eprintln!("额度闸门没有装上，旧版 AI 功能会被拒绝：{error}"),
+            if !restore_ready {
+                return Err("恢复尚未就绪，已停止启动，没有发出付费请求。".into());
             }
+            let storage = AppStorage::from_app_handle(app.handle())?;
+            spend_guard::ledger::recover(storage.database_path())?;
+            spend_guard::install(storage.database_path());
             start_embedding_maintenance(app.handle().clone());
             if let Ok(storage) = AppStorage::from_app_handle(app.handle()) {
                 let _ = local_api::start_if_enabled(storage.database_path());
@@ -289,6 +291,9 @@ pub fn run() {
             commands::recommendations::translate_github_recommendation_readme,
             commands::recommendations::star_github_recommendation_candidate,
             local_scan::scan_local_capabilities,
+            commands::spend::get_ai_spend_snapshot,
+            commands::spend::set_ai_on_demand_budget,
+            commands::spend::set_all_paid_ai_paused,
         ])
         .run(tauri::generate_context!())
         .expect("Tauri 应用运行失败");

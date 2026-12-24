@@ -124,25 +124,24 @@ pub enum LlmErrorKind {
     Network,
     ContentTooLarge,
     Budget,
+    Uncertain,
     Other,
 }
 
-pub struct RealLlmClient {
-    pub config: AiRequestConfig,
-}
-
-impl LlmClient for RealLlmClient {
-    fn complete_json(&self, request: &LlmRequest) -> Result<LlmReply, LlmError> {
-        match chat_json(
-            &self.config,
-            &request.system,
-            &request.user,
-            request.max_output_tokens,
-        ) {
-            Ok(reply) => Ok(reply_from_chat(reply)),
-            Err(error) => Err(llm_error_from_chat(error)),
-        }
-    }
+pub(crate) fn complete_queued_json(
+    config: &AiRequestConfig,
+    request: &LlmRequest,
+    before_send: &dyn Fn() -> Result<(), String>,
+) -> Result<LlmReply, LlmError> {
+    chat_json(
+        config,
+        &request.system,
+        &request.user,
+        request.max_output_tokens,
+        before_send,
+    )
+    .map(reply_from_chat)
+    .map_err(llm_error_from_chat)
 }
 
 fn reply_from_chat(reply: ChatReply) -> LlmReply {
@@ -164,6 +163,8 @@ fn llm_error_from_chat(error: ChatError) -> LlmError {
             ChatErrorKind::Timeout => LlmErrorKind::Timeout,
             ChatErrorKind::Network => LlmErrorKind::Network,
             ChatErrorKind::ContentTooLarge => LlmErrorKind::ContentTooLarge,
+            ChatErrorKind::Budget => LlmErrorKind::Budget,
+            ChatErrorKind::Uncertain => LlmErrorKind::Uncertain,
             ChatErrorKind::Other => LlmErrorKind::Other,
         },
         message: error.message,
@@ -242,6 +243,7 @@ pub enum CardRunErrorKind {
     NotFound,
     Database,
     Budget,
+    Uncertain,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -536,15 +538,18 @@ fn output_was_cut_off(error: &LlmError) -> bool {
 /// 被截断的那一次调用已经计费，但我们读不到真实用量：输出取错误信息里写的（「这次输出了 N token」），读不到就按额度算；
 /// 输入按提示词长度估（和 `TokenSum` 缺用量时一样除以 3）。
 fn cut_off_spend(request: &LlmRequest, error: &LlmError) -> u64 {
-    let output = error
-        .message
-        .split_once("这次输出了 ")
-        .and_then(|(_, rest)| {
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            digits.parse::<u64>().ok()
+    let usage = |marker: &str| {
+        error.message.split_once(marker).and_then(|(_, tail)| {
+            let end = tail
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(tail.len());
+            tail[..end].parse::<u64>().ok()
         })
-        .unwrap_or(u64::from(request.max_output_tokens));
-    let input = (request.system.chars().count() + request.user.chars().count()) as u64 / 3;
+    };
+    let output = usage("这次输出了 ").unwrap_or(u64::from(request.max_output_tokens));
+    let input = usage("这次输入了 ").unwrap_or_else(|| {
+        ((request.system.chars().count() + request.user.chars().count()) as u64) / 3
+    });
     input.saturating_add(output)
 }
 
@@ -648,7 +653,12 @@ fn complete_with_room(
             }
         };
     }
-    Err((first_error, 0))
+    let spent = if output_was_cut_off(&first_error) {
+        cut_off_spend(request, &first_error)
+    } else {
+        0
+    };
+    Err((first_error, spent))
 }
 
 pub fn run_repo_card(
@@ -2937,6 +2947,7 @@ fn from_llm(error: LlmError) -> CardRunError {
         LlmErrorKind::Network => CardRunErrorKind::Network,
         LlmErrorKind::ContentTooLarge => CardRunErrorKind::ContentTooLarge,
         LlmErrorKind::Budget => CardRunErrorKind::Budget,
+        LlmErrorKind::Uncertain => CardRunErrorKind::Uncertain,
         LlmErrorKind::Other => CardRunErrorKind::Other,
     };
     CardRunError {
@@ -4827,7 +4838,7 @@ https://img.shields.io/github/stars/fox/demo
             Ok(_) => panic!("应失败"),
         };
         assert!(error.message.contains("结束原因 length"));
-        assert_eq!(spent, 0, "没有重试，就没有「更早那次」的花费");
+        assert_eq!(spent, 8193, "没有更早尝试，但最后一次被截断的实付不能丢");
         assert_eq!(client.calls().len(), 1);
         // 花费：输出读错误信息里写的数，读不到就按额度算；输入按提示词长度估
         let long_request = LlmRequest {

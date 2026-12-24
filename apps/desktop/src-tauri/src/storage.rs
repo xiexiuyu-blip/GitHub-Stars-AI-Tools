@@ -1,6 +1,8 @@
 //! 桌面存储入口。数据路径与公开接口保留在此，各业务模块在同一连接上完成一次读或写。
 mod accounts;
 mod annotations;
+#[cfg(test)]
+mod clear_tests;
 mod connection;
 mod detail;
 mod documents;
@@ -61,13 +63,7 @@ impl AppStorage {
 
     pub fn clear_local_database(app_handle: &tauri::AppHandle) -> Result<(), String> {
         let database_path = Self::database_path_from_app_handle(app_handle)?;
-        remove_sqlite_database_files(&database_path)?;
-        // 用量记在数据库里，清空后「最近 24 小时已用」归零，而额度写在数据库外的控制文件里还留着：
-        // 下一次同步会把所有仓库重新排队，不重新授权就又开始花钱。清空时把额度一并归零、全量整理也一并结束。
-        let _ = crate::jobs::reset_spending_authorization(&crate::jobs::queue_control_path(
-            &database_path,
-        ));
-        Ok(())
+        clear_after_revocation(&database_path)
     }
 
     /// 只算出数据库路径（并做正式库保护），不打开、不迁移数据库。
@@ -90,6 +86,30 @@ impl AppStorage {
 
         Ok(data_dir.join(SQLITE_DATABASE_FILE_NAME))
     }
+}
+
+fn clear_after_revocation(database_path: &Path) -> Result<(), String> {
+    crate::jobs::with_revoked_authorization(&crate::jobs::queue_control_path(database_path), || {
+        if database_path.try_exists().map_err(|e| e.to_string())? {
+            let db = Connection::open_with_flags(
+                database_path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+            )
+            .map_err(|e| e.to_string())?;
+            let active: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE status='running' OR reserved_tokens>0)
+                OR EXISTS(SELECT 1 FROM ai_spend_requests WHERE settled_at IS NULL)",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|_| "无法确认在途费用，已保留资料库。")?;
+            if active {
+                return Err("还有请求正在结算。已撤销新请求授权，请在结算后重试清空。".into());
+            }
+        }
+        remove_sqlite_database_files(database_path)
+    })
 }
 
 fn remove_sqlite_database_files(database_path: &Path) -> Result<(), String> {

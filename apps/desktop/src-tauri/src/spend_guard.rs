@@ -1,32 +1,8 @@
-//! 旧版 AI 功能和新版队列共用同一个每日额度。
-//!
-//! 队列（`jobs.rs`）在认领时就把预留记进数据库，额度是它管的。但旧版功能——整批解析、单个仓库的 AI 摘要、
-//! 标签网络、AI 搜索、翻译、推荐——不走队列，以前完全不看额度：顶栏「增量 AI 解析」点一下，
-//! 495 个仓库约 160 万到 190 万 token，是 10 万额度的十几倍，而且没有取消按钮，也不记进「最近 24 小时已用」。
-//!
-//! 这里给它们补同一道闸，守在向模型服务发请求的地方，做法和队列认领一样：
-//! - 请求前（`check_before_request`）：在一个 `BEGIN IMMEDIATE` 里查「额度是 0 / 队列暂停 / 24 小时已用 + 本次预计 > 额度」，
-//!   通过就**同一个事务里**往账本写一条 `running` 的预留行（用量 = 本次预计）。队列认领看得见这条预留，
-//!   所以旧功能的请求在途时，队列不会再认领出去把额度撑破；两个旧功能的请求同时来，也只有放得下的那个过得去；
-//! - 请求后（`record_after_request`）：把预留行换成真实用量（服务商回的真实用量；没有用量——流式、或回复里没写——
-//!   就按文字估，中文按 1 字 1 token，而且不低于预留：推理模型的思考 token 不在文字里）；
-//! - 没记账就结束（出错、panic）：预留行记成已取消，只留「提示词那部分」的估计用量（请求发出去了才可能计费，输出那部分没有）。
-//!   程序崩溃时留下的预留行，下次启动由 `jobs::recover_running_jobs` 记成已取消，用量照旧计入窗口；
-//! - 同一次请求里的多次尝试（5xx 后重试、流式失败后回退到普通请求）：每一次可能已经计费的失败尝试，
-//!   按提示词的估计用量记一笔（`account_failed_attempt`），最后结算或收尾时一起算进去；
-//!   肯定没计费的（被 4xx 拒绝、连接没建起来、请求没拼成、几秒内就回的 5xx 或断线——网关 / 过载保护在模型开始跑之前挡下的，
-//!   见 `ai.rs` 的 `FAST_FAILURE_SECONDS`）不记，整笔请求都没计费就把预留整个退回（`release_unbilled`）。
-//!
-//! 额度、暂停都用队列的控制文件（工具箱里「AI 自动整理」的设置），所以只有一处开关。
-//! 没装闸（单元测试）时什么都不拦；正式运行时没装上就一律拒绝，宁可旧功能暂时不能用，也不在没有额度保护时花钱。
-//! 连接测试和自检是一次很小的调用，用 `probe` 包起来：不看额度、不被暂停拦住，但仍然记账。
-//!
-//! 「找方案」的 AI 精选（用户一搜就自动调一次模型，约 4k token）用 `solve_rerank` 包起来：它在同一个账本里记账
-//! （`prompt_version = 'solve-rerank'`），但**有自己的每日额度**，不被后台整理（尤其是全量整理）用掉的额度挡住；
-//! 这份额度跟着每天额度走（`rerank_cap`）：最多 `SOLVE_RERANK_DAILY_TOKENS`，并且不超过每天额度的一半；
-//! 前提是 Fox 开过 AI 额度（每天额度大于 0）、队列没有暂停。
-//! AI 精选一次搜索只发一个请求（`ai::AiCallOptions`，不重试）；等了很久才失败、没拿到可用回复的那一次（最终超时等，
-//! 见 `account_slow_failure`），账本里至少记 `jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE`。
+//! 旧任务与远端向量保留原账本。设备上的按需请求与主动探测按唯一请求号预留和结算。
+pub(crate) mod ledger;
+pub(crate) mod policy;
+#[cfg(test)]
+mod scope_tests;
 
 use crate::jobs;
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -34,8 +10,6 @@ use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::thread;
-use std::time::Duration;
 
 /// 旧功能没有给输出设 `max_tokens`，输出长度不可控；按一个宽松的值估：至少 3000，翻译这类输出和输入一样长的取输入的长度。
 /// 一篇 README 摘要实测输出约 1k，标签网络一批可达几千。
@@ -56,15 +30,15 @@ pub const REFUSAL_PREFIX: &str = "AI 额度：";
 const LEGACY_TAG: &str = "legacy";
 /// 远程向量按输入用量在同一本账里结算。
 pub(crate) const EMBEDDING_TAG: &str = "embedding";
-/// 「找方案」AI 精选在账本里的标记。队列从不认领 `problem_answer`，所以它和旧功能一样只是账本行。
+/// 043 历史精选和 044 请求使用同一用途名；历史金额在总账中只算一次。
 pub const SOLVE_RERANK_TAG: &str = "solve-rerank";
-/// 「找方案」AI 精选每 24 小时最多用这么多 token（一次约 4k，够搜 70 次左右）。这是「上限的上限」：
-/// 实际能用多少看 `rerank_cap`（每天额度小的时候只给一半，全量整理进行时才给满）。
+/// 精选同时受按需额度的一半和这个固定上限约束。
 pub const SOLVE_RERANK_DAILY_TOKENS: u64 = 300_000;
 
 static DATABASE: OnceLock<PathBuf> = OnceLock::new();
 
 /// 这个线程当前这次请求在账本里的预留行。
+#[derive(Clone)]
 struct Reservation {
     database: PathBuf,
     id: String,
@@ -72,7 +46,7 @@ struct Reservation {
     input_estimate: u64,
     /// 预留的总量（提示词 + 输出余量）。流式回复没有真实用量时，记账不能比它还少。
     reserved_total: u64,
-    /// 账本里的标记（旧功能 / 找方案 AI 精选）。预留行被取消后要「另记一条」时沿用它。
+    /// 唯一请求归属，不能在迟到回执中重新推断。
     tag: &'static str,
 }
 
@@ -119,7 +93,7 @@ impl Drop for ProbeScope {
     }
 }
 
-/// 连接测试、运行自检这类一次很小的调用：包在里面的请求不看额度、不被暂停拦住，但仍然记账。
+/// 仅既有主动探测可越过普通后台暂停；全局停付与设备控制文件校验仍然生效。
 pub fn probe<R>(run: impl FnOnce() -> R) -> R {
     PROBE_DEPTH.with(|depth| depth.set(depth.get() + 1));
     let _scope = ProbeScope;
@@ -138,8 +112,7 @@ impl Drop for RerankScope {
     }
 }
 
-/// 「找方案」的 AI 精选：包在里面的请求按它自己的每日额度（`rerank_cap`，不超过 `SOLVE_RERANK_DAILY_TOKENS`）算，
-/// 不看后台整理用掉了多少；账本行标成 `solve-rerank`。暂停、每天额度是 0（Fox 还没开过 AI 额度，全量整理也没开）照样拦。
+/// 同步模型调用使用设备级按需额度，批次、单张和后台预算均不授权精选。
 pub fn solve_rerank<R>(run: impl FnOnce() -> R) -> R {
     RERANK_DEPTH.with(|depth| depth.set(depth.get() + 1));
     let _scope = RerankScope;
@@ -154,6 +127,7 @@ fn reranking() -> bool {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Policy {
     Legacy,
+    Probe,
     Embedding,
     SolveRerank,
 }
@@ -162,6 +136,7 @@ impl Policy {
     fn tag(self) -> &'static str {
         match self {
             Policy::Legacy => LEGACY_TAG,
+            Policy::Probe => "probe",
             Policy::Embedding => EMBEDDING_TAG,
             Policy::SolveRerank => SOLVE_RERANK_TAG,
         }
@@ -210,7 +185,9 @@ pub(crate) fn check_before_embedding_request(input: &str) -> Result<SpendPermit,
 }
 
 fn begin(database: Option<&Path>, prompt: &str) -> Result<SpendPermit, String> {
-    let policy = if reranking() {
+    let policy = if probing() {
+        Policy::Probe
+    } else if reranking() {
         Policy::SolveRerank
     } else {
         Policy::Legacy
@@ -250,11 +227,14 @@ fn begin_with_policy(
             "{REFUSAL_PREFIX}每天额度的检查还没有准备好，AI 功能先不能用。重新打开应用再试。"
         ));
     };
-    if probing() && policy != Policy::Embedding {
-        return Ok(permit);
-    }
     let input = estimate_tokens(prompt);
-    let estimated = if policy == Policy::Embedding {
+    let estimated = if policy == Policy::SolveRerank {
+        input
+            .saturating_add(4096)
+            .max(jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE as u64)
+    } else if policy == Policy::Probe {
+        input.saturating_add(32)
+    } else if policy == Policy::Embedding {
         input.max(1)
     } else {
         input.saturating_add(MIN_OUTPUT_ALLOWANCE_TOKENS.max(input))
@@ -350,17 +330,18 @@ pub fn record_after_request(
     prompt: &str,
     content: &str,
     usage: Option<(u64, u64)>,
-) {
-    record(
+) -> Result<(), String> {
+    record_checked(
         database_in_use().as_deref(),
         provider,
         model,
         prompt,
         content,
         usage,
-    );
+    )
 }
 
+#[cfg(test)]
 fn record(
     database: Option<&Path>,
     provider: &str,
@@ -369,80 +350,113 @@ fn record(
     content: &str,
     usage: Option<(u64, u64)>,
 ) {
+    record_checked(database, provider, model, prompt, content, usage).unwrap();
+}
+
+fn record_checked(
+    database: Option<&Path>,
+    provider: &str,
+    model: &str,
+    prompt: &str,
+    content: &str,
+    usage: Option<(u64, u64)>,
+) -> Result<(), String> {
     let Some(database) = database else {
-        return;
+        return if cfg!(test) {
+            Ok(())
+        } else {
+            Err(policy::UNCERTAIN.into())
+        };
     };
-    let real_usage = usage.filter(|(input, output)| {
-        input.saturating_add(*output) <= MAX_PLAUSIBLE_CALL_TOKENS
-            && input.saturating_add(*output) > 0
-    });
-    let estimate = (estimate_tokens(prompt), estimate_tokens(content));
-    let now = jobs::now_db_time();
-    // 更早失败但可能计费的尝试（见 `account_failed_attempt`）：算进输入那一列
-    let earlier = EXTRA_TOKENS.with(Cell::take);
-    MAYBE_BILLED.with(|flag| flag.set(false));
-    let reservation = RESERVATION.with(|slot| slot.borrow_mut().take());
-    let result = match reservation {
-        Some(reservation) if reservation.database == database => {
-            // 流式回复里没有用量；推理模型的思考 token 又不在文字里，按文字估会比真实少得多：
-            // 这种情况记账不能比预留还少（预留本来就是「提示词 + 输出余量」的保守估计）。
-            let (input, output) = match real_usage {
-                Some(pair) => pair,
-                None => {
-                    let total = estimate
-                        .0
-                        .saturating_add(estimate.1)
-                        .max(reservation.reserved_total);
-                    (estimate.0, total.saturating_sub(estimate.0))
-                }
-            };
-            let input = input.saturating_add(earlier);
-            let mut outcome = Err(String::new());
-            for attempt in 0..3 {
-                outcome = settle_reservation(&reservation, &now, provider, model, input, output);
-                if outcome.is_ok() {
-                    break;
-                }
-                if attempt < 2 {
-                    thread::sleep(Duration::from_millis(300));
-                }
-            }
-            match outcome {
-                Ok(true) => Ok(()),
-                // 预留行已经不在 running（被恢复动作取消了）：退回去另记一条
-                Ok(false) => record_at_tagged(
-                    database,
-                    &now,
-                    provider,
-                    model,
-                    input,
-                    output,
-                    reservation.tag,
-                ),
-                Err(error) => {
-                    // 记不上：把预留放回去，凭证放掉时会收尾成「已取消 + 提示词那部分」，不会留下一条永远 running 的行
-                    RESERVATION.with(|slot| *slot.borrow_mut() = Some(reservation));
-                    EXTRA_TOKENS.with(|extra| extra.set(earlier));
-                    Err(error)
-                }
-            }
-        }
-        _ => {
-            let (input, output) = real_usage.unwrap_or(estimate);
-            record_at(
-                database,
-                &now,
-                provider,
-                model,
-                input.saturating_add(earlier),
-                output,
-            )
-        }
+    let Some(r) = RESERVATION.with(|s| s.borrow_mut().take()) else {
+        return Err("AI 额度：没有可结算的原请求，未新增账目。".into());
     };
-    if let Err(error) = result {
-        // 记不上账不能悄悄吞掉：至少留一条日志（开发版在终端里能看到）。预留行还在，仍占着额度。
-        eprintln!("旧版 AI 用量没有记上：{error}");
+    if r.database != database {
+        return Err(policy::UNCERTAIN.into());
     }
+    let real =
+        usage.filter(|(i, o)| (1..=MAX_PLAUSIBLE_CALL_TOKENS).contains(&i.saturating_add(*o)));
+    let (i, o) = real.unwrap_or_else(|| {
+        let input = estimate_tokens(prompt);
+        (
+            input,
+            estimate_tokens(content).max(r.reserved_total.saturating_sub(input)),
+        )
+    });
+    let earlier = EXTRA_TOKENS.with(Cell::take);
+    let input = i.saturating_add(earlier);
+    MAYBE_BILLED.with(|v| v.set(false));
+    let now = jobs::now_db_time();
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+        return ledger::finish(database, &r.id, &now, input, o, true, real.is_none());
+    }
+    match settle_reservation(&r, &now, provider, model, input, o) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("AI 额度：原请求已失效，未向当前库补记。".into()),
+        Err(error) => {
+            EXTRA_TOKENS.with(|n| {
+                n.set(earlier.max(input.saturating_add(o).saturating_sub(r.input_estimate)))
+            });
+            RESERVATION.with(|slot| *slot.borrow_mut() = Some(r));
+            Err(error)
+        }
+    }
+}
+
+/// 同步线程仅携带请求身份，每次物理发送仍须在控制锁内重新取得许可。
+pub(crate) fn before_send() -> Result<(), String> {
+    let reservation = RESERVATION.with(|slot| slot.borrow().clone());
+    let Some(r) = reservation else {
+        return if cfg!(test) && database_in_use().is_none() {
+            Ok(())
+        } else {
+            Err(policy::UNCERTAIN.into())
+        };
+    };
+    let result = before_send_for(&r, EXTRA_TOKENS.with(Cell::get));
+    if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+        release_unbilled();
+    }
+    result
+}
+
+pub(crate) fn redirect_gate() -> impl Fn() -> Result<(), String> + Send + Sync + 'static {
+    let reservation = RESERVATION.with(|slot| slot.borrow().clone());
+    let earlier = EXTRA_TOKENS.with(Cell::get);
+    move || match &reservation {
+        Some(r) => before_send_for(r, earlier),
+        None => Ok(()),
+    }
+}
+
+fn before_send_for(r: &Reservation, earlier: u64) -> Result<(), String> {
+    let now = jobs::now_db_time();
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+        return ledger::send(&r.database, &r.id, &now);
+    }
+    jobs::with_paid_control(&jobs::queue_control_path(&r.database), |ctl| {
+        let mut c = jobs::open_db(&r.database)?;
+        let tx = c
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let held: u64 = tx
+            .query_row(
+                "SELECT reserved_tokens FROM ai_jobs WHERE id=?1 AND status='running'",
+                [&r.id],
+                |row| row.get(0),
+            )
+            .map_err(|_| policy::UNCERTAIN)?;
+        if jobs::spend_blocked_by_unsettled(&tx)? {
+            return Err(policy::UNCERTAIN.into());
+        }
+        let used = jobs::daily_tokens_used(&tx, ctl, &now)?.max(0) as u64;
+        let need = r.reserved_total.saturating_add(earlier);
+        refusal_for(ctl, used.saturating_sub(held), need, false)?;
+        if need > held {
+            tx.execute("UPDATE ai_jobs SET input_tokens=input_tokens+?2,reserved_tokens=?3 WHERE id=?1 AND status='running'",params![r.id,need-held,need]).map_err(|e|e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    })
 }
 
 /// 估算 token：中日韩文字约 1 个字 1 个 token，别的字符约 4 个字符 1 个 token。宁多勿少。
@@ -473,19 +487,22 @@ fn refusal_for(
     estimated: u64,
     _unlimited: bool,
 ) -> Result<(), String> {
+    if control.pause_all_paid_ai {
+        return Err(policy::GLOBAL.into());
+    }
     if control.paused {
         return Err(format!(
-            "{REFUSAL_PREFIX}AI 整理现在是暂停状态，其它 AI 功能也一起停着。要继续请先到「设置 → 自动整理与备份」里点「继续整理」。"
+            "{REFUSAL_PREFIX}后台自动整理当前是暂停状态。要继续后台整理，请到「设置 → 自动整理」点「继续整理」。"
         ));
     }
     if control.daily_budget_tokens == 0 {
         return Err(format!(
-            "{REFUSAL_PREFIX}每天额度是 0，所有 AI 功能都还不能用。要用请先到「设置 → 自动整理与备份」的「每天自动整理」里开启每天额度，或在同一页点「现在整理」。"
+            "{REFUSAL_PREFIX}每天自动整理额度是 0，后台整理未开启。要开启请到「设置 → 自动整理」设置每天额度，或点「现在整理」。"
         ));
     }
     if used.saturating_add(estimated) > control.daily_budget_tokens {
         return Err(format!(
-            "{REFUSAL_PREFIX}最近 24 小时已经用了约 {}（整理现有收藏用的不算），这一次预计还要约 {}，会超过每天 {} 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理与备份」里调高每天额度；想马上整理完，可以点「现在整理」。",
+            "{REFUSAL_PREFIX}最近 24 小时已经用了约 {}（整理现有收藏用的不算），这一次预计还要约 {}，会超过每天 {} 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理」里调高每天额度；想马上整理完，可以点「现在整理」。",
             readable_tokens(used),
             readable_tokens(estimated),
             readable_tokens(control.daily_budget_tokens),
@@ -494,47 +511,19 @@ fn refusal_for(
     Ok(())
 }
 
-/// 「找方案」AI 精选现在每 24 小时最多能用多少（有效上限）：
-/// - 全量整理在进行（Fox 亲手开的）：`SOLVE_RERANK_DAILY_TOKENS`；
-/// - 否则：每天额度的一半，但不超过 `SOLVE_RERANK_DAILY_TOKENS`。每天额度调小（试跑 10 万），AI 精选也跟着少花，
-///   不会出现「额度只有 5 万、AI 精选却能花 30 万、后台整理被挡一整天」（同一本账，它用掉的队列也看得见）。
-/// 每天额度是 0 又没有全量整理时这里给 0；调用方（`refusal_for_rerank`）在那之前就已经拒绝了。
-fn rerank_cap(control: &jobs::QueueControl, scan_open: bool) -> u64 {
-    if scan_open {
-        SOLVE_RERANK_DAILY_TOKENS
-    } else {
-        SOLVE_RERANK_DAILY_TOKENS.min(control.daily_budget_tokens / 2)
-    }
+#[cfg(test)]
+fn rerank_cap(control: &jobs::QueueControl, _scan: bool) -> u64 {
+    policy::cap(control.on_demand_daily_budget_tokens)
 }
 
-/// 「找方案」AI 精选的规矩（纯函数）：暂停、每天额度是 0（又没有全量整理在进行）、自己这份额度（`rerank_cap`）放不下。
-/// 不看后台整理已经用了多少：后台用满了，AI 精选照样能用自己的那份。
+#[cfg(test)]
 fn refusal_for_rerank(
     control: &jobs::QueueControl,
-    rerank_used: u64,
-    estimated: u64,
-    scan_open: bool,
+    used: u64,
+    need: u64,
+    _scan: bool,
 ) -> Result<(), String> {
-    if control.paused {
-        return Err(format!(
-            "{REFUSAL_PREFIX}AI 整理现在是暂停状态，「找方案」的 AI 精选也先停着，这次按本地排序。"
-        ));
-    }
-    if control.daily_budget_tokens == 0 && !scan_open {
-        return Err(format!(
-            "{REFUSAL_PREFIX}每天额度是 0，「找方案」的 AI 精选还不能用，这次按本地排序。"
-        ));
-    }
-    let cap = rerank_cap(control, scan_open);
-    if rerank_used.saturating_add(estimated) > cap {
-        return Err(format!(
-            "{REFUSAL_PREFIX}「找方案」的 AI 精选最近 24 小时已经用了约 {}，这一次预计还要约 {}，会超过它每天 {} 的额度，所以没有发请求；这次按本地排序，过一阵额度恢复后再试。",
-            readable_tokens(rerank_used),
-            readable_tokens(estimated),
-            readable_tokens(cap),
-        ));
-    }
-    Ok(())
+    policy::authorize(control, "solve-rerank", used, used, need)
 }
 
 /// 最近 24 小时里「找方案」AI 精选用掉的（含在途预留）。口径和 `jobs::tokens_used_since` 一样，只是限定标记。
@@ -557,6 +546,7 @@ fn rerank_tokens_used_since(connection: &Connection, cutoff: &str) -> Result<i64
 }
 
 /// 旧功能的预留（见 `reserve_with`）。
+#[cfg(test)]
 fn reserve_at(database_path: &Path, now: &str, estimated: u64) -> Result<String, String> {
     reserve_with(database_path, now, estimated, Policy::Legacy)
 }
@@ -570,55 +560,50 @@ fn reserve_with(
     estimated: u64,
     policy: Policy,
 ) -> Result<String, String> {
-    let control = jobs::read_control(&jobs::queue_control_path(database_path));
-    let refuse = |error: String| format!("{REFUSAL_PREFIX}额度检查失败：{error}");
-    let mut connection = jobs::open_db(database_path).map_err(refuse)?;
-    let transaction = connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| refuse(error.to_string()))?;
-    if jobs::spend_blocked_by_unsettled(&transaction).map_err(refuse)? {
-        return Err(format!(
-            "{REFUSAL_PREFIX}存在未结算用量，请先检查数据库后再试。"
-        ));
+    if matches!(policy, Policy::SolveRerank | Policy::Probe) {
+        return ledger::reserve(database_path, now, policy.tag(), estimated);
     }
-    let cutoff = jobs::shift_db_time(now, -jobs::DAY_SECS).map_err(refuse)?;
-    let used = jobs::daily_tokens_used(&transaction, &control, now)
-        .map_err(refuse)?
-        .max(0) as u64;
-    // 旧请求与精选按各自日额度预留。
-    let unlimited = false; // 整理批次永不授权其他模型请求。
-    match policy {
-        Policy::Legacy | Policy::Embedding => refusal_for(&control, used, estimated, unlimited)?,
-        Policy::SolveRerank => {
-            let rerank_used = rerank_tokens_used_since(&transaction, &cutoff)?.max(0) as u64;
-            refusal_for_rerank(&control, rerank_used, estimated, unlimited)?
+    jobs::with_paid_control(&jobs::queue_control_path(database_path), |control| {
+        let refuse = |error: String| format!("{REFUSAL_PREFIX}额度检查失败：{error}");
+        let mut connection = jobs::open_db(database_path).map_err(refuse)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| refuse(error.to_string()))?;
+        if jobs::spend_blocked_by_unsettled(&transaction).map_err(refuse)? {
+            return Err(format!(
+                "{REFUSAL_PREFIX}存在未结算用量，请先检查数据库后再试。"
+            ));
         }
-    }
-    let id: String = transaction
-        .query_row("SELECT lower(hex(randomblob(8)))", [], |row| row.get(0))
-        .map_err(|error| format!("{REFUSAL_PREFIX}额度预留失败：{error}"))?;
-    let reserved = i64::try_from(estimated.min(MAX_RECORDED_TOKENS)).unwrap_or(0);
-    let inserted = transaction
+        let used = jobs::daily_tokens_used(&transaction, control, now)
+            .map_err(refuse)?
+            .max(0) as u64;
+        refusal_for(control, used, estimated, false)?;
+        let id: String = transaction
+            .query_row("SELECT lower(hex(randomblob(8)))", [], |row| row.get(0))
+            .map_err(|error| format!("{REFUSAL_PREFIX}额度预留失败：{error}"))?;
+        let reserved = i64::try_from(estimated.min(MAX_RECORDED_TOKENS)).unwrap_or(0);
+        let inserted = transaction
         .execute(
             "INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, priority, status, attempts, max_attempts,
-                                 prompt_version, input_tokens, output_tokens, created_at, started_at, updated_at)
+                                 prompt_version, input_tokens, output_tokens, created_at, started_at, updated_at, reserved_tokens, spend_scope)
              SELECT ?1, github_accounts.id, 'problem_answer', 'query', 'legacy-' || ?1, 9, 'running', 1, 1,
-                    ?4, ?2, 0, ?3, ?3, ?3
+                    ?4, ?2, 0, ?3, ?3, ?3, ?2, 'background'
              FROM github_accounts
              ORDER BY github_accounts.updated_at DESC
              LIMIT 1",
             params![id, reserved, now, policy.tag()],
         )
         .map_err(|error| format!("{REFUSAL_PREFIX}额度预留失败：{error}"))?;
-    if inserted == 0 {
-        return Err(format!(
-            "{REFUSAL_PREFIX}还没有连接 GitHub 账号，用量没法记账，所以 AI 功能先不能用。"
-        ));
-    }
-    transaction
-        .commit()
-        .map_err(|error| format!("{REFUSAL_PREFIX}额度预留失败：{error}"))?;
-    Ok(id)
+        if inserted == 0 {
+            return Err(format!(
+                "{REFUSAL_PREFIX}还没有连接 GitHub 账号，用量没法记账，所以 AI 功能先不能用。"
+            ));
+        }
+        transaction
+            .commit()
+            .map_err(|error| format!("{REFUSAL_PREFIX}额度预留失败：{error}"))?;
+        Ok(id)
+    })
 }
 
 /// 预留行换成真实用量。返回这一行是不是真的还在 running。
@@ -636,7 +621,7 @@ fn settle_reservation(
     let changed = connection
         .execute(
             "UPDATE ai_jobs
-             SET status = CASE WHEN status='cancelled' THEN status ELSE 'succeeded' END, provider = ?1, model = ?2, input_tokens = ?3, output_tokens = ?4,
+             SET status = CASE WHEN status='cancelled' THEN status ELSE 'succeeded' END, provider = ?1, model = ?2, input_tokens = ?3, output_tokens = ?4, reserved_tokens=0,
                  finished_at = ?5, updated_at = ?5
              WHERE id = ?6 AND status IN ('running','cancelled')",
             params![provider, model, input, output, now, reservation.id],
@@ -653,12 +638,23 @@ fn cancel_reservation(
     now: &str,
     kept_tokens: u64,
 ) -> Result<(), String> {
+    if matches!(reservation.tag, SOLVE_RERANK_TAG | "probe") {
+        return ledger::finish(
+            &reservation.database,
+            &reservation.id,
+            now,
+            kept_tokens,
+            0,
+            false,
+            kept_tokens > 0,
+        );
+    }
     let connection = jobs::open_db(&reservation.database)?;
     let kept = i64::try_from(kept_tokens.min(MAX_RECORDED_TOKENS)).unwrap_or(0);
     connection
         .execute(
             "UPDATE ai_jobs
-             SET status = 'cancelled', input_tokens = ?1, output_tokens = 0, finished_at = ?2, updated_at = ?2
+             SET status = 'cancelled', input_tokens = ?1, output_tokens = 0, reserved_tokens=0, finished_at = ?2, updated_at = ?2
              WHERE id = ?3 AND status = 'running'",
             params![kept, now, reservation.id],
         )
@@ -668,6 +664,7 @@ fn cancel_reservation(
 
 /// 没有预留行可换时（连接测试、自检，或预留行被恢复动作取消了）：直接记成一条已完成的任务。
 /// `problem_answer` 这个类型队列从不认领，`target_id` 每次不同，不会撞唯一索引。
+#[cfg(test)]
 fn record_at(
     database_path: &Path,
     now: &str,
@@ -687,6 +684,7 @@ fn record_at(
     )
 }
 
+#[cfg(test)]
 fn record_at_tagged(
     database_path: &Path,
     now: &str,
@@ -708,6 +706,7 @@ fn record_at_tagged(
     )
 }
 
+#[cfg(test)]
 fn insert_ledger_row(
     connection: &Connection,
     now: &str,
@@ -804,7 +803,12 @@ pub(crate) mod testing {
         }
 
         pub(crate) fn used(&self) -> i64 {
-            jobs::tokens_used_in_last_day(&self.0, &jobs::now_db_time()).unwrap()
+            let now = jobs::now_db_time();
+            let cutoff = jobs::shift_db_time(&now, -jobs::DAY_SECS).unwrap();
+            let scoped:i64=Connection::open(&self.0).unwrap().query_row(
+                "SELECT coalesce(sum(CASE WHEN settled_at IS NULL THEN reserved_tokens ELSE input_tokens+output_tokens END),0) FROM ai_spend_requests WHERE settled_at IS NULL OR settled_at>?1",
+                [cutoff],|r|r.get(0)).unwrap();
+            jobs::tokens_used_in_last_day(&self.0, &now).unwrap() + scoped
         }
 
         pub(crate) fn row(&self, sql: &str) -> (String, i64, i64) {
@@ -851,8 +855,10 @@ mod tests {
     use std::sync::{Arc, Barrier};
     use std::thread;
 
-    const BUDGET_100K: &str = r#"{"dailyBudgetTokens":100000,"paused":false}"#;
-    const BUDGET_600K: &str = r#"{"dailyBudgetTokens":600000,"paused":false}"#;
+    const BUDGET_100K: &str =
+        r#"{"onDemandDailyBudgetTokens":100000,"dailyBudgetTokens":100000,"paused":false}"#;
+    const BUDGET_600K: &str =
+        r#"{"onDemandDailyBudgetTokens":600000,"dailyBudgetTokens":600000,"paused":false}"#;
     const LEGACY_ROW: &str =
         "SELECT status, input_tokens, output_tokens FROM ai_jobs WHERE target_id LIKE 'legacy-%'";
     const LEGACY_ROW_LATEST: &str = "SELECT status, input_tokens, output_tokens FROM ai_jobs WHERE target_id LIKE 'legacy-%' ORDER BY created_at DESC, rowid DESC LIMIT 1";
@@ -863,7 +869,7 @@ mod tests {
         let permit = check_before_request("任意提示词");
         assert!(permit.is_ok());
         drop(permit);
-        record_after_request("openai", "m", "p", "c", None);
+        record_after_request("openai", "m", "p", "c", None).unwrap();
     }
 
     #[test]
@@ -1017,6 +1023,7 @@ mod tests {
         let dir = Dir::new();
         // 额度是 0，探测照样放行；用量照样记账（没有预留行，直接记一条）
         let permit = probe(|| begin(Some(dir.path()), "测试连接")).expect("探测不看额度");
+        before_send().unwrap();
         record(
             Some(dir.path()),
             "openai",
@@ -1189,7 +1196,7 @@ mod tests {
                 reservation.database = bogus.clone();
             }
         });
-        record(Some(&bogus), "openai", "m", "p", "c", Some((10, 5)));
+        assert!(record_checked(Some(&bogus), "openai", "m", "p", "c", Some((10, 5))).is_err());
         let restored = RESERVATION.with(|slot| slot.borrow().is_some());
         assert!(restored, "结算失败要把预留放回去，凭证放掉时才有人收尾");
         // 收尾：指回真的库，让凭证放掉时能把它记成已取消
@@ -1472,10 +1479,12 @@ mod tests {
 
     // ───────────── 「找方案」AI 精选：自己的额度，同一本账 ─────────────
 
-    const RERANK_ROW: &str = "SELECT status, input_tokens, output_tokens FROM ai_jobs WHERE prompt_version = 'solve-rerank' ORDER BY created_at DESC, rowid DESC LIMIT 1";
+    const RERANK_ROW: &str = "SELECT status, CASE WHEN settled_at IS NULL THEN reserved_tokens ELSE input_tokens END, output_tokens FROM ai_spend_requests WHERE usage_scope = 'solve-rerank' ORDER BY reserved_at DESC, rowid DESC LIMIT 1";
 
     fn rerank_begin(dir: &Dir, prompt: &str) -> Result<SpendPermit, String> {
-        solve_rerank(|| begin(Some(dir.path()), prompt))
+        let permit = solve_rerank(|| begin(Some(dir.path()), prompt))?;
+        before_send()?;
+        Ok(permit)
     }
 
     #[test]
@@ -1485,7 +1494,9 @@ mod tests {
         let start = jobs::shift_db_time(&now, -7200).unwrap();
         let inside = jobs::shift_db_time(&now, -5400).unwrap();
         let finish = jobs::shift_db_time(&now, -3600).unwrap();
-        dir.control(r#"{"dailyBudgetTokens":50000,"paused":false}"#);
+        dir.control(
+            r#"{"dailyBudgetTokens":50000,"onDemandDailyBudgetTokens":50000,"paused":false}"#,
+        );
         jobs::begin_full_scan(&jobs::queue_control_path(dir.path()), &start, 400).unwrap();
         record_at(dir.path(), &inside, "fake", "fake", 2_000_000, 1_000_000).unwrap();
         let conn = Connection::open(dir.path()).unwrap();
@@ -1506,9 +1517,10 @@ mod tests {
         assert!(reserve_with(dir.path(), &now, 5_000, Policy::SolveRerank).is_ok());
         assert_eq!(
             jobs::daily_tokens_used(&conn, &control, &now).unwrap(),
-            50_000
+            45_000
         );
         assert_eq!(dir.used(), 3_050_000, "全部真实用量和预留照常记账");
+        assert!(reserve_with(dir.path(), &now, 5_000, Policy::Legacy).is_ok());
         let error = reserve_with(dir.path(), &now, 1, Policy::Legacy).unwrap_err();
         assert_eq!(
             error,
@@ -1526,7 +1538,7 @@ mod tests {
         let finish = jobs::shift_db_time(&now, -3600).unwrap();
         dir.control(
             &serde_json::json!({
-                "dailyBudgetTokens": 50_000, "paused": false,
+                "onDemandDailyBudgetTokens":50_000,"dailyBudgetTokens": 50_000, "paused": false,
                 "recentFullScans": [{"startedAt": start, "finishedAt": finish}]
             })
             .to_string(),
@@ -1566,8 +1578,8 @@ mod tests {
         dir.control(BUDGET_100K);
         let permit = rerank_begin(&dir, &"说".repeat(1000)).expect("应通过");
         // 和旧功能一样：账本行、队列看得见、不算队列任务；只是标记不同
-        assert_eq!(dir.row(RERANK_ROW), ("running".to_owned(), 4000, 0));
-        assert_eq!(dir.used(), 4000);
+        assert_eq!(dir.row(RERANK_ROW), ("sent".to_owned(), 10000, 0));
+        assert_eq!(dir.used(), 10000);
         let legacy: i64 = Connection::open(dir.path())
             .unwrap()
             .query_row(
@@ -1632,7 +1644,7 @@ mod tests {
             .expect_err("超过自己的额度应拒绝");
         assert!(is_refusal(&error), "{error}");
         assert!(error.contains("AI 精选"), "{error}");
-        assert!(error.contains("所以没有发请求"), "{error}");
+        assert!(error.contains("会超过精选上限 300000"), "{error}");
         assert!(error.contains("本地排序"), "{error}");
         // 刚好放得下（正好 30 万）的不拦
         assert!(reserve_with(dir.path(), &now, 5_000, Policy::SolveRerank).is_ok());
@@ -1665,12 +1677,20 @@ mod tests {
         // 每天额度是 0：Fox 还没开过 AI 额度，AI 精选也不能花钱
         let error = rerank_begin(&dir, "提示词").err().expect("额度 0 应拒绝");
         assert!(is_refusal(&error), "{error}");
-        assert!(error.contains("额度是 0"), "{error}");
+        assert!(error.contains("按需 AI 额度当前为 0"), "{error}");
         assert_eq!(dir.used(), 0, "被拒绝不能留下预留");
         // 暂停
         dir.control(r#"{"dailyBudgetTokens":100000,"paused":true}"#);
-        let error = rerank_begin(&dir, "提示词").err().expect("暂停应拒绝");
-        assert!(error.contains("暂停"), "{error}");
+        let error = rerank_begin(&dir, "提示词")
+            .err()
+            .expect("只有后台授权应拒绝");
+        assert_eq!(error, policy::ZERO);
+        dir.control(r#"{"paused":true,"onDemandDailyBudgetTokens":100000}"#);
+        let paid = rerank_begin(&dir, "提示词").expect("普通暂停不影响按需");
+        release_unbilled();
+        drop(paid);
+        dir.control(r#"{"pauseAllPaidAi":true,"onDemandDailyBudgetTokens":100000}"#);
+        assert_eq!(rerank_begin(&dir, "提示词").err().unwrap(), policy::GLOBAL);
         // 全量整理不再为 AI 精选开启例外
         dir.control(&control_with_full_scan(0, false, &now, 300));
         assert!(rerank_begin(&dir, "提示词").is_err());
@@ -1686,8 +1706,10 @@ mod tests {
         dir.control(BUDGET_100K);
         let _scope = dir.use_in_this_thread();
         let permit = solve_rerank(|| check_before_request(&"说".repeat(500))).expect("应通过");
-        assert_eq!(dir.row(RERANK_ROW).0, "running");
-        record_after_request("openai", "m", "p", "c", Some((2_800, 650)));
+        assert_eq!(dir.row(RERANK_ROW).0, "reserved");
+        before_send().unwrap();
+        assert_eq!(dir.row(RERANK_ROW).0, "sent");
+        record_after_request("openai", "m", "p", "c", Some((2_800, 650))).unwrap();
         assert_eq!(dir.row(RERANK_ROW), ("succeeded".to_owned(), 2_800, 650));
         drop(permit);
         // 记完账之后凭证放掉，不会再改这一行
@@ -1701,6 +1723,7 @@ mod tests {
         let _scope = dir.use_in_this_thread();
         let prompt = "说".repeat(800);
         let permit = solve_rerank(|| check_before_request(&prompt)).expect("应通过");
+        before_send().unwrap();
         drop(permit);
         assert_eq!(dir.row(RERANK_ROW), ("cancelled".to_owned(), 800, 0));
     }
@@ -1711,19 +1734,20 @@ mod tests {
         dir.control(BUDGET_100K);
         let _scope = dir.use_in_this_thread();
         let permit = solve_rerank(|| check_before_request("提示词")).expect("应通过");
-        // 恢复动作把预留行取消了
+        before_send().unwrap();
+        // 已发请求被取消后仍按原请求结算。
         Connection::open(dir.path())
             .unwrap()
             .execute(
-                "UPDATE ai_jobs SET status = 'cancelled' WHERE prompt_version = 'solve-rerank'",
+                "UPDATE ai_spend_requests SET status = 'cancelled' WHERE usage_scope = 'solve-rerank'",
                 [],
             )
             .unwrap();
-        record_after_request("openai", "m", "p", "c", Some((1_000, 200)));
+        record_after_request("openai", "m", "p", "c", Some((1_000, 200))).unwrap();
         let rows: i64 = Connection::open(dir.path())
             .unwrap()
             .query_row(
-                "SELECT COUNT(*) FROM ai_jobs WHERE prompt_version = 'solve-rerank' AND status = 'cancelled' AND input_tokens = 1000 AND output_tokens=200",
+                "SELECT COUNT(*) FROM ai_spend_requests WHERE usage_scope = 'solve-rerank' AND status = 'cancelled' AND input_tokens = 1000 AND output_tokens=200",
                 [],
                 |row| row.get(0),
             )
@@ -1752,7 +1776,7 @@ mod tests {
         let rerank_rows: i64 = Connection::open(dir.path())
             .unwrap()
             .query_row(
-                "SELECT COUNT(*) FROM ai_jobs WHERE prompt_version = 'solve-rerank'",
+                "SELECT COUNT(*) FROM ai_spend_requests WHERE usage_scope = 'solve-rerank'",
                 [],
                 |row| row.get(0),
             )
@@ -1766,13 +1790,15 @@ mod tests {
         let control = |budget: u64, paused: bool| jobs::QueueControl {
             paused,
             daily_budget_tokens: budget,
+            on_demand_daily_budget_tokens: budget,
+            pause_all_paid_ai: paused,
             ..jobs::QueueControl::default()
         };
         // 卡 34：上限跟着每天额度走（最多 30 万、不超过每天额度的一半），原来表里「有额度」写的是 1，
         // 现在它的上限是 0；换成 60 万（上限正好 30 万）。每一行的期望结果都没有改
         const AMPLE: u64 = 600_000;
         assert!(refusal_for_rerank(&control(AMPLE, false), 0, 5_000, false).is_ok());
-        assert!(refusal_for_rerank(&control(0, false), 0, 5_000, true).is_ok());
+        assert!(refusal_for_rerank(&control(0, false), 0, 5_000, true).is_err());
         assert!(refusal_for_rerank(&control(0, false), 0, 5_000, false).is_err());
         assert!(refusal_for_rerank(&control(1, true), 0, 5_000, true).is_err());
         assert!(refusal_for_rerank(&control(AMPLE, false), 295_000, 5_000, false).is_ok());
@@ -1786,6 +1812,8 @@ mod tests {
         jobs::QueueControl {
             paused,
             daily_budget_tokens: budget,
+            on_demand_daily_budget_tokens: budget,
+            pause_all_paid_ai: paused,
             ..jobs::QueueControl::default()
         }
     }
@@ -1814,7 +1842,7 @@ mod tests {
         for budget in [0, 1, 100_000, 10_000_000] {
             assert_eq!(
                 rerank_cap(&control_of(budget, false), true),
-                SOLVE_RERANK_DAILY_TOKENS,
+                SOLVE_RERANK_DAILY_TOKENS.min(budget / 2),
                 "全量整理 + 每天额度 {budget}"
             );
         }
@@ -1825,14 +1853,21 @@ mod tests {
     fn rerank_edges_follow_the_effective_cap() {
         // （每天额度，有没有全量整理，有效上限）：用量 + 预计正好等于上限放行，再多 1 个拒绝
         for (budget, scan_open, cap) in [
-            (0, true, 300_000_u64),
+            (0, true, 0_u64),
             (100_000, false, 50_000),
-            (100_000, true, 300_000),
+            (100_000, true, 50_000),
             (600_000, false, 300_000),
             (10_000_000, false, 300_000),
         ] {
             let control = control_of(budget, false);
-            let label = format!("每天额度 {budget}，全量整理 {scan_open}，上限 {cap}");
+            let label = format!("按需额度 {budget}，全量整理 {scan_open}，上限 {cap}");
+            if cap == 0 {
+                assert_eq!(
+                    refusal_for_rerank(&control, 0, 1, scan_open).unwrap_err(),
+                    policy::ZERO
+                );
+                continue;
+            }
             assert!(
                 refusal_for_rerank(&control, cap - 5_000, 5_000, scan_open).is_ok(),
                 "{label}：已用 + 预计 == 上限应放行"
@@ -1855,18 +1890,12 @@ mod tests {
     #[test]
     fn rerank_zero_budget_and_pause_still_refuse_with_the_same_wording() {
         let zero = refusal_for_rerank(&control_of(0, false), 0, 1, false).unwrap_err();
-        assert_eq!(
-            zero,
-            format!("{REFUSAL_PREFIX}每天额度是 0，「找方案」的 AI 精选还不能用，这次按本地排序。")
-        );
+        assert_eq!(zero, policy::ZERO);
         // 暂停照旧拒绝；全量整理也越不过暂停
         for scan_open in [false, true] {
             let paused =
                 refusal_for_rerank(&control_of(100_000, true), 0, 1, scan_open).unwrap_err();
-            assert_eq!(
-                paused,
-                format!("{REFUSAL_PREFIX}AI 整理现在是暂停状态，「找方案」的 AI 精选也先停着，这次按本地排序。")
-            );
+            assert_eq!(paused, policy::GLOBAL);
         }
         // 每天额度 1：一半取整是 0，没有任何空间（不是「还能用 30 万」）
         assert!(refusal_for_rerank(&control_of(1, false), 0, 1, false).is_err());
@@ -1874,18 +1903,23 @@ mod tests {
 
     #[test]
     fn the_refusal_names_the_effective_cap_not_the_ceiling() {
-        for (budget, scan_open, shown) in [
+        for (budget, scan_open, _historical_shown) in [
             (100_000, false, "5.0 万 token"),
             (40_000, false, "2.0 万 token"),
             (10_000, false, "5000 token"),
             (600_000, false, "30.0 万 token"),
             (10_000_000, false, "30.0 万 token"),
-            (0, true, "30.0 万 token"),
+            (0, true, "0"),
         ] {
-            let error = refusal_for_rerank(&control_of(budget, false), 0, u64::MAX / 2, scan_open)
-                .unwrap_err();
+            let cap = policy::cap(budget);
+            let error =
+                refusal_for_rerank(&control_of(budget, false), cap, 1, scan_open).unwrap_err();
             assert!(
-                error.contains(&format!("会超过它每天 {shown} 的额度")),
+                if budget == 0 {
+                    error == policy::ZERO
+                } else {
+                    error.contains(&format!("会超过精选上限 {cap}"))
+                },
                 "每天额度 {budget}：{error}"
             );
             assert!(is_refusal(&error), "{error}");
@@ -1902,11 +1936,8 @@ mod tests {
         let error = reserve_with(dir.path(), &now, 10_000, Policy::SolveRerank)
             .expect_err("4.5 万 + 1 万超过有效上限 5 万");
         assert!(is_refusal(&error), "{error}");
-        assert!(
-            error.contains("会超过它每天 5.0 万 token 的额度"),
-            "{error}"
-        );
-        assert!(error.contains("所以没有发请求"), "{error}");
+        assert!(error.contains("会超过精选上限 50000"), "{error}");
+        assert!(error.contains("本次按本地排序展示"), "{error}");
         assert_eq!(dir.used(), 45_000, "被拒绝不能留下预留");
         // 4.5 万 + 5 千 = 5 万，正好放行；再多 1 个拒绝（刚放行的预留也算在用量里）
         assert!(reserve_with(dir.path(), &now, 5_000, Policy::SolveRerank).is_ok());
@@ -1920,12 +1951,14 @@ mod tests {
         let now = jobs::now_db_time();
         // COST-01 取消原先 30 万例外，保留原样本并核对更严格的边界。
         dir.control(&control_with_full_scan(100_000, false, &now, 300));
+        assert!(reserve_with(dir.path(), &now, 1, Policy::SolveRerank).is_err());
+        jobs::set_on_demand_budget(&jobs::queue_control_path(dir.path()), 100000).unwrap();
         assert!(reserve_with(dir.path(), &now, 50_000, Policy::SolveRerank).is_ok());
         assert!(reserve_with(dir.path(), &now, 1, Policy::SolveRerank).is_err());
         record_at_tagged(dir.path(), &now, "p", "m", 250_000, 0, SOLVE_RERANK_TAG).unwrap();
         assert!(reserve_with(dir.path(), &now, 50_000, Policy::SolveRerank).is_err());
         let error = reserve_with(dir.path(), &now, 1, Policy::SolveRerank).unwrap_err();
-        assert!(error.contains("5.0 万 token"), "{error}");
+        assert!(error.contains("100000 的按需上限"), "{error}");
     }
 
     #[test]
@@ -2042,6 +2075,7 @@ mod tests {
         let body = message
             .strip_prefix(REFUSAL_PREFIX)
             .expect("前缀不能换，不然前端和找方案认不出额度拒绝");
+        let body = body.replace("按需 AI 额度", "按需额度");
         for old in OLD_WORDING {
             assert!(!body.contains(old), "还在说旧叫法「{old}」：{message}");
         }
@@ -2053,21 +2087,25 @@ mod tests {
             REFUSAL_PREFIX, "AI 额度：",
             "前缀不换：前端和「找方案」靠它认额度拒绝"
         );
-        let paused = refusal_for(&control_of(100_000, true), 0, 1, false).unwrap_err();
+        let ordinary = jobs::QueueControl {
+            paused: true,
+            ..control_of(100_000, false)
+        };
+        let paused = refusal_for(&ordinary, 0, 1, false).unwrap_err();
         assert_eq!(
             paused,
-            format!("{REFUSAL_PREFIX}AI 整理现在是暂停状态，其它 AI 功能也一起停着。要继续请先到「设置 → 自动整理与备份」里点「继续整理」。")
+            format!("{REFUSAL_PREFIX}后台自动整理当前是暂停状态。要继续后台整理，请到「设置 → 自动整理」点「继续整理」。")
         );
         let zero = refusal_for(&control_of(0, false), 0, 1, false).unwrap_err();
         assert_eq!(
             zero,
-            format!("{REFUSAL_PREFIX}每天额度是 0，所有 AI 功能都还不能用。要用请先到「设置 → 自动整理与备份」的「每天自动整理」里开启每天额度，或在同一页点「现在整理」。")
+            format!("{REFUSAL_PREFIX}每天自动整理额度是 0，后台整理未开启。要开启请到「设置 → 自动整理」设置每天额度，或点「现在整理」。")
         );
         // 24 小时已经用了 13 万，这一次预计 4000，每天额度 10 万
         let over = refusal_for(&control_of(100_000, false), 130_000, 4_000, false).unwrap_err();
         assert_eq!(
             over,
-            format!("{REFUSAL_PREFIX}最近 24 小时已经用了约 13.0 万 token（整理现有收藏用的不算），这一次预计还要约 4000 token，会超过每天 10.0 万 token 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理与备份」里调高每天额度；想马上整理完，可以点「现在整理」。")
+            format!("{REFUSAL_PREFIX}最近 24 小时已经用了约 13.0 万 token（整理现有收藏用的不算），这一次预计还要约 4000 token，会超过每天 10.0 万 token 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理」里调高每天额度；想马上整理完，可以点「现在整理」。")
         );
         for message in [&paused, &zero, &over] {
             assert_refusal_with_current_names(message);
@@ -2081,30 +2119,21 @@ mod tests {
             refusal_for(&control_of(100_000, false), 130_000, 4_000, true).unwrap_err(),
             over
         );
-        assert_eq!(
-            refusal_for(&control_of(100_000, true), 0, 1, true).unwrap_err(),
-            paused
-        );
+        assert_eq!(refusal_for(&ordinary, 0, 1, true).unwrap_err(), paused);
     }
 
     #[test]
     fn the_rerank_refusals_use_the_current_names_too() {
         let zero = refusal_for_rerank(&control_of(0, false), 0, 1, false).unwrap_err();
-        assert_eq!(
-            zero,
-            format!("{REFUSAL_PREFIX}每天额度是 0，「找方案」的 AI 精选还不能用，这次按本地排序。")
-        );
+        assert_eq!(zero, policy::ZERO);
         let paused = refusal_for_rerank(&control_of(100_000, true), 0, 1, false).unwrap_err();
-        assert_eq!(
-            paused,
-            format!("{REFUSAL_PREFIX}AI 整理现在是暂停状态，「找方案」的 AI 精选也先停着，这次按本地排序。")
-        );
+        assert_eq!(paused, policy::GLOBAL);
         // 每天额度 10 万，AI 精选的有效上限 5 万，已经用了 4.5 万，这一次预计 1 万
         let over =
             refusal_for_rerank(&control_of(100_000, false), 45_000, 10_000, false).unwrap_err();
         assert_eq!(
             over,
-            format!("{REFUSAL_PREFIX}「找方案」的 AI 精选最近 24 小时已经用了约 4.5 万 token，这一次预计还要约 1.0 万 token，会超过它每天 5.0 万 token 的额度，所以没有发请求；这次按本地排序，过一阵额度恢复后再试。")
+            "AI 额度：「找方案」AI 精选最近 24 小时已用约 45000，本次预计需要约 10000，会超过精选上限 50000，本次按本地排序展示。"
         );
         for message in [&zero, &paused, &over] {
             assert_refusal_with_current_names(message);

@@ -82,7 +82,11 @@ fn solve_rerank_v2_worker(
             if options.timeout_secs == 0 {
                 return Err("AI 精选超时了，这次按本地排序".into());
             }
-            let reply = ai::complete_solve_rerank_with(&config, prompt, &options)?;
+            let reply = if options.timeout_secs == ai::AiCallOptions::SOLVE_RERANK.timeout_secs {
+                ai::complete_solve_rerank(&config, prompt)
+            } else {
+                ai::complete_solve_rerank_with(&config, prompt, &options)
+            }?;
             if std::time::Instant::now() >= deadline {
                 return Err("AI 精选超时了，这次按本地排序".into());
             }

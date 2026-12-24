@@ -124,7 +124,8 @@ def pair(folder, number, commit, target):
         if (version(db) != TARGET_SCHEMA or db.execute("""SELECT
           (SELECT count(*) FROM inbox_items WHERE id='later' AND user_note='升级后新增'),
           (SELECT count(*) FROM annotations WHERE repo_id='acct:42' AND note_md='升级后修改'),
-          (SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='succeeded')""").fetchone() != (1,1,1020)):
+          (SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='succeeded'),
+          (SELECT sum(input_tokens+output_tokens) FROM ai_spend_requests WHERE account_id IS NULL AND settled_at IS NOT NULL)""").fetchone() != (1,1,1020,1000)):
             raise RuntimeError("升级后新增资料或账本未保全")
     if hashes != [digest(p) for p in (before,upgraded,preserved)]:
         raise RuntimeError("快照被修改")
@@ -151,9 +152,10 @@ def main():
         # APFS 写时复制仅为复用第三方编译缓存。旧程序仍在独立目录按旧源和测试驱动重新构建。
         if sys.platform == "darwin" and (ROOT/TAURI/"target").is_dir():
             subprocess.run(["cp","-cR",ROOT/TAURI/"target",target],check=True)
+        if tuple(OLD) != ("039","040","041","042","043"):
+            raise RuntimeError("缺少已发布的配套旧程序")
         for number,commit in OLD.items():
-            if int(number) < TARGET_SCHEMA:
-                pair(folder,number,commit,target)
+            pair(folder,number,commit,target)
 
 
 if __name__ == "__main__":

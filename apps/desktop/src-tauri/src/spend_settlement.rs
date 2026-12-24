@@ -52,7 +52,7 @@ pub fn recover(tx: &Connection) -> rusqlite::Result<()> {
         .collect::<Result<Vec<_>, _>>()?;
     for (id, attempt, reserved, keep, spent, at, account) in dues {
         let n=tx.execute("UPDATE ai_jobs SET status=CASE WHEN status='cancelled' THEN status ELSE 'failed' END,
- input_tokens=max(0,input_tokens-?1)+?2,prompt_version=NULL,updated_at=?3,finished_at=?3,
+ input_tokens=max(0,input_tokens-?1)+?2,reserved_tokens=0,prompt_version=NULL,updated_at=?3,finished_at=?3,
  error_message='已核对上次用量，请检查整理结果' WHERE id=?4 AND account_id=?5 AND attempts=?6 AND status IN ('running','cancelled')",
  params![if keep{0}else{reserved},spent,at,id,account,attempt])?;
         if n != 1 {

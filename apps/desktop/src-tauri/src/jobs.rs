@@ -13,7 +13,9 @@
 //! `spend_authorized_until` 还没过期时，认领可以不看每天额度。别的行照旧。暂停照样拦。
 //! 授权写在任务行上，不进控制文件，也不是全局开关。
 //!
+mod paid_cards;
 use crate::durable_followups::authorization;
+pub(crate) use paid_cards::admit_card_send;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -126,6 +128,10 @@ fn failure_charge(kind: ErrorKind) -> i64 {
 /// 被打断（崩溃、强退、重新编译）的任务回到队列后，隔这么久才会被再次认领，免得一个一直崩的任务马上又花一次。
 const INTERRUPTED_RETRY_DELAY_SECS: i64 = 60;
 
+pub(crate) fn all_paid_paused_error() -> &'static str {
+    control::ALL_PAUSED
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobRecord {
     pub id: String,
@@ -138,6 +144,8 @@ pub struct JobRecord {
     pub input_hash: Option<String>,
     /// 认领时记在这条任务上的预留（`CLAIM_RESERVE_TOKENS`；不花钱的任务是 0）。结束时用它换成真实用量。
     pub reserved: i64,
+    /// 后端生成的认领身份，同 id / attempts 的重新认领也不能接收上一轮回执。
+    pub(crate) claim_nonce: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +208,10 @@ pub struct BudgetGate {
 pub struct QueueControl {
     pub paused: bool,
     pub daily_budget_tokens: u64,
+    #[serde(default)]
+    pub on_demand_daily_budget_tokens: u64,
+    #[serde(default)]
+    pub pause_all_paid_ai: bool,
     pub pause_reason: Option<PauseReason>,
     /// 全量整理正在进行（Fox 亲手确认过）。没有这一项就按每天额度。
     pub full_scan: Option<FullScan>,
@@ -510,7 +522,7 @@ pub fn claim_next(
     let mut sql = String::from(
         "SELECT id, account_id, job_type, target_type, target_id, attempts, max_attempts, input_hash
          FROM ai_jobs
-         WHERE status = 'queued'
+         WHERE status = 'queued' AND reserved_tokens=0
            AND (not_before IS NULL OR not_before <= ?)
            AND ",
     );
@@ -564,18 +576,25 @@ pub fn claim_next(
     } else {
         0
     };
-    // 认领会把这条任务的 updated_at 改成现在：如果它身上还留着 24 小时以前的失败用量，
-    // 这些旧账会被「重新记到今天」，白白占掉当天的额度（队列里本来就有一批积压的、试跑留下用量的任务）。
-    // 所以先让过了 24 小时的旧账过期（归零），再记这次的预留。
+    let period = budget_gate
+        .full_scan_periods
+        .last()
+        .filter(|p| budget_gate.unlimited && p.finished_at == now)
+        .map(|p| p.started_at.as_str());
+    let (scope, batch) = if reserved > 0 && job_type == "repo_card" {
+        authorization::claim_source(&tx, &id, period, now)?
+    } else {
+        ("background", "")
+    };
+    // 空行没有历史归属；旧收费行不随这次认领换桶。归档也在本次认领事务里。
+    paid_cards::archive_prior(&tx, &id, scope, batch, &cutoff)?;
     let changed = tx
         .execute(
-            "UPDATE ai_jobs
-             SET status = 'running', attempts = attempts + 1, started_at = ?1,
-                 input_tokens = (CASE WHEN updated_at >= ?4 THEN input_tokens ELSE 0 END) + ?3,
-                 output_tokens = CASE WHEN updated_at >= ?4 THEN output_tokens ELSE 0 END,
-                 updated_at = ?1
-             WHERE id = ?2 AND status = 'queued'",
-            params![now, id, reserved, cutoff],
+            "UPDATE ai_jobs SET status='running',attempts=attempts+1,started_at=?1,
+                input_tokens=input_tokens+?3,reserved_tokens=?3,
+                spend_scope=CASE WHEN ?3>0 THEN ?4 ELSE spend_scope END,updated_at=?1
+             WHERE id=?2 AND status='queued' AND reserved_tokens=0",
+            params![now, id, reserved, scope],
         )
         .map_err(|error| format!("任务认领失败：{error}"))?;
     if changed == 0 {
@@ -583,13 +602,11 @@ pub fn claim_next(
             .map_err(|error| format!("任务认领失败：{error}"))?;
         return Ok(None);
     }
-    if reserved > 0 && job_type == "repo_card" {
-        let period = budget_gate
-            .full_scan_periods
-            .last()
-            .filter(|p| budget_gate.unlimited && p.finished_at == now);
-        authorization::bind_claim(&tx, &id, period.map(|p| p.started_at.as_str()))?;
-    }
+    let claim_nonce = if reserved > 0 && job_type == "repo_card" {
+        Some(authorization::bind_claim(&tx, &id, scope, batch)?)
+    } else {
+        None
+    };
     tx.commit()
         .map_err(|error| format!("任务认领失败：{error}"))?;
     Ok(Some(JobRecord {
@@ -602,6 +619,7 @@ pub fn claim_next(
         max_attempts,
         input_hash,
         reserved,
+        claim_nonce,
     }))
 }
 
@@ -668,6 +686,9 @@ fn finish_once(
     jitter: f64,
 ) -> Result<bool, String> {
     let _ = parse_db_time(now)?;
+    if !paid_cards::current_claim(&open_db(db_path)?, job)? {
+        return Ok(false);
+    }
     if let Err(JobFailure::Unsettled { message, .. }) = &result {
         mark_accounting_unsettled(db_path, &job.id, now, message)?;
     } else if let Err(JobFailure::PauseQueue { kind, message }) = &result {
@@ -684,6 +705,9 @@ fn finish_once(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("任务收尾失败：{error}"))?;
+    if !paid_cards::current_claim(&tx, job)? {
+        return Ok(false);
+    }
     let cancelled: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE id = ?1 AND status = 'cancelled')",
@@ -764,9 +788,17 @@ fn finish_once(
             }
         }
     };
+    tx.execute(
+        "UPDATE ai_jobs SET reserved_tokens=0 WHERE id=?1",
+        [&job.id],
+    )
+    .map_err(|e| e.to_string())?;
+    if let Some(nonce) = &job.claim_nonce {
+        tx.execute("UPDATE jobs SET payload_json=json_set(payload_json,'$.closed',1) WHERE idempotency_key='spend-claim:v1:'||?1 AND json_extract(payload_json,'$.nonce')=?2",params![job.id,nonce]).map_err(|e|e.to_string())?;
+    }
     // 预留删除与最终结算在同一事务中提交；失败回滚后仍保留预留。
     let sql = if retain_retry_reserve {
-        "UPDATE ai_jobs SET status = 'cancelled', finished_at = ?3, updated_at = ?3 WHERE id = ?1 AND target_id = ?2 AND status = 'running'"
+        "UPDATE ai_jobs SET status = 'cancelled', reserved_tokens=0, finished_at = ?3, updated_at = ?3 WHERE id = ?1 AND target_id = ?2 AND status = 'running'"
     } else {
         "DELETE FROM ai_jobs WHERE id = ?1 AND target_id = ?2 AND status = 'running' AND ?3 IS NOT NULL"
     };
@@ -846,6 +878,14 @@ fn requeue_job(
         )
         .map_err(|error| format!("任务收尾失败：{error}"))?;
     Ok(changed > 0)
+}
+
+pub(crate) fn spend_queue_counts(conn: &Connection) -> Result<(i64, i64, i64), String> {
+    Ok((
+        count_status(conn, "queued")?,
+        count_status(conn, "running")?,
+        count_unresolved_failures(conn)?,
+    ))
 }
 
 pub fn queue_status(db_path: &Path) -> Result<QueueStatus, String> {
@@ -983,7 +1023,7 @@ pub(crate) fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize
     crate::spend_settlement::recover(&tx)
         .map_err(|e| format!("上次用量仍未结算，暂停处理：{e}"))?;
     tx.execute(
-        "UPDATE ai_jobs SET status = 'cancelled', finished_at = updated_at
+        "UPDATE ai_jobs SET status = 'cancelled', reserved_tokens=0, finished_at = updated_at
          WHERE status = 'running' AND target_id LIKE 'legacy-%'",
         [],
     )
@@ -992,7 +1032,7 @@ pub(crate) fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize
     let changed = tx
         .execute(
             "UPDATE ai_jobs
-             SET status = 'queued', error_kind = ?1, started_at = NULL, not_before = ?2
+             SET status = 'queued', reserved_tokens=0, error_kind = ?1, started_at = NULL, not_before = ?2
              WHERE status = 'running' AND target_id NOT LIKE 'legacy-%' AND COALESCE(prompt_version, '') <> 'accounting-unsettled'",
             params![ErrorKind::Interrupted.as_str(), not_before],
         )
@@ -1103,30 +1143,30 @@ fn wait_idle(inner: &WorkerInner, idle_poll: Duration) {
     let _ = inner.wake.wait_timeout(guard, idle_poll);
 }
 
-fn claim_for_worker(
+pub(crate) fn claim_for_worker(
     db_path: &Path,
     handlers: &[Arc<dyn JobHandler>],
 ) -> Result<Option<JobRecord>, String> {
     let control_path = queue_control_path(db_path);
-    let now = now_db_time();
-    let mut conn = open_db(db_path)?;
-    // 全量整理该收尾就先收尾（整理完了 / 到时间 / 用量远超预计），再按收尾后的控制文件认领
-    settle_full_scan(&conn, &control_path, &now)?;
-    let control = read_control(&control_path);
-    let gate = BudgetGate {
-        paused: control.paused,
-        daily_budget_tokens: control.daily_budget_tokens,
-        unlimited: control.full_scan_active(&now),
-        full_scan_periods: full_scan_periods(&control, &now),
-    };
-    let handled = handlers
-        .iter()
-        .map(|handler| ClaimCandidate {
-            job_type: handler.job_type().to_owned(),
-            spends_tokens: handler.spends_tokens(),
-        })
-        .collect::<Vec<_>>();
-    claim_next(&mut conn, &now, &handled, &gate)
+    settle_full_scan(&open_db(db_path)?, &control_path, &now_db_time())?;
+    with_paid_control(&control_path, |control| {
+        let now = now_db_time();
+        let gate = BudgetGate {
+            paused: control.paused,
+            daily_budget_tokens: control.daily_budget_tokens,
+            unlimited: control.full_scan_active(&now),
+            full_scan_periods: full_scan_periods(control, &now),
+        };
+        let handled = handlers
+            .iter()
+            .filter(|h| !control.pause_all_paid_ai || !h.spends_tokens())
+            .map(|h| ClaimCandidate {
+                job_type: h.job_type().to_owned(),
+                spends_tokens: h.spends_tokens(),
+            })
+            .collect::<Vec<_>>();
+        claim_next(&mut open_db(db_path)?, &now, &handled, &gate)
+    })
 }
 
 fn run_handler(
@@ -1256,14 +1296,10 @@ fn retry_delay_secs(attempt: i64, retry_after_secs: Option<u64>, jitter: f64) ->
 
 pub(crate) fn tokens_used_since(conn: &Connection, cutoff: &str) -> Result<i64, String> {
     conn.query_row(
-        "SELECT COALESCE(SUM(input_tokens + output_tokens), 0)
-         FROM ai_jobs
-         WHERE (status IN ('succeeded', 'skipped', 'failed', 'cancelled')
-                AND finished_at IS NOT NULL
-                AND finished_at >= ?1)
-            OR (status IN ('queued', 'running')
-                AND input_tokens + output_tokens > 0
-                AND updated_at >= ?1)",
+        "SELECT coalesce(sum(CASE WHEN
+             (CASE WHEN status IN ('queued','running') THEN updated_at ELSE finished_at END)>=?1
+             THEN input_tokens+output_tokens ELSE min(reserved_tokens,input_tokens+output_tokens) END),0)
+         FROM ai_jobs",
         [cutoff],
         |row| row.get(0),
     )
@@ -1329,9 +1365,7 @@ fn daily_tokens_excluding(
     now: &str,
 ) -> Result<i64, String> {
     let cutoff = shift_db_time(now, -DAY_SECS)?;
-    if periods.is_empty() {
-        return tokens_used_since(conn, &cutoff).map(|n| n.max(0));
-    }
+    // 无批次也必须应用显式归属：单张与已结束的批次不能重新占用日额。
     let mut bound = vec![cutoff];
     let sql = authorization::usage_sql(periods.len(), false);
     for period in periods {
@@ -1525,13 +1559,7 @@ fn finish_full_scan(
 /// 日常额度回到 0（要继续花钱得在工具箱里重新开启），全量整理也一并结束（旧库的用量对不上，「已用」和刹车线都会重置；
 /// 记录也对不上新库，不留）。别的键（令牌等）原样保留。
 pub fn reset_spending_authorization(path: &Path) -> Result<(), String> {
-    with_control_file(path, |map| {
-        map.insert("dailyBudgetTokens".to_owned(), Value::from(0_u64));
-        map.remove("fullScan");
-        map.remove("lastFullScan");
-        map.remove("recentFullScans");
-        Ok(())
-    })
+    with_revoked_authorization(path, || Ok(()))
 }
 
 /// 开始全量整理。已经在进行就原样返回（不重置开始时间）。同时恢复暂停：Fox 点了开始，就是要它跑。
@@ -1614,6 +1642,7 @@ pub(crate) fn add_charge(
 }
 
 /// 后续模型调用前在同一事务中追加预留，避免并发任务同时花掉剩余额度。
+#[cfg(test)]
 pub(crate) fn reserve_card_retry(
     db_path: &Path,
     id: &str,
@@ -1623,13 +1652,32 @@ pub(crate) fn reserve_card_retry(
     spent: u64,
     estimate: u64,
 ) -> Result<i64, String> {
-    let now = now_db_time();
-    let control = read_control(&queue_control_path(db_path));
-    let mut conn = open_db(db_path)?;
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|e| format!("任务额度检查失败：{e}"))?;
-    let authorized = authorization::running_grant(&tx, id, &control, &now, None)?;
+    with_paid_control(&queue_control_path(db_path), |control| {
+        let now = now_db_time();
+        let mut conn = open_db(db_path)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("任务额度检查失败：{e}"))?;
+        let amount = reserve_more(
+            &tx, control, &now, id, attempt, initial, extra, spent, estimate,
+        )?;
+        tx.commit().map_err(|e| format!("任务额度预留失败：{e}"))?;
+        Ok(amount)
+    })
+}
+
+fn reserve_more(
+    tx: &rusqlite::Transaction<'_>,
+    control: &QueueControl,
+    now: &str,
+    id: &str,
+    attempt: i64,
+    initial: i64,
+    extra: i64,
+    spent: u64,
+    estimate: u64,
+) -> Result<i64, String> {
+    let authorized = authorization::running_grant(tx, id, control, now, None)?;
     let current: i64 = tx
         .query_row("SELECT attempts FROM ai_jobs WHERE id=?1", [id], |r| {
             r.get(0)
@@ -1660,9 +1708,9 @@ pub(crate) fn reserve_card_retry(
         let retry_id = format!("card-retry-reserve:{id}:{attempt}");
         let retry_target = format!("legacy-card-retry-reserve:{id}:{attempt}");
         let changed = tx.execute(
-            "INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, input_tokens, created_at, updated_at)
-             SELECT ?1, account_id, 'repo_card', 'repository', ?2, 'running', ?3, ?4, ?4 FROM ai_jobs WHERE id = ?5 AND status = 'running'
-             ON CONFLICT(id) DO UPDATE SET input_tokens = input_tokens + excluded.input_tokens, updated_at = excluded.updated_at
+            "INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, input_tokens, created_at, updated_at,reserved_tokens,spend_scope)
+             SELECT ?1, account_id, 'repo_card', 'repository', ?2, 'running', ?3, ?4, ?4,?3,spend_scope FROM ai_jobs WHERE id = ?5 AND status = 'running'
+             ON CONFLICT(id) DO UPDATE SET input_tokens = input_tokens + excluded.input_tokens,reserved_tokens=reserved_tokens+excluded.reserved_tokens, updated_at = excluded.updated_at
              WHERE target_id = excluded.target_id AND status = 'running'",
             params![retry_id, retry_target, additional, now, id],
         ).map_err(|e| format!("任务额度预留失败：{e}"))?;
@@ -1670,7 +1718,6 @@ pub(crate) fn reserve_card_retry(
             return Err("任务额度预留失败：任务状态已改变".to_owned());
         }
     }
-    tx.commit().map_err(|e| format!("任务额度预留失败：{e}"))?;
     Ok(extra.saturating_add(additional))
 }
 
@@ -1738,27 +1785,23 @@ fn set_pause_reason(path: &Path, reason: &PauseReason) -> Result<(), String> {
     })
 }
 
-fn with_control_file<T>(
-    path: &Path,
-    update: impl FnOnce(&mut Map<String, Value>) -> Result<T, String>,
-) -> Result<T, String> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    let _guard = LOCK.lock().unwrap_or_else(|error| error.into_inner());
-    let mut map = load_object(path)?;
-    let result = update(&mut map)?;
-    write_object(path, &map)?;
-    Ok(result)
-}
+mod control;
+use control::with_control_file;
+pub(crate) use control::with_revoked_authorization;
+pub use control::{set_all_paid_paused, set_on_demand_budget, with_paid_control};
 
 fn load_object(path: &Path) -> Result<Map<String, Value>, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // 缺失是有效的初始状态；悬空链接或目录不可读不等于新装。
+            if fs::symlink_metadata(path).is_ok() || !path.parent().is_some_and(Path::is_dir) {
+                return Err("队列控制文件不可用".into());
+            }
+            return Ok(Map::new());
+        }
         Err(error) => return Err(format!("队列控制文件读取失败：{error}")),
     };
-    if text.trim().is_empty() {
-        return Ok(Map::new());
-    }
     let value: Value =
         serde_json::from_str(&text).map_err(|error| format!("队列控制文件解析失败：{error}"))?;
     match value {
@@ -1814,6 +1857,14 @@ fn control_from_map(map: &Map<String, Value>) -> QueueControl {
     QueueControl {
         paused,
         daily_budget_tokens,
+        on_demand_daily_budget_tokens: map
+            .get("onDemandDailyBudgetTokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        pause_all_paid_ai: map
+            .get("pauseAllPaidAi")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         pause_reason,
         full_scan,
         last_full_scan,
@@ -1827,30 +1878,8 @@ fn control_from_map(map: &Map<String, Value>) -> QueueControl {
 }
 
 fn write_object(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
-    let text = serde_json::to_string(&Value::Object(map.clone()))
-        .map_err(|error| format!("队列控制文件序列化失败：{error}"))?;
-    let mut tmp_name = path
-        .file_name()
-        .map(|name| name.to_os_string())
-        .unwrap_or_else(|| "queue.json".into());
-    tmp_name.push(format!(
-        ".{}.{}.tmp",
-        std::process::id(),
-        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = path.with_file_name(tmp_name);
-    if let Err(error) = fs::write(&tmp, text) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("队列控制文件写入失败：{error}"));
-    }
-    if let Err(error) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("队列控制文件写入失败：{error}"));
-    }
-    Ok(())
+    crate::backup::write_json(path, map)
 }
-
-static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) fn open_db(path: &Path) -> Result<Connection, String> {
     let connection = Connection::open(path).map_err(|error| format!("数据库打开失败：{error}"))?;
@@ -2058,6 +2087,7 @@ mod tests {
             max_attempts,
             input_hash: None,
             reserved: 0,
+            claim_nonce: None,
         }
     }
 
@@ -3942,8 +3972,25 @@ mod tests {
         let row = snap(&conn, "fresh");
         assert_eq!(
             (row.input_tokens, row.output_tokens),
+            (CLAIM_RESERVE_TOKENS, 0)
+        );
+        let history: (i64, i64) = conn
+            .query_row(
+                "SELECT input_tokens,output_tokens FROM ai_jobs WHERE spend_scope='legacy'
+            AND id GLOB 'queue-cost:v1:*' AND finished_at='2026-10-03T11:00:00.000Z'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(history, (4000, 10));
+        assert_eq!(
+            (row.input_tokens + history.0, row.output_tokens + history.1),
             (4_000 + CLAIM_RESERVE_TOKENS, 10),
             "窗口里的旧用量照旧保留"
+        );
+        assert_eq!(
+            tokens_used_since(&conn, "2026-10-02T12:00:00.000Z").unwrap(),
+            2 * CLAIM_RESERVE_TOKENS + 4010
         );
     }
 
@@ -5620,7 +5667,8 @@ mod tests {
             &prompt,
             "答",
             Some((9_000, 6_000)),
-        );
+        )
+        .unwrap();
         drop(permit);
         let open: i64 = conn
             .query_row(

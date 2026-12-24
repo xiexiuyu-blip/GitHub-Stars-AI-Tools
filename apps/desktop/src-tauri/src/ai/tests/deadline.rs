@@ -9,8 +9,8 @@ fn slow_body_timeout_sends_and_settles_once_independently_of_wall_time() {
     let db = rusqlite::Connection::open(dir.path()).unwrap();
     db.execute_batch(
         "CREATE TABLE settlement_count(n INTEGER);
-        CREATE TRIGGER settle AFTER UPDATE OF status ON ai_jobs
-        WHEN OLD.status='running' AND NEW.status='cancelled' BEGIN
+        CREATE TRIGGER settle AFTER UPDATE OF status ON ai_spend_requests
+        WHEN OLD.status='sent' AND NEW.status='cancelled' BEGIN
         INSERT INTO settlement_count VALUES(1); END",
     )
     .unwrap();
@@ -29,7 +29,7 @@ fn slow_body_timeout_sends_and_settles_once_independently_of_wall_time() {
     assert_eq!(server.finish().len(), 1);
     assert_eq!(rerank_ledger(&dir), ("cancelled".to_owned(), 10_000, 0));
     assert_eq!(
-        dir.row("SELECT 'ledger',count(*),sum(input_tokens+output_tokens) FROM ai_jobs WHERE prompt_version='solve-rerank'"),
+        dir.row("SELECT 'ledger',count(*),sum(input_tokens+output_tokens) FROM ai_spend_requests WHERE usage_scope='solve-rerank'"),
         ("ledger".into(), 1, 10_000)
     );
 }

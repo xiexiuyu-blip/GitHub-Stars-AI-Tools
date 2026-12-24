@@ -825,7 +825,7 @@ fn backup_time_desc(left: &BackupInfo, right: &BackupInfo) -> std::cmp::Ordering
     backup_time_asc(right, left)
 }
 
-fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
+pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let dir = path.parent().ok_or_else(|| "控制文件路径无效".to_owned())?;
     let scratch = atomic_io::scratch(dir)?;
     let tmp = scratch.path().join("control.partial");
@@ -1106,7 +1106,13 @@ mod tests {
         write_sample_db(&backups.join(name), "029", "新库", 1);
         request_restore(data, &backups, name, 43).unwrap();
         restore::FAIL_AFTER_INSTALL.with(|flag| flag.set(true));
-        assert!(apply_pending_restore(data, &backups, || panic!("尚未重置")).is_err());
+        let mut revoked = 0;
+        assert!(apply_pending_restore(data, &backups, || {
+            revoked += 1;
+            Ok(())
+        })
+        .is_err());
+        assert_eq!(revoked, 1);
         assert_eq!(marker_of(&db), "新库");
         Connection::open(&db)
             .unwrap()
@@ -1784,18 +1790,19 @@ mod tests {
         assert!(error.contains("重置失败"));
         let pending: PendingRestore =
             read_json(&data.join(PENDING_RESTORE_FILE)).expect("标记应保留");
-        assert_eq!(pending.phase, RestorePhase::ResetPending);
+        assert_eq!(pending.phase, RestorePhase::Switching);
         let snapshot = pending.pre_restore_file_name.expect("应保留恢复前快照");
         assert_eq!(marker_of(&backups.join(&snapshot)), "before");
-        assert_eq!(marker_of(&db), "after");
+        assert_eq!(marker_of(&db), "before");
         fs::remove_file(backups.join(name)).expect("模拟恢复来源消失");
         let report = apply_pending_restore(&data, &backups, || Ok(()))
             .expect("重试重置应成功")
             .expect("应返回报告");
         assert_eq!(
-            report.pre_restore_file_name.as_deref(),
-            Some(snapshot.as_str())
+            marker_of(&backups.join(report.pre_restore_file_name.unwrap())),
+            "before"
         );
+        assert_eq!(marker_of(&backups.join(snapshot)), "before");
         assert_eq!(marker_of(&db), "after");
         assert!(!data.join(PENDING_RESTORE_FILE).exists());
     }
@@ -1983,7 +1990,8 @@ mod tests {
         assert!(error.contains("清除恢复资料中的单张额度授权失败"));
         let pending: PendingRestore =
             read_json(&data.join(PENDING_RESTORE_FILE)).expect("应保留标记");
-        assert_eq!(pending.phase, RestorePhase::ResetPending);
+        assert_eq!(pending.phase, RestorePhase::Requested);
+        assert_eq!(marker_of(&db), "before");
     }
 
     #[test]

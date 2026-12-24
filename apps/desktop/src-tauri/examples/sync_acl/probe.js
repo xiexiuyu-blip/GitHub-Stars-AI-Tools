@@ -31,6 +31,12 @@ window.addEventListener('DOMContentLoaded', async () => {
       }),
     });
     result.ready = (await invoke('get_backend_status')).backend;
+    const original = await invoke('get_ai_spend_snapshot');
+    const demand = await invoke('set_ai_on_demand_budget', {tokens:50000});
+    const pause = await invoke('set_all_paid_ai_paused', {paused:true});
+    const resume = await invoke('set_all_paid_ai_paused', {paused:false});
+    result.spendScope = [original.onDemandLimit,demand.onDemandLimit,pause.pauseAllPaidAi,resume.pauseAllPaidAi,resume.onDemandLimit,resume.backgroundLimit];
+    await invoke('set_ai_on_demand_budget', {tokens:0});
     const found = await invoke('search_repositories', {
       request: { accountId: '42', requestId: 'wire-search', query: 'fixture/demo' },
     });

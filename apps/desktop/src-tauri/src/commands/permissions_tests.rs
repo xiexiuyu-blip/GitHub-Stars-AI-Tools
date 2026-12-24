@@ -7,6 +7,13 @@ fn full_scan_commands_are_allowed_by_main_capability() {
 
     assert!(permissions.contains("\"start_full_scan\""));
     assert!(permissions.contains("\"stop_full_scan\""));
+    for command in [
+        "get_ai_spend_snapshot",
+        "set_ai_on_demand_budget",
+        "set_all_paid_ai_paused",
+    ] {
+        assert_eq!(permissions.matches(&format!("\"{command}\"")).count(), 1);
+    }
 }
 
 #[test]

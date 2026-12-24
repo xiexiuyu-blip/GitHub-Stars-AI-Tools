@@ -26,6 +26,7 @@ pub(crate) mod scenarios;
 pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod solve;
+pub(crate) mod spend;
 pub(crate) mod sync;
 pub(crate) mod system;
 pub(crate) mod tag_network;

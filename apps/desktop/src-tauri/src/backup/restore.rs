@@ -117,6 +117,7 @@ fn stage(data: &Path, source_path: &Path, pending: &mut PendingRestore) -> Resul
     // 主库提交后、JSON 前断电也能辨认已安装的库。不是迁移，不改业务表；启动前删除。
     let mut conn = Connection::open_with_flags(&image, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|e| format!("打开恢复副本失败：{e}"))?;
+    clear_restored_job_authorizations(&mut conn)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let id: String = tx
         .query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))
@@ -156,13 +157,19 @@ fn check_hash(path: &Path, pending: &PendingRestore) -> Result<(), String> {
     Ok(())
 }
 
-fn switch(data: &Path, backups: &Path, pending: &mut PendingRestore) -> Result<Connection, String> {
+fn switch(
+    data: &Path,
+    backups: &Path,
+    pending: &mut PendingRestore,
+    revoke: impl FnOnce() -> Result<(), String>,
+) -> Result<Connection, String> {
     let db = data.join(DATABASE_FILE_NAME);
     let ready = ready_path(data);
     let view = view_name(pending.install_id.as_deref().ok_or("缺少恢复编号")?)?;
     let live = if exists(&db)? {
         let mut live = open_locked(&db)?;
-        if !installed(&live, &view)? {
+        let already_installed = installed(&live, &view)?;
+        if !already_installed {
             check_hash(&ready, pending)?;
             validate_backup_file(&ready, pending.app_max_schema_version)?;
             let source = Connection::open_with_flags(&ready, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -179,7 +186,10 @@ fn switch(data: &Path, backups: &Path, pending: &mut PendingRestore) -> Result<C
             pending.pre_restore_file_name = Some(pre.file_name);
             write_json(&data.join(PENDING_RESTORE_FILE), pending)?;
             // 直到 copy_pages 提交都未释放 live 的排他锁。失败由 SQLite 回滚，不移动任何活动文件。
+            revoke()?;
             snapshot::copy_pages(&source, &mut live)?;
+        } else {
+            revoke()?;
         }
         #[cfg(unix)]
         if exists(&ready)? {
@@ -201,6 +211,7 @@ fn switch(data: &Path, backups: &Path, pending: &mut PendingRestore) -> Result<C
         check_hash(&ready, pending)?;
         validate_backup_file(&ready, pending.app_max_schema_version)?;
         // 原来没有主库，不先创建空库。若目标在此刻出现，原子发布必须失败，绝不覆盖它。
+        revoke()?;
         atomic_io::publish_new(&ready, &db).map_err(|e| format!("发布新资料库失败：{e}"))?;
         sync_dir(data)?;
         open_locked(&db)?
@@ -273,8 +284,13 @@ pub(super) fn apply(
         }
     }
 
+    let mut reset = Some(reset);
+    let mut revoke = || match reset.take() {
+        Some(reset) => reset().map_err(|e| format!("恢复额度授权重置失败，已停止启动：{e}")),
+        None => Ok(()),
+    };
     let live = if pending.phase == RestorePhase::Switching {
-        Some(switch(data, backups, &mut pending)?)
+        Some(switch(data, backups, &mut pending, &mut revoke)?)
     } else {
         None
     };
@@ -298,7 +314,7 @@ pub(super) fn apply(
                 }
             }
         }
-        reset().map_err(|e| format!("恢复后额度授权重置失败，已停止启动：{e}"))?;
+        revoke()?;
         pending.phase = RestorePhase::Reporting;
         write_json(&marker, &pending)?;
     }

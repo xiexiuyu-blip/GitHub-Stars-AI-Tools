@@ -50,17 +50,8 @@ pub(crate) fn clear_app_settings(app_handle: tauri::AppHandle) -> Result<(), Str
 
 #[tauri::command]
 pub(crate) fn clear_local_database(app_handle: tauri::AppHandle) -> Result<(), String> {
-    let database_result = AppStorage::clear_local_database(&app_handle);
-    let vector_result = vector_index::ZvecRepositoryIndex::from_app_handle(&app_handle)
-        .and_then(|index| index.reset_all());
-    match (database_result, vector_result) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(database_error), Ok(())) => Err(database_error),
-        (Ok(()), Err(vector_error)) => Err(vector_error),
-        (Err(database_error), Err(vector_error)) => Err(format!(
-            "本地数据库清理失败：{database_error}；向量索引清理失败：{vector_error}"
-        )),
-    }
+    AppStorage::clear_local_database(&app_handle)?;
+    vector_index::ZvecRepositoryIndex::from_app_handle(&app_handle)?.reset_all()
 }
 
 pub(crate) fn app_settings_path(
