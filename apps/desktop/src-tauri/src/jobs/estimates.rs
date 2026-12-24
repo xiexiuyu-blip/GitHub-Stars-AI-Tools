@@ -8,6 +8,15 @@ pub(crate) const PENDING_CTE: &str = "pending_cost AS (
     FROM jobs WHERE type='summarize' AND idempotency_key GLOB 'spend-estimate:v1:*'
     GROUP BY json_extract(payload_json,'$.owner'))";
 
+pub(crate) fn rolling_tokens(c: &Connection, cutoff: &str, tag: Option<&str>) -> Result<i64> {
+    let sql = format!("WITH {PENDING_CTE} SELECT coalesce(sum(CASE WHEN
+        (CASE WHEN status IN ('queued','running') THEN updated_at ELSE finished_at END)>?1
+        THEN input_tokens+output_tokens ELSE min(reserved_tokens+coalesce(p.amount,0),input_tokens+output_tokens) END),0)
+        FROM ai_jobs LEFT JOIN pending_cost p ON p.owner=ai_jobs.id
+        WHERE ?2 IS NULL OR ai_jobs.prompt_version=?2");
+    c.query_row(&sql, params![cutoff, tag], |r| r.get(0))
+}
+
 pub(crate) fn key(job: &JobRecord) -> String {
     claim_key(&job.id, job.attempts, job.claim_nonce.as_deref())
 }

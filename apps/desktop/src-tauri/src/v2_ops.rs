@@ -439,17 +439,19 @@ pub(crate) fn retry_failed_row(
     id: &str,
     cutoff: &str,
 ) -> Result<usize, String> {
+    // status 由 failed 变为 queued 后，账本改读 updated_at；重排不能刷新原费用的年龄。
+    let sql = format!("WITH {}, keep_cost AS (
+        SELECT a.id FROM ai_jobs a LEFT JOIN pending_cost p ON p.owner=a.id
+        WHERE a.id=?1 AND (coalesce(a.finished_at,a.updated_at)>?2 OR a.reserved_tokens>0 OR p.amount>0))
+        UPDATE OR IGNORE ai_jobs SET status='queued', attempts=0, error_message=NULL, finished_at=NULL, not_before=NULL,
+            input_tokens=CASE WHEN id IN keep_cost THEN input_tokens ELSE 0 END,
+            output_tokens=CASE WHEN id IN keep_cost THEN output_tokens ELSE 0 END,
+            updated_at=CASE WHEN input_tokens+output_tokens>0 THEN coalesce(finished_at,updated_at)
+                            ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
+        WHERE id=?1 AND status='failed'", crate::jobs::estimates::PENDING_CTE);
     connection
-            .execute(
-                // 过了 24 小时的旧失败用量一起清零：重新排队会把 updated_at 改成现在，
-                // 不清的话几天前的账会被「重新记到今天」（20 条各 3 万的旧失败，重试一下就占掉 60 万）。
-                "UPDATE OR IGNORE ai_jobs SET status = 'queued', attempts = 0, error_message = NULL, finished_at = NULL, not_before = NULL,
-                    input_tokens = CASE WHEN updated_at >= ?2 THEN input_tokens ELSE 0 END,
-                    output_tokens = CASE WHEN updated_at >= ?2 THEN output_tokens ELSE 0 END,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND status = 'failed'",
-                params![id, cutoff],
-            )
-            .map_err(|error| format!("失败任务重试失败：{error}"))
+        .execute(&sql, params![id, cutoff])
+        .map_err(|error| format!("失败任务重试失败：{error}"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1933,6 +1935,24 @@ mod tests {
             crate::jobs::queue_status(&path).unwrap().tokens_24h,
             30_000 + 0
         );
+    }
+
+    #[test]
+    fn retry_at_rolling_cutoff_does_not_renew_paid_usage_or_drop_an_estimate() {
+        let path = temp_db();
+        with_account(&path);
+        let c = open_db(&path).unwrap();
+        let cutoff = "2026-01-01T00:00:00.000Z";
+        for id in ["paid", "unknown"] {
+            c.execute("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,input_tokens,finished_at,updated_at)
+                VALUES(?1,'acct','repo_card','repository',?1,'failed',1000,?2,?2)", params![id,cutoff]).unwrap();
+        }
+        crate::jobs::estimates::mark(&c, "unknown", "claim", 700, 300).unwrap();
+        assert_eq!(retry_failed_row(&c, "paid", cutoff).unwrap(), 1);
+        assert_eq!(retry_failed_row(&c, "unknown", cutoff).unwrap(), 1);
+        assert_eq!(crate::jobs::tokens_used_since(&c, cutoff).unwrap(), 700);
+        assert!(crate::jobs::estimates::reconcile_amount(&c, "claim", 400, 100).unwrap());
+        assert_eq!(crate::jobs::tokens_used_since(&c, cutoff).unwrap(), 0);
     }
 
     #[test]

@@ -64,12 +64,12 @@ pub(super) fn usage(c: &Connection, cutoff: &str, exclude: &str) -> Result<Usage
     let mut u = Usage::default();
     let mut stmt = c.prepare(
         "SELECT usage_scope,
-            sum(CASE WHEN settled_at>=?1 AND estimated=0 THEN input_tokens+output_tokens ELSE 0 END),
+            sum(CASE WHEN settled_at>?1 AND estimated=0 THEN input_tokens+output_tokens ELSE 0 END),
             sum(CASE WHEN settled_at IS NULL AND status IN ('reserved','sent') THEN reserved_tokens ELSE 0 END),
             sum(CASE WHEN settled_at IS NULL AND status IN ('cancelled','succeeded') AND sent_at IS NOT NULL
                      THEN max(reserved_tokens,input_tokens+output_tokens)
                      WHEN estimated=1 THEN max(reserved_tokens,input_tokens+output_tokens) ELSE 0 END)
-         FROM ai_spend_requests WHERE request_id<>?2 AND (settled_at IS NULL OR estimated=1 OR settled_at>=?1)
+         FROM ai_spend_requests WHERE request_id<>?2 AND (settled_at IS NULL OR estimated=1 OR settled_at>?1)
          GROUP BY usage_scope"
     ).map_err(error)?;
     let mut rows = stmt.query(params![cutoff, exclude]).map_err(error)?;

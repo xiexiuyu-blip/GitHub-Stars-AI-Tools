@@ -4,6 +4,9 @@ use rusqlite::{params, Connection};
 use serde_json::json;
 use std::path::Path;
 
+#[cfg(test)]
+mod tests;
+
 pub fn save(
     path: &Path,
     j: &JobRecord,

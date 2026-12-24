@@ -571,20 +571,7 @@ fn refusal_for_rerank(
 
 /// 最近 24 小时里「找方案」AI 精选用掉的（含在途预留）。口径和 `jobs::tokens_used_since` 一样，只是限定标记。
 fn rerank_tokens_used_since(connection: &Connection, cutoff: &str) -> Result<i64, String> {
-    connection
-        .query_row(
-            "SELECT COALESCE(SUM(input_tokens + output_tokens), 0)
-             FROM ai_jobs
-             WHERE prompt_version = ?2
-               AND ((status IN ('succeeded', 'skipped', 'failed', 'cancelled')
-                     AND finished_at IS NOT NULL
-                     AND finished_at >= ?1)
-                 OR (status IN ('queued', 'running')
-                     AND input_tokens + output_tokens > 0
-                     AND updated_at >= ?1))",
-            params![cutoff, SOLVE_RERANK_TAG],
-            |row| row.get(0),
-        )
+    jobs::estimates::rolling_tokens(connection, cutoff, Some(SOLVE_RERANK_TAG))
         .map_err(|error| format!("用量读取失败：{error}"))
 }
 
@@ -835,7 +822,7 @@ pub(crate) mod testing {
             let now = jobs::now_db_time();
             let cutoff = jobs::shift_db_time(&now, -jobs::DAY_SECS).unwrap();
             let scoped:i64=Connection::open(&self.0).unwrap().query_row(
-                "SELECT coalesce(sum(CASE WHEN settled_at IS NULL THEN reserved_tokens ELSE input_tokens+output_tokens END),0) FROM ai_spend_requests WHERE settled_at IS NULL OR settled_at>=?1",
+                "SELECT coalesce(sum(CASE WHEN settled_at IS NULL THEN reserved_tokens ELSE input_tokens+output_tokens END),0) FROM ai_spend_requests WHERE settled_at IS NULL OR estimated=1 OR settled_at>?1",
                 [cutoff],|r|r.get(0)).unwrap();
             jobs::tokens_used_in_last_day(&self.0, &now).unwrap() + scoped
         }

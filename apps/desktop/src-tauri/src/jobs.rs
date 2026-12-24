@@ -1006,7 +1006,7 @@ pub fn queue_status(db_path: &Path) -> Result<QueueStatus, String> {
     let failed = count_unresolved_failures(&conn)?;
     let succeeded_24h: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM ai_jobs WHERE status = 'succeeded' AND finished_at IS NOT NULL AND finished_at >= ?1",
+            "SELECT COUNT(*) FROM ai_jobs WHERE status = 'succeeded' AND finished_at IS NOT NULL AND finished_at > ?1",
             [&cutoff],
             |row| row.get(0),
         )
@@ -1495,15 +1495,7 @@ fn retry_delay_secs(attempt: i64, retry_after_secs: Option<u64>, jitter: f64) ->
 }
 
 pub(crate) fn tokens_used_since(conn: &Connection, cutoff: &str) -> Result<i64, String> {
-    conn.query_row(
-        &format!("WITH {} SELECT coalesce(sum(CASE WHEN
-             (CASE WHEN status IN ('queued','running') THEN updated_at ELSE finished_at END)>=?1
-             THEN input_tokens+output_tokens ELSE min(reserved_tokens+coalesce(p.amount,0),input_tokens+output_tokens) END),0)
-         FROM ai_jobs LEFT JOIN pending_cost p ON p.owner=ai_jobs.id",estimates::PENDING_CTE),
-        [cutoff],
-        |row| row.get(0),
-    )
-    .map_err(|error| format!("用量读取失败：{error}"))
+    estimates::rolling_tokens(conn, cutoff, None).map_err(|error| format!("用量读取失败：{error}"))
 }
 
 /// 每日额度的口径：账本照常记全部用量，只排除全量整理时段里的仓库卡片任务。
@@ -5008,11 +5000,15 @@ mod tests {
             recent_full_scans: vec![period(&at(-100), &at(-50))],
             ..QueueControl::default()
         };
-        assert_eq!(daily_tokens_used(&conn, &control, NOW).unwrap(), 12_300);
-        assert_eq!(tokens_used_in_last_day(db.path(), NOW).unwrap(), 42_300);
+        assert_eq!(
+            authorization::scan_tokens(&conn, &at(-100)).unwrap(),
+            42_200
+        );
+        assert_eq!(daily_tokens_used(&conn, &control, NOW).unwrap(), 12_200);
+        assert_eq!(tokens_used_in_last_day(db.path(), NOW).unwrap(), 42_200);
         assert_eq!(
             daily_tokens_used(&conn, &QueueControl::default(), NOW).unwrap(),
-            42_300
+            42_200
         );
     }
 

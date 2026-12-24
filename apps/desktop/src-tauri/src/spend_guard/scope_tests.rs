@@ -181,7 +181,10 @@ fn r2_rolling_window_for_background_and_legacy_rerank_matches_interactive() {
     ledger::finish(d.path(), &id, initial, 700, 300, true, false).unwrap();
     let c = Connection::open(d.path()).unwrap();
     let ctl = jobs::read_control(&jobs::queue_control_path(d.path()));
-    for (age, legacy, new) in [(86340, 3000, 1000), (86400, 3000, 1000), (86460, 0, 0)] {
+    let probe = ledger::reserve(d.path(), initial, "probe", 37).unwrap();
+    ledger::send(d.path(), &probe, initial).unwrap();
+    ledger::finish(d.path(), &probe, initial, 37, 0, false, true).unwrap();
+    for (age, legacy, new) in [(86340, 3000, 1000), (86400, 0, 0), (86460, 0, 0)] {
         let now = jobs::shift_db_time(initial, age).unwrap();
         let cutoff = jobs::shift_db_time(&now, -jobs::DAY_SECS).unwrap();
         assert_eq!(jobs::daily_tokens_used(&c, &ctl, &now).unwrap(), legacy);
@@ -200,7 +203,11 @@ fn r2_rolling_window_for_background_and_legacy_rerank_matches_interactive() {
         assert_eq!(snap.background_remaining, 20000 - legacy as u64);
         assert_eq!(snap.rerank_remaining, 10000 - legacy as u64);
         let attempt = ledger::reserve(d.path(), &now, "search", 20000);
-        assert_eq!(attempt.is_ok(), age > 86400);
+        assert_eq!(
+            (snap.probe_pending, snap.probe24h, snap.probe_reserved),
+            (37, 0, 0)
+        );
+        assert_eq!(attempt.is_ok(), age >= 86400);
         if let Ok(id) = attempt {
             ledger::finish(d.path(), &id, &now, 0, 0, false, false).unwrap();
         }
@@ -280,7 +287,7 @@ fn cancelled_late_and_duplicate_receipts_replace_only_their_own_estimate() {
         ("cancelled".into(), 700, 300)
     );
     let c = Connection::open(d.path()).unwrap();
-    for (seconds, expected) in [(86340, 1000), (86400, 1000), (86460, 0)] {
+    for (seconds, expected) in [(86340, 1000), (86400, 0), (86460, 0)] {
         let time = jobs::shift_db_time(now, seconds).unwrap();
         assert_eq!(
             ledger::usage(

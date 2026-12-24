@@ -234,14 +234,19 @@ pub(crate) fn usage_sql(periods: usize, scan_only: bool) -> String {
          FROM ai_jobs LEFT JOIN pending_cost ON pending_cost.owner=ai_jobs.id)",
         jobs::estimates::PENDING_CTE
     );
-    // 批次和滚动日额都包含起点；跨窗只继续占用未结部分。
-    sql.push_str(
-        " SELECT coalesce(sum(CASE WHEN charged_at>=?1 THEN tokens ELSE held END),0)
-         FROM charges LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner ",
-    );
+    // 批次含开始时刻，滚动日额不含恰好过期的实付；未结占额不受下界影响。
+    let in_window = if scan_only {
+        "charged_at>=?1"
+    } else {
+        "charged_at>?1"
+    };
+    sql.push_str(&format!(
+        " SELECT coalesce(sum(CASE WHEN {in_window} THEN tokens ELSE held END),0)
+         FROM charges LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner "
+    ));
     sql.push_str(FUNDING);
     // 未结清的预留不因时钟跳变或跨日漏掉，但不能把过窗实付重新记一遍。
-    sql.push_str(" WHERE (charged_at>=?1 OR held>0)");
+    sql.push_str(&format!(" WHERE ({in_window} OR held>0)"));
     if scan_only {
         sql.push_str(&format!(
             " AND ((scope='full-scan' AND (

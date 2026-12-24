@@ -25,10 +25,10 @@ pub(super) fn breakdown(c: &Connection, cutoff: &str) -> Result<[Split; 4], Stri
                 coalesce(p.amount,0) AS pending
             FROM ai_jobs a LEFT JOIN pending_cost p ON p.owner=a.id),
           costs AS (
-            SELECT spend_scope, CASE WHEN at>=?1 THEN max(0,tokens-reserve-pending) ELSE 0 END AS paid,
+            SELECT spend_scope, CASE WHEN at>?1 THEN max(0,tokens-reserve-pending) ELSE 0 END AS paid,
                 CASE WHEN status='running' AND reviewing=0 THEN reserve ELSE 0 END AS held,
                 pending + CASE WHEN status<>'running' OR reviewing=1 THEN reserve ELSE 0 END AS unknown
-            FROM charges WHERE at>=?1 OR reserve>0 OR pending>0)
+            FROM charges WHERE at>?1 OR reserve>0 OR pending>0)
          SELECT spend_scope,sum(paid),sum(held),sum(unknown) FROM costs GROUP BY spend_scope",crate::jobs::estimates::PENDING_CTE);
     let mut stmt = c.prepare(&sql).map_err(|e| e.to_string())?;
     let mut rows = stmt.query([cutoff]).map_err(|e| e.to_string())?;
