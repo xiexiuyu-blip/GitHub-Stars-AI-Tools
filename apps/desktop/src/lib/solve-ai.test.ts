@@ -60,6 +60,8 @@ it.each([
   { enabled: true, s: { ...allowed, pauseAllPaidAi: true }, configured: false, notice: paused },
   { enabled: true, s: spendSample({ pauseAllPaidAi: true }), configured: true, notice: paused },
   { enabled: true, s: allowed, configured: false, notice: noProvider },
+  { enabled: true, s: { ...allowed, onDemandLimit: 19_999 }, configured: true,
+    notice: { message: '原按需额度需要重新确认，本次按本地排序', action: '去设置查看', tab: 'organize' } },
   { enabled: true, s: { ...allowed, onDemandRemaining: 0 }, configured: true, notice: { message: '按需 AI 额度暂时用完，本次按本地排序', action: '去设置查看', tab: 'organize' } },
   { enabled: true, s: { ...allowed, rerankRemaining: 0 }, configured: true, notice: { message: 'AI 精选额度暂时用完，本次按本地排序', action: '去设置查看', tab: 'organize' } },
 ])('本地结果先返回，开关、授权、服务或余额不允许就没有精选调用 $enabled $configured $notice', async ({ enabled, s, configured, notice }) => {

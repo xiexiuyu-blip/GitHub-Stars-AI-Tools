@@ -407,7 +407,7 @@ export const RERANK_FIT_LABEL: Record<RerankFit, string> = {
   poor: '不太合适',
 };
 
-export const SOLVE_AI_COST = '默认关闭，先直接给本地免费查找结果。开启后会请 AI 从候选里重排挑出最对口的（每次约 4000 token，计入「按需 AI 额度」，不受后台自动整理开关影响；具体费用以服务商账单为准）。关闭只影响后续查找，已发出的请求仍按实记账。';
+export const SOLVE_AI_COST = '默认关闭，先显示本地查找结果。开启后，AI 会按你的需求重新排列候选项目，使用按需额度。发送前会先预留额度，实际用量按回执记录，费用以服务商账单为准。关闭只影响后续查找。';
 
 export function RERANK_TOGGLE_LABEL(on: boolean): string {
   return on ? 'AI 精选：开' : 'AI 精选：关';

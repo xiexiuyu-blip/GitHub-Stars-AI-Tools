@@ -195,3 +195,6 @@ pub(crate) fn with_revoked_authorization<T>(
     blocked.retain(|p| p != path);
     Ok(result)
 }
+
+#[cfg(test)]
+mod budget_rework_tests;

@@ -1,4 +1,5 @@
 import { getAiSpendSnapshot } from './api';
+import { needsBudgetConfirmation } from './ai-spend';
 
 const key = 'fsl.solve.ai';
 type PreferenceStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -45,6 +46,8 @@ export async function inspectSolveAi(configured: boolean, current: () => boolean
     notice = { message: '还未配置 AI 服务，本次按本地排序', action: '去设置 AI', tab: 'ai' };
   } else if (s.onDemandLimit === 0) {
     notice = { message: '按需 AI 额度未开启，本次按本地排序', action: '去开启按需额度', tab: 'organize' };
+  } else if (needsBudgetConfirmation(s.onDemandLimit)) {
+    notice = { message: '原按需额度需要重新确认，本次按本地排序', action: '去设置查看', tab: 'organize' };
   } else if (s.onDemandRemaining === 0 || s.rerankRemaining === 0) {
     notice = { message: s.onDemandRemaining === 0 ? '按需 AI 额度暂时用完，本次按本地排序' : 'AI 精选额度暂时用完，本次按本地排序',
       action: '去设置查看', tab: 'organize' };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, Spinner, useToast } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
@@ -28,10 +28,11 @@ import {
 } from '@/lib/automation-view';
 import type { SpendPreview } from '@/lib/contracts';
 import { getAiAutomationWithRecent } from '@/lib/api';
+import { mergeSpendStatus } from '@/lib/ai-spend-view';
 import { cn } from '@/lib/utils';
 import { desktop, MAC_WINDOW_NOTE } from '@/lib/desktop-platform';
 import { useSpendSettings } from '@/hooks/use-spend-settings';
-import { GlobalPauseBar, OnDemandPanel, SpendMetrics } from './spend-controls';
+import { GlobalPauseBar, OnDemandPanel, SpendingStatus, SpendMetrics } from './spend-controls';
 import { errorText, Section } from './shared';
 
 /** 「整理现有收藏」：按 fullScanPanel 的 kind 画。确认面板不调用命令，只有「确认开始」才开始。 */
@@ -132,7 +133,7 @@ export function FullScanPanelView(props: {
             />
           </div>
           <p className="mt-2.5 mb-0 text-sm leading-[1.6] text-foreground tabular-nums">
-            已整理 {Math.max(0, panel.done - panel.failed)} / {panel.total} 个{panel.failed > 0 ? `，失败 ${panel.failed} 个` : ''} · 已用约 {formatTokens(panel.tokensUsed)} token · 开始于 {formatMinute(panel.startedAt)}
+            已整理 {Math.max(0, panel.done - panel.failed)} / {panel.total} 个{panel.failed > 0 ? `，失败 ${panel.failed} 个` : ''} · 本轮计入停止线约 {formatTokens(panel.tokensUsed)} token（含预留） · 开始于 {formatMinute(panel.startedAt)}
           </p>
           <p className="mt-1 mb-0 text-xs leading-[1.6] text-subtle">
             最长到 {formatMinute(panel.until)} 自动结束；随时可以停止。
@@ -153,24 +154,26 @@ export function FullScanPanelView(props: {
 
 export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () => void }) {
   const toast = useToast();
-  const [automation, setAutomation] = useState<AutomationStatus | null>(null);
-  const [budgetInput, setBudgetInput] = useState('');
-  const [budgetLoaded, setBudgetLoaded] = useState(false);
+  const [details, setAutomation] = useState<AutomationStatus | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
   const [pendingBudget, setPendingBudget] = useState<number | null>(null);
   const [pendingFullScan, setPendingFullScan] = useState(false);
   const [pinnedPreview, setPinnedPreview] = useState<SpendPreview | null>(null);
   const [fullScanBusy, setFullScanBusy] = useState<'start' | 'stop' | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
-  const budgetTouched = useRef(false);
   const fullScanLock = useRef(false);
   const [controlsBusy, setControlsBusy] = useState(false);
   const statusRead = useRef(0);
   const mounted = useRef(true);
   const [spendActions, spend] = useSpendSettings();
+  const automation = useMemo(() => mergeSpendStatus(details, spend.snapshot), [details, spend.snapshot]);
   const globallyPaused = spend.snapshot?.pauseAllPaidAi === true;
+  const budgetInput = budgetDraft ?? (spend.snapshot ? String(spend.snapshot.backgroundLimit) : '');
+  const budgetLoaded = automation !== null && spend.saving === null;
 
   function lockControls() {
-    if (fullScanLock.current) return false;
+    const fees = spendActions.getSnapshot();
+    if (fullScanLock.current || fees.saving || !fees.snapshot) return false;
     fullScanLock.current = true;
     setControlsBusy(true);
     return true;
@@ -187,25 +190,29 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
     lastReceipt.current = { title, dismiss: toast.show({ title }) };
   }
 
-  function applyAutomation(next: AutomationStatus) {
-    if (!mounted.current) return;
+  async function applyAutomation(next: AutomationStatus) {
+    if (!mounted.current) return null;
     statusRead.current++;
-    void spendActions.refresh();
     setAutomation((previous) => ({ ...next, succeeded24h: previous?.succeeded24h ?? null }));
-    budgetTouched.current = false;
-    setBudgetInput(String(next.dailyBudgetTokens));
-    setBudgetLoaded(true);
+    setBudgetDraft(null);
+    return spendActions.refresh();
   }
 
-  function refreshAutomation() {
-    if (!mounted.current) return Promise.resolve();
+  async function refreshAutomation() {
+    if (!mounted.current) return;
     const ticket = ++statusRead.current;
-    return getAiAutomationWithRecent().then((next) => {
+    try {
+      const next = await getAiAutomationWithRecent();
+      if (ticket === statusRead.current) setAutomation(next);
+    } catch (reason) {
       if (ticket !== statusRead.current) return;
-      setAutomation(next);
-      setBudgetLoaded(true);
-      setBudgetInput((value) => (budgetTouched.current ? value : String(next.dailyBudgetTokens)));
-    });
+      setAutomation(null);
+      throw reason;
+    }
+  }
+
+  function readSettings() {
+    void Promise.all([spendActions.refresh(), refreshAutomation()]).catch(reason => say(errorText(reason)));
   }
 
   useEffect(() => {
@@ -234,12 +241,14 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
   function saveBudget(tokens: number) {
     if (!lockControls()) return;
     void invoke<AutomationStatus>('set_ai_automation', { dailyBudgetTokens: tokens })
-      .then((next) => {
-        applyAutomation(next);
+      .then(async (next) => {
+        const receipt = await applyAutomation(next);
+        if (!receipt) return;
+        if (receipt.backgroundLimit !== tokens) throw new Error('未能确认每天额度已保存，请重新读取费用设置。');
         setPendingBudget(null);
-        say(next.dailyBudgetTokens === 0 ? '已关闭自动整理' : '已保存每天额度');
+        say(tokens === 0 ? '已关闭自动整理' : '已保存每天额度');
       })
-      .catch((reason: unknown) => say(errorText(reason)))
+      .catch((reason: unknown) => spendActions.invalidate(reason))
       .finally(unlockControls);
   }
 
@@ -248,7 +257,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
     spendActions.cancelBudget();
     setPendingFullScan(false);
     setPinnedPreview(null);
-    const current = automation?.dailyBudgetTokens ?? 0;
+    const current = spend.snapshot?.backgroundLimit;
     if (tokens === current) {
       setPendingBudget(null);
       return;
@@ -290,11 +299,11 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
     if (!lockControls()) return;
     setFullScanBusy('start');
     void invoke<AutomationStatus>('start_full_scan', confirmation)
-      .then((next) => {
-        applyAutomation(next);
+      .then(async (next) => {
+        const receipt = await applyAutomation(next);
         setPendingFullScan(false);
         setPinnedPreview(null);
-        say(FULL_SCAN_STARTED);
+        if (receipt) say(FULL_SCAN_STARTED);
       })
       .catch((reason: unknown) => {
         say(errorText(reason));
@@ -312,9 +321,8 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
     if (!lockControls()) return;
     setFullScanBusy('stop');
     void invoke<AutomationStatus>('stop_full_scan')
-      .then((next) => {
-        applyAutomation(next);
-        say(FULL_SCAN_STOPPED);
+      .then(async (next) => {
+        if (await applyAutomation(next)) say(FULL_SCAN_STOPPED);
       })
       .catch((reason: unknown) => say(errorText(reason)))
       .finally(() => {
@@ -327,22 +335,27 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
     if (!lockControls()) return;
     const update = paused ? invoke('pause_ai_queue') : invoke('resume_ai_queue');
     void update
-      .then(() => Promise.all([refreshAutomation(), mounted.current ? spendActions.refresh() : undefined]))
-      .then(() => say(paused ? '已暂停' : '已继续'))
-      .catch((reason: unknown) => say(errorText(reason)))
+      .then(async () => {
+        if (!mounted.current) return;
+        const [, receipt] = await Promise.all([refreshAutomation(), spendActions.refresh()]);
+        if (!receipt) return;
+        if (receipt.paused !== paused) throw new Error('未能确认暂停状态，请重新读取费用设置。');
+        say(paused ? '已暂停' : '已继续');
+      })
+      .catch((reason: unknown) => spendActions.invalidate(reason))
       .finally(unlockControls);
   }
   function pauseAutomation() { setOrdinaryPause(true); }
   function resumeAutomation() { if (spend.snapshot && !globallyPaused) setOrdinaryPause(false); }
 
   async function setGlobalPause(paused: boolean) {
-    if (await spendActions.setPaused(paused)) {
+    if (!fullScanLock.current && await spendActions.setPaused(paused)) {
       say(paused ? '已暂停全部付费 AI' : '已恢复付费 AI 权限，各功能按下方已设额度运行');
     }
   }
 
   const state = automationState(automation);
-  const current = automation?.dailyBudgetTokens ?? 0;
+  const current = spend.snapshot?.backgroundLimit;
   const scanPanel = fullScanPanel(automation);
   const countsLine = organizeCountsLine(automation);
   const readmeLine = readmeCheckText(automation?.lastReadmeCheck);
@@ -354,17 +367,18 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       hue={222}
       title="自动整理"
       hint={AUTO_ORGANIZE_DEFINITION}
-      actions={!globallyPaused && (
+      actions={automation && !globallyPaused && (
         <span className="hue-tile inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium" style={{ '--h': state.hue } as CSSProperties}>
           <span className="size-1.5 rounded-full" style={{ background: `hsl(${state.hue} 70% 45%)` }} />
           {state.label}
         </span>
       )}
     >
+      <SpendingStatus snapshot={spend.snapshot} />
       {spend.snapshot ? (
         <>
-          <GlobalPauseBar paused={globallyPaused} busy={spend.saving !== null} onChange={setGlobalPause} />
-          <OnDemandPanel state={spend} session={spendActions} say={say} onIntent={() => {
+          <GlobalPauseBar paused={globallyPaused} busy={controlsBusy || spend.saving !== null} onChange={setGlobalPause} />
+          <OnDemandPanel state={spend} session={spendActions} say={say} locked={controlsBusy} onIntent={() => {
             setPendingBudget(null);
             setPendingFullScan(false);
             setPinnedPreview(null);
@@ -375,7 +389,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       ) : null}
       {spend.error && (
         <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-error-container p-3 text-sm text-on-error-container">
-          <span>{spend.error}</span><Button size="sm" onClick={() => void spendActions.refresh()}>重新读取费用设置</Button>
+          <span>{spend.error}</span><Button size="sm" onClick={readSettings}>重新读取费用设置</Button>
         </div>
       )}
       <details className="mb-3 text-xs text-on-surface-variant">
@@ -407,7 +421,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
         confirming={confirmingFullScan}
         confirmPreview={pinnedPreview}
         globallyPaused={globallyPaused}
-        startDisabled={!spend.snapshot || globallyPaused}
+        startDisabled={!budgetLoaded || controlsBusy || globallyPaused}
         startPrimary={pendingBudget === null && spend.pendingBudget === null}
         starting={fullScanBusy === 'start'}
         stopping={fullScanBusy === 'stop'}
@@ -423,7 +437,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
 
       <b className="mb-1 block text-[13px] font-medium text-foreground">{DAILY_ORGANIZE_TITLE}</b>
       <p className="mt-0 mb-2 text-xs leading-[1.6] text-on-surface-variant">{DAILY_ORGANIZE_DESCRIPTION}</p>
-      {automation?.unlimited === true ? (
+      {automation?.unlimited === true && automation.enabled ? (
         <p className="mt-0 mb-2 text-xs leading-[1.6] text-on-surface-variant">{DAILY_ORGANIZE_DURING_SCAN}</p>
       ) : null}
       <div className="grid grid-cols-2 gap-2 min-[1000px]:grid-cols-4">
@@ -474,10 +488,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
                 step={1000}
                 inputMode="numeric"
                 value={budgetInput}
-                onChange={(event) => {
-                  budgetTouched.current = true;
-                  setBudgetInput(event.target.value);
-                }}
+                onChange={(event) => setBudgetDraft(event.target.value)}
               />
               <Button disabled={!budgetLoaded || controlsBusy} onClick={requestSaveCustom}>保存</Button>
               <span className="text-xs text-subtle">约 {approxRepos(Number(budgetInput) || 0)} 个工具 / 天</span>
@@ -491,7 +502,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
         ) : null}
       </div>
 
-      {spend.snapshot ? <SpendMetrics snapshot={spend.snapshot} model={automation?.model} /> : null}
+      <SpendMetrics snapshot={spend.snapshot} model={automation?.model} />
     </Section>
   );
 }

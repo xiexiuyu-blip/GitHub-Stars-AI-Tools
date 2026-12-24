@@ -1,10 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/kit';
-import type { AiSpendSnapshot } from '@/lib/ai-spend';
-import { ON_DEMAND_PRESETS, onDemandConfirmation, parseOnDemandBudget, spendMetrics } from '@/lib/ai-spend-view';
+import { type AiSpendSnapshot, needsBudgetConfirmation } from '@/lib/ai-spend';
+import { ON_DEMAND_PRESETS, onDemandConfirmation, parseOnDemandBudget, spendBreakdown, spendMetrics } from '@/lib/ai-spend-view';
 import type { SpendSettingsSession, SpendSettingsState } from '@/lib/spend-settings-state';
 import { cn } from '@/lib/utils';
 import { Metric } from './shared';
+
+export function SpendingStatus({ snapshot: s }: { snapshot: AiSpendSnapshot | null }) {
+  const unknown = '状态待确认';
+  const paid = !s ? unknown : s.pauseAllPaidAi ? '已暂停' : '已允许';
+  const background = !s ? unknown : s.paused ? '已暂停' : s.backgroundLimit > 0 ? '已开启' : '未开启';
+  const demand = !s || needsBudgetConfirmation(s.onDemandLimit) ? unknown :
+    s.onDemandLimit === 0 ? '未开启' : `${s.onDemandLimit} token`;
+  return (
+    <div role="group" aria-label="付费 AI 授权状态" aria-live="polite"
+      className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium text-foreground">
+      <span>付费 AI：{paid}</span><span>后台自动整理：{background}</span><span>按需额度：{demand}</span>
+    </div>
+  );
+}
 
 export function GlobalPauseBar({ paused, busy, onChange }: {
   paused: boolean; busy: boolean; onChange: (paused: boolean) => void | Promise<void>;
@@ -16,7 +30,7 @@ export function GlobalPauseBar({ paused, busy, onChange }: {
         {paused ? <strong className="mb-1 block w-fit rounded-full bg-error/10 px-2 py-0.5 text-xs text-error">已暂停全部付费 AI</strong> : null}
         <p className="m-0">{paused
           ? '已停止发出任何新的付费 AI 请求（包括每天自动整理、整理现有收藏、找方案 AI 精选和连接测试）。已有的中文说明、本地缓存和查找照常可用。'
-          : '需要时可一键停掉所有会产生费用的 AI 请求；已有的中文说明、缓存和本地查找照常可用。'}</p>
+          : '暂停后不再发送新的付费 AI 请求。已发出的请求仍可能产生费用，本地查找和已有内容照常可用。'}</p>
       </div>
       <Button disabled={busy} onClick={async event => {
         const trigger = event.currentTarget;
@@ -29,8 +43,8 @@ export function GlobalPauseBar({ paused, busy, onChange }: {
   );
 }
 
-export function OnDemandPanel({ state, session, onIntent, say }: {
-  state: SpendSettingsState; session: SpendSettingsSession; onIntent: () => void; say: (message: string) => void;
+export function OnDemandPanel({ state, session, onIntent, say, locked = false }: {
+  state: SpendSettingsState; session: SpendSettingsSession; onIntent: () => void; say: (message: string) => void; locked?: boolean;
 }) {
   const [customOpen, setCustomOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -50,7 +64,7 @@ export function OnDemandPanel({ state, session, onIntent, say }: {
   }, [customOpen]);
   if (!snapshot) return null;
   const current = snapshot.onDemandLimit;
-  const busy = saving !== null;
+  const busy = locked || saving !== null;
 
   function returnFocus() {
     const trigger = opener.current;
@@ -63,7 +77,7 @@ export function OnDemandPanel({ state, session, onIntent, say }: {
   function cancel() { session.cancelBudget(); returnFocus(); }
 
   async function choose(tokens: number, trigger: HTMLElement) {
-    if (session.getSnapshot().saving) return;
+    if (locked || session.getSnapshot().saving) return;
     opener.current = trigger;
     setProblem('');
     onIntent();
@@ -96,7 +110,8 @@ export function OnDemandPanel({ state, session, onIntent, say }: {
       }
     }}>
       <h4 id="on-demand-title" className="m-0 text-base font-semibold text-foreground">按需 AI 额度（按滚动 24 小时计）</h4>
-      <p className="mt-1 mb-3 text-[13px] leading-relaxed text-on-surface-variant">用于你主动触发的 AI 功能（目前含「找方案」AI 精选，后续中文阅读和搜项目也共用这笔额度）。与下方的后台自动整理互不影响；只开启这里不会启动后台自动整理。</p>
+      <p className="mt-1 mb-3 text-[13px] leading-relaxed text-on-surface-variant">「找方案」的 AI 精选用这笔额度。只开启这里，不会启动后台自动整理。</p>
+      {needsBudgetConfirmation(current) && <p role="status" className="mb-3 text-sm text-on-surface-variant">旧按需额度为 {current} token，低于 2 万 token。请重新选择并确认，或选「关闭」。确认前不会发送按需请求。</p>}
       <div className="grid grid-cols-1 gap-2 min-[520px]:grid-cols-2 min-[1000px]:grid-cols-4">
         {ON_DEMAND_PRESETS.map(({ tokens, title, hint }) => (
           <button key={tokens} type="button" disabled={busy} aria-pressed={tokens === current}
@@ -135,14 +150,23 @@ export function OnDemandPanel({ state, session, onIntent, say }: {
   );
 }
 
-export function SpendMetrics({ snapshot, model }: { snapshot: AiSpendSnapshot; model?: string | null }) {
+export function SpendMetrics({ snapshot, model }: { snapshot: AiSpendSnapshot | null; model?: string | null }) {
+  const grid = 'mt-4 grid grid-cols-1 gap-2.5 min-[700px]:grid-cols-3';
+  if (!snapshot) return <div className={grid}>
+    {['按需额度（24 小时）', '每天自动整理额度', '后台队列与 24 小时总计'].map(label =>
+      <Metric key={label} label={label} value="状态待确认" sub="" />)}
+  </div>;
   const { onDemand, background, queue, detail } = spendMetrics(snapshot);
+  const breakdown = spendBreakdown(snapshot);
   return (
-    <div className="mt-4 grid grid-cols-1 gap-2.5 min-[700px]:grid-cols-3">
+    <div className={grid}>
       <Metric {...onDemand} />
       <Metric {...background} />
       <Metric {...queue} title={model ? `当前模型：${model}` : undefined} />
-      {detail ? <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">{detail}</p> : null}
+      {detail && <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">{detail}</p>}
+      {breakdown.length > 0 && <ul aria-label="各用途费用明细" className="m-0 list-none space-y-1 p-0 text-xs leading-relaxed text-on-surface-variant min-[700px]:col-span-3">
+        {breakdown.map(line => <li key={line}>{line}</li>)}
+      </ul>}
     </div>
   );
 }

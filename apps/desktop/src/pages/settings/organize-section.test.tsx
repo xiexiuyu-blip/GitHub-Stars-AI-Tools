@@ -49,6 +49,12 @@ describe('自动整理页：确认入口和纯函数接线', () => {
     expect(SOURCE).toContain('onClick={pauseAutomation}>暂停</Button>');
   });
 
+  it('总停和普通暂停都不宣称批次正在运行；批次停止线不冒充实付', () => {
+    expect(SOURCE).toContain('automation?.unlimited === true && automation.enabled');
+    expect(panelSource).toContain('本轮计入停止线约 {formatTokens(panel.tokensUsed)} token（含预留）');
+    expect(panelSource).not.toContain('已用约 {formatTokens(panel.tokensUsed)} token');
+  });
+
   it('指标卡正文不再塞模型名，旧文案不再出现', () => {
     expect(SOURCE).not.toContain('recentUsageMetric(automation)');
     expect(SOURCE).not.toContain('dailyBudgetMetric(automation)');

@@ -41,18 +41,23 @@ it('选正额度只预览，取消不写；确认只写一次，成功前选中�
   ]);
 });
 
-it('失败后保留原额度与确认输入，重试成功；重开从磁盘回执读取而非本地授权', async () => {
+it('写失败后状态待确认，不扩大授权；重新读取磁盘再重试，重开只认回执', async () => {
   const initial = spendSample({ paused: true });
-  const after = { ...initial, onDemandLimit: 4001 };
+  const after = { ...initial, onDemandLimit: 20_001 };
   const ipc = vi.fn().mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('保存失败'))
-    .mockResolvedValueOnce(after).mockResolvedValueOnce(after);
+    .mockResolvedValueOnce(initial).mockResolvedValueOnce(after).mockResolvedValueOnce(after);
   setInvokeForTests(ipc);
   const s = createSpendSettings();
   await s.refresh();
-  await s.chooseBudget(4001);
+  await s.chooseBudget(20_001);
   expect(await s.confirmBudget()).toBe(false);
-  expect(s.getSnapshot()).toMatchObject({ snapshot: initial, pendingBudget: 4001, saving: null });
+  expect(s.getSnapshot()).toMatchObject({ snapshot: null, pendingBudget: 20_001, saving: null });
+  expect(await s.confirmBudget()).toBe(false);
+  expect(await s.setPaused(false)).toBe(false);
+  expect(ipc.mock.calls).toHaveLength(2);
   expect(s.getSnapshot().error).toBeTruthy();
+  await s.refresh();
+  expect(s.getSnapshot().snapshot).toEqual(initial);
   expect(await s.confirmBudget()).toBe(true);
   expect(s.getSnapshot()).toMatchObject({ snapshot: after, pendingBudget: null, error: null });
   const reopened = createSpendSettings();

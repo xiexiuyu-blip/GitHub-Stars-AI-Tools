@@ -106,7 +106,7 @@ export const FULL_SCAN_TOKENS_PER_REPO = 9000;
 
 /** 额度档位：名字 + 每天约整理多少个。0 是关闭。 */
 export const BUDGET_PRESETS: ReadonlyArray<{ tokens: number; title: string; hint: string }> = [
-  { tokens: 0, title: '关闭', hint: '只关闭后台自动整理；「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行' },
+  { tokens: 0, title: '关闭', hint: '只关闭后台自动整理。「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行' },
   { tokens: 100_000, title: '试跑', hint: '每 24 小时最多约 16 个，先看看效果' },
   { tokens: 200_000, title: '日常', hint: '每 24 小时最多约 33 个' },
   { tokens: 600_000, title: '多整理些', hint: '每 24 小时最多约 100 个，新收藏很多时用' },
@@ -343,8 +343,8 @@ export function fullScanPanel(status: AutomationStatus | null): FullScanPanel {
     const tokensUsed = Number.isFinite(scan.tokensUsed) ? scan.tokensUsed : 0;
     return {
       kind: 'running',
-      title: '正在整理（不受每天额度限制）',
-      description: '应用在后台一个个整理现有收藏。这一轮不受每天额度限制，整理完自动回到每天自动整理。',
+      title: status.enabled ? '正在整理（不受每天额度限制）' : '整理现有收藏',
+      description: status.enabled ? '应用在后台一个个整理现有收藏。这一轮不受每天额度限制，整理完自动回到每天自动整理。' : null,
       done: progress.done,
       total: progress.total,
       percent: progress.percent,
@@ -405,7 +405,7 @@ export function automationState(status: AutomationStatus | null): AutomationStat
     return { label: '现在整理中', hue: 148, detail: '在后台连续整理，不受每天额度限制；整理完会自动回到每天自动整理。' };
   }
   if (!status.enabled) {
-    return { label: '未开启', hue: 220, detail: '后台自动整理已关闭。手动「现在整理」、单张重新整理、AI 问答和连接测试等仍可能产生费用，按各自的确认与额度规则执行。' };
+    return { label: '未开启', hue: 220, detail: '后台自动整理已关闭。「整理现有收藏」、单张重做、「找方案」AI 精选和连接测试按各自的授权运行，仍可能产生费用。' };
   }
   if (status.budgetRemaining <= 0) {
     const queued = status.queued > 0 ? `；现在有 ${status.queued} 个在排队` : '';

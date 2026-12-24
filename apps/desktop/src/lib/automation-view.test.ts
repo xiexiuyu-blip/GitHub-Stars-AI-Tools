@@ -174,10 +174,10 @@ describe('automationState', () => {
     expect(automationState(status({ paused: true })).detail).toContain('继续整理');
   });
 
-  it('额度是 0（未开启）：明确说不会花钱', () => {
+  it('后台额度是 0：只说明已接通且另行授权的收费功能', () => {
     const state = automationState(status({ enabled: false, dailyBudgetTokens: 0, budgetRemaining: 0, queued: 401 }));
     expect(state.label).toBe('未开启');
-    expect(state.detail).toBe('后台自动整理已关闭。手动「现在整理」、单张重新整理、AI 问答和连接测试等仍可能产生费用，按各自的确认与额度规则执行。');
+    expect(state.detail).toBe('后台自动整理已关闭。「整理现有收藏」、单张重做、「找方案」AI 精选和连接测试按各自的授权运行，仍可能产生费用。');
   });
 
   it('开了但每天额度用完：黄色，说明滚动额度和手动入口', () => {
@@ -693,7 +693,7 @@ describe('organizeCountsLine', () => {
   it('暂停时显示剩余量与原额度，不把暂停等同于关闭', () => {
     const metric = dailyBudgetMetric(spendSample({ paused: true, backgroundLimit: 100_000, backgroundUsed: 30_000, backgroundReserved: 10_000, backgroundRemaining: 60_000 }));
     expect(metric.value).toBe('还剩 60000 token');
-    expect(metric.sub).toBe('已暂停 · 已用 30000（另有处理中预留 10000） / 上限 100000');
+    expect(metric.sub).toBe('已暂停 · 已用 30000 · 预留 10000 · 上限 100000 token');
   });
   it('三个分项齐全时给出最新 / 待更新 / 缺失数量，旧格式有值才解释升级', () => {
     expect(organizeCountsLine(status({ activeRepos: 500, needsOrganizingMissing: 39, needsOrganizingOutdated: 461 }))).toBe(
@@ -906,7 +906,7 @@ describe('自动整理定义、每日档位和慢慢整理说明', () => {
   it('只改每日档位文案，不改已保存的 token 数值', () => {
     expect(BUDGET_PRESETS.map((preset) => preset.tokens)).toEqual([0, 100000, 200000, 600000]);
     expect(BUDGET_PRESETS).toEqual([
-      { tokens: 0, title: '关闭', hint: '只关闭后台自动整理；「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行' },
+      { tokens: 0, title: '关闭', hint: '只关闭后台自动整理。「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行' },
       { tokens: 100000, title: '试跑', hint: '每 24 小时最多约 16 个，先看看效果' },
       { tokens: 200000, title: '日常', hint: '每 24 小时最多约 33 个' },
       { tokens: 600000, title: '多整理些', hint: '每 24 小时最多约 100 个，新收藏很多时用' },
@@ -934,21 +934,21 @@ describe('dailyBudgetMetric', () => {
     const daily = spendSample({ backgroundLimit: 100_000, backgroundUsed: 40_000, backgroundRemaining: 60_000 });
     for (const extra of [0, 40_000, 2_000_000]) {
       expect(dailyBudgetMetric({ ...daily, fullScan24h: extra, total24h: extra + 40_000 })).toEqual({
-        label: '每天自动整理额度', value: '还剩 60000 token', sub: '已用 40000 / 上限 100000',
+        label: '每天自动整理额度', value: '还剩 60000 token', sub: '已用 40000 · 预留 0 · 上限 100000 token',
       });
     }
-    expect(dailyBudgetMetric({ ...daily, backgroundUsed: 0, total24h: 2_000_000 }).sub).toBe('已用 0 / 上限 100000');
+    expect(dailyBudgetMetric({ ...daily, backgroundUsed: 0, total24h: 2_000_000 }).sub).toBe('已用 0 · 预留 0 · 上限 100000 token');
   });
 
   it('单独授权的整理不启用日常桶；后台零额保留历史，开启后余额可为零', () => {
     expect(dailyBudgetMetric(spendSample({ fullScan24h: 1000, total24h: 1000 }))).toEqual({
-      label: '每天自动整理额度', value: '未开启', sub: '已用 0 / 上限 0',
+      label: '每天自动整理额度', value: '未开启', sub: '已用 0 · 预留 0 · 上限 0 token',
     });
     expect(dailyBudgetMetric(spendSample({ backgroundUsed: 15 }))).toEqual({
-      label: '每天自动整理额度', value: '未开启', sub: '已用 15 / 上限 0',
+      label: '每天自动整理额度', value: '未开启', sub: '已用 15 · 预留 0 · 上限 0 token',
     });
     expect(dailyBudgetMetric(spendSample({ backgroundLimit: 100_000, backgroundUsed: 100_000 }))).toEqual({
-      label: '每天自动整理额度', value: '还剩 0 token', sub: '已用 100000 / 上限 100000',
+      label: '每天自动整理额度', value: '还剩 0 token', sub: '已用 100000 · 预留 0 · 上限 100000 token',
     });
   });
 
@@ -1772,7 +1772,7 @@ describe('卡 76：费用窗口和关闭含义', () => {
     expect(closed.hint).toContain('「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行');
     expect(closed.hint).not.toContain('一分钱不花');
     const state = automationState(status({ enabled: false, dailyBudgetTokens: 0 }));
-    expect(state.detail).toContain('AI 问答');
+    expect(state.detail).toContain('「找方案」AI 精选');
     expect(state.detail).toContain('连接测试');
     expect(state.detail).toContain('仍可能产生费用');
   });

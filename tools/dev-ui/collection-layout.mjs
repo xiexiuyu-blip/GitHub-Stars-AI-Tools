@@ -124,7 +124,7 @@ export async function solveLayout({run,find,copyButton,output}){
       assert.ok(stats.rows.filter(r=>r.full).length>=2,JSON.stringify(stats));
       assert.ok(stats.visible>=stats.rows[0].height+stats.rows[1].height-2);
       if(viewport.width===720)assert.ok(stats.outerScroll>0);
-      assert.equal(await p.locator('#solve-ai-cost').innerText(),"默认关闭，先直接给本地免费查找结果。开启后会请 AI 从候选里重排挑出最对口的（每次约 4000 token，计入「按需 AI 额度」，不受后台自动整理开关影响；具体费用以服务商账单为准）。关闭只影响后续查找，已发出的请求仍按实记账。");
+      assert.equal(await p.locator('#solve-ai-cost').innerText(),"默认关闭，先显示本地查找结果。开启后，AI 会按你的需求重新排列候选项目，使用按需额度。发送前会先预留额度，实际用量按回执记录，费用以服务商账单为准。关闭只影响后续查找。");
       for(let k=0;k<2;k++){
         const btn=toggles.nth(k);
         await btn.click();assert.equal(await btn.getAttribute('aria-pressed'),'false');

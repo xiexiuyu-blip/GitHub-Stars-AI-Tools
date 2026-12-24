@@ -21,15 +21,17 @@ export function createSpendSettings() {
     for (const notify of listeners) notify();
   }
 
-  async function refresh() {
-    if (state.saving) { refreshAfterSave = true; return; }
+  async function refresh(): Promise<AiSpendSnapshot | null> {
+    if (state.saving) { refreshAfterSave = true; return null; }
     const ticket = ++revision;
     try {
       const snapshot = await getAiSpendSnapshot();
-      if (ticket === revision) publish({ snapshot, error: null,
-        pendingBudget: state.pendingBudget === snapshot.onDemandLimit ? null : state.pendingBudget });
+      if (ticket !== revision) return null;
+      publish({ snapshot, error: null, pendingBudget: state.pendingBudget === snapshot.onDemandLimit ? null : state.pendingBudget });
+      return snapshot;
     } catch (e) {
-      if (ticket === revision) publish({ snapshot: null, pendingBudget: null, error: describeInvokeError(e) });
+      if (ticket === revision) publish({ snapshot: null, error: describeInvokeError(e) });
+      return null;
     }
   }
 
@@ -43,7 +45,10 @@ export function createSpendSettings() {
       publish({ snapshot, saving: null, pendingBudget: kind === 'budget' ? null : state.pendingBudget });
       return true;
     } catch (e) {
-      if (ticket === revision) publish({ saving: null, error: describeInvokeError(e) });
+      if (ticket === revision) {
+        refreshAfterSave = false;
+        publish({ snapshot: null, saving: null, error: describeInvokeError(e) });
+      }
       return false;
     } finally {
       if (ticket === revision && refreshAfterSave) {
@@ -57,6 +62,11 @@ export function createSpendSettings() {
     getSnapshot: () => state,
     subscribe(notify: () => void) { listeners.add(notify); return () => { listeners.delete(notify); }; },
     refresh,
+    invalidate(reason: unknown) {
+      revision++;
+      refreshAfterSave = false;
+      publish({ snapshot: null, saving: null, error: describeInvokeError(reason) });
+    },
     detach() { revision++; state = initial; refreshAfterSave = false; },
     cancelBudget() { if (!state.saving && state.pendingBudget !== null) publish({ pendingBudget: null }); },
     async chooseBudget(tokens: number) {

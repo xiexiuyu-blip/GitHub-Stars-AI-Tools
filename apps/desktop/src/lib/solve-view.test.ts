@@ -791,8 +791,15 @@ describe('界面上残留的旧叫法已换成统一用词', () => {
       ['components/solve/hit-drawer.tsx', hitDrawerSource],
       ['components/solve/format-picker.tsx', formatPickerSource],
     ];
+    // 10.4.3 锁定的整句只有这一处使用「候选项目」；其他行、其他文件仍逐项禁用旧词。
+    const lockedCost = "export const SOLVE_AI_COST = '默认关闭，先显示本地查找结果。开启后，AI 会按你的需求重新排列候选项目，使用按需额度。发送前会先预留额度，实际用量按回执记录，费用以服务商账单为准。关闭只影响后续查找。';";
     for (const [file, source] of files) {
-      const text = uiText(source);
+      let checked = source;
+      if (file === 'lib/solve-view.ts') {
+        expect(source.split(lockedCost)).toHaveLength(2);
+        checked = source.replace(lockedCost, lockedCost.replace('候选项目', '候选'));
+      }
+      const text = uiText(checked);
       expect(text.length, `${file} 读不到`).toBeGreaterThan(100);
       for (const term of banned) {
         expect(text, `${file} 里还有旧叫法「${term}」`).not.toContain(term);
