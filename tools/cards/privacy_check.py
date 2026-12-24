@@ -21,7 +21,7 @@ KEY_FORMAT = re.compile(
 PRIVATE_KEY = re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA |ENCRYPTED )?" r"PRIVATE KEY-----")
 ASSIGNMENT = re.compile(
     r'''["']?\b(?:[A-Z0-9]+_)*(?:api[_-]?key|token|password|passwd|client[_-]?secret|'''
-    r'''access[_-]?key|private[_-]?key|secret|(?P<authorization>authorization))["']?\s*[:=]\s*'''
+    r'''access[_-]?key|private[_-]?key|secret|(?P<authorization>authorization))(?P<key_end>["']?)\s*(?P<separator>[:=])\s*'''
     r'''(?:["'](?P<quoted>[^"'\r\n]+)["']|(?P<bare>[A-Za-z0-9+/_.-]{8,})(?![A-Za-z0-9+/_.-]|\s*\())''', re.I
 )
 AUTH_SCHEME = r"(?:Bearer|Basic|token)"
@@ -30,6 +30,7 @@ AUTH_HEADER = re.compile(
     rf'''\bAuthorization["']?[ \t]*:[ \t]*["']?(?P<scheme>{AUTH_SCHEME})[ \t]+'''
     r'''(?P<value>[A-Za-z0-9._~+/-]+={0,2})(?![A-Za-z0-9._~+/=-])''', re.I
 )
+CONCATENATED_LABEL = re.compile(r"""\?\s*[\w.]+\s*\+\s*(["'])[^"'\\]*$""")
 CODE_BINDING = re.compile(r"\b(?:let(?:\s+mut)?|const|var)\s*$")
 FIELD_REFERENCE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 URL_USERNAME = re.compile(r"\b[a-z][a-z0-9+.-]*://[^/@:\s\"']+@(?:[\w-]+\.)+[A-Za-z]{2,}", re.I)
@@ -57,6 +58,11 @@ def placeholder(value):
 
 def assigned_literals(line):
     for match in ASSIGNMENT.finditer(line):
+        if match["key_end"] and match["separator"] == ":":
+            # 三元表达式拼接的字符串在此结束；冒号属于条件分支，而不是配置键。
+            label = CONCATENATED_LABEL.search(line, 0, match.start())
+            if label and label[1] == match["key_end"]:
+                continue
         # 只豁免代码声明里的未加引号字段引用。配置赋值里的点号可以是令牌内容。
         if (match["bare"] and FIELD_REFERENCE.fullmatch(match["bare"])
                 and CODE_BINDING.search(line[:match.start()])):

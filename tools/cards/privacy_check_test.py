@@ -71,6 +71,15 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(list(scan.rules("LICENSE", author)), [])
         self.assertIn("user-home-path", list(scan.rules("LICENSE", HOME_PATH_PREFIX + "synthetic-reviewee/work")))
 
+    def test_display_unit_is_not_a_credential_key(self):
+        label = "n ? n + ' token' : '未开启'"
+        self.assertEqual(list(scan.rules("summary.mjs", label)), [])
+        for key in ("token", "'token'", '"token"', "api_token"):
+            with self.subTest(key=key):
+                line = label + ", {" + key + ": '" + TOKEN_VALUE + "'}"
+                self.assertEqual(list(scan.assigned_literals(line)), [TOKEN_VALUE])
+                self.assertIn("credential-literal", list(scan.rules("summary.mjs", line)))
+
     def test_diagnostics_redact_file_names_and_do_not_echo_content(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
