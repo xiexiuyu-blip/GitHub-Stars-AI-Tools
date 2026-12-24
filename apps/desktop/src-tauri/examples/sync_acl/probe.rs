@@ -166,6 +166,8 @@ pub(super) fn start() {
         .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             assert!(dir.starts_with(&home) && dir.ends_with(ID) && !dir.exists());
+            AppStorage::claim_process(app.handle())?;
+            AppStorage::activate_process(app.handle())?;
             let storage = AppStorage::from_app_handle(app.handle())?;
             let db = rusqlite::Connection::open(storage.database_path())?;
             db.execute(

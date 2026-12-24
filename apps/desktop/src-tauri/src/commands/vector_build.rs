@@ -59,13 +59,17 @@ pub(crate) async fn rebuild_vector_index(
     app_handle: tauri::AppHandle,
     request: RebuildVectorIndexRequest,
 ) -> Result<VectorIndexBuildSummary, String> {
+    let storage = AppStorage::from_app_handle(&app_handle)?;
     let progress_handle = app_handle.clone();
     run_background_task_with_failure_progress(
         "重建向量索引",
         app_handle.clone(),
         "rebuild-vector-index",
         "vector-index",
-        move || rebuild_vector_index_worker(progress_handle, request),
+        move || {
+            let _db = storage.generation().enter()?;
+            rebuild_vector_index_worker(progress_handle, request)
+        },
     )
     .await
 }

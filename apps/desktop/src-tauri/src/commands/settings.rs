@@ -1,5 +1,4 @@
 use crate::storage::AppStorage;
-use crate::vector_index;
 use std::fs;
 use std::path::Path;
 use tauri::Manager;
@@ -50,8 +49,7 @@ pub(crate) fn clear_app_settings(app_handle: tauri::AppHandle) -> Result<(), Str
 
 #[tauri::command]
 pub(crate) fn clear_local_database(app_handle: tauri::AppHandle) -> Result<(), String> {
-    AppStorage::clear_local_database(&app_handle)?;
-    vector_index::ZvecRepositoryIndex::from_app_handle(&app_handle)?.reset_all()
+    AppStorage::clear_local_database(&app_handle)
 }
 
 pub(crate) fn app_settings_path(

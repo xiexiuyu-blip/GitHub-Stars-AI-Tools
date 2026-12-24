@@ -72,7 +72,8 @@ pub struct PaletteHit {
 }
 
 pub fn open_db(path: &Path) -> Result<Connection, String> {
-    let connection = Connection::open(path).map_err(|error| format!("数据库打开失败：{error}"))?;
+    let connection = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|error| format!("数据库打开失败：{error}"))?;
     connection
         .execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
         .map_err(|error| format!("数据库参数设置失败：{error}"))?;
@@ -80,6 +81,7 @@ pub fn open_db(path: &Path) -> Result<Connection, String> {
 }
 
 pub fn ensure_ready(path: &Path) -> Result<Connection, String> {
+    let _db = crate::storage::DatabaseGeneration::capture(path)?.enter()?;
     migrate_database(path)?;
     open_db(path)
 }

@@ -92,6 +92,7 @@ pub fn run() {
         .setup(|app| {
             enforce_dev_data_isolation(app.handle())?;
             // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
+            AppStorage::claim_process(app.handle())?;
             let restore_ready = apply_pending_restore_at_startup(app.handle())?;
             if dev_guard::is_dev_identifier(&app.config().identifier) {
                 if let Some(window) = app.get_webview_window("main") {
@@ -102,12 +103,14 @@ pub fn run() {
             // 必须在起任何后台线程、打开数据库之前装上闸，并且只靠路径，不依赖数据库能不能打开。
             // 以前装在「打开数据库成功」的分支里，那一步失败时闸门就一直是开着的。
             if !restore_ready {
-                return Err("恢复尚未就绪，已停止启动，没有发出付费请求。".into());
+                return commands::backup::show_failed_restore(app.handle());
             }
+            AppStorage::activate_process(app.handle())?;
             let storage = AppStorage::from_app_handle(app.handle())?;
             spend_guard::ledger::recover(storage.database_path())?;
             spend_guard::install(&storage)?;
-            start_embedding_maintenance(app.handle().clone());
+            let generation = storage.generation().clone();
+            start_embedding_maintenance(app.handle().clone(), generation.clone());
             if let Ok(storage) = AppStorage::from_app_handle(app.handle()) {
                 let _ = local_api::start_if_enabled(storage.database_path());
                 let database_path = storage.database_path().to_path_buf();
@@ -125,7 +128,11 @@ pub fn run() {
                 // 场景：补种子，库里还没有规则归类时给全部有效仓库做一次（不联网、不读钥匙串、不花钱）。
                 // 放在后台线程里，失败只记日志，不挡启动。
                 let scenarios_db = database_path.clone();
+                let scenarios_generation = generation.clone();
                 std::thread::spawn(move || {
+                    let Ok(_db) = scenarios_generation.enter() else {
+                        return;
+                    };
                     match scenarios::ensure_initial_classification(&scenarios_db) {
                         Ok(Some(stats)) => eprintln!(
                             "场景首次归类完成：{} 个仓库，写入 {} 条",
@@ -136,7 +143,7 @@ pub fn run() {
                     }
                 });
             }
-            start_auto_backup(app.handle().clone());
+            start_auto_backup(app.handle().clone(), generation);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

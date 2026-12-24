@@ -38,6 +38,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 static ACTIVE_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
 
 struct Runtime {
+    address: SocketAddr,
     stop: std::sync::Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -234,6 +235,7 @@ pub fn start_if_enabled(database_path: &Path) -> Result<(), String> {
 fn runtime() -> &'static Mutex<Runtime> {
     RUNTIME.get_or_init(|| {
         Mutex::new(Runtime {
+            address: loopback_addr(),
             stop: std::sync::Arc::new(AtomicBool::new(false)),
             thread: None,
         })
@@ -241,7 +243,11 @@ fn runtime() -> &'static Mutex<Runtime> {
 }
 
 fn start(database_path: PathBuf) -> Result<(), String> {
-    let addr = loopback_addr();
+    start_at(database_path, loopback_addr()).map(|_| ())
+}
+
+pub(crate) fn start_at(database_path: PathBuf, addr: SocketAddr) -> Result<SocketAddr, String> {
+    let generation = crate::storage::DatabaseGeneration::capture(&database_path)?;
     refuse_non_loopback(addr)?;
     let mut runtime = runtime()
         .lock()
@@ -251,7 +257,7 @@ fn start(database_path: PathBuf) -> Result<(), String> {
         .as_ref()
         .is_some_and(|thread| !thread.is_finished())
     {
-        return Ok(());
+        return Ok(runtime.address);
     }
     // 上一个监听线程已经退出：收掉它，重新开
     if let Some(dead) = runtime.thread.take() {
@@ -259,6 +265,9 @@ fn start(database_path: PathBuf) -> Result<(), String> {
     }
     let listener = TcpListener::bind(addr)
         .map_err(|error| format!("本地 API 绑定 127.0.0.1:{PORT} 失败：{error}"))?;
+    let bound = listener
+        .local_addr()
+        .map_err(|e| format!("读回本机监听地址失败：{e}"))?;
     listener
         .set_nonblocking(false)
         .map_err(|error| format!("本地 API 监听设置失败：{error}"))?;
@@ -283,8 +292,13 @@ fn start(database_path: PathBuf) -> Result<(), String> {
                     }
                     // 每个连接单独一个线程：慢客户端占着时限，也不会卡住别的请求。
                     let database_path = database_path.clone();
+                    let generation = generation.clone();
                     thread::spawn(move || {
                         let _release = ConnectionSlot;
+                        let Ok(_db) = generation.enter() else {
+                            let _ = write_raw(&stream, 503, r#"{"error":"资料库正在切换"}"#);
+                            return;
+                        };
                         handle_connection(stream, &database_path);
                     });
                 }
@@ -295,7 +309,8 @@ fn start(database_path: PathBuf) -> Result<(), String> {
     });
     runtime.stop = stop;
     runtime.thread = Some(thread);
-    Ok(())
+    runtime.address = bound;
+    Ok(bound)
 }
 
 fn stop() {
@@ -303,7 +318,7 @@ fn stop() {
         return;
     };
     runtime.stop.store(true, Ordering::Relaxed);
-    let _ = TcpStream::connect_timeout(&loopback_addr(), Duration::from_millis(200));
+    let _ = TcpStream::connect_timeout(&runtime.address, Duration::from_millis(200));
     if let Some(thread) = runtime.thread.take() {
         drop(runtime);
         let _ = thread.join();

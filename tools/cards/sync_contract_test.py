@@ -276,8 +276,15 @@ class SyncWiring(unittest.TestCase):
         setup = ["".join(body) for body in startup_bodies(rust) if "apply_pending_restore_at_startup" in body]
         self.assertEqual(len(setup), 1, "恢复检查未在实际启动路径装配")
         self.assert_ordered(setup[0],
+                            "AppStorage::claim_process(app.handle())?;",
                             "letrestore_ready=apply_pending_restore_at_startup(app.handle())?;",
+                            "if!restore_ready{returncommands::backup::show_failed_restore(app.handle());}",
+                            "AppStorage::activate_process(app.handle())?;",
+                            "letstorage=AppStorage::from_app_handle(app.handle())?;",
+                            "spend_guard::ledger::recover(storage.database_path())?;",
+                            "spend_guard::install(&storage)?;", "start_embedding_maintenance(",
                             "ifletOk(storage)=AppStorage::from_app_handle(app.handle())",
+                            "jobs::start_worker_for_storage(&storage,",
                             "ifrestore_ready{durable_followups::start(storage);}")
         self.assert_ordered(unit(["fn", "run_post_sync_steps"]),
                             "steps.resume_pending()", "steps.refresh_other_readmes(")

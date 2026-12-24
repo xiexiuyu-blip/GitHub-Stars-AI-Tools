@@ -154,6 +154,7 @@ const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
 
 impl AppStorage {
     pub(super) fn migrate(&self) -> Result<(), String> {
+        let _use = self.generation.enter()?;
         crate::db::migrations::migrate_database(&self.database_path)?;
         self.read(|tx| verify_schema(tx))
     }

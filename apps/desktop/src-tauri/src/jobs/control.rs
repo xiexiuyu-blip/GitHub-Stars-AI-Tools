@@ -7,12 +7,14 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
+mod revocation;
+pub(crate) use revocation::with_revoked_authorization;
+
 pub(crate) use crate::spend_guard::policy::GLOBAL as ALL_PAUSED;
 use crate::spend_guard::policy::UNCERTAIN as UNKNOWN;
 
 /// 仅在持久撤权失败时保留路径。即便文件系统完全不可写，本进程也不再花费。
 static CONTROL: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-static SWITCH: Mutex<()> = Mutex::new(());
 
 fn lock() -> Result<MutexGuard<'static, Vec<PathBuf>>, String> {
     CONTROL.lock().map_err(|_| UNKNOWN.to_owned())
@@ -86,8 +88,8 @@ pub fn with_paid_control<T>(
     path: &Path,
     f: impl FnOnce(&QueueControl) -> Result<T, String>,
 ) -> Result<T, String> {
-    let blocked = lock()?;
-    ensure_ready(&blocked, path)?;
+    let _use = library_use(path)?;
+    let _blocked = revocation::ready_lock(path)?;
     let map = load_object(path).map_err(|_| UNKNOWN.to_owned())?;
     f(&strict_control(&map)?)
 }
@@ -104,9 +106,10 @@ fn update_locked<T>(
     f: impl FnOnce(&mut Map<String, Value>) -> Result<T, String>,
     write: impl FnOnce(&Path, &Map<String, Value>) -> Result<(), String>,
 ) -> Result<T, String> {
-    let mut blocked = lock()?;
-    ensure_ready(&blocked, path)?;
-    let mut map = load_object(path)?;
+    let _use = library_use(path)?;
+    let mut blocked = revocation::ready_lock(path)?;
+    let mut map = load_object(path).map_err(|_| UNKNOWN.to_owned())?;
+    strict_control(&map)?;
     let result = f(&mut map)?;
     strict_control(&map)?;
     if write(path, &map).is_err() {
@@ -117,6 +120,9 @@ fn update_locked<T>(
     }
     Ok(result)
 }
+
+#[cfg(test)]
+mod budget_rework_tests;
 
 #[cfg(test)]
 mod tests {
@@ -166,35 +172,10 @@ pub fn set_all_paid_paused(path: &Path, paused: bool) -> Result<(), String> {
     })
 }
 
-/// 任一步失败：不移除撤权意图，只有显式重试撤权才能解锁。保留其它设置及既有暂停。
-pub(crate) fn with_revoked_authorization<T>(
-    path: &Path,
-    switch: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
-    let _serial = SWITCH.lock().map_err(|_| UNKNOWN.to_owned())?;
-    let intent = marker(path);
-    {
-        let mut blocked = lock()?;
-        if !blocked.iter().any(|p| p == path) {
-            blocked.push(path.to_path_buf());
-        }
-        crate::backup::write_json(&intent, &true)?;
-        let mut map = load_object(path)?;
-        map.insert("onDemandDailyBudgetTokens".into(), 0u64.into());
-        map.insert("dailyBudgetTokens".into(), 0u64.into());
-        for key in ["fullScan", "lastFullScan", "recentFullScans"] {
-            map.remove(key);
-        }
-        strict_control(&map)?;
-        write_object(path, &map)?;
-    }
-    let result = switch()?;
-    let mut blocked = lock()?;
-    fs::remove_file(intent).map_err(|e| format!("结束设备撤权失败：{e}"))?;
-    crate::backup::sync_authorization_file(path)?;
-    blocked.retain(|p| p != path);
-    Ok(result)
+fn library_use(path: &Path) -> Result<crate::storage::DatabaseUse, String> {
+    crate::storage::DatabaseGeneration::capture(
+        &path.with_file_name(crate::storage::SQLITE_DATABASE_FILE_NAME),
+    )
+    .and_then(|g| g.enter())
+    .map_err(|_| UNKNOWN.to_owned())
 }
-
-#[cfg(test)]
-mod budget_rework_tests;

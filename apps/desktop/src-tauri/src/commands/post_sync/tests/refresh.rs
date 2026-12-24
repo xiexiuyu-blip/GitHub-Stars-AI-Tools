@@ -208,7 +208,9 @@ fn a_fetched_readme_with_the_same_hash_only_moves_the_check_time_and_a_changed_o
 #[test]
 fn if_the_repositories_cannot_be_listed_the_old_step_reports_it_and_asks_for_no_follow_up() {
     let harness = SyncHarness::new();
-    let storage = AppStorage::for_test(harness.db.dir.join("no-such-dir").join("x.sqlite3"));
+    let unavailable = tempfile::tempdir_in(&harness.db.dir).unwrap();
+    let storage = AppStorage::for_test(unavailable.path().join("x.sqlite3"));
+    unavailable.close().unwrap();
     let emit = |event: TaskProgressEvent| harness.events.lock().unwrap().push(event);
     let fetch = |repo_id: &str, full_name: &str| harness.fetch(repo_id, full_name);
     let now = || harness.now();

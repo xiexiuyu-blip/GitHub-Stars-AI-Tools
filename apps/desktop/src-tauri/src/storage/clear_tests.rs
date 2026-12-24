@@ -1,5 +1,9 @@
 use super::*;
 
+mod reconciliation;
+mod restore_reporting;
+mod switch_rework;
+
 #[test]
 fn failed_revocation_preserves_original_database_and_blocks_new_spending() {
     let temp = tempfile::tempdir().unwrap();

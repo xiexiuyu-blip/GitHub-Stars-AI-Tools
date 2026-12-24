@@ -17,6 +17,7 @@ impl AppStorage {
         &self,
         read: impl FnOnce(&Transaction<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
+        let _use = self.generation.enter()?;
         let mut connection =
             Connection::open_with_flags(&self.database_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .at("SQLite 数据库打开失败")?;
@@ -33,7 +34,10 @@ impl AppStorage {
         &self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut connection = Connection::open(&self.database_path).at("SQLite 数据库打开失败")?;
+        let _use = self.generation.enter()?;
+        let mut connection =
+            Connection::open_with_flags(&self.database_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+                .at("SQLite 数据库打开失败")?;
         connection
             .busy_timeout(Duration::from_secs(5))
             .at("SQLite 设置写入等待失败")?;

@@ -4,8 +4,10 @@
 //! `request_restore`，含路径的名字会在这里被拒绝。
 
 mod atomic_io;
+pub(crate) mod pending_restart;
 mod restore;
 mod snapshot;
+pub(crate) use restore::{lock as lock_library_switch, open_locked as lock_existing_database};
 
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -18,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// 与 `storage::SQLITE_DATABASE_FILE_NAME` 保持一致。恢复在打开数据库之前运行，不能去调用会开库的存储层。
 const DATABASE_FILE_NAME: &str = "fox-stars-lab.sqlite3";
-const PENDING_RESTORE_FILE: &str = "pending-restore.json";
+pub(crate) const PENDING_RESTORE_FILE: &str = "pending-restore.json";
 const RESTORE_RESULT_FILE: &str = "restore-result.json";
 const AUTO_BACKUP_INTERVAL_HOURS: i64 = 20;
 
@@ -47,9 +49,11 @@ pub struct BackupInfo {
     pub schema_version: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreReport {
+    #[serde(default)]
+    pub requested_at: Option<String>,
     pub ok: bool,
     pub file_name: String,
     pub backup_created_at: Option<String>,
@@ -60,6 +64,7 @@ pub struct RestoreReport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupStatus {
+    pub restore_state: pending_restart::RestoreState,
     pub last_auto_at: Option<String>,
     pub next_auto_at: String,
     pub last_restore: Option<RestoreReport>,
@@ -71,6 +76,8 @@ struct PendingRestore {
     file_name: String,
     requested_at: String,
     app_max_schema_version: u32,
+    #[serde(default)]
+    source_hash: Option<String>,
     #[serde(default)]
     phase: RestorePhase,
     #[serde(default)]
@@ -110,6 +117,7 @@ fn create_backup_at(
     kind: BackupKind,
     now: time::OffsetDateTime,
 ) -> Result<BackupInfo, String> {
+    let _use = crate::storage::DatabaseGeneration::capture(db_path)?.enter()?;
     let source = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("打开备份源库失败：{error}"))?;
     snapshot::publish(&source, backups_dir, kind, now)
@@ -226,11 +234,15 @@ pub fn request_restore(
     file_name: &str,
     app_max_schema_version: u32,
 ) -> Result<(), String> {
-    let backup_path = located_backup(backups_dir, file_name)?;
+    let _lock = restore::lock(data_dir)?;
+    let backup_path = pending_restart::source_path(backups_dir, file_name)?;
     validate_backup_file(&backup_path, app_max_schema_version)?;
     let pending = PendingRestore {
         file_name: file_name.to_owned(),
-        requested_at: format_rfc3339(time::OffsetDateTime::now_utc()),
+        requested_at: time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .map_err(|e| format!("生成恢复时间失败：{e}"))?,
+        source_hash: Some(file_hash(&backup_path)?),
         app_max_schema_version,
         phase: RestorePhase::Requested,
         pre_restore_file_name: None,
@@ -239,7 +251,6 @@ pub fn request_restore(
         install_id: None,
         report_error: None,
     };
-    let _lock = restore::lock(data_dir)?;
     if restore::exists(&data_dir.join(PENDING_RESTORE_FILE))? {
         return Err("已有待完成的恢复，请先重启应用完成恢复".to_owned());
     }
@@ -257,7 +268,7 @@ pub fn apply_pending_restore(
 }
 
 /// 仅保留消费历史。单张和全量授权一起撤销、回读，失败时保留待恢复标记。
-fn clear_restored_job_authorizations(conn: &mut Connection) -> Result<(), String> {
+pub(crate) fn clear_restored_job_authorizations(conn: &mut Connection) -> Result<(), String> {
     let failure = |error| format!("清除恢复资料中的单张额度授权失败，已停止启动：{error}");
     let tx = conn.transaction().map_err(failure)?;
     let has_single:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('ai_jobs') WHERE name='spend_authorized_until')",[],|r|r.get(0)).map_err(failure)?;
@@ -316,10 +327,12 @@ pub fn backup_status(
             .unwrap_or(now),
         None => now,
     };
+    let (restore_state, last_restore) = pending_restart::status(data_dir);
     BackupStatus {
+        restore_state,
         last_auto_at,
         next_auto_at: format_rfc3339(next_auto_at),
-        last_restore: read_restore_result(data_dir),
+        last_restore,
     }
 }
 
@@ -709,14 +722,6 @@ fn cleanup_asides(data_dir: &Path) -> Result<(), String> {
     sync_dir(data_dir)
 }
 
-fn read_restore_result(data_dir: &Path) -> Option<RestoreReport> {
-    let path = data_dir.join(RESTORE_RESULT_FILE);
-    if !path.is_file() {
-        return None;
-    }
-    read_json(&path).ok()
-}
-
 fn created_at_for_named_file(file_name: &str, path: &Path) -> Option<String> {
     let (_kind, from_name) = classify_backup_name(file_name)?;
     if let Some(created) = from_name {
@@ -841,8 +846,18 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Stri
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
-    let text = fs::read_to_string(path).map_err(|error| format!("读取失败：{error}"))?;
-    serde_json::from_str(&text).map_err(|error| format!("解析失败：{error}"))
+    let metadata = fs::symlink_metadata(path).map_err(|e| format!("读取失败：{e}"))?;
+    if !metadata.file_type().is_file() || metadata.len() > 64 * 1024 {
+        return Err("恢复记录不是有效的本机小文件。".into());
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|f| f.take(64 * 1024 + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("读取失败：{e}"))?;
+    if bytes.len() > 64 * 1024 {
+        return Err("恢复记录过大。".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|error| format!("解析失败：{error}"))
 }
 
 #[cfg(test)]
@@ -984,6 +999,7 @@ mod tests {
             file_name: file_name.to_owned(),
             requested_at: "2026-10-03T00:00:00Z".to_owned(),
             app_max_schema_version: app_max,
+            source_hash: None,
             phase: RestorePhase::Requested,
             pre_restore_file_name: None,
             backup_created_at: None,

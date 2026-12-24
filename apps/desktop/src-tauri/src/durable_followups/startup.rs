@@ -3,6 +3,7 @@ use crate::{auth, github, readme_follow::FetchLimits, v2_ops::open_db, AppStorag
 
 /// 仅在恢复、迁移成功后运行，不扫描缺卡历史，也不调用旧仓全库刷新。
 pub(crate) fn start(storage: AppStorage) {
+    let storage = storage.into_idle_handle();
     std::thread::spawn(move || {
         let Ok(_guard) = crate::acquire_background_task("恢复收藏后续步骤") else {
             return;
@@ -31,6 +32,7 @@ pub(crate) fn recover(
     fetch: impl Fn(&str, &str, &str) -> Result<Option<github::ReadmeDocument>, String> + Sync,
     committed: &(dyn Fn(&str, super::Phase) + Sync),
 ) -> Result<(), String> {
+    let _use = storage.generation().enter()?;
     let Some(user) = storage.get_recent_github_account()? else {
         return Ok(());
     };
@@ -52,6 +54,7 @@ pub(crate) fn recover(
             break;
         }
     }
+    drop(conn); // 后续会等待网络，不持 SQLite 连接；工作凭证仅阻止旧任务跨世代。
     let verified = remote.then(|| verify(&account)).transpose();
     let request = |id: &str, name: &str| match &verified {
         Ok(Some(token)) => fetch(token, id, name),

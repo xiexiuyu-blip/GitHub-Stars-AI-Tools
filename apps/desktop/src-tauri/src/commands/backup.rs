@@ -5,6 +5,21 @@ use std::time::Duration;
 use std::{fs, thread};
 use tauri::Manager;
 
+struct LaunchRestore(std::sync::Mutex<Option<backup::RestoreReport>>);
+
+fn data_directory(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("无法定位本机恢复记录：{e}"))?;
+    dev_guard::refuse_if_production_data_dir(
+        cfg!(debug_assertions),
+        &app.config().identifier,
+        &data,
+    )?;
+    Ok(data)
+}
+
 #[tauri::command]
 pub(crate) fn create_dev_backup(app_handle: tauri::AppHandle) -> Result<String, String> {
     let storage = AppStorage::from_app_handle(&app_handle)?;
@@ -20,12 +35,8 @@ pub(crate) fn create_dev_backup(app_handle: tauri::AppHandle) -> Result<String, 
 fn backup_locations(
     app_handle: &tauri::AppHandle,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf, std::path::PathBuf), String> {
-    let storage = AppStorage::from_app_handle(app_handle)?;
-    let database_path = storage.database_path().to_path_buf();
-    let data_dir = database_path
-        .parent()
-        .map(std::path::Path::to_path_buf)
-        .ok_or_else(|| "数据库路径没有父目录".to_owned())?;
+    let data_dir = data_directory(app_handle)?;
+    let database_path = data_dir.join(storage::SQLITE_DATABASE_FILE_NAME);
     Ok((data_dir.clone(), data_dir.join("backups"), database_path))
 }
 
@@ -64,6 +75,7 @@ pub(crate) fn create_backup_now(
     app_handle: tauri::AppHandle,
 ) -> Result<backup::BackupInfo, String> {
     let (_data_dir, backups_dir, database_path) = backup_locations(&app_handle)?;
+    let _db = storage::DatabaseGeneration::capture(&database_path)?.enter()?;
     let info = backup::create_backup(&database_path, &backups_dir, backup::BackupKind::Manual)?;
     delete_expired_backups(&backups_dir);
     Ok(info)
@@ -74,25 +86,43 @@ pub(crate) fn request_restore_backup(
     app_handle: tauri::AppHandle,
     file_name: String,
 ) -> Result<(), String> {
-    let (data_dir, backups_dir, _database_path) = backup_locations(&app_handle)?;
+    let (data_dir, backups_dir, database_path) = backup_locations(&app_handle)?;
+    let _db = storage::DatabaseGeneration::capture(&database_path)?.enter()?;
+    let launch = app_handle.try_state::<LaunchRestore>();
+    let mut previous = launch
+        .as_ref()
+        .map(|s| s.0.lock())
+        .transpose()
+        .map_err(|_| "无法确认恢复状态，请先检查备份。")?;
     backup::request_restore(
         &data_dir,
         &backups_dir,
         &file_name,
         app_max_schema_version()?,
-    )
+    )?;
+    if let Some(report) = &mut previous {
+        **report = None;
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub(crate) fn get_backup_status(
     app_handle: tauri::AppHandle,
 ) -> Result<backup::BackupStatus, String> {
-    let (data_dir, backups_dir, _database_path) = backup_locations(&app_handle)?;
+    let data = data_directory(&app_handle)?;
+    let launch = app_handle.try_state::<LaunchRestore>();
+    let report = launch
+        .as_ref()
+        .map(|s| s.0.lock())
+        .transpose()
+        .map_err(|_| "无法确认恢复状态，请先检查备份。")?;
     Ok(backup::backup_status(
-        &data_dir,
-        &backups_dir,
+        &data,
+        &data.join("backups"),
         time::OffsetDateTime::now_utc(),
-    ))
+    )
+    .for_launch(report.as_deref().and_then(Option::as_ref)))
 }
 
 const AUTO_BACKUP_INITIAL_DELAY: Duration = Duration::from_secs(60);
@@ -117,12 +147,18 @@ fn run_auto_backup_once(app_handle: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn start_auto_backup(app_handle: tauri::AppHandle) {
+pub(crate) fn start_auto_backup(
+    app_handle: tauri::AppHandle,
+    generation: storage::DatabaseGeneration,
+) {
     thread::spawn(move || {
         thread::sleep(AUTO_BACKUP_INITIAL_DELAY);
         loop {
-            if let Err(error) = run_auto_backup_once(&app_handle) {
-                eprintln!("自动备份失败：{error}");
+            {
+                let Ok(_db) = generation.enter() else { break };
+                if let Err(error) = run_auto_backup_once(&app_handle) {
+                    eprintln!("自动备份失败：{error}");
+                }
             }
             thread::sleep(AUTO_BACKUP_INTERVAL);
         }
@@ -142,16 +178,40 @@ pub(crate) fn apply_pending_restore_at_startup(
     )?;
     let backups_dir = data_dir.join("backups");
     let database_path = data_dir.join(storage::SQLITE_DATABASE_FILE_NAME);
-    if let Some(report) = backup::apply_pending_restore(&data_dir, &backups_dir, || {
+    let applied = match backup::apply_pending_restore(&data_dir, &backups_dir, || {
         let control_path = jobs::queue_control_path(&database_path);
         jobs::reset_spending_authorization(&control_path)?;
         backup::sync_authorization_file(&control_path)
-    })? {
-        if let Some(error) = &report.error {
-            eprintln!("启动恢复没有完成：{error}");
+    }) {
+        Ok(applied) => applied,
+        Err(error) => {
+            eprintln!("恢复未完成，请查看恢复记录。{error}");
             return Ok(false);
         }
-        return Ok(report.ok);
+    };
+    if let Some(report) = applied.as_ref().filter(|r| !r.ok) {
+        eprintln!(
+            "恢复未完成，请查看恢复记录。{}",
+            report.error.as_deref().unwrap_or("")
+        );
+        return Ok(false);
     }
+    app.manage(LaunchRestore(std::sync::Mutex::new(applied)));
     Ok(true)
+}
+
+pub(crate) fn show_failed_restore(
+    app: &tauri::AppHandle,
+) -> Result<(), Box<dyn std::error::Error>> {
+    tauri::WebviewWindowBuilder::new(
+        app,
+        "restore-error",
+        tauri::WebviewUrl::App("restore-error.html".into()),
+    )
+    .title("恢复未完成，请查看恢复记录。")
+    .build()?;
+    if let Some(main) = app.get_webview_window("main") {
+        main.destroy()?;
+    }
+    Ok(())
 }
