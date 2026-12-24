@@ -295,11 +295,13 @@ fn ledger_01_confirmation_and_interrupted_settlement_reconcile_once() {
     let check_unsettled = |c: &Connection| {
         assert!(jobs::spend_blocked_by_unsettled(c).unwrap());
         let due: i64 = c.query_row(
-            "SELECT count(*) FROM jobs WHERE idempotency_key='spend-due:v1:'||?1 AND account_id=?2
+            "SELECT count(*) FROM jobs WHERE idempotency_key='spend-due:v1:'||json_extract(payload_json,'$.claim') AND account_id=?2
              AND type='summarize' AND status='pending' AND json_extract(payload_json,'$.id')=?1
+             AND json_extract(payload_json,'$.nonce')=?4 AND json_extract(payload_json,'$.confirmed')=1
              AND json_extract(payload_json,'$.attempt')=1 AND json_extract(payload_json,'$.reserved')=?3
-             AND json_extract(payload_json,'$.spent')=1000 AND json_extract(payload_json,'$.keep')=0",
-            params![id, ACCOUNT, jobs::CLAIM_RESERVE_TOKENS],
+             AND json_extract(payload_json,'$.input')=700 AND json_extract(payload_json,'$.output')=300
+             AND json_extract(payload_json,'$.keep')=0",
+            params![id, ACCOUNT, jobs::CLAIM_RESERVE_TOKENS, job.claim_nonce],
             |r| r.get(0),
         ).unwrap();
         assert_eq!(due, 1);
@@ -320,7 +322,7 @@ fn ledger_01_confirmation_and_interrupted_settlement_reconcile_once() {
         check_unsettled(&c);
         c.execute_batch("DROP TRIGGER interrupt_settle").unwrap();
     }
-    // 失败恢复只持久化总数，不伪造输入/输出拆分。重复启动及迟到的同一回包都不得再收费。
+    // 本次回执给出了输入、输出；重复启动及迟到的同一回包都不得再收费。
     for _ in 0..2 {
         let mut c = v2_ops::open_db(&db).unwrap();
         assert_eq!(jobs::recover_running_jobs(&c, start).unwrap(), 0);
@@ -334,7 +336,7 @@ fn ledger_01_confirmation_and_interrupted_settlement_reconcile_once() {
         );
         assert!(!jobs::finish_job(&db, &job, start, Ok(outcome.clone()), 0.0).unwrap());
         assert!(claim_card(&mut c, start, &authorized).is_none());
-        assert_eq!(job_state(&c, id, REPO), ("failed".into(), 1, 1000, 0));
+        assert_eq!(job_state(&c, id, REPO), ("failed".into(), 1, 700, 300));
         assert_eq!(scalar(&c, "SELECT count(*) FROM ai_jobs"), 1);
         assert_eq!(jobs::tokens_used_in_last_day(&db, start).unwrap(), 1000);
         check_feedback(&c);

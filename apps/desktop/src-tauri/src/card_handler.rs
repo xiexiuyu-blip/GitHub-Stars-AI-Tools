@@ -259,11 +259,13 @@ impl JobHandler for RepoCardHandler {
                 now: now_stamp(),
             },
         )
-        .map_err(|mut error| {
+        .map_err(|error| {
             if matches!(error.kind, CardRunErrorKind::Uncertain) {
-                error.spent_tokens = error
-                    .spent_tokens
-                    .saturating_add(client.last_estimate.get());
+                return JobFailure::UnknownReceipt {
+                    spent_tokens: error.spent_tokens,
+                    estimated_tokens: client.last_estimate.get(),
+                    message: error.message,
+                };
             }
             // 第一次调用已经计费、修复调用才失败：把已经花掉的记到这条任务上，
             // 否则网络 / 限流这类「没花钱」的失败会把它丢掉
@@ -1171,6 +1173,7 @@ mod tests {
             input_hash: None,
             reserved: 0,
             claim_nonce: None,
+            generation: None,
         }
     }
 
@@ -3281,7 +3284,8 @@ mod tests {
         fs::write(
             jobs::queue_control_path(db.path()),
             format!(
-                r#"{{"dailyBudgetTokens":0,"fullScan":{{"startedAt":"{long_ago}","until":"x","total":9}}}}"#
+                r#"{{"dailyBudgetTokens":0,"fullScan":{{"startedAt":"{long_ago}","until":"{}","total":9}}}}"#,
+                jobs::shift_db_time(&long_ago, 48 * 3600).unwrap()
             ),
         )
         .expect("控制文件应能写入");
@@ -3306,7 +3310,8 @@ mod tests {
         fs::write(
             jobs::queue_control_path(db.path()),
             format!(
-                r#"{{"dailyBudgetTokens":100000,"fullScan":{{"startedAt":"{started}","until":"x","total":4}}}}"#
+                r#"{{"dailyBudgetTokens":100000,"fullScan":{{"startedAt":"{started}","until":"{}","total":4}}}}"#,
+                jobs::shift_db_time(&started, 48 * 3600).unwrap()
             ),
         )
         .expect("控制文件应能写入");

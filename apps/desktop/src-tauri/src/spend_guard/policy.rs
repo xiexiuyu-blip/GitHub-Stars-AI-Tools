@@ -13,6 +13,7 @@ pub(super) fn authorize(
     control: &QueueControl,
     scope: &str,
     used: u64,
+    reserved: u64,
     rerank: u64,
     need: u64,
 ) -> Result<(), String> {
@@ -34,12 +35,23 @@ pub(super) fn authorize(
     if limit == 0 {
         return Err(ZERO.into());
     }
-    if used.saturating_add(need) > limit {
-        return Err(format!("AI 额度：按需 AI 最近 24 小时已用约 {used}（含处理中预留），本次预计需要约 {need}，会超过 {limit} 的按需上限，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理」调高按需额度。"));
+    if control.confirmed_on_demand_budget() == 0 {
+        if limit >= 20_000 {
+            return Err(UNCERTAIN.into());
+        }
+        return Err(
+            "AI 额度：旧按需额度不足 2 万 token，请到「设置 → 自动整理」重新确认按需额度。".into(),
+        );
+    }
+    if need > limit.saturating_sub(used.saturating_add(reserved))
+        || used.saturating_add(reserved) > limit
+    {
+        return Err(format!("AI 额度：最近 24 小时按需已用 {used}，已预留 {reserved}。本次需预留约 {need}，会超过 {limit} token 的上限，暂未发送。请稍后再试，或到「设置 → 自动整理」调整按需额度。"));
     }
     let cap = cap(limit);
-    if scope == "solve-rerank" && rerank.saturating_add(need) > cap {
-        return Err(format!("AI 额度：「找方案」AI 精选最近 24 小时已用约 {rerank}，本次预计需要约 {need}，会超过精选上限 {cap}，本次按本地排序展示。"));
+    let remaining = cap.saturating_sub(rerank);
+    if scope == "solve-rerank" && (need > remaining || rerank > cap) {
+        return Err(format!("AI 额度：本次需预留约 {need} token，超过精选剩余额度 {remaining} token，按本地排序展示。"));
     }
     Ok(())
 }

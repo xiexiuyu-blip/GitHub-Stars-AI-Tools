@@ -32,8 +32,25 @@ fn ensure_ready(blocked: &[PathBuf], path: &Path) -> Result<(), String> {
     }
 }
 
+const MIN_ON_DEMAND: u64 = 20_000;
+
 fn valid_budget(value: u64) -> bool {
-    value == 0 || (4_000..=MAX_DAILY_BUDGET).contains(&value)
+    value == 0 || (MIN_ON_DEMAND..=MAX_DAILY_BUDGET).contains(&value)
+}
+
+// 首轮试验曾允许这一段。保留原数供设置页重新确认，不能据此授权新请求。
+fn readable_budget(value: u64) -> bool {
+    valid_budget(value) || (4_000..MIN_ON_DEMAND).contains(&value)
+}
+
+impl QueueControl {
+    pub(crate) fn confirmed_on_demand_budget(&self) -> u64 {
+        if valid_budget(self.on_demand_daily_budget_tokens) {
+            self.on_demand_daily_budget_tokens
+        } else {
+            0
+        }
+    }
 }
 
 fn strict_control(map: &Map<String, Value>) -> Result<QueueControl, String> {
@@ -44,7 +61,7 @@ fn strict_control(map: &Map<String, Value>) -> Result<QueueControl, String> {
     }
     if map
         .get("onDemandDailyBudgetTokens")
-        .is_some_and(|v| !v.as_u64().is_some_and(valid_budget))
+        .is_some_and(|v| !v.as_u64().is_some_and(readable_budget))
         || map
             .get("dailyBudgetTokens")
             .is_some_and(|v| !v.as_u64().is_some_and(|n| n <= MAX_DAILY_BUDGET))
@@ -134,7 +151,7 @@ mod tests {
 
 pub fn set_on_demand_budget(path: &Path, tokens: u64) -> Result<(), String> {
     if !valid_budget(tokens) {
-        return Err("按需 AI 额度必须为 0 或 4,000 到 2,000,000 之间的整数。".into());
+        return Err("按需 AI 额度必须为 0 或 20,000 到 2,000,000 之间的整数。".into());
     }
     with_control_file(path, |map| {
         map.insert("onDemandDailyBudgetTokens".into(), tokens.into());

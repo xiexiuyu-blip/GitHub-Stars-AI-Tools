@@ -203,6 +203,7 @@ pub(crate) fn running_grant(
 }
 
 pub(crate) fn before_request(path: &Path, job: &JobRecord) -> Result<(), String> {
+    let _active = job.enter_library(path)?;
     jobs::with_paid_control(&jobs::queue_control_path(path), |control| {
         let conn = open_db(path)?;
         let now = jobs::now_db_time();
@@ -220,18 +221,22 @@ pub(crate) fn before_request(path: &Path, job: &JobRecord) -> Result<(), String>
 
 /// 重试预留沿用原任务的入队时间和授权范围。找不到原行时保留用量，不给额外豁免。
 pub(crate) fn usage_sql(periods: usize, scan_only: bool) -> String {
-    let mut sql = String::from(
-        "WITH charges AS (
+    let mut sql = format!(
+        "WITH {}, charges AS (
          SELECT id AS charge_id, spend_scope AS scope, input_tokens+output_tokens AS tokens,
-           min(reserved_tokens,input_tokens+output_tokens) AS held,
+           min(reserved_tokens+coalesce(pending_cost.amount,0),input_tokens+output_tokens) AS held,
            CASE WHEN status IN ('succeeded','skipped','failed','cancelled') THEN finished_at
                 ELSE updated_at END AS charged_at,
            CASE WHEN id GLOB 'card-retry-reserve:*' THEN
              substr(rtrim(id,'0123456789'),length('card-retry-reserve:')+1,
                     length(rtrim(id,'0123456789'))-length('card-retry-reserve:')-1)
              ELSE id END AS owner
-         FROM ai_jobs)
-         SELECT coalesce(sum(CASE WHEN charged_at>=?1 THEN tokens ELSE held END),0)
+         FROM ai_jobs LEFT JOIN pending_cost ON pending_cost.owner=ai_jobs.id)",
+        jobs::estimates::PENDING_CTE
+    );
+    // 批次和滚动日额都包含起点；跨窗只继续占用未结部分。
+    sql.push_str(
+        " SELECT coalesce(sum(CASE WHEN charged_at>=?1 THEN tokens ELSE held END),0)
          FROM charges LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner ",
     );
     sql.push_str(FUNDING);

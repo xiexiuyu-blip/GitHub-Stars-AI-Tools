@@ -4,6 +4,8 @@ mod annotations;
 #[cfg(test)]
 mod clear_tests;
 mod connection;
+mod generation;
+pub(crate) use generation::{DatabaseGeneration, DatabaseUse, LibrarySwitch};
 mod detail;
 mod documents;
 mod embeddings;
@@ -37,6 +39,7 @@ const LEGACY_SQLITE_DATABASE_FILE_NAMES: &[&str] = &["stars-ai-tools.sqlite3"];
 const OTHER_LANGUAGE_LABEL: &str = "其他";
 
 pub struct AppStorage {
+    generation: DatabaseGeneration,
     database_path: PathBuf,
 }
 
@@ -44,18 +47,20 @@ pub struct AppStorage {
 impl AppStorage {
     /// 测试里直接指定库文件：不经过 Tauri 的数据目录，也不做迁移（调用方自己先建好库）。
     pub(crate) fn for_test(database_path: PathBuf) -> Self {
-        Self { database_path }
+        Self { generation: DatabaseGeneration::capture(&database_path).expect("绑定合成库世代"), database_path }
     }
 }
 
 impl AppStorage {
     pub fn from_app_handle(app_handle: &tauri::AppHandle) -> Result<Self, String> {
         let database_path = Self::database_path_from_app_handle(app_handle)?;
-        let storage = Self { database_path };
+        let storage = Self { generation: DatabaseGeneration::capture(&database_path)?, database_path };
         storage.migrate()?;
 
         Ok(storage)
     }
+
+    pub(crate) fn generation(&self) -> &DatabaseGeneration { &self.generation }
 
     pub fn database_path(&self) -> &Path {
         &self.database_path

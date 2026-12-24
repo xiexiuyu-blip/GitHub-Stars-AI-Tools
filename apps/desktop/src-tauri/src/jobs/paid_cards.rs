@@ -13,15 +13,16 @@ pub(super) fn archive_prior(
         WHERE idempotency_key='spend-claim:v1:'||ai_jobs.id),''),updated_at,input_tokens,output_tokens
         FROM ai_jobs WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(|e|e.to_string())?;
     if input + output == 0
-        || (prior == scope && at.as_str() >= cutoff && (prior != "full-scan" || old_batch == batch))
+        || (prior == scope && at.as_str() > cutoff && (prior != "full-scan" || old_batch == batch))
     {
         return Ok(());
     }
     let history = format!("queue-cost:v1:{old_batch}|");
-    tx.execute("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,input_tokens,output_tokens,spend_scope,provider,model,prompt_version,created_at,updated_at,finished_at)
+    let archive:String = tx.query_row("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,input_tokens,output_tokens,spend_scope,provider,model,prompt_version,created_at,updated_at,finished_at)
         SELECT ?2||lower(hex(randomblob(16))),account_id,'problem_answer','query','legacy-'||lower(hex(randomblob(16))),'succeeded',
         input_tokens,output_tokens,spend_scope,provider,model,prompt_version,created_at,updated_at,updated_at
-        FROM ai_jobs WHERE id=?1",params![id,history]).map_err(|e|format!("保全上次费用失败：{e}"))?;
+        FROM ai_jobs WHERE id=?1 RETURNING id",params![id,history],|r|r.get(0)).map_err(|e|format!("保全上次费用失败：{e}"))?;
+    estimates::move_to(tx, id, &archive).map_err(|e| e.to_string())?;
     tx.execute(
         "UPDATE ai_jobs SET input_tokens=0,output_tokens=0 WHERE id=?1",
         [id],
@@ -37,6 +38,7 @@ pub(crate) fn admit_card_send(
     spent: u64,
     estimate: u64,
 ) -> Result<i64, String> {
+    let _active = job.enter_library(path)?;
     with_paid_control(&queue_control_path(path), |ctl| {
         let mut c = open_db(path)?;
         let now = now_db_time();
@@ -61,10 +63,10 @@ pub(crate) fn admit_card_send(
             spent,
             estimate,
         )?;
-        let changed=tx.execute("UPDATE jobs SET payload_json=json_set(payload_json,'$.seq',?3,'$.prior',?4)
+        let changed=tx.execute("UPDATE jobs SET payload_json=json_set(payload_json,'$.seq',?3,'$.prior',?4,'$.estimate',?5,'$.initial',?6)
             WHERE idempotency_key='spend-claim:v1:'||?1 AND json_extract(payload_json,'$.nonce')=?2
             AND json_extract(payload_json,'$.seq')=?3-1 AND json_extract(payload_json,'$.closed')=0",
-            params![job.id,nonce,seq,spent]).map_err(|e|e.to_string())?;
+            params![job.id,nonce,seq,spent,estimate,job.reserved]).map_err(|e|e.to_string())?;
         if changed != 1 {
             return Err("AI 额度：发送凭据已失效，未发出重复请求。".into());
         }

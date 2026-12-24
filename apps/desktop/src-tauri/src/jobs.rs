@@ -13,8 +13,11 @@
 //! `spend_authorized_until` 还没过期时，认领可以不看每天额度。别的行照旧。暂停照样拦。
 //! 授权写在任务行上，不进控制文件，也不是全局开关。
 //!
+pub(crate) mod estimates;
 mod paid_cards;
+mod recover_funding;
 use crate::durable_followups::authorization;
+use crate::storage::DatabaseGeneration;
 pub(crate) use paid_cards::admit_card_send;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -146,6 +149,29 @@ pub struct JobRecord {
     pub reserved: i64,
     /// 后端生成的认领身份，同 id / attempts 的重新认领也不能接收上一轮回执。
     pub(crate) claim_nonce: Option<String>,
+    pub(crate) generation: Option<(PathBuf, DatabaseGeneration)>,
+}
+
+impl JobRecord {
+    pub(crate) fn enter_library(
+        &self,
+        path: &Path,
+    ) -> Result<Option<crate::storage::DatabaseUse>, String> {
+        let Some((original, generation)) = &self.generation else {
+            return Ok(None);
+        };
+        let active = generation.enter()?;
+        if original != path
+            && original
+                .canonicalize()
+                .and_then(|p| path.canonicalize().map(|q| p == q))
+                .unwrap_or(false)
+                == false
+        {
+            return Err("任务属于另一资料库。".into());
+        }
+        Ok(Some(active))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +184,12 @@ pub enum JobFailure {
     },
     /// 直接失败，不再重试。
     Fatal { kind: ErrorKind, message: String },
+    /// 前面已有实付回执，最后一次已发却没有用量；二者不能合并成已结。
+    UnknownReceipt {
+        spent_tokens: u64,
+        estimated_tokens: u64,
+        message: String,
+    },
     /// 已花费用量未写入账本，保留预留并暂停队列，避免再次请求。
     Unsettled {
         message: String,
@@ -457,15 +489,35 @@ fn append_job_type_clause(
 /// 在一个 `BEGIN IMMEDIATE` 里认领下一条任务，两个连接不会领到同一条。
 ///
 /// 暂停时一条都不领，包括不花钱的任务，也包括带着单张授权的任务。花钱的任务还要预算大于 0，
-/// 且最近 24 小时已结束任务的 token 之和加上这一条的预留放得进额度。窗口含正好 24 小时前的那一刻
-/// （`finished_at >= now-24h`），更早的不计入。预算关着时，花钱的任务不整类丢掉：
+/// 且最近 24 小时已结束任务的 token 之和加上这一条的预留放得进额度。窗口包含正好 24 小时前的那一刻
+/// （`finished_at >= now-24h`）；在途预留不会因跨窗释放。预算关着时，花钱的任务不整类丢掉：
 /// `spend_authorized_until` 还没过期的那一行仍可领，并且照样记 `CLAIM_RESERVE_TOKENS`。
 /// 没授权、或授权已过期的，继续不领。
+#[cfg(test)]
 pub fn claim_next(
     conn: &mut Connection,
     now: &str,
     handled_types: &[ClaimCandidate],
     budget_gate: &BudgetGate,
+) -> Result<Option<JobRecord>, String> {
+    let bound = conn
+        .path()
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let p = PathBuf::from(p);
+            DatabaseGeneration::capture(&p).map(|g| (p, g))
+        })
+        .transpose()?;
+    let _active = bound.as_ref().map(|(_, g)| g.enter()).transpose()?;
+    claim_next_bound(conn, now, handled_types, budget_gate, bound)
+}
+
+fn claim_next_bound(
+    conn: &mut Connection,
+    now: &str,
+    handled_types: &[ClaimCandidate],
+    budget_gate: &BudgetGate,
+    generation: Option<(PathBuf, DatabaseGeneration)>,
 ) -> Result<Option<JobRecord>, String> {
     if budget_gate.paused {
         return Ok(None);
@@ -620,12 +672,13 @@ pub fn claim_next(
         input_hash,
         reserved,
         claim_nonce,
+        generation,
     }))
 }
 
 pub(crate) fn spend_blocked_by_unsettled(conn: &Connection) -> Result<bool, String> {
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE prompt_version = 'accounting-unsettled') OR EXISTS(SELECT 1 FROM jobs WHERE idempotency_key GLOB 'spend-due:v1:*' AND status='pending')",
+        "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE prompt_version = 'accounting-unsettled') OR EXISTS(SELECT 1 FROM jobs WHERE (idempotency_key GLOB 'spend-due:v1:*' OR idempotency_key GLOB 'legacy-charge-due:v1:*') AND status='pending')",
         [],
         |row| row.get(0),
     )
@@ -671,6 +724,7 @@ pub fn finish_job(
     result: Result<JobSuccess, JobFailure>,
     jitter: f64,
 ) -> Result<bool, String> {
+    let _active = job.enter_library(db_path)?;
     let settled = finish_once(db_path, job, now, result.clone(), jitter);
     if settled.is_err() {
         crate::spend_settlement::save(db_path, job, now, &result)?;
@@ -686,7 +740,7 @@ fn finish_once(
     jitter: f64,
 ) -> Result<bool, String> {
     let _ = parse_db_time(now)?;
-    if !paid_cards::current_claim(&open_db(db_path)?, job)? {
+    if result.is_err() && !paid_cards::current_claim(&open_db(db_path)?, job)? {
         return Ok(false);
     }
     if let Err(JobFailure::Unsettled { message, .. }) = &result {
@@ -705,6 +759,27 @@ fn finish_once(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("任务收尾失败：{error}"))?;
+    // 原成功回执已留存但整个收尾事务回滚时，显式重试仍走正常的成功路径。
+    // 只取当前运行认领的已确认回执；取消、其他认领和未确认估值仍交给核账重放。
+    let mut result = result;
+    let saved = match &mut result {
+        Ok(success) => take_running_success(&tx, job, success)?,
+        Err(_) => None,
+    };
+    let now = saved.as_deref().unwrap_or(now);
+    let replayed = saved.is_none()
+        && crate::spend_settlement::recover_claim(&tx, job).map_err(|e| e.to_string())?;
+    if let Ok(success) = &result {
+        if estimates::reconcile(&tx, &estimates::key(job), success).map_err(|e| e.to_string())? {
+            crate::spend_settlement::clear(&tx, &job.id).map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            return Ok(false);
+        }
+    }
+    if replayed {
+        tx.commit().map_err(|e| e.to_string())?;
+        return Ok(false);
+    }
     if !paid_cards::current_claim(&tx, job)? {
         return Ok(false);
     }
@@ -725,6 +800,13 @@ fn finish_once(
         }
     }
     let mut retain_retry_reserve = false;
+    let mut pending = match &result {
+        Err(JobFailure::Retryable { kind, .. } | JobFailure::Fatal { kind, .. }) => {
+            failure_charge(*kind)
+        }
+        _ => 0,
+    };
+    let mut known = 0;
     let changed = match result {
         Ok(success) if cancelled => {
             let input = i64::try_from(success.input_tokens).map_err(|_| "token 数量超出范围")?;
@@ -734,6 +816,19 @@ fn finish_once(
             false
         }
         Ok(success) => write_success(&tx, &job.id, now, &success, job.reserved)?,
+        Err(JobFailure::UnknownReceipt {
+            spent_tokens,
+            estimated_tokens,
+            ..
+        }) => {
+            known = i64::try_from(spent_tokens).map_err(|_| "已结用量超出范围")?;
+            pending = i64::try_from(estimated_tokens).map_err(|_| "待核对用量超出范围")?;
+            tx.execute("UPDATE ai_jobs SET status=CASE WHEN status='cancelled' THEN status ELSE 'failed' END,
+                error_kind='other',error_message=?2,finished_at=?3,updated_at=?3,
+                input_tokens=max(0,input_tokens-?4)+?5+?6
+                WHERE id=?1 AND status IN ('running','cancelled')",
+                params![job.id,"本次请求未收到用量回执，待核对。",now,job.reserved,known,pending]).map_err(|e|e.to_string())? != 0 && !cancelled
+        }
         Err(failure) if cancelled && !matches!(&failure, JobFailure::Unsettled { .. }) => {
             let known = match &failure {
                 JobFailure::Retryable { kind, .. }
@@ -742,13 +837,14 @@ fn finish_once(
                     kind,
                     ErrorKind::Recorded | ErrorKind::RecordedBadJson | ErrorKind::RecordedSchema
                 ),
-                JobFailure::Unsettled { .. } => false,
+                JobFailure::Unsettled { .. } | JobFailure::UnknownReceipt { .. } => false,
             };
             if known {
                 tx.execute("UPDATE ai_jobs SET input_tokens = MAX(input_tokens - ?1, 0), finished_at = ?2, updated_at = ?2 WHERE id = ?3 AND status = 'cancelled'", params![job.reserved, now, job.id])
                     .map_err(|error| format!("任务收尾失败：{error}"))?;
             } else {
-                // 最后一次请求的费用未知，原预留和追加预留均保留。
+                // 最后一次请求的费用未知，原预留和追加预留均保留，但都不是实付。
+                pending = job.reserved;
                 retain_retry_reserve = true;
             }
             false
@@ -767,6 +863,10 @@ fn finish_once(
         }) => {
             let spent = i64::try_from(spent_tokens).unwrap_or(i64::MAX);
             retain_retry_reserve = unknown_cost;
+            if unknown_cost {
+                pending = job.reserved;
+                known = spent;
+            }
             let changed = tx.execute(
                 "UPDATE ai_jobs SET status = CASE WHEN status = 'cancelled' THEN status ELSE 'failed' END, error_kind = 'other', prompt_version = NULL, error_message = ?1, finished_at = ?2, updated_at = ?2, input_tokens = CASE WHEN ?6 THEN input_tokens + ?5 ELSE MAX(input_tokens - ?4, 0) + ?5 END WHERE id = ?3 AND status IN ('running', 'cancelled')",
                 params![message, now, job.id, job.reserved.max(0), spent, unknown_cost],
@@ -788,6 +888,10 @@ fn finish_once(
             }
         }
     };
+    if pending > 0 && (changed || cancelled) {
+        estimates::mark(&tx, &job.id, &estimates::key(job), pending, known)
+            .map_err(|e| e.to_string())?;
+    }
     tx.execute(
         "UPDATE ai_jobs SET reserved_tokens=0 WHERE id=?1",
         [&job.id],
@@ -797,6 +901,10 @@ fn finish_once(
         tx.execute("UPDATE jobs SET payload_json=json_set(payload_json,'$.closed',1) WHERE idempotency_key='spend-claim:v1:'||?1 AND json_extract(payload_json,'$.nonce')=?2",params![job.id,nonce]).map_err(|e|e.to_string())?;
     }
     // 预留删除与最终结算在同一事务中提交；失败回滚后仍保留预留。
+    if retain_retry_reserve {
+        estimates::mark_retry(&tx, &estimates::key(job), &job.id, job.attempts)
+            .map_err(|e| e.to_string())?;
+    }
     let sql = if retain_retry_reserve {
         "UPDATE ai_jobs SET status = 'cancelled', reserved_tokens=0, finished_at = ?3, updated_at = ?3 WHERE id = ?1 AND target_id = ?2 AND status = 'running'"
     } else {
@@ -930,8 +1038,19 @@ pub fn queue_status(db_path: &Path) -> Result<QueueStatus, String> {
 }
 
 impl Worker {
+    #[cfg(test)]
     pub fn start(
         db_path: PathBuf,
+        handlers: Vec<Arc<dyn JobHandler>>,
+        config: WorkerConfig,
+    ) -> Self {
+        let generation = DatabaseGeneration::capture(&db_path).ok();
+        Self::start_bound(db_path, generation, handlers, config)
+    }
+
+    fn start_bound(
+        db_path: PathBuf,
+        generation: Option<DatabaseGeneration>,
         handlers: Vec<Arc<dyn JobHandler>>,
         config: WorkerConfig,
     ) -> Self {
@@ -941,12 +1060,16 @@ impl Worker {
         } else {
             config.idle_poll
         };
-        let recovered = match open_db(&db_path) {
-            Ok(conn) => recover_running_jobs(&conn, &now_db_time()).is_ok(),
-            Err(_) => false,
-        };
+        let recovered = generation
+            .as_ref()
+            .and_then(|g| g.enter().ok())
+            .is_some_and(|_active| {
+                open_db(&db_path)
+                    .and_then(|conn| recover_running_jobs(&conn, &now_db_time()))
+                    .is_ok()
+            });
         let inner = Arc::new(WorkerInner {
-            stop: AtomicBool::new(false),
+            stop: AtomicBool::new(generation.is_none()),
             recovered: AtomicBool::new(recovered),
             inflight: AtomicUsize::new(0),
             recover_lock: Mutex::new(()),
@@ -956,12 +1079,15 @@ impl Worker {
         let handlers = Arc::new(handlers);
         let mut joins = Vec::with_capacity(concurrency);
         for index in 0..concurrency {
+            let Some(generation) = generation.clone() else {
+                break;
+            };
             let db_path = db_path.clone();
             let handlers = Arc::clone(&handlers);
             let inner = Arc::clone(&inner);
             match thread::Builder::new()
                 .name(format!("ai-job-{index}"))
-                .spawn(move || worker_loop(db_path, handlers, idle_poll, inner))
+                .spawn(move || worker_loop(db_path, generation, handlers, idle_poll, inner))
             {
                 Ok(handle) => joins.push(handle),
                 Err(_) => break,
@@ -1006,6 +1132,19 @@ impl Drop for Worker {
 }
 
 /// 用调用方给的处理器启动工作线程。预算仍只看控制文件，默认是 0，这里不写预算、也不调用处理器。
+pub(crate) fn start_worker_for_storage(
+    storage: &crate::AppStorage,
+    handlers: Vec<Arc<dyn JobHandler>>,
+) -> Worker {
+    Worker::start_bound(
+        storage.database_path().to_owned(),
+        Some(storage.generation().clone()),
+        handlers,
+        WorkerConfig::default(),
+    )
+}
+
+#[cfg(test)]
 pub fn start_worker(db_path: &Path, handlers: Vec<Arc<dyn JobHandler>>) -> Worker {
     Worker::start(db_path.to_path_buf(), handlers, WorkerConfig::default())
 }
@@ -1020,8 +1159,11 @@ pub(crate) fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| format!("中断任务恢复失败：{error}"))?;
-    crate::spend_settlement::recover(&tx)
+    crate::spend_guard::legacy_receipts::recover(&tx)
+        .and_then(|()| crate::spend_settlement::recover(&tx))
         .map_err(|e| format!("上次用量仍未结算，暂停处理：{e}"))?;
+    let unsent =
+        recover_funding::recover(&tx, &not_before).map_err(|e| format!("中断认领核对失败：{e}"))?;
     tx.execute(
         "UPDATE ai_jobs SET status = 'cancelled', reserved_tokens=0, finished_at = updated_at
          WHERE status = 'running' AND target_id LIKE 'legacy-%'",
@@ -1039,17 +1181,25 @@ pub(crate) fn recover_running_jobs(conn: &Connection, now: &str) -> Result<usize
         .map_err(|error| format!("中断任务恢复失败：{error}"))?;
     tx.commit()
         .map_err(|error| format!("中断任务恢复失败：{error}"))?;
-    Ok(changed)
+    Ok(changed + unsent)
 }
 
 fn worker_loop(
     db_path: PathBuf,
+    generation: DatabaseGeneration,
     handlers: Arc<Vec<Arc<dyn JobHandler>>>,
     idle_poll: Duration,
     inner: Arc<WorkerInner>,
 ) {
     while !inner.stop.load(Ordering::SeqCst) {
+        // 绑定启动时的世代，覆盖认领、处理器内写账、失败回执留存和最终提交。
+        // 仅持活动计数，不把 SQLite 事务或注册表锁带入网络；空闲等待前立即释放。
+        let Ok(active) = generation.enter() else {
+            wait_idle(&inner, idle_poll);
+            continue;
+        };
         if !ensure_recovered(&db_path, &inner) {
+            drop(active);
             if inner.stop.load(Ordering::SeqCst) {
                 break;
             }
@@ -1059,7 +1209,7 @@ fn worker_loop(
         if inner.stop.load(Ordering::SeqCst) {
             break;
         }
-        match claim_for_worker(&db_path, handlers.as_slice()) {
+        match claim_for_generation(&db_path, &generation, handlers.as_slice()) {
             Ok(Some(job)) => {
                 inner.inflight.fetch_add(1, Ordering::SeqCst);
                 if job.job_type == "repo_card" {
@@ -1101,6 +1251,7 @@ fn worker_loop(
                 inner.inflight.fetch_sub(1, Ordering::SeqCst);
             }
             Ok(None) | Err(_) => {
+                drop(active);
                 if inner.stop.load(Ordering::SeqCst) {
                     break;
                 }
@@ -1143,10 +1294,21 @@ fn wait_idle(inner: &WorkerInner, idle_poll: Duration) {
     let _ = inner.wake.wait_timeout(guard, idle_poll);
 }
 
+#[cfg(test)]
 pub(crate) fn claim_for_worker(
     db_path: &Path,
     handlers: &[Arc<dyn JobHandler>],
 ) -> Result<Option<JobRecord>, String> {
+    let generation = DatabaseGeneration::capture(db_path)?;
+    claim_for_generation(db_path, &generation, handlers)
+}
+
+fn claim_for_generation(
+    db_path: &Path,
+    generation: &DatabaseGeneration,
+    handlers: &[Arc<dyn JobHandler>],
+) -> Result<Option<JobRecord>, String> {
+    let _active = generation.enter()?;
     let control_path = queue_control_path(db_path);
     settle_full_scan(&open_db(db_path)?, &control_path, &now_db_time())?;
     with_paid_control(&control_path, |control| {
@@ -1165,7 +1327,13 @@ pub(crate) fn claim_for_worker(
                 spends_tokens: h.spends_tokens(),
             })
             .collect::<Vec<_>>();
-        claim_next(&mut open_db(db_path)?, &now, &handled, &gate)
+        claim_next_bound(
+            &mut open_db(db_path)?,
+            &now,
+            &handled,
+            &gate,
+            Some((db_path.to_owned(), generation.clone())),
+        )
     })
 }
 
@@ -1196,6 +1364,38 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
         .or_else(|| payload.downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "未知错误".to_owned());
     format!("任务内部出错：{detail}")
+}
+
+/// 在收尾事务中取走同一认领的已确认回执。后续任一步失败，待结记录也随事务回滚。
+fn take_running_success(
+    tx: &rusqlite::Transaction<'_>,
+    job: &JobRecord,
+    success: &mut JobSuccess,
+) -> Result<Option<String>, String> {
+    let saved: Option<(u64, u64, String, Option<bool>)> = tx.query_row(
+        "DELETE FROM jobs WHERE type='summarize' AND status='pending'
+         AND idempotency_key='spend-due:v1:'||?1 AND account_id=?2
+         AND json_extract(payload_json,'$.confirmed')=1
+         AND EXISTS(SELECT 1 FROM ai_jobs WHERE id=?3 AND account_id=?2 AND attempts=?4
+                    AND target_id=?5 AND job_type=?6 AND status='running')
+         AND (?7 IS NULL OR EXISTS(SELECT 1 FROM jobs f WHERE f.idempotency_key='spend-claim:v1:'||?3
+              AND f.account_id=?2 AND json_extract(f.payload_json,'$.nonce')=?7
+              AND json_extract(f.payload_json,'$.closed')=0))
+         RETURNING json_extract(payload_json,'$.input'),json_extract(payload_json,'$.output'),
+                   json_extract(payload_json,'$.at'),json_extract(payload_json,'$.skipped')",
+        params![estimates::key(job), job.account_id, job.id, job.attempts, job.target_id, job.job_type, job.claim_nonce],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    ).optional().map_err(|e| format!("读取原认领成功回执失败：{e}"))?;
+    let Some((input, output, at, skipped)) = saved else {
+        return Ok(None);
+    };
+    parse_db_time(&at)?;
+    success.input_tokens = input;
+    success.output_tokens = output;
+    if let Some(skipped) = skipped {
+        success.skipped = skipped;
+    }
+    Ok(Some(at))
 }
 
 fn write_success(
@@ -1296,10 +1496,10 @@ fn retry_delay_secs(attempt: i64, retry_after_secs: Option<u64>, jitter: f64) ->
 
 pub(crate) fn tokens_used_since(conn: &Connection, cutoff: &str) -> Result<i64, String> {
     conn.query_row(
-        "SELECT coalesce(sum(CASE WHEN
+        &format!("WITH {} SELECT coalesce(sum(CASE WHEN
              (CASE WHEN status IN ('queued','running') THEN updated_at ELSE finished_at END)>=?1
-             THEN input_tokens+output_tokens ELSE min(reserved_tokens,input_tokens+output_tokens) END),0)
-         FROM ai_jobs",
+             THEN input_tokens+output_tokens ELSE min(reserved_tokens+coalesce(p.amount,0),input_tokens+output_tokens) END),0)
+         FROM ai_jobs LEFT JOIN pending_cost p ON p.owner=ai_jobs.id",estimates::PENDING_CTE),
         [cutoff],
         |row| row.get(0),
     )
@@ -1882,7 +2082,8 @@ fn write_object(path: &Path, map: &Map<String, Value>) -> Result<(), String> {
 }
 
 pub(crate) fn open_db(path: &Path) -> Result<Connection, String> {
-    let connection = Connection::open(path).map_err(|error| format!("数据库打开失败：{error}"))?;
+    let connection = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|error| format!("数据库打开失败：{error}"))?;
     connection
         .busy_timeout(Duration::from_millis(5000))
         .map_err(|error| format!("数据库参数设置失败：{error}"))?;
@@ -2088,6 +2289,7 @@ mod tests {
             input_hash: None,
             reserved: 0,
             claim_nonce: None,
+            generation: None,
         }
     }
 
@@ -2433,8 +2635,18 @@ mod tests {
         }];
         let mut conn = db.conn();
         claim_one(&mut conn, &handled, &gate(false, 100_000)).unwrap();
-        // 程序被关掉 / 崩溃 / 重新编译：下次启动把在跑的任务放回队列
+        // 旧版只留下认领归属，没有记录发送序号；不能把缺少凭据当成明确的 seq=0。
+        assert_eq!(
+            conn.execute(
+                "UPDATE jobs SET payload_json=json_remove(payload_json,'$.seq','$.prior','$.nonce')
+             WHERE idempotency_key='spend-claim:v1:job'",
+                [],
+            )
+            .unwrap(),
+            1
+        );
         assert_eq!(recover_running_jobs(&conn, NOW).unwrap(), 1);
+        assert_eq!(recover_running_jobs(&conn, NOW).unwrap(), 0);
         let row = snap(&conn, "job");
         assert_eq!(row.status, "queued");
         assert_eq!(
@@ -2730,7 +2942,7 @@ mod tests {
         );
         drop(conn);
         let mut conn = db.conn();
-        // 24 小时前结束的用量不计入，预算仍然可以领花钱任务。
+        // 超过 24 小时的已结用量不计入，预算仍然可以领花钱任务。
         assert_eq!(
             claim_one(&mut conn, &handled, &gate(false, budget))
                 .unwrap()
@@ -4235,6 +4447,15 @@ mod tests {
 
     #[test]
     fn retry_reservation_survives_failed_settlement_and_is_replaced_atomically() {
+        check_saved_retry_success(true);
+    }
+
+    #[test]
+    fn retry_reservation_survives_reopen_without_explicit_completion() {
+        check_saved_retry_success(false);
+    }
+
+    fn check_saved_retry_success(explicit_retry: bool) {
         let db = TestDb::new("retry-settlement");
         let conn = db.conn();
         let now = now_db_time();
@@ -4269,7 +4490,29 @@ mod tests {
         );
         conn.execute_batch("DROP TRIGGER fail_retry_delete")
             .unwrap();
-        assert!(finish_job(db.path(), &claimed, &now, Ok(ok_success(false)), 0.0).unwrap());
+        drop(conn);
+        if explicit_retry {
+            let later = shift_db_time(&now, 60).unwrap();
+            assert!(finish_job(db.path(), &claimed, &later, Ok(ok_success(false)), 0.0).unwrap());
+        }
+        for _ in 0..2 {
+            let reopened = db.conn();
+            recover_running_jobs(&reopened, &now).unwrap();
+            let row = snap(&reopened, "job");
+            let (status, message) = if explicit_retry {
+                ("succeeded", None)
+            } else {
+                ("failed", Some("已核对上次用量，请检查整理结果"))
+            };
+            assert_eq!(
+                (row.status.as_str(), row.input_tokens, row.output_tokens),
+                (status, 11, 7)
+            );
+            assert_eq!(row.finished_at.as_deref(), Some(now.as_str()));
+            assert_eq!(row.error_message.as_deref(), message);
+            assert!(!spend_blocked_by_unsettled(&reopened).unwrap());
+        }
+        let conn = db.conn();
         assert_eq!(
             daily_tokens_used(
                 &conn,

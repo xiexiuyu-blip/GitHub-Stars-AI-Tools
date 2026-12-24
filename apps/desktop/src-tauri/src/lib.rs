@@ -106,7 +106,7 @@ pub fn run() {
             }
             let storage = AppStorage::from_app_handle(app.handle())?;
             spend_guard::ledger::recover(storage.database_path())?;
-            spend_guard::install(storage.database_path());
+            spend_guard::install(&storage)?;
             start_embedding_maintenance(app.handle().clone());
             if let Ok(storage) = AppStorage::from_app_handle(app.handle()) {
                 let _ = local_api::start_if_enabled(storage.database_path());
@@ -117,7 +117,7 @@ pub fn run() {
                     load_card_ai_config(&settings_handle)
                 }));
                 item_commands::observe(app.handle().clone());
-                let worker = jobs::start_worker(&database_path, vec![Arc::new(handler)]);
+                let worker = jobs::start_worker_for_storage(&storage, vec![Arc::new(handler)]);
                 app.manage(worker);
                 if restore_ready {
                     durable_followups::start(storage);
