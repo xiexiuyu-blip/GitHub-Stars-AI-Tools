@@ -417,7 +417,7 @@ export function describeCurrentAiService(label: string, disabled: boolean): stri
 }
 
 /** 「测试连接」会真的发一次请求，要说清会花一点点钱。 */
-export const AI_TEST_COST_NOTE = '会真实调用一次 AI，会产生很少的费用。';
+export const AI_TEST_COST_NOTE = '会真实调用一次 AI，产生很少的费用并记入 24 小时总用量（测试通过不会自动开启任何额度；开启「暂停全部付费 AI」时无法测试）。';
 
 /** 自动整理的开关和额度不在这一页：只指路，不再放一个会花钱的开关。 */
 export const AI_AUTO_ORGANIZE_POINTER = '要不要自动整理、每天最多花多少，在「设置 → 自动整理」里设';

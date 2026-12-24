@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getAiAutomationWithRecent } from '@/lib/api';
+import { getAiAutomationForHint } from '@/lib/api';
 import type { AutomationStatus } from '@/lib/automation-view';
 
 /** 上一次读到的状态：换页面、换项目时先用它，不让提示闪一下再变。 */
@@ -15,10 +15,11 @@ export function useAiAutomation(): { status: AutomationStatus | null; reload: ()
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    getAiAutomationWithRecent()
+    getAiAutomationForHint()
       .then((next) => {
+        if (cancelled) return;
         lastKnown = next;
-        if (!cancelled) setStatus(next);
+        setStatus(next);
       })
       .catch(() => {
         if (!cancelled) setStatus(null);

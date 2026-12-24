@@ -27,7 +27,8 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
   useEffect(() => setActiveTab(initialTab), [initialTab]);
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const previousTab = useRef(activeTab);
+  // 外部入口首次挂载时也把焦点交给目的分类；普通首次进入保留导航焦点。
+  const previousTab = useRef<SettingsTab | null>(initialTab === 'github' ? activeTab : null);
   useLayoutEffect(() => {
     if (previousTab.current === activeTab) return;
     previousTab.current = activeTab;

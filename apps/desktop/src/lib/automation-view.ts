@@ -72,8 +72,11 @@ export type AutomationStatus = {
   awaiting?: number | null;
   /** 最近成功整理一张中文说明的平均 token（样本不足时为 null）。 */
   avgTokensPerCard?: number | null;
-  /** 每天额度已用，不含「现在整理」；旧后台回退到 tokens24h。 */
+  /** 旧命令的日常口径，不能用于倒推出单独授权花费。 */
   dailyTokensUsed?: number | null;
+  /** 只有已读到真实滚动快照才补入；缺失时不猜花费来源。 */
+  fullScan24h?: number;
+  pauseAllPaidAi?: boolean;
   /**
    * 最近 24 小时整理成功的个数。**不是** get_ai_automation 的字段：来自现成命令 get_ai_queue_status 的 `succeeded24h`，
    * 由 `withRecentDone` 合进来。读不到就缺失或 null，界面把「整理了 N 个」整句去掉，不拿 token 除一除去估。
@@ -103,7 +106,7 @@ export const FULL_SCAN_TOKENS_PER_REPO = 9000;
 
 /** 额度档位：名字 + 每天约整理多少个。0 是关闭。 */
 export const BUDGET_PRESETS: ReadonlyArray<{ tokens: number; title: string; hint: string }> = [
-  { tokens: 0, title: '关闭', hint: '只关闭后台自动整理；手动整理、AI 问答等仍可能收费' },
+  { tokens: 0, title: '关闭', hint: '只关闭后台自动整理；「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行' },
   { tokens: 100_000, title: '试跑', hint: '每 24 小时最多约 16 个，先看看效果' },
   { tokens: 200_000, title: '日常', hint: '每 24 小时最多约 33 个' },
   { tokens: 600_000, title: '多整理些', hint: '每 24 小时最多约 100 个，新收藏很多时用' },
@@ -439,6 +442,9 @@ export type AutomationHint = {
  */
 export function automationHint(status: AutomationStatus | null, pending: number): AutomationHint | null {
   if (!status || !Number.isFinite(pending) || pending <= 0) return null;
+  if (status.pauseAllPaidAi) {
+    return { hue: 4, icon: 'pause_circle', title: '已暂停全部付费 AI', detail: '已有的中文说明和本地查找照常可用。', actionLabel: '去设置查看' };
+  }
   const lacking = `还有 ${pending} 个收藏没有中文说明`;
   if (!status.providerConfigured) {
     return { hue: 36, icon: 'key', title: lacking, detail: '还没配置 AI 服务，配置好才能自动整理。', actionLabel: '去设置 AI', actionTarget: 'ai-settings' };
@@ -453,10 +459,9 @@ export function automationHint(status: AutomationStatus | null, pending: number)
     };
   }
   if (status.unlimited === true) {
-    const used = status.fullScan?.tokensUsed ?? status.tokens24h;
-    // 这一轮已经整理了几个：用后台给的开始个数和剩余个数算（真数），没有 fullScan 就只说花了多少，不估
+    const used = status.fullScan?.tokensUsed;
     const done = fullScanDoneCount(status.fullScan);
-    const spent = done === null
+    const spent = used == null ? '本轮用量尚未读到' : done === null
       ? `已用约 ${formatTokens(used)} token`
       : `这一轮已整理 ${done} 个（已用约 ${formatTokens(used)} token）`;
     if (status.queued + status.running > 0) {
@@ -512,6 +517,7 @@ export function automationHint(status: AutomationStatus | null, pending: number)
 export function itemPendingNote(status: AutomationStatus | null): { text: string; actionLabel: string | null; actionTarget?: 'ai-settings' } {
   const original = '先看 GitHub 上的原文：';
   if (!status) return { text: `整理好之后，这里会出现中文说明、能做什么、怎么试。${original}`, actionLabel: null };
+  if (status.pauseAllPaidAi) return { text: `已暂停全部付费 AI。${original}`, actionLabel: '去设置查看' };
   if (!status.providerConfigured) return { text: `还没配置 AI 服务，所以没法自动整理。${original}`, actionLabel: '去设置 AI', actionTarget: 'ai-settings' };
   if (status.paused) {
     const reason = status.pauseReason?.message;
@@ -538,6 +544,7 @@ export type RegenerateNote = { title: string; sub?: string; actionLabel: string 
 export function regenerateNote(status: AutomationStatus | null): RegenerateNote {
   const queued = '已加入整理队列';
   if (!status) return { title: queued, actionLabel: null };
+  if (status.pauseAllPaidAi) return { title: queued, sub: '已暂停全部付费 AI，不会发出新请求。', actionLabel: '去设置查看' };
   if (!status.providerConfigured) return { title: queued, sub: '还没配置 AI 服务，配置好才会重新整理', actionLabel: '去设置 AI' };
   if (status.paused) return { title: queued, sub: '自动整理现在是暂停的，继续后才会重新整理', actionLabel: '继续整理' };
   if (status.unlimited === true) {
@@ -611,7 +618,7 @@ export function dailyBudgetConfirmLead(tokens: number): string {
 }
 
 /** 「最近 24 小时」那几句话要用到的字段。`succeeded24h` 不在 get_ai_automation 里，见 `withRecentDone`。 */
-export type RecentUsage = Pick<AutomationStatus, 'tokens24h' | 'dailyTokensUsed' | 'dailyBudgetTokens' | 'unlimited' | 'lastFullScan'> & {
+export type RecentUsage = Pick<AutomationStatus, 'tokens24h' | 'fullScan24h' | 'dailyTokensUsed' | 'dailyBudgetTokens' | 'unlimited' | 'lastFullScan'> & {
   succeeded24h?: number | null;
 };
 
@@ -632,31 +639,23 @@ export function recentDoneCount(value: number | null | undefined): number | null
   return Math.floor(value);
 }
 
-/**
- * 最近 24 小时的花费能不能说成「这是之前一次性整理用的」。只在有证据时才说：
- * 现在没有一次性整理在跑、没开每天额度，而且上一轮一次性整理在最近 24 小时内结束过。
- * 不能看 `enabled`：暂停时它也是 false，但暂停不代表用过一次性整理。
- */
-export function spentByEarlierFullScan(status: Pick<RecentUsage, 'tokens24h' | 'dailyBudgetTokens' | 'unlimited' | 'lastFullScan'>, now = new Date()): boolean {
-  if (status.unlimited === true) return false;
-  if (!(status.tokens24h > 0)) return false;
-  if (status.dailyBudgetTokens > 0) return false;
-  const finishedAt = status.lastFullScan?.finishedAt;
-  if (!finishedAt) return false;
-  const finished = new Date(finishedAt).getTime();
-  if (Number.isNaN(finished)) return false;
-  return now.getTime() - finished <= DAY_MS;
+/** 只有实际分项覆盖整笔用量，且上一批确实刚结束，才说是之前的整理。 */
+export function spentByEarlierFullScan(status: Pick<RecentUsage, 'tokens24h' | 'fullScan24h' | 'dailyBudgetTokens' | 'unlimited' | 'lastFullScan'>, now = new Date()): boolean {
+  if (status.unlimited || status.dailyBudgetTokens > 0 || !Number.isSafeInteger(status.tokens24h) ||
+    status.tokens24h <= 0 || status.fullScan24h !== status.tokens24h) return false;
+  const ended = status.lastFullScan?.finishedAt;
+  if (!ended) return false;
+  const age = now.getTime() - new Date(ended).getTime();
+  return age >= 0 && age < DAY_MS;
 }
 
-/** 最近 24 小时整理现有收藏用的 token。两个用量都可靠、每天用量非负且差值至少 1 万时才说。 */
-export function fullScanSpendIn24h(status: Pick<RecentUsage, 'tokens24h' | 'dailyTokensUsed'>): number {
-  const { tokens24h, dailyTokensUsed } = status;
-  if (!Number.isFinite(tokens24h) || dailyTokensUsed == null || !Number.isFinite(dailyTokensUsed) || dailyTokensUsed < 0) return 0;
-  const spent = tokens24h - dailyTokensUsed;
-  return spent >= 10_000 ? spent : 0;
+/** 小额也是花费；没有权威分项就不作归因，绝不拿其他桶或总额补出来。 */
+export function fullScanSpendIn24h(status: Pick<RecentUsage, 'tokens24h' | 'dailyTokensUsed' | 'fullScan24h'>): number {
+  const amount = status.fullScan24h;
+  return amount !== undefined && Number.isSafeInteger(amount) && amount > 0 &&
+    Number.isSafeInteger(status.tokens24h) && amount <= status.tokens24h ? amount : 0;
 }
 
-/** 先保留上一轮整理的原提示，再根据后台用量差值说明不占每天额度的部分。 */
 function recentUsageNote(status: RecentUsage, now: Date): string | null {
   if (spentByEarlierFullScan(status, now)) return EARLIER_FULL_SCAN_NOTE;
   const spent = fullScanSpendIn24h(status);
@@ -668,13 +667,9 @@ function recentUsageNote(status: RecentUsage, now: Date): string | null {
  * 读不到个数时整句不写个数，只说花了多少 token，不拿 token 除一除去估。
  */
 export function recentUsageLine(status: RecentUsage, now = new Date()): string {
-  const tokens = formatTokens(status.tokens24h);
-  const done = recentDoneCount(status.succeeded24h);
-  const note = recentUsageNote(status, now);
-  if (done !== null) {
-    return `最近 24 小时整理了 ${done} 个（已用约 ${tokens} token，含失败重试${note ? `；${note}` : ''}）。`;
-  }
-  return note ? `最近 24 小时已用约 ${tokens} token（${note}）。` : `最近 24 小时已用约 ${tokens} token。`;
+  const metric = recentUsageMetric(status, now);
+  if (recentDoneCount(status.succeeded24h) !== null) return `最近 24 小时整理了 ${metric.value}（${metric.sub}）。`;
+  return `最近 24 小时已用约 ${metric.value}${metric.sub ? `（${metric.sub}）` : ''}。`;
 }
 
 /** 自动整理里「24 小时内」那一格：知道整理了几个就写个数，token 放到下面一行；不知道就只写 token。 */
@@ -690,23 +685,6 @@ export function recentUsageMetric(status: RecentUsage, now = new Date()): { labe
     };
   }
   return { label: '24 小时内已用', value: `${tokens} token`, sub: note ?? '' };
-}
-
-/** 自动整理额度那一格。手动整理的用量不从每天额度里扣。 */
-export function dailyBudgetMetric(status: AutomationStatus): { label: string; value: string; sub: string } {
-  const label = '今天额度还剩';
-  if (status.paused && status.dailyBudgetTokens > 0) {
-    return { label, value: `${formatTokens(status.budgetRemaining)} token`, sub: `已暂停，保留每天额度 ${formatTokens(status.dailyBudgetTokens)} token。继续整理后才会使用。` };
-  }
-  if (status.paused) return { label, value: '—', sub: '已暂停，每天额度为 0' };
-  if (status.unlimited === true) return { label, value: '不受每天额度限制', sub: '正在整理中' };
-  if (!status.enabled) return { label, value: '—', sub: '没有开启每天自动整理' };
-  const used = formatTokens(status.dailyTokensUsed ?? status.tokens24h);
-  return {
-    label,
-    value: `${formatTokens(status.budgetRemaining)} token`,
-    sub: `约还能整理 ${approxRepos(status.budgetRemaining)} 个 · 最近 24 小时已用 ${used} / 额度 ${formatTokens(status.dailyBudgetTokens)}（整理现有收藏用的不算）`,
-  };
 }
 
 /** 「运行状态」那一行。用后台算好的「还没解决的失败数」；没读到就不下结论。 */

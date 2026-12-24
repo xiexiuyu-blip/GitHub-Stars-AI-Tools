@@ -3,6 +3,8 @@ import '@/test/mac-webview';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { dailyBudgetMetric } from './ai-spend-view';
+import { spendSample } from '@/test/spend-snapshot';
 import {
   approxRepos,
   AUTO_ORGANIZE_DEFINITION,
@@ -10,7 +12,6 @@ import {
   DAILY_ORGANIZE_DESCRIPTION,
   DAILY_ORGANIZE_DURING_SCAN,
   SLOW_ORGANIZE_COPY,
-  dailyBudgetMetric,
   enqueueCardsNote,
   organizeCountsLine,
   autoSyncDescription,
@@ -690,10 +691,9 @@ describe('organizeCountsLine', () => {
     expect(organizeCountsLine(input)).toContain(`已排队待重写 ${queuedRewrites} 个`);
   });
   it('暂停时显示剩余量与原额度，不把暂停等同于关闭', () => {
-    const metric=dailyBudgetMetric(status({paused:true,enabled:false,dailyBudgetTokens:100000,budgetRemaining:60000}));
-    expect(metric.value).toBe('6 万 token');
-    expect(metric.sub).toContain('已暂停');
-    expect(metric.sub).toContain('10 万');
+    const metric = dailyBudgetMetric(spendSample({ paused: true, backgroundLimit: 100_000, backgroundUsed: 30_000, backgroundReserved: 10_000, backgroundRemaining: 60_000 }));
+    expect(metric.value).toBe('还剩 60000 token');
+    expect(metric.sub).toBe('已暂停 · 已用 30000（另有处理中预留 10000） / 上限 100000');
   });
   it('三个分项齐全时给出最新 / 待更新 / 缺失数量，旧格式有值才解释升级', () => {
     expect(organizeCountsLine(status({ activeRepos: 500, needsOrganizingMissing: 39, needsOrganizingOutdated: 461 }))).toBe(
@@ -816,9 +816,9 @@ describe('一次性全部整理期间不说额度用完', () => {
     expect(hint?.detail).not.toContain('还没进整理队列');
   });
 
-  it('没有 fullScan.tokensUsed 时，提示改用最近 24 小时的花费', () => {
+  it('没有本轮用量就不把 24 小时总账写成本轮用量', () => {
     const hint = automationHint(status({ unlimited: true, budgetRemaining: 0, queued: 2, tokens24h: 40_000, fullScan: null }), 7);
-    expect(hint?.detail).toBe('不受每天额度限制，已用约 4 万 token。整理完会自动回到每天自动整理。');
+    expect(hint?.detail).toBe('不受每天额度限制，本轮用量尚未读到。整理完会自动回到每天自动整理。');
   });
 
   it('详情不说额度用完，改说「现在整理」进行中', () => {
@@ -906,7 +906,7 @@ describe('自动整理定义、每日档位和慢慢整理说明', () => {
   it('只改每日档位文案，不改已保存的 token 数值', () => {
     expect(BUDGET_PRESETS.map((preset) => preset.tokens)).toEqual([0, 100000, 200000, 600000]);
     expect(BUDGET_PRESETS).toEqual([
-      { tokens: 0, title: '关闭', hint: '只关闭后台自动整理；手动整理、AI 问答等仍可能收费' },
+      { tokens: 0, title: '关闭', hint: '只关闭后台自动整理；「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行' },
       { tokens: 100000, title: '试跑', hint: '每 24 小时最多约 16 个，先看看效果' },
       { tokens: 200000, title: '日常', hint: '每 24 小时最多约 33 个' },
       { tokens: 600000, title: '多整理些', hint: '每 24 小时最多约 100 个，新收藏很多时用' },
@@ -930,32 +930,25 @@ describe('自动整理定义、每日档位和慢慢整理说明', () => {
 });
 
 describe('dailyBudgetMetric', () => {
-  it('只用每天额度口径，新后台排除手动整理用量；旧后台回退 tokens24h', () => {
-    expect(dailyBudgetMetric(status({ dailyTokensUsed: 40000, tokens24h: 2000000, budgetRemaining: 60000 }))).toEqual({
-      label: '今天额度还剩',
-      value: '6 万 token',
-      sub: '约还能整理 10 个 · 最近 24 小时已用 4 万 / 额度 10 万（整理现有收藏用的不算）',
-    });
-    for (const dailyTokensUsed of [undefined, null]) {
-      expect(dailyBudgetMetric(status({ dailyTokensUsed, tokens24h: 40000, budgetRemaining: 60000 }))).toEqual({
-        label: '今天额度还剩',
-        value: '6 万 token',
-        sub: '约还能整理 10 个 · 最近 24 小时已用 4 万 / 额度 10 万（整理现有收藏用的不算）',
+  it('后台只看自己的实付、预留与剩余；总额或一次整理变化都不改变日常桶', () => {
+    const daily = spendSample({ backgroundLimit: 100_000, backgroundUsed: 40_000, backgroundRemaining: 60_000 });
+    for (const extra of [0, 40_000, 2_000_000]) {
+      expect(dailyBudgetMetric({ ...daily, fullScan24h: extra, total24h: extra + 40_000 })).toEqual({
+        label: '每天自动整理额度', value: '还剩 60000 token', sub: '已用 40000 / 上限 100000',
       });
     }
-    expect(dailyBudgetMetric(status({ dailyTokensUsed: 0, tokens24h: 2000000 })).sub).toBe('约还能整理 16 个 · 最近 24 小时已用 0 / 额度 10 万（整理现有收藏用的不算）');
+    expect(dailyBudgetMetric({ ...daily, backgroundUsed: 0, total24h: 2_000_000 }).sub).toBe('已用 0 / 上限 100000');
   });
 
-  it('手动整理时无每天限制；未开启时隐藏数字，即使配置过每天额度', () => {
-    expect(dailyBudgetMetric(status({ unlimited: true, enabled: false, budgetRemaining: 0 }))).toEqual({
-      label: '今天额度还剩', value: '不受每天额度限制', sub: '正在整理中',
+  it('单独授权的整理不启用日常桶；后台零额保留历史，开启后余额可为零', () => {
+    expect(dailyBudgetMetric(spendSample({ fullScan24h: 1000, total24h: 1000 }))).toEqual({
+      label: '每天自动整理额度', value: '未开启', sub: '已用 0 / 上限 0',
     });
-    expect(dailyBudgetMetric(status({ enabled: false }))).toEqual({
-      label: '今天额度还剩', value: '—', sub: '没有开启每天自动整理',
+    expect(dailyBudgetMetric(spendSample({ backgroundUsed: 15 }))).toEqual({
+      label: '每天自动整理额度', value: '未开启', sub: '已用 15 / 上限 0',
     });
-    expect(dailyBudgetMetric(status({ budgetRemaining: 0, dailyTokensUsed: 100000 }))).toEqual({
-      label: '今天额度还剩', value: '0 token',
-      sub: '约还能整理 0 个 · 最近 24 小时已用 10 万 / 额度 10 万（整理现有收藏用的不算）',
+    expect(dailyBudgetMetric(spendSample({ backgroundLimit: 100_000, backgroundUsed: 100_000 }))).toEqual({
+      label: '每天自动整理额度', value: '还剩 0 token', sub: '已用 100000 / 上限 100000',
     });
   });
 
@@ -1100,11 +1093,14 @@ describe('recentDoneCount / withRecentDone：「整理了 N 个」只读后台�
 describe('spentByEarlierFullScan：「这是之前一次性整理用的」只在有证据时才说', () => {
   const now = new Date(2026, 9, 5, 12, 0, 0);
   const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString();
-  const closed = { enabled: false, dailyBudgetTokens: 0, tokens24h: 3_083_000 };
+  const closed = { enabled: false, dailyBudgetTokens: 0, tokens24h: 3_083_000, fullScan24h: 3_083_000 };
 
   it('每天额度是 0、没有一次性整理在跑、上一轮在 24 小时内结束：说', () => {
     expect(spentByEarlierFullScan(status({ ...closed, lastFullScan: lastScan({ finishedAt: hoursAgo(2) }) }), now)).toBe(true);
     expect(spentByEarlierFullScan(status({ ...closed, lastFullScan: lastScan({ finishedAt: hoursAgo(23) }) }), now)).toBe(true);
+    for (const fullScan24h of [undefined, 0, 10_000]) {
+      expect(spentByEarlierFullScan(status({ ...closed, fullScan24h, lastFullScan: lastScan({ finishedAt: hoursAgo(2) }) }), now)).toBe(false);
+    }
   });
 
   it('暂停但没有一次性整理（暂停时 enabled 也是 false）：不说', () => {
@@ -1124,12 +1120,13 @@ describe('spentByEarlierFullScan：「这是之前一次性整理用的」只在
 
 describe('fullScanSpendIn24h', () => {
   it.each([
-    [20_000, 10_000, 10_000],
-    [19_999, 10_000, 0],
-    [10_000, 0, 10_000],
-    [10_000, 10_000, 0],
-  ])('总用量 %i、每天用量 %i 时返回整理花费 %i，差值至少 1 万才说', (tokens24h, dailyTokensUsed, expected) => {
-    expect(fullScanSpendIn24h({ tokens24h, dailyTokensUsed })).toBe(expected);
+    [20_000, 10_000, undefined, 0],
+    [19_999, 10_000, 7, 7],
+    [10_000, 0, 10_000, 10_000],
+    [10_000, 10_000, 0, 0],
+    [50_000, 100, 0, 0],
+  ] as const)('总量 %i、后台 %i、真正的整理分项 %s：只报告 %i', (tokens24h, dailyTokensUsed, fullScan24h, expected) => {
+    expect(fullScanSpendIn24h({ tokens24h, dailyTokensUsed, fullScan24h })).toBe(expected);
   });
 
   it.each([
@@ -1182,7 +1179,7 @@ describe('recentUsageLine / recentUsageMetric', () => {
       enabled: false,
       dailyBudgetTokens: 0,
       budgetRemaining: 0,
-      tokens24h: 3_083_000,
+      fullScan24h: 3_083_000, tokens24h: 3_083_000,
       lastFullScan: lastScan({ finishedAt: hoursAgo(2) }),
     });
     expect(recentUsageLine(afterScan, now)).toBe('最近 24 小时已用约 308.3 万 token（这是之前整理现有收藏用的，不占每天额度）。');
@@ -1220,7 +1217,7 @@ describe('recentUsageLine / recentUsageMetric', () => {
   });
 
   it('工具箱那一格：关了额度又刚跑完一次性整理时，下面一行说清这笔花费的来历', () => {
-    const afterScan = status({ enabled: false, dailyBudgetTokens: 0, tokens24h: 3_083_000, lastFullScan: lastScan({ finishedAt: hoursAgo(2) }) });
+    const afterScan = status({ enabled: false, dailyBudgetTokens: 0, fullScan24h: 3_083_000, tokens24h: 3_083_000, lastFullScan: lastScan({ finishedAt: hoursAgo(2) }) });
     expect(recentUsageMetric(afterScan, now)).toEqual({ label: '24 小时内已用', value: '308.3 万 token', sub: '这是之前整理现有收藏用的，不占每天额度' });
     expect(recentUsageMetric({ ...afterScan, succeeded24h: 513 }, now)).toEqual({
       label: '24 小时内整理了',
@@ -1235,10 +1232,11 @@ describe('recentUsageLine / recentUsageMetric', () => {
   });
 
   it.each([
-    [30_000, '最近 24 小时整理了 7 个（已用约 4 万 token，含失败重试；其中约 1 万 token 是整理现有收藏用的，不占每天额度）。', '已用约 4 万 token，含失败重试；其中约 1 万 token 是整理现有收藏用的，不占每天额度'],
-    [30_001, '最近 24 小时整理了 7 个（已用约 4 万 token，含失败重试）。', '已用约 4 万 token，含失败重试'],
-  ])('每天用量 %i：差值刚好 1 万显示小字，9999 不显示', (dailyTokensUsed, line, sub) => {
-    const usage = status({ tokens24h: 40_000, dailyTokensUsed, succeeded24h: 7 });
+    [30_000, 10_000, '最近 24 小时整理了 7 个（已用约 4 万 token，含失败重试；其中约 1 万 token 是整理现有收藏用的，不占每天额度）。', '已用约 4 万 token，含失败重试；其中约 1 万 token 是整理现有收藏用的，不占每天额度'],
+    [30_001, 0, '最近 24 小时整理了 7 个（已用约 4 万 token，含失败重试）。', '已用约 4 万 token，含失败重试'],
+    [30_000, 7, '最近 24 小时整理了 7 个（已用约 4 万 token，含失败重试；其中约 7 token 是整理现有收藏用的，不占每天额度）。', '已用约 4 万 token，含失败重试；其中约 7 token 是整理现有收藏用的，不占每天额度'],
+  ] as const)('每天用量 %i，整理分项 %i：不以差额猜来源，也不忽略小额', (dailyTokensUsed, fullScan24h, line, sub) => {
+    const usage = status({ tokens24h: 40_000, dailyTokensUsed, fullScan24h, succeeded24h: 7 });
     expect(recentUsageLine(usage, now)).toBe(line);
     expect(recentUsageMetric(usage, now)).toEqual({ label: '24 小时内整理了', value: '7 个', sub });
   });
@@ -1263,7 +1261,7 @@ describe('recentUsageLine / recentUsageMetric', () => {
   });
 
   it('每天额度开着且读到 465 个：逐字说明其中约 261.8 万不占每天额度', () => {
-    const usage = status({ dailyBudgetTokens: 600_000, tokens24h: 2_660_000, dailyTokensUsed: 42_000, succeeded24h: 465 });
+    const usage = status({ dailyBudgetTokens: 600_000, fullScan24h: 2_618_000, tokens24h: 2_660_000, dailyTokensUsed: 42_000, succeeded24h: 465 });
     expect(recentUsageLine(usage, now)).toBe('最近 24 小时整理了 465 个（已用约 266 万 token，含失败重试；其中约 261.8 万 token 是整理现有收藏用的，不占每天额度）。');
     expect(recentUsageMetric(usage, now)).toEqual({
       label: '24 小时内整理了',
@@ -1273,7 +1271,7 @@ describe('recentUsageLine / recentUsageMetric', () => {
   });
 
   it('每天额度开着但读不到个数：整句括号和指标小字仍说明不占每天额度的部分', () => {
-    const usage = status({ dailyBudgetTokens: 600_000, tokens24h: 2_660_000, dailyTokensUsed: 42_000 });
+    const usage = status({ dailyBudgetTokens: 600_000, fullScan24h: 2_618_000, tokens24h: 2_660_000, dailyTokensUsed: 42_000 });
     expect(recentUsageLine(usage, now)).toBe('最近 24 小时已用约 266 万 token（其中约 261.8 万 token 是整理现有收藏用的，不占每天额度）。');
     expect(recentUsageMetric(usage, now)).toEqual({
       label: '24 小时内已用',
@@ -1283,15 +1281,15 @@ describe('recentUsageLine / recentUsageMetric', () => {
   });
 
   it.each([465, undefined])('整理进行中也说明不占每天额度的部分（个数 %s）', (succeeded24h) => {
-    const usage = status({ unlimited: true, dailyBudgetTokens: 600_000, tokens24h: 2_660_000, dailyTokensUsed: 42_000, succeeded24h });
+    const usage = status({ unlimited: true, dailyBudgetTokens: 600_000, fullScan24h: 2_618_000, tokens24h: 2_660_000, dailyTokensUsed: 42_000, succeeded24h });
     const note = '其中约 261.8 万 token 是整理现有收藏用的，不占每天额度';
     expect(recentUsageLine(usage, now)).toContain(note);
     expect(recentUsageMetric(usage, now).sub).toContain(note);
   });
 
-  it('旧句优先：每天额度为 0 且上一轮刚结束时，有用量差值也沿用原文', () => {
+  it('上一轮刚结束且真实整理分项等于总账时才使用旧提示', () => {
     const usage = status({
-      enabled: false, dailyBudgetTokens: 0, tokens24h: 3_083_000, dailyTokensUsed: 100_000,
+      enabled: false, dailyBudgetTokens: 0, fullScan24h: 3_083_000, tokens24h: 3_083_000, dailyTokensUsed: 100_000,
       lastFullScan: lastScan({ finishedAt: hoursAgo(2) }),
     });
     expect(recentUsageLine(usage, now)).toBe('最近 24 小时已用约 308.3 万 token（这是之前整理现有收藏用的，不占每天额度）。');
@@ -1771,7 +1769,7 @@ describe('卡 76：费用窗口和关闭含义', () => {
   it('关闭仅关闭后台自动整理，不把全应用说成免费', () => {
     const closed = BUDGET_PRESETS.find((preset) => preset.tokens === 0)!;
     expect(closed.hint).toContain('只关闭后台自动整理');
-    expect(closed.hint).toContain('仍可能收费');
+    expect(closed.hint).toContain('「整理现有收藏」和上方的「按需 AI 额度」按各自设置运行');
     expect(closed.hint).not.toContain('一分钱不花');
     const state = automationState(status({ enabled: false, dailyBudgetTokens: 0 }));
     expect(state.detail).toContain('AI 问答');
