@@ -198,6 +198,7 @@ export type SolveResult = {
   hits: SolveHit[];
   /** 本地排名 9–16 的后备候选：默认不显示，AI 精选点名或同题保留人工选择时显示（旧后端没有这一项） */
   moreHits?: SolveHit[];
+  cachedRerank?: RerankResult;
   /** 默认勾选：只有「所有意图都对上了」的前 3 条；没有就是空数组，不硬凑 */
   preselected: string[];
   fullMatchCount: number;

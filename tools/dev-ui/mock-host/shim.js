@@ -13,8 +13,76 @@
     { id: 'r3', fullName: 'coreyhaines31/marketingskills', description: 'Marketing skills for AI agents', language: 'JavaScript', htmlUrl: 'https://github.com/coreyhaines31/marketingskills', starsCount: 3100, readingLabel: '没看', oneLiner: '营销和增长方向的技能集合' },
   ];
 
+  function makeSpendFixture(storage, key) {
+    const d = Object.assign({
+      providerConfigured: false, paused: false, pauseAllPaidAi: false,
+      onDemandLimit: 0, onDemandUsed: 0, onDemandReserved: 0,
+      backgroundLimit: 0, backgroundUsed: 0, backgroundReserved: 0,
+      rerankUsed: 0, rerankReserved: 0,
+      fullScan24h: 0, singleRedo24h: 0, probe24h: 0, legacy24h: 0,
+      queued: 1, running: 0, failed: 0, sentReranks: 0, sentProbes: 0,
+    }, JSON.parse(storage.getItem(key) || '{}'));
+    function snapshot() {
+      const {pauseAllPaidAi, paused, onDemandLimit, onDemandUsed, onDemandReserved,
+        backgroundLimit, backgroundUsed, backgroundReserved, rerankUsed,
+        fullScan24h, singleRedo24h, probe24h, legacy24h, queued, running, failed} = d;
+      const rerankLimit = Math.min(300000, Math.floor(onDemandLimit / 2));
+      return {pauseAllPaidAi, paused, onDemandLimit, onDemandUsed, onDemandReserved,
+        onDemandRemaining: Math.max(0, onDemandLimit - onDemandUsed - onDemandReserved),
+        backgroundLimit, backgroundUsed, backgroundReserved,
+        backgroundRemaining: Math.max(0, backgroundLimit - backgroundUsed - backgroundReserved),
+        rerankLimit, rerankUsed, rerankRemaining: Math.max(0, rerankLimit - rerankUsed - d.rerankReserved),
+        fullScan24h, singleRedo24h, probe24h, legacy24h, queued, running, failed,
+        total24h: onDemandUsed + backgroundUsed + fullScan24h + singleRedo24h + probe24h + legacy24h};
+    }
+    function put(patch) {
+      const next = {...d, ...patch};
+      storage.setItem(key, JSON.stringify(next));
+      Object.assign(d, next);
+      return snapshot();
+    }
+    const refused = reason => ({status:'refused', items:[], noneFit:false, note:null, reason, usage:null});
+    function rerank(answer) {
+      const s = snapshot(), need = 4000;
+      if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 自动整理」点「恢复付费 AI 权限」。');
+      if (!d.providerConfigured) return refused('还未配置 AI 服务，本次按本地排序');
+      if (!s.onDemandLimit) return refused('AI 额度：按需 AI 额度当前为 0，本次未调用 AI，按本地结果展示。要开启请到「设置 → 自动整理」设置「按需 AI 额度」。');
+      if (s.onDemandRemaining < need) return refused('AI 额度：按需 AI 最近 24 小时已用约 ' +
+        (s.onDemandUsed + s.onDemandReserved) + '（含处理中预留），本次预计需要约 ' + need + '，会超过 ' +
+        s.onDemandLimit + ' 的按需上限，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理」调高按需额度。');
+      if (s.rerankRemaining < need) return refused('AI 额度：「找方案」AI 精选最近 24 小时已用约 ' +
+        (s.rerankUsed + d.rerankReserved) + '，本次预计需要约 ' + need + '，会超过精选上限 ' +
+        s.rerankLimit + '，本次按本地排序展示。');
+      if (!answer) throw new Error('已授权的验收用例必须准备精选回包');
+      // 固定合成消费，不模拟生产账本的并发结算；等待 UI 回包不等于撤销已经发出的请求。
+      put({sentReranks:d.sentReranks + 1, onDemandUsed:d.onDemandUsed + 7, rerankUsed:d.rerankUsed + 7});
+      return structuredClone(answer);
+    }
+    return {data:d, seed:put, snapshot, rerank,
+      budget({tokens}) {
+        if (!Number.isSafeInteger(tokens) || tokens < 0 || tokens > 2000000 || (tokens > 0 && tokens < 4000))
+          throw new Error('无效的按需额度');
+        return put({onDemandLimit:tokens});
+      },
+      pause({paused}) {
+        if (typeof paused !== 'boolean') throw new Error('无效的停付状态');
+        return put({pauseAllPaidAi:paused});
+      },
+      probe() {
+        if (d.pauseAllPaidAi) throw new Error('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。');
+        if (!d.providerConfigured) throw new Error('还未配置 AI 服务');
+        put({sentProbes:d.sentProbes + 1, probe24h:d.probe24h + 2});
+        return {model:'fixture',summaryZh:'OK',outputTokens:2};
+      },
+    };
+  }
+  var spend = makeSpendFixture(sessionStorage, 'fsl.mock-host.spend');
   var HANDLERS = {
-    get_app_settings: function () { return { general: { showWelcomeOnStartup: false } }; },
+    get_ai_spend_snapshot: () => spend.snapshot(),
+    set_ai_on_demand_budget: args => spend.budget(args),
+    set_all_paid_ai_paused: args => spend.pause(args),
+    test_ai_connection: () => spend.probe(),
+    get_app_settings: function () { return { general: { showWelcomeOnStartup: false }, ai: { enableAutoSummary: false } }; },
     get_github_auth_state: function () { return { hasToken: true, user: USER }; },
     get_backend_status: function () { return { backend: '本地服务已就绪', storage: '本地数据库已就绪', worker: '后台任务队列已就绪', provider: '假后端（界面验收用）' }; },
     get_app_identity: function () { return { productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.2.0', isDev: true }; },
@@ -29,6 +97,12 @@
     get_backup_status: function () { return { lastAutoAt: '2026-10-03T10:17:17Z', nextAutoAt: '2026-10-04T06:17:17Z', lastRestore: null }; },
     list_backups: function () {
       return [{ fileName: 'auto-20261003-101717.sqlite3', kind: 'auto', createdAt: '2026-10-03T10:17:17Z', bytes: 13717504, repositoryCount: 495, schemaVersion: '029' }];
+    },
+    get_ai_automation: function () {
+      var s = spend.snapshot();
+      return {enabled:s.backgroundLimit > 0, dailyBudgetTokens:s.backgroundLimit, paused:s.paused, pauseReason:null,
+        tokens24h:s.total24h, budgetRemaining:s.backgroundRemaining, queued:s.queued, running:s.running, failed:s.failed,
+        providerConfigured:false, model:null, unlimited:false, fullScan:null, lastFullScan:null, activeRepos:0, needsOrganizing:0};
     },
     list_ai_jobs: function () { return []; },
     list_ranking_board: function () { return []; },

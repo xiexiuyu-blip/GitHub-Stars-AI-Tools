@@ -12,7 +12,7 @@ import { useLibraryNavigation } from '@/hooks/use-library-navigation';
 import { WelcomeFlow } from '@/components/welcome-flow';
 import { WorkspaceProvider, useWorkspace } from '@/providers/workspace-provider';
 import { SettingsProvider, useAppSettings } from '@/providers/settings-provider';
-import { shouldFlushAiApiKey } from '@/lib/ai-config';
+import { getAiConfigMessage, shouldFlushAiApiKey } from '@/lib/ai-config';
 import type { SettingsTab } from '@/pages/settings';
 import type { AppPage } from '@/types';
 
@@ -269,6 +269,7 @@ function AppContent() {
             key={revision}
             drafts={drafts}
             reading={library.reading}
+            providerConfigured={getAiConfigMessage(settingsHook.settings.ai) === null}
             initialQuestion={solveQuestion}
             onInitialQuestionConsumed={() => setSolveQuestion('')}
             onOpenDiscover={(scenarioId) => { setDiscoverScenario(scenarioId ?? null); setCurrentPage('discover'); }}

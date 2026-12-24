@@ -124,7 +124,7 @@ export async function solveLayout({run,find,copyButton,output}){
       assert.ok(stats.rows.filter(r=>r.full).length>=2,JSON.stringify(stats));
       assert.ok(stats.visible>=stats.rows[0].height+stats.rows[1].height-2);
       if(viewport.width===720)assert.ok(stats.outerScroll>0);
-      assert.match(await p.locator('#solve-ai-cost').innerText(),/会花钱.*具体费用/);
+      assert.equal(await p.locator('#solve-ai-cost').innerText(),"默认关闭，先直接给本地免费查找结果。开启后会请 AI 从候选里重排挑出最对口的（每次约 4000 token，计入「按需 AI 额度」，不受后台自动整理开关影响；具体费用以服务商账单为准）。关闭只影响后续查找，已发出的请求仍按实记账。");
       for(let k=0;k<2;k++){
         const btn=toggles.nth(k);
         await btn.click();assert.equal(await btn.getAttribute('aria-pressed'),'false');
