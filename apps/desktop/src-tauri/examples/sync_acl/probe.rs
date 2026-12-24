@@ -88,6 +88,10 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
         && hits == 0
 }
 
+#[cfg(target_os = "macos")]
+#[path = "lifecycle.rs"]
+mod lifecycle;
+
 fn observe(app: &tauri::App, path: std::path::PathBuf) {
     let report = app.handle().clone();
     let version = app.package_info().version.to_string();
@@ -109,6 +113,19 @@ fn observe(app: &tauri::App, path: std::path::PathBuf) {
         if !passed(&result, &status, hits, &version) {
             std::process::exit(2);
         }
+        #[cfg(target_os="macos")]
+        {
+            let handle=report.clone();
+            let path=path.clone();
+            std::thread::spawn(move||{
+                if let Err(error)=lifecycle::cycles(&handle,&path) {
+                    eprintln!("原生生命周期失败：{error}");
+                    std::process::exit(2);
+                }
+                handle.exit(0);
+            });
+        }
+        #[cfg(not(target_os="macos"))]
         report.exit(0);
     });
 }
@@ -122,6 +139,7 @@ pub(super) fn start() {
     let context = tauri::generate_context!("examples/sync_acl/tauri.conf.json");
     assert_eq!(context.config().identifier, ID);
     let app = tauri::Builder::default()
+        .on_window_event(crate::desktop_lifecycle::window_event)
         .invoke_handler(tauri::generate_handler![
             commands::system::get_backend_status,
             commands::search::search_repositories,
@@ -176,6 +194,7 @@ pub(super) fn start() {
                 tauri::WebviewUrl::App("index.html".into()),
             )
             .incognito(true)
+            .title("Fox Stars Lab · 隔离窗口验收")
             .visible(false)
             .initialization_script(include_str!("probe.js"))
             .build()?;
@@ -183,5 +202,5 @@ pub(super) fn start() {
         })
         .build(context)
         .expect("无法启动隔离窗口");
-    std::process::exit(app.run_return(|_, _| {}));
+    std::process::exit(app.run_return(crate::desktop_lifecycle::run_event));
 }

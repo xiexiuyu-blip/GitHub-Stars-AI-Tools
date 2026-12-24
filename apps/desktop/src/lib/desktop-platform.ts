@@ -1,3 +1,5 @@
+export const MAC_WINDOW_NOTE = '在 Mac 上关闭窗口（⌘W）会退回程序坞，已确认开始的任务会在后台继续；要完全退出应用请按 ⌘Q。';
+
 export type DesktopPlatform = 'macos' | 'windows' | 'other';
 
 /** WebView 的平台名只用于界面、键位和本机偏好分区；Win32 / MacIntel 都不能说明 CPU 架构。 */

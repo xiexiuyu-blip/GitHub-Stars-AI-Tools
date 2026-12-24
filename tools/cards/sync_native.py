@@ -39,7 +39,8 @@ def run(executable):
         result = subprocess.run(SANDBOX + command, cwd=home, env=env, timeout=45,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         print(result.stdout, flush=True)
-        if result.returncode or "ACL|result=" not in result.stdout:
+        if (result.returncode or "ACL|result=" not in result.stdout or
+                "LIFECYCLE|cycles=2|windows=1|new_requests=0|hidden_exit=true|" not in result.stdout):
             raise SystemExit(f"未通过原生权限验证，退出码 {result.returncode}")
 
 

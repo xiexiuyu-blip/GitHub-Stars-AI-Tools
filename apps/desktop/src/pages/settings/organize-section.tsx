@@ -29,6 +29,7 @@ import {
 import type { SpendPreview } from '@/lib/contracts';
 import { getAiAutomationWithRecent } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { desktop, MAC_WINDOW_NOTE } from '@/lib/desktop-platform';
 import { useSpendSettings } from '@/hooks/use-spend-settings';
 import { GlobalPauseBar, OnDemandPanel, SpendMetrics } from './spend-controls';
 import { errorText, Section } from './shared';
@@ -381,6 +382,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
         <summary className="cursor-pointer hover:text-foreground">查看详细说明</summary>
         <p className="mt-1.5 mb-0 leading-[1.6]">{AUTO_ORGANIZE_DETAIL}</p>
       </details>
+      {desktop.platform === 'macos' && <p className="mb-3 text-xs text-on-surface-variant">{MAC_WINDOW_NOTE}</p>}
 
       {!globallyPaused && state.detail ? (
         <div className="mb-3 flex flex-wrap items-center gap-2">

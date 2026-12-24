@@ -11,6 +11,7 @@ mod commands;
 mod community;
 mod db;
 mod desktop_host;
+mod desktop_lifecycle;
 mod dev_guard;
 mod discover;
 mod discover_feeds;
@@ -86,7 +87,8 @@ fn enforce_dev_data_isolation(app: &tauri::AppHandle) -> Result<(), Box<dyn std:
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let built = tauri::Builder::default()
+        .on_window_event(desktop_lifecycle::window_event)
         .setup(|app| {
             enforce_dev_data_isolation(app.handle())?;
             // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
@@ -295,8 +297,14 @@ pub fn run() {
             commands::spend::set_ai_on_demand_budget,
             commands::spend::set_all_paid_ai_paused,
         ])
-        .run(tauri::generate_context!())
-        .expect("Tauri 应用运行失败");
+        .build(tauri::generate_context!());
+    match built {
+        Ok(app) => app.run(desktop_lifecycle::run_event),
+        Err(error) => {
+            eprintln!("Tauri 应用启动失败：{error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ import {
 import { getAiAutomationWithRecent } from '@/lib/api';
 import { COLOR_PRESETS, type ThemeSettings as ThemeSettingsValue } from '@/types-settings';
 import type { AppIdentity } from '@/types';
-import { desktop } from '@/lib/desktop-platform';
+import { desktop, MAC_WINDOW_NOTE } from '@/lib/desktop-platform';
 import { errorText, Section, ToggleSwitch, toErrorMessage } from './shared';
 
 type Job = { id: string; jobType: string; status: string; errorKind: string | null };
@@ -204,6 +204,7 @@ export function GeneralAboutSection({
             </li>
           ))}
         </ul>
+        {desktop.platform === 'macos' && <p className="mt-2 text-xs text-on-surface-variant">{MAC_WINDOW_NOTE}</p>}
       </Section>
 
       <section className="glass-panel rounded-xl p-6">
