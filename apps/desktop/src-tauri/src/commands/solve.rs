@@ -39,8 +39,10 @@ pub(crate) async fn solve_rerank_v2(
     app_handle: tauri::AppHandle,
     request: solve_rerank::RerankRequest,
 ) -> Result<solve_rerank::RerankResult, String> {
-    let task =
-        tauri::async_runtime::spawn_blocking(move || solve_rerank_v2_worker(app_handle, request));
+    let deadline = std::time::Instant::now() + Duration::from_secs(solve_rerank::WAIT_SECONDS);
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        solve_rerank_v2_worker(app_handle, request, deadline)
+    });
     match tokio::time::timeout(Duration::from_secs(solve_rerank::WAIT_SECONDS), task).await {
         Ok(Ok(result)) => result,
         Ok(Err(_)) => Ok(solve_rerank::RerankResult::failed(
@@ -55,6 +57,7 @@ pub(crate) async fn solve_rerank_v2(
 fn solve_rerank_v2_worker(
     app_handle: tauri::AppHandle,
     request: solve_rerank::RerankRequest,
+    deadline: std::time::Instant,
 ) -> Result<solve_rerank::RerankResult, String> {
     let storage = AppStorage::from_app_handle(&app_handle)?;
     let config = match load_card_ai_config(&app_handle) {
@@ -69,6 +72,21 @@ fn solve_rerank_v2_worker(
         storage.database_path(),
         &request,
         &config.model,
-        |prompt| ai::complete_solve_rerank(&config, prompt),
+        |prompt| {
+            let mut options = ai::AiCallOptions::SOLVE_RERANK;
+            options.timeout_secs = options.timeout_secs.min(
+                deadline
+                    .saturating_duration_since(std::time::Instant::now())
+                    .as_secs(),
+            );
+            if options.timeout_secs == 0 {
+                return Err("AI 精选超时了，这次按本地排序".into());
+            }
+            let reply = ai::complete_solve_rerank_with(&config, prompt, &options)?;
+            if std::time::Instant::now() >= deadline {
+                return Err("AI 精选超时了，这次按本地排序".into());
+            }
+            Ok(reply)
+        },
     ))
 }

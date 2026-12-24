@@ -1,3 +1,6 @@
+#[cfg(test)]
+pub(crate) mod deadline_trace;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
@@ -1132,7 +1135,11 @@ fn request_openai_measured(
     options: &AiCallOptions,
 ) -> Result<(String, Option<(u64, u64)>), String> {
     // 旧功能不走队列，和队列共用每日额度：发请求前问一句，成功后记账（见 spend_guard.rs）。
+    #[cfg(test)]
+    deadline_trace::mark("input-ready");
     let _permit = crate::spend_guard::check_before_request(prompt)?;
+    #[cfg(test)]
+    deadline_trace::mark("reserved");
     let request = build_openai_chat_request_with(config, prompt, false, options.max_tokens);
     let response =
         execute_json_post_with(&request.endpoint, &request.headers, &request.body, options)?;
@@ -2337,6 +2344,8 @@ fn execute_json_post_with(
     body: &str,
     options: &AiCallOptions,
 ) -> Result<HttpResponse, String> {
+    #[cfg(test)]
+    deadline_trace::mark("client-start");
     let mut builder = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(options.timeout_secs));
@@ -2351,6 +2360,8 @@ fn execute_json_post_with(
         .build()
         .map_err(|error| format!("AI 接口请求初始化失败：{error}"))?;
     // 至少发一次：次数写成 0 时不能变成「一个请求都没发、预留还留着」
+    #[cfg(test)]
+    deadline_trace::mark("client-ready");
     let max_attempts = options.max_attempts.max(1);
     // 等了很久才失败那一笔按最坏情形往上补的输出量：没给输出上限就是 0
     let output_cap = options.max_tokens.map_or(0, u64::from);
@@ -2365,6 +2376,8 @@ fn execute_json_post_with(
             request = request.header(*name, value);
         }
 
+        #[cfg(test)]
+        deadline_trace::mark("send");
         let sent_at = Instant::now();
         let response = match request.body(body.to_owned()).send() {
             Ok(response) => response,
@@ -2398,12 +2411,16 @@ fn execute_json_post_with(
             }
         };
         let answered_after = sent_at.elapsed();
+        #[cfg(test)]
+        deadline_trace::mark("headers");
         let status = response.status();
         let body = match read_limited_response_text(response, MAX_AI_RESPONSE_BYTES) {
             Ok(text) => text,
             // 失败状态码的响应体读不出来（网关中途断开）：照样按状态码走重试 / 退回，别因为读不出错误详情就跳过
             Err(_) if !status.is_success() => String::new(),
             Err(error) => {
+                #[cfg(test)]
+                deadline_trace::mark("body-aborted");
                 // 成功的状态行已经收到了（服务商在生成），响应体却没读完（一直等到时限、被断开）：和等不到回应一样，
                 // 服务商多半已经写了不少（只有 `bill_slow_failures` 才单独记）
                 if options.bill_slow_failures {
@@ -3386,6 +3403,7 @@ pub use card_chat::{
 
 #[cfg(test)]
 mod tests {
+    mod deadline;
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -5806,6 +5824,7 @@ mod tests {
             let handle = {
                 let requests = Arc::clone(&requests);
                 let stop = Arc::clone(&stop);
+                let origin = deadline_trace::clock();
                 thread::spawn(move || {
                     // 测试失败、没来得及叫停时，30 秒后自己也会退出
                     let deadline = Instant::now() + Duration::from_secs(30);
@@ -5824,6 +5843,7 @@ mod tests {
                                     continue;
                                 }
                                 requests.lock().expect("测试锁").push(request);
+                                deadline_trace::at(origin, "server-received");
                                 let reply = script[served.min(script.len() - 1)];
                                 served += 1;
                                 match reply {
@@ -6309,8 +6329,10 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
+        let _trace = deadline_trace::Session::start();
         let server = CountingServer::start(vec![Reply::SlowStall(750, r#"{"choices":["#)]);
         let started = Instant::now();
+        deadline_trace::mark("prepare");
         let error = complete_solve_rerank_with(
             &loopback_config(server.url.clone()),
             &prompt_of_1000_tokens(),
@@ -6318,7 +6340,9 @@ mod tests {
         )
         .expect_err("响应体一直读不完应超时");
         let waited = started.elapsed();
+        deadline_trace::mark("returned");
         assert_eq!(server.finish().len(), 1);
+        deadline_trace::mark("server-joined");
         // 机器很忙、响应头迟到时错误会是「等不到回应」那一种：两种都是超时，都按 1 万记
         assert!(
             error.contains("响应读取失败") || error.contains("请求超时"),

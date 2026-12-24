@@ -188,9 +188,13 @@ impl Drop for SpendPermit {
             let earlier = EXTRA_TOKENS.with(Cell::take);
             if let Some(reservation) = RESERVATION.with(|slot| slot.borrow_mut().take()) {
                 let kept = reservation.input_estimate.saturating_add(earlier);
+                #[cfg(test)]
+                crate::ai::deadline_trace::mark("settle-start");
                 if let Err(error) = cancel_reservation(&reservation, &jobs::now_db_time(), kept) {
                     eprintln!("旧版 AI 的预留没有收尾：{error}");
                 }
+                #[cfg(test)]
+                crate::ai::deadline_trace::mark("settled");
             }
             MAYBE_BILLED.with(|flag| flag.set(false));
         }
