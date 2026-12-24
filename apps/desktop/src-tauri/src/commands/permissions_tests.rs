@@ -11,6 +11,7 @@ fn full_scan_commands_are_allowed_by_main_capability() {
         "get_ai_spend_snapshot",
         "set_ai_on_demand_budget",
         "set_all_paid_ai_paused",
+        "restart_for_pending_restore",
     ] {
         assert_eq!(permissions.matches(&format!("\"{command}\"")).count(), 1);
     }

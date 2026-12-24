@@ -52,6 +52,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,
       backup.bytes > 0 && backups.some(row => row.fileName === backup.fileName)];
     result.missingBackup = await rejection('request_restore_backup', { fileName: 'missing.sqlite3' });
+    result.noRestore = await rejection('restart_for_pending_restore', {});
     result.denied = await rejection('arch_sync_forbidden_probe', {});
     // 隔离 HOME 内只比较测试值，窗口回执只传布尔结果。
     const read = await invoke('get_local_api_search_token');

@@ -14,6 +14,12 @@ mod lifecycle;
 #[cfg(test)]
 mod probe;
 #[cfg(test)]
+mod restore_probe;
+#[cfg(test)]
 fn main() {
+    if let Ok(mode) = std::env::var("FSL_RESTORE_PROBE") {
+        restore_probe::run(&mode);
+        return;
+    }
     probe::start();
 }

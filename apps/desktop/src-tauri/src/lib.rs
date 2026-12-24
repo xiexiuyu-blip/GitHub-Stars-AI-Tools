@@ -303,6 +303,7 @@ pub fn run() {
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,
             commands::spend::set_all_paid_ai_paused,
+            commands::backup::restart_for_pending_restore,
         ])
         .build(tauri::generate_context!());
     match built {

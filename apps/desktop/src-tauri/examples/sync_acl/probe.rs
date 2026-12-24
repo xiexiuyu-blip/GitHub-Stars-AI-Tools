@@ -60,6 +60,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
                 true
             ])
         && result["missingBackup"] == "找不到这份备份"
+        && result["noRestore"] == "没有等待恢复的备份。"
         && notice_passed(result, version)
         && result["noticeInvalid"] == "更新检查参数无效。"
         && result["noticeExtra"] == "更新检查参数无效。"
@@ -145,6 +146,7 @@ pub(super) fn start() {
             commands::backup::create_backup_now,
             commands::backup::list_backups,
             commands::backup::request_restore_backup,
+            commands::backup::restart_for_pending_restore,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,

@@ -26,6 +26,7 @@ import { runNativeNotice } from './macos-notice-wire.mjs';
 import { runMacosNotice } from './macos-notice.mjs';
 import { runUpgrade } from './upgrade.mjs';
 import { runSpendChecks } from './spend-controls.mjs';
+import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
@@ -121,7 +122,10 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
-  if (args[0] === '--spend') await runSpendChecks({run,nav,find,copyButton,output});
+  if (args[0] === '--spend') {
+    await runSpendChecks({run,nav,find,copyButton,output});
+    await runRestoreChecks({run,nav});
+  }
   else if (args[0] === '--windows-layout') await runWindowsLayout({run,nav,output});
   else if (args[0] === '--rework') await runRework({run,nav,output});
   else if (args[0] === '--local') await runLocal({run,nav,output});
@@ -434,6 +438,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
     assert.equal(await dialog.getByText('这个工作流可以留到下次试。 第二段保留原文。', { exact: true }).textContent(), text);
   });
   await runSpendChecks({run,nav,find,copyButton,output});
+  await runRestoreChecks({run,nav});
   await runMacosNotice({run,nav,output});
   await runUpgrade({ run, nav, find, copyButton });
   await runSyncChecks({ run, nav });

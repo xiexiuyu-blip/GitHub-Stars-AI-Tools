@@ -159,4 +159,5 @@ commands.allow = [
   "get_ai_spend_snapshot",
   "set_ai_on_demand_budget",
   "set_all_paid_ai_paused",
+  "restart_for_pending_restore",
 ]

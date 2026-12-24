@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { downloadDir, join } from '@tauri-apps/api/path';
-import { relaunch } from '@tauri-apps/plugin-process';
+import { RESTORE_UNKNOWN, RESTORE_WAITING, useBackupStatus } from './use-backup-status';
 import type { useWorkspace } from '@/providers/workspace-provider';
 import { Button, useToast } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
@@ -30,33 +30,14 @@ type BackupInfo = {
   repositoryCount: number | null;
   schemaVersion: string | null;
 };
-type RestoreReport = {
-  ok: boolean;
-  fileName: string;
-  backupCreatedAt: string | null;
-  preRestoreFileName: string | null;
-  error: string | null;
-};
-type BackupStatus = {
-  lastAutoAt: string | null;
-  nextAutoAt: string;
-  lastRestore: RestoreReport | null;
-};
-
-function restoreBanner(report: RestoreReport): string {
-  if (report.ok) {
-    const when = report.backupCreatedAt ? formatMinute(report.backupCreatedAt) : report.fileName;
-    return `已恢复到 ${when} 的备份`;
-  }
-  return `恢复失败：${report.error ?? '未知原因'}（资料库没有被改动）`;
-}
 
 export function BackupSection({ workspace }: { workspace: ReturnType<typeof useWorkspace> }) {
   const toast = useToast();
-  const [status, setStatus] = useState<BackupStatus | null>(null);
+  const restore = useBackupStatus();
+  const { status } = restore;
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [confirmName, setConfirmName] = useState<string | null>(null);
-  const [restartReady, setRestartReady] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
 
   const isConnected = workspace.authState.hasToken && Boolean(workspace.authState.user);
@@ -72,7 +53,6 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
   }
 
   useEffect(() => {
-    invoke<BackupStatus>('get_backup_status').then(setStatus).catch((reason: unknown) => say(errorText(reason)));
     invoke<BackupInfo[]>('list_backups').then(setBackups).catch((reason: unknown) => say(errorText(reason)));
   }, []);
 
@@ -83,21 +63,22 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
         say('已备份');
         return invoke<BackupInfo[]>('list_backups').then(setBackups);
       })
-      .then(() => invoke<BackupStatus>('get_backup_status').then(setStatus))
+      .then(restore.refresh)
       .catch((reason: unknown) => say(errorText(reason)))
       .finally(() => setBackingUp(false));
   }
 
   function confirmRestore() {
-    if (!confirmName) return;
+    if (!confirmName || scheduling) return;
+    setScheduling(true);
     const fileName = confirmName;
     void invoke('request_restore_backup', { fileName })
       .then(() => {
         setConfirmName(null);
-        setRestartReady(true);
-        say('已记录，重启后生效');
+        return restore.refresh();
       })
-      .catch((reason: unknown) => say(errorText(reason)));
+      .catch((reason: unknown) => say(errorText(reason)))
+      .finally(() => setScheduling(false));
   }
 
   async function exportLibrary(command: 'export_library_markdown' | 'export_library_csv', fileName: string) {
@@ -112,14 +93,19 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
 
   return (
     <div className="space-y-6">
-      {status?.lastRestore ? <Notice>{restoreBanner(status.lastRestore)}</Notice> : null}
-      {restartReady ? (
-        <Notice>
-          <span>已记录，重启应用后恢复生效。</span>
-          <Button onClick={() => void relaunch().catch((reason: unknown) => say(errorText(reason)))}>立即重启</Button>
-          <Button variant="text" onClick={() => setRestartReady(false)}>稍后</Button>
-        </Notice>
-      ) : null}
+      {restore.state === 'pending' && <Notice tone="warn">
+        <div className="min-w-0 space-y-2">
+          <p>{RESTORE_WAITING}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={restore.busy} onClick={() => void restore.restart()}>立即重启并完成恢复</Button>
+            <Button disabled={restore.busy} variant="text" onClick={restore.later}>稍后重启</Button>
+          </div>
+        </div>
+      </Notice>}
+      {restore.feedback && (restore.state === 'pending' || restore.state === 'none') && <Notice>{restore.feedback}</Notice>}
+      {restore.state === 'unknown' && <Notice tone="warn">{RESTORE_UNKNOWN}</Notice>}
+      {restore.state === 'failed' && <Notice tone="warn">恢复未完成，请查看恢复记录。</Notice>}
+      {restore.state === 'completed' && <Notice>备份已恢复</Notice>}
 
       <Section
         icon="backup"
@@ -131,7 +117,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
         {confirmName ? (
           <Notice tone="warn">
             <span className="min-w-0 flex-1">恢复会把当前资料库换成这一份。当前的资料库会先另存一份「恢复前自动留的」备份。需要重启应用才会生效。继续吗？</span>
-            <Button onClick={confirmRestore}>继续恢复</Button>
+            <Button disabled={scheduling} onClick={confirmRestore}>继续恢复</Button>
             <Button variant="text" onClick={() => setConfirmName(null)}>取消</Button>
           </Notice>
         ) : null}
@@ -144,7 +130,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
                   {backupKindLabel(item.kind)} · {formatSize(item.bytes)} · {item.repositoryCount === null ? '工具数未知' : `${item.repositoryCount} 个工具`}
                 </span>
               </span>
-              <Button size="sm" onClick={() => setConfirmName(item.fileName)}>恢复到这一份…</Button>
+              <Button size="sm" disabled={scheduling || restore.state === 'pending' || restore.state === 'unknown'} onClick={() => setConfirmName(item.fileName)}>恢复到这一份…</Button>
             </li>
           ))}
         </ul>

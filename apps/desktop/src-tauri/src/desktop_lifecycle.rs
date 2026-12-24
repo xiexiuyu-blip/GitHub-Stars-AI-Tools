@@ -11,6 +11,12 @@ fn should_keep_window(is_mac: bool, label: &str, exiting: bool) -> bool {
 #[cfg(target_os = "macos")]
 static EXITING: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn restart(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    EXITING.store(true, Ordering::Release);
+    app.request_restart();
+}
+
 pub(crate) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     #[cfg(target_os = "macos")]
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {

@@ -125,6 +125,31 @@ pub(crate) fn get_backup_status(
     .for_launch(report.as_deref().and_then(Option::as_ref)))
 }
 
+#[tauri::command]
+pub(crate) fn restart_for_pending_restore(window: tauri::WebviewWindow) -> Result<(), String> {
+    static RESTART: std::sync::OnceLock<backup::pending_restart::RestartGate> =
+        std::sync::OnceLock::new();
+    let app = window.app_handle();
+    let data = data_directory(app)?;
+    RESTART.get_or_init(Default::default).request(
+        window.label(),
+        &data,
+        || {
+            let stopped = storage::prepare_for_restore_restart(
+                &data.join(storage::SQLITE_DATABASE_FILE_NAME),
+            )?;
+            if !app.manage(stopped) {
+                return Err("正在准备重启，请勿重复操作。".into());
+            }
+            Ok(())
+        },
+        || {
+            crate::desktop_lifecycle::restart(app);
+            Ok(())
+        },
+    )
+}
+
 const AUTO_BACKUP_INITIAL_DELAY: Duration = Duration::from_secs(60);
 
 const AUTO_BACKUP_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
