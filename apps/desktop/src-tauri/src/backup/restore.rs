@@ -289,7 +289,8 @@ pub(super) fn apply(
     }
     let mut pending: PendingRestore =
         read_json(&marker).map_err(|e| format!("待恢复标记读不出来，已停止启动：{e}"))?;
-    if pending.phase == RestorePhase::Requested && completion::reported(data, &pending)? {
+    super::pending_restart::validate_marker(&pending)?;
+    if pending.phase != RestorePhase::Reporting && completion::reported(data, &pending)? {
         return Err("本次恢复已有最终结果，已拒绝重放旧待办。".into());
     }
     let db = data.join(DATABASE_FILE_NAME);

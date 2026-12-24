@@ -39,23 +39,31 @@ pub(super) fn source_path(backups: &Path, name: &str) -> Result<PathBuf, String>
     Ok(path)
 }
 
+pub(super) fn validate_marker(pending: &PendingRestore) -> Result<(), String> {
+    use time::format_description::well_known::Rfc3339;
+
+    if time::OffsetDateTime::parse(&pending.requested_at, &Rfc3339).is_err()
+        || reject_untrusted_file_name(&pending.file_name).is_err()
+        || (pending.phase != RestorePhase::Reporting && pending.report_error.is_some())
+        || (pending.phase == RestorePhase::Requested
+            && (pending.install_id.is_some()
+                || pending.replacement_hash.is_some()
+                || pending.pre_restore_file_name.is_some()
+                || pending.backup_created_at.is_some()))
+    {
+        return Err(UNKNOWN.into());
+    }
+    Ok(())
+}
+
 fn waiting(data: &Path) -> Result<Option<PendingRestore>, String> {
     let marker = data.join(PENDING_RESTORE_FILE);
     if !restore::exists(&marker)? {
         return Ok(None);
     }
     let pending: PendingRestore = read_json(&marker)?;
-    if pending.phase != RestorePhase::Requested
-        || pending.report_error.is_some()
-        || pending.install_id.is_some()
-        || pending.replacement_hash.is_some()
-        || pending.pre_restore_file_name.is_some()
-        || pending.backup_created_at.is_some()
-        || parse_rfc3339(&pending.requested_at).is_none()
-    {
-        return Err(UNKNOWN.into());
-    }
-    if already_reported(data, &pending)? {
+    validate_marker(&pending)?;
+    if pending.phase != RestorePhase::Requested || already_reported(data, &pending)? {
         return Err(UNKNOWN.into());
     }
     source_path(&data.join("backups"), &pending.file_name)?;

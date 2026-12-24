@@ -18,6 +18,111 @@ fn fixture() -> (Scratch, String) {
 }
 
 #[test]
+fn r4_invalid_requested_is_read_only_for_status_button_and_cold_start() {
+    let (dir, name) = fixture();
+    let backups = dir.join("backups");
+    let marker = dir.join(PENDING_RESTORE_FILE);
+    let live = dir.join(DATABASE_FILE_NAME);
+    request_restore(&dir, &backups, &name, 44).unwrap();
+    Connection::open(&live)
+        .unwrap()
+        .execute("UPDATE marker SET v='later'", [])
+        .unwrap();
+    let original: serde_json::Value = read_json(&marker).unwrap();
+    let before = file_hash(&live).unwrap();
+    let result = dir.join(RESTORE_RESULT_FILE);
+    write_json(
+        &result,
+        &serde_json::json!({"requestedAt":"2025-01-01T00:00:00Z",
+        "fileName":name,"ok":true}),
+    )
+    .unwrap();
+    let prior = fs::read(&result).unwrap();
+
+    for (key, value) in [
+        ("reportError", "旧错误"),
+        ("installId", "旧安装"),
+        ("replacementHash", "旧摘要"),
+        ("backupCreatedAt", "2026-01-01T00:00:00Z"),
+        ("preRestoreFileName", "earlier.sqlite3"),
+        ("requestedAt", "不是时间"),
+        ("requestedAt", "2026-01-01T00:00:00.xZ"),
+        ("fileName", ""),
+    ] {
+        let mut p = original.clone();
+        p[key] = value.into();
+        write_json(&marker, &p).unwrap();
+        let raw = fs::read(&marker).unwrap();
+        assert_eq!(status(&dir).0, RestoreState::Unknown, "{key}");
+        let calls = Cell::new(0);
+        let call = || {
+            calls.set(calls.get() + 1);
+            Ok(())
+        };
+        assert!(
+            RestartGate::default()
+                .request("main", &dir, call, call)
+                .is_err(),
+            "{key}"
+        );
+        assert!(
+            apply_pending_restore(&dir, &backups, call).is_err(),
+            "{key}"
+        );
+        assert_eq!(calls.get(), 0, "{key}");
+        assert_eq!(file_hash(&live).unwrap(), before);
+        assert_eq!(fs::read(&marker).unwrap(), raw);
+        assert_eq!(fs::read(&result).unwrap(), prior);
+        assert_eq!(list_backups(&backups).len(), 1);
+    }
+}
+
+#[test]
+fn r4_finished_operation_blocks_prepared_replay_but_not_a_different_request() {
+    for (ok, same_time, same_file) in [
+        (true, true, true),
+        (false, true, true),
+        (true, false, true),
+        (true, true, false),
+    ] {
+        let (dir, name) = fixture();
+        let backups = dir.join("backups");
+        let marker = dir.join(PENDING_RESTORE_FILE);
+        request_restore(&dir, &backups, &name, 44).unwrap();
+        let mut p: PendingRestore = read_json(&marker).unwrap();
+        p.phase = RestorePhase::Prepared;
+        p.source_hash = None;
+        write_json(&marker, &p).unwrap();
+        let report = dir.join(RESTORE_RESULT_FILE);
+        write_json(
+            &report,
+            &serde_json::json!({
+                "requestedAt": if same_time { &p.requested_at } else { "2025-01-01T00:00:00Z" },
+                "fileName": if same_file { &name } else { "other.sqlite3" }, "ok":ok
+            }),
+        )
+        .unwrap();
+        let previous = fs::read(&report).unwrap();
+        let count = Cell::new(0);
+        let applied = apply_pending_restore(&dir, &backups, || {
+            count.set(count.get() + 1);
+            Ok(())
+        });
+        if same_time && same_file {
+            assert!(applied.is_err());
+            assert_eq!(count.get(), 0);
+            assert!(marker.is_file());
+            assert_eq!(fs::read(&report).unwrap(), previous);
+            assert_eq!(list_backups(&backups).len(), 1);
+        } else {
+            assert!(applied.unwrap().unwrap().ok);
+            assert_eq!(count.get(), 1);
+            assert!(!marker.exists());
+        }
+    }
+}
+
+#[test]
 fn restart_validates_before_revocation_and_hands_lock_to_next_process() {
     let (dir, name) = fixture();
     let gate = RestartGate::default();
