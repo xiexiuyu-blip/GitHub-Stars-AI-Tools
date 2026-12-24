@@ -191,3 +191,25 @@ fn local_capture_aliases_keep_one_archived_origin_through_restore() {
         "fox/renamed"
     );
 }
+
+#[test]
+fn ux03_1_empty_device_reopens_pasted_text_without_model_or_account() {
+    let lab = lab();
+    let path = lab.0.join("test.db");
+    let mut d = draft("first-use-offline");
+    d.body = "纯文字\n保留第二段".into();
+    d.note = "离线粘贴的查找词".into();
+    let id = store::save(&path, &d).unwrap();
+    for _ in 0..2 {
+        assert!(migrations::migrate_database(&path)
+            .unwrap()
+            .applied
+            .is_empty());
+        let rows = store::list(&path, &d.note, false, 0).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((&rows[0].id, &rows[0].body), (&id, &d.body));
+        let db = v2_ops::open_db(&path).unwrap();
+        let counts:(i64,i64,i64)=db.query_row("SELECT (SELECT count(*) FROM github_accounts),(SELECT count(*) FROM ai_jobs),(SELECT count(*) FROM ai_spend_requests)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(counts, (0, 0, 0));
+    }
+}

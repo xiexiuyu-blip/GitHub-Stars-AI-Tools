@@ -41,7 +41,7 @@ export function OnDemandPanel({ state, session, onIntent, say }: {
   const { snapshot, pendingBudget, saving } = state;
   useEffect(() => {
     if (pendingBudget !== null) {
-      confirmation.current?.scrollIntoView({ block: 'nearest' });
+      confirmation.current?.scrollIntoView({ block: 'center' });
       confirmation.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     }
   }, [pendingBudget]);

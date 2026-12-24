@@ -308,7 +308,7 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
     await test.waitFor();
     if (await test.isEnabled()) {
       await test.click();
-      await p.getByText(/连接测试也已暂停|已暂停全部付费 AI|暂停全部付费 AI.*恢复/).filter({visible:true}).first().waitFor();
+      await p.getByRole('dialog',{name:'AI 连接测试',exact:true}).getByText('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。',{exact:true}).waitFor();
     }
     const s = await state(p);
     assert.deepEqual([s.probes,s.probe24h,s.total24h,s.onDemandLimit,s.backgroundLimit],[0,0,0,0,0]);
@@ -342,7 +342,18 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
       assert.equal(await exact(p,MAC).count(),0);
       const preset = tier(p,50000);
       await actionable(p,preset); await preset.click(); await confirmation(p,50000);
-      await actionable(p,confirm(p)); await shot(p,name);
+      await actionable(p,confirm(p));
+      const readable=await p.locator('#on-demand-confirmation').evaluate(el=>{
+        const range=document.createRange();
+        range.selectNodeContents(el);
+        const rects=Array.from(range.getClientRects());
+        return rects.length>0 && rects.every(r=>[r.left+1,(r.left+r.right)/2,r.right-1].every(x=>{
+          const hit=document.elementFromPoint(x,(r.top+r.bottom)/2);
+          return hit===el || (hit!==null && el.contains(hit));
+        }));
+      });
+      assert.ok(readable,'费用确认说明的每一行都应可见，不应被浮层挡住');
+      await shot(p,name);
       await button(p,'取消').press('Enter');
       await confirm(p).waitFor({state:'hidden'});
       await nav(p,'外观与关于'); await p.getByLabel('复制给 AI 的介绍').waitFor();

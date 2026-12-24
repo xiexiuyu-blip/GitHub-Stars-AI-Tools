@@ -307,17 +307,21 @@ pub fn account_failed_stream() {
 /// 做法：把「提示词估计之外还要补的部分」（上面那个数减去提示词估计，不会是负数）加进 `EXTRA_TOKENS`，
 /// 凭证放掉时（`SpendPermit::drop`，没改）和提示词那部分一起结算，所以这一行 = 上面那个数，再加上更早失败的尝试。
 /// 这次尝试之后也标成「可能已计费」，之后不会被 `release_unbilled` 退回。
-/// 每次失败只调用一次；没有预留行（探测、没装闸的测试）时什么也不做。
+/// 探测使用受 32 token 输出限制的原预留，不借用精选的一万估值。
 pub fn account_slow_failure(max_output_tokens: u64) {
-    let Some(input) = RESERVATION.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .map(|reservation| reservation.input_estimate)
+    let Some((input, probe_estimate)) = RESERVATION.with(|slot| {
+        slot.borrow().as_ref().map(|r| {
+            (
+                r.input_estimate,
+                (r.tag == "probe").then_some(r.reserved_total),
+            )
+        })
     }) else {
         return;
     };
     let timeout_floor = u64::try_from(jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE).unwrap_or(0);
-    let floor = timeout_floor.max(input.saturating_add(max_output_tokens));
+    let floor = probe_estimate
+        .unwrap_or_else(|| timeout_floor.max(input.saturating_add(max_output_tokens)));
     let top_up = floor.saturating_sub(input);
     EXTRA_TOKENS.with(|extra| extra.set(extra.get().saturating_add(top_up)));
     MAYBE_BILLED.with(|flag| flag.set(true));

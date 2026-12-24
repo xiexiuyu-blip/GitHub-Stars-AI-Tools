@@ -88,10 +88,6 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
         && hits == 0
 }
 
-#[cfg(target_os = "macos")]
-#[path = "lifecycle.rs"]
-mod lifecycle;
-
 fn observe(app: &tauri::App, path: std::path::PathBuf) {
     let report = app.handle().clone();
     let version = app.package_info().version.to_string();
@@ -118,7 +114,7 @@ fn observe(app: &tauri::App, path: std::path::PathBuf) {
             let handle=report.clone();
             let path=path.clone();
             std::thread::spawn(move||{
-                if let Err(error)=lifecycle::cycles(&handle,&path) {
+                if let Err(error) = crate::lifecycle::cycles(&handle, &path) {
                     eprintln!("原生生命周期失败：{error}");
                     std::process::exit(2);
                 }

@@ -688,7 +688,7 @@ pub(crate) fn connection_probe(config: &AiRequestConfig) -> Result<AiSummaryDocu
         timeout_secs: 15,
         max_attempts: 1,
         single_request: true,
-        bill_slow_failures: false,
+        bill_slow_failures: true,
     };
     let (reply, usage) = match validate_request_config(config)?.as_str() {
         "openai" => request_openai_measured(config, prompt, &options),
@@ -2383,8 +2383,10 @@ fn execute_json_post_with(
         }
 
         #[cfg(test)]
-        deadline_trace::mark("send");
+        deadline_trace::mark("send-check");
         crate::spend_guard::before_send()?;
+        #[cfg(test)]
+        deadline_trace::mark("send");
         let sent_at = Instant::now();
         let response = match request.body(body.to_owned()).send() {
             Ok(response) => response,

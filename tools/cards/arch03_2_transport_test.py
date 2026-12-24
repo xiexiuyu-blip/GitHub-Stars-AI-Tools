@@ -83,6 +83,13 @@ def load(root):
     test = rust.load_modules(inputs, ENTRIES, testing=True)
     paths = projects(root)
     other = paths - DEV_ONLY - {card.APP + "/Cargo.toml", card.APP + "/build.rs"}
+    fixture = card.APP + "/examples/sync_acl/lifecycle.rs"
+    if fixture in other:
+        example = root / card.APP / "examples/sync_acl"
+        if ("lifecycle.rs" in rust.load_modules(example, [("main.rs", ".")]) or
+                "lifecycle.rs" not in rust.load_modules(example, [("main.rs", ".")], testing=True)):
+            raise ValueError("原生窗口验收模块必须只挂载在测试示例中")
+        other.remove(fixture)
     loose = {p for p, _ in rust.files_under(src) if p.endswith(".rs")} - (prod.keys() | test.keys())
     unknown = loose | {p for p in other if not p.startswith(card.SRC)}
     if unknown:

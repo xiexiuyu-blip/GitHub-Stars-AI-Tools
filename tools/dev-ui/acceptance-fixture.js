@@ -78,7 +78,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
       Object.assign(d, next);
       return snapshot();
     }
-    const refused = reason => ({status:'refused', items:[], noneFit:false, note:null, reason, usage:null});
+    const refused = reason => ({status:'refused', items:[], noneFit:false, note:null, message:reason, tokens:0});
     function rerank(answer) {
       const s = snapshot(), need = 4000;
       if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 自动整理」点「恢复付费 AI 权限」。');

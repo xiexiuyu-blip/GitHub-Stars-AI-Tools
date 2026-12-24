@@ -380,6 +380,11 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
     src.seed("040");
     migrate_database(&src.path()).unwrap();
     crate::local_captures::seed_for_restore(&src.path());
+    src.conn().execute_batch("INSERT INTO ai_spend_requests(request_id,usage_scope,status,reserved_tokens,input_tokens,output_tokens,reserved_at,sent_at,settled_at)
+        VALUES('private-device-request-044','probe','succeeded',64,7,2,'2026-01-01','2026-01-01','2026-01-01')").unwrap();
+    let control = jobs::queue_control_path(&src.path());
+    jobs::set_on_demand_budget(&control, 50000).unwrap();
+    jobs::set_all_paid_paused(&control, true).unwrap();
     let library = src
         .storage()
         .export_repository_library_snapshot("acct")
@@ -396,6 +401,10 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
             "推荐原文",
             "推荐备注",
             "fox/old",
+            "private-device-request-044",
+            "ai_spend_requests",
+            "onDemandDailyBudgetTokens",
+            "pauseAllPaidAi",
             "stopTokens",
             "2999-01-01",
             "SKILL.md",
