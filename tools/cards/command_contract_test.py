@@ -124,11 +124,13 @@ def command_rows(tree):
         if body is None or not (h[:1] == ["fn"] or h[:2] == ["async", "fn"]):
             continue
         name = h[h.index("fn") + 1]
-        if name not in names:
-            continue
         key = (*scope, name)
         attrs_command = [a for a in attrs if a == MARKER or
                          (a[:4] == MARKER + ["("] and rust.end(a, 3) == len(a))]
+        if name not in names:
+            if attrs_command:
+                raise ValueError(f"生产命令声明未注册：{'::'.join(key)}")
+            continue
         row = None
         if attrs_command:
             if len(attrs_command) != 1 or name in marked:
@@ -157,7 +159,11 @@ def checked_rows(data):
     return command_rows(data["rust"])
 
 
-def compare_rows(expected, actual):
+EXTENSIONS = FIXTURE.with_name("main-window-ipc-extensions.txt")
+
+
+def compare_rows(expected, actual, *, extensions=()):
+    expected = [*expected, *extensions]
     if len(actual) != len(expected):
         raise ValueError(f"主窗口 IPC 数量：预期 {len(expected)}，实际 {len(actual)}")
     for i, (want, got) in enumerate(zip(expected, actual), 1):
@@ -181,7 +187,7 @@ class MainWindowIPC(unittest.TestCase):
         self.assertTrue(FIXTURE.is_file(), f"缺少 8dc5e000 的固定夹具：{FIXTURE}")
         expected = FIXTURE.read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(expected), 153, "金样每行一条注册命令")
-        compare_rows(expected, actual)
+        compare_rows(expected, actual, extensions=EXTENSIONS.read_text(encoding="utf-8").splitlines())
 
     def test_missing_or_repeated_permission_is_rejected(self):
         for layer, label in (("permission", "TOML"), ("acl", "生成 ACL")):
@@ -238,6 +244,19 @@ class CommandCounterexamples(unittest.TestCase):
                 archive.writestr(path, code)
             tree = library_tree(zipfile.Path(archive))
         return command_rows(tree)
+
+    def test_reviewed_append_only(self):
+        extra = ["#[tauri::command] fn next() -> bool"]
+        actual = self.sample() + extra
+        compare_rows(WANT, actual, extensions=extra)
+        for broken in (actual[:-1], actual[1:], actual[::-1], actual + extra,
+                       [WANT[0].replace("u32", "i32"), *actual[1:]]):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                compare_rows(WANT, broken, extensions=extra)
+        with self.assertRaises(ValueError):
+            compare_rows(WANT, actual)
+        with self.assertRaisesRegex(ValueError, "未注册"):
+            self.sample("commands/jobs.rs", CLASSIC, CLASSIC + " #[tauri::command] fn extra() {}")
 
     def test_explicit_mounted_path_with_unrelated_namesakes(self):
         compare_rows(WANT, self.sample())

@@ -47,12 +47,19 @@ fn seed_history(db: &Path, version: u32) {
             INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://example.invalid/tool');
             INSERT INTO capture_source_receipts VALUES ('acct','request','fixture-hash','post')"#).unwrap();
     }
-    if version >= 43 {
+    if version >= 42 {
         tx.execute_batch("INSERT INTO local_captures(id,title,body,source_url,platform,channel,note)
             VALUES ('l1','本机标题','不依赖账号的正文','https://example.invalid/local','web','paste','独立备注');
-            INSERT INTO local_targets VALUES ('t1','项目','https://example.invalid/tool','工具','42');
+            INSERT INTO local_targets(id,kind,url,label) VALUES ('t1','项目','https://example.invalid/tool','工具');
             INSERT INTO local_origins VALUES ('l1','t1'); INSERT INTO local_receipts VALUES ('req','fixture-hash','l1');
-            INSERT INTO local_project_urls VALUES ('l1','https://example.invalid/old')").unwrap();
+            ").unwrap();
+        if version >= 43 {
+            tx.execute_batch(
+                "UPDATE local_targets SET github_repository_id='42' WHERE id='t1';
+                INSERT INTO local_project_urls VALUES ('l1','https://example.invalid/old')",
+            )
+            .unwrap();
+        }
     }
     tx.commit().unwrap();
 }
@@ -246,6 +253,10 @@ fn win01_040_to_043() {
 #[test]
 fn win01_041_to_043() {
     exercise(41);
+}
+#[test]
+fn win01_042_to_043() {
+    exercise(42);
 }
 #[test]
 fn win01_043_to_043() {
