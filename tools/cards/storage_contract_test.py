@@ -204,6 +204,11 @@ class StorageSafety:
 
 
 class StorageContract(StorageSafety, unittest.TestCase):
+    def test_reviewed_spend_scope_migration(self):
+        file = self.migrations / "044_spend_scope_ledger.sql"
+        self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),
+                         "325aeef86dd620aa61ec36077b91b28edbf11b387344220c257764beba79be81")
+
     def test_00_facade_mounts_production_and_tests(self):
         cases = discovered_tests(mounted_modules(self.src))
         missing = CORE_CASES - cases

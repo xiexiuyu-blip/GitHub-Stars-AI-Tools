@@ -19,7 +19,7 @@ OLD = {"039": "50274e461aff05950b443f51df5597e86531a952",
        "041": "7a4fa977230eb08cd882f8af909b38db0fb1eb5c",
        "042": "e5e124793c6a750511fe061a7caf55745b0b41d4",
        "043": "abb8e56c25ecc635e955f901435749bf0e7b5420"}
-TARGET_SCHEMA = 43
+TARGET_SCHEMA = 44
 
 # 仅把这个测试追加到临时检出的旧代码中，原迁移、详情读取与库内视图均由对应版本提供。
 DRIVER = r'''
@@ -44,6 +44,9 @@ fn m1_open_paired_preimage() {
           EXISTS (SELECT 1 FROM ai_jobs WHERE id='used' AND input_tokens+output_tokens=1000) AND
           NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check)",[expected],|r|r.get(0)).unwrap();
         assert!(valid);
+        if expected=="043" {
+            assert_eq!(c.query_row("SELECT count(*) FROM local_targets WHERE github_repository_id='42'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        }
         if expected>="042" {
             assert_eq!(c.query_row("SELECT count(*) FROM local_receipts JOIN local_origins USING(source_id)",[],|r|r.get::<_,i64>(0)).unwrap(),1);
         }
@@ -88,7 +91,7 @@ def pair(folder, number, commit, target):
     before, upgraded, preserved = [folder/f"{number}-{kind}.db" for kind in ("before", "upgraded", "preserved")]
     hashes = [digest(p) for p in (before, upgraded, preserved)]
     check = compare(before, upgraded)
-    if not check["ok"] or check["before"] != int(number):
+    if not check["ok"] or check["before"] != int(number) or check["after"] != TARGET_SCHEMA:
         raise RuntimeError(f"配套快照不一致 {check}")
     old = folder / number
     old.mkdir()

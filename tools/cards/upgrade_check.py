@@ -43,10 +43,10 @@ def version(c):
     if c.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or c.execute("PRAGMA foreign_key_check").fetchone():
         raise ValueError
     rows = c.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
-    if len(rows) not in (39,40,41,42,43) or rows != [(f"{i:03}",) for i in range(1,len(rows)+1)]:
+    if len(rows) not in (39,40,41,42,43,44) or rows != [(f"{i:03}",) for i in range(1,len(rows)+1)]:
         raise ValueError
     names = c.execute("SELECT name FROM schema_migrations WHERE version >= '039' ORDER BY version")
-    expected = [("discover_feeds",), ("capture_sources_v2",), ("capture_reconcile_v2",), ("local_captures",), ("local_project_identity",)]
+    expected = [("discover_feeds",), ("capture_sources_v2",), ("capture_reconcile_v2",), ("local_captures",), ("local_project_identity",), ("spend_scope_ledger",)]
     if names.fetchall() != expected[:len(rows)-38]:
         raise ValueError
     if c.execute("SELECT count(*) FROM github_accounts").fetchone()[0] > 1:
@@ -78,12 +78,14 @@ def compare(before,after):
         raise ValueError
     with closing(connect(first)) as a, closing(connect(second)) as b:
         av,bv = version(a),version(b)
-        if av not in (39,40,41,42) or bv not in (41,42,43) or bv<=av:
+        if av not in (39,40,41,42,43) or bv not in (41,42,43,44) or bv<=av:
             raise ValueError
         checks = {t:compare_table(a,b,t) for t in TABLES}
         checks.update({t:compare_table(a,b,t,av==39) for t in SOURCES})
         checks["account"] = equal(a.execute("SELECT id FROM github_accounts"),b.execute("SELECT id FROM github_accounts"))
-        if av == 42:
+        if av >= 43:
+            checks["local_project_urls"] = compare_table(a,b,"local_project_urls")
+        if av >= 42:
             for table in ("local_captures","local_receipts","local_targets","local_origins"):
                 checks[table] = compare_table(a,b,table)
         if av >= 41:
@@ -115,7 +117,7 @@ def main():
     try:
         result=compare(args.isolated_before,args.isolated_after)
     except (ValueError, TypeError, AttributeError, OSError, RuntimeError, sqlite3.Error):
-        result=dict(ok=False,error="仅接受单账号 039/040/041/042 到 041/042/043 的独立完整快照，请检查版本、完整性及旁路日志")
+        result=dict(ok=False,error="仅接受单账号 039–043 到较新的 041–044 的独立完整快照，请检查版本、完整性及旁路日志")
     print(json.dumps(result,ensure_ascii=False))
     return 0 if result["ok"] else 1
 

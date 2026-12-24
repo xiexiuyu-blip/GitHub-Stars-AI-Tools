@@ -129,7 +129,7 @@ fn data_upgrade_failure_at_041_rolls_back_040() {
         0
     );
     c.execute_batch("DROP TRIGGER stop_upgrade").unwrap();
-    assert_eq!(migrate_database(&lab.path()).unwrap().applied.len(), 4);
+    assert_eq!(migrate_database(&lab.path()).unwrap().applied.len(), 5);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn data_upgrade_restored_receipt_is_history_only() {
     jobs::set_daily_budget(&control, 100000).unwrap();
     jobs::begin_full_scan(&control, &jobs::now_db_time(), 1).unwrap();
     let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
-    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).unwrap();
+    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 44).unwrap();
     let report = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
         jobs::reset_spending_authorization(&control)
     })
@@ -230,7 +230,7 @@ fn data_upgrade_wal_preimage_and_second_run_preserve_each_field() {
                 > 32
         );
         let report = migrate_database(&lab.path()).unwrap();
-        assert_eq!(report.applied.len(), if version == "039" { 4 } else { 3 });
+        assert_eq!(report.applied.len(), if version == "039" { 5 } else { 4 });
         let saved = Connection::open_with_flags(
             report.backup_path.unwrap(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -249,7 +249,7 @@ fn data_upgrade_wal_preimage_and_second_run_preserve_each_field() {
             let c = lab.conn();
             assert_eq!(
                 text(&c, "SELECT max(version) FROM schema_migrations"),
-                "043"
+                "044"
             );
             assert_eq!(
                 text(
@@ -306,7 +306,7 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
     lab.conn()
         .execute_batch("UPDATE annotations SET note_md='恢复前新增'")
         .unwrap();
-    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).unwrap();
+    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 44).unwrap();
     let err =
         backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("撤销失败不能启动消费者"))
             .unwrap_err();
@@ -414,3 +414,4 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
 }
 
 mod rehearsal;
+mod spend_schema;
