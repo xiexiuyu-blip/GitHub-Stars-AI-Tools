@@ -162,4 +162,5 @@ commands.allow = [
   "restart_for_pending_restore",
   "save_trial_record",
   "get_local_capture_record",
+  "get_solve_feedback",
 ]

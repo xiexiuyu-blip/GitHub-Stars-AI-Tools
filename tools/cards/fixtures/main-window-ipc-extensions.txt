@@ -4,3 +4,4 @@
 #[tauri::command] fn restart_for_pending_restore(window: tauri::WebviewWindow) -> Result<(),String>
 #[tauri::command] fn save_trial_record(app_handle: tauri::AppHandle, request: TrialChange) -> Result<Snapshot,String>
 #[tauri::command] fn get_local_capture_record(app_handle: tauri::AppHandle, id: String) -> Result<Source,String>
+#[tauri::command] fn get_solve_feedback(app_handle: tauri::AppHandle, ids: Vec<String>) -> Result<Vec<Feedback>,String>

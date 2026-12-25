@@ -247,6 +247,10 @@
         return Object.assign(toDetail(i), {trial:trials[i.id] || {repoId:i.id,accountId:String(USER.id),connected:true,note:'',tags:[]}});
       });
     },
+    get_solve_feedback: function (args) {
+      if (!args.ids.length) throw new Error('请核对候选范围');
+      return args.ids.map(function(id){return {id,readingGroup:READING[id]||'unseen',trialNote:trials[id]?.note,archived:false};});
+    },
     save_trial_record: function (args) {
       var req = args.request, before = req.original;
       if (before.accountId !== String(USER.id)) throw new Error('账号已变化');

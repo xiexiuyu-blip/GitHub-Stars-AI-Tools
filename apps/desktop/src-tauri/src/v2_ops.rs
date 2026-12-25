@@ -281,34 +281,31 @@ WHERE repositories.id = ?1
 
 pub fn palette_search(path: &Path, query: &str) -> Result<Vec<PaletteHit>, String> {
     let connection = open_db(path)?;
-    let pattern = like_pattern(query);
-    let mut hits = Vec::new();
-    let mut repos = connection
-        .prepare(
-            r#"
-SELECT repositories.id, repositories.full_name, IFNULL(repo_ai_documents.one_liner_zh, IFNULL(repositories.description, ''))
-FROM repositories
-LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-WHERE repositories.sync_status = 'active'
-  AND (?1 = '' OR repositories.full_name LIKE ?1 ESCAPE '\' OR IFNULL(repo_ai_documents.one_liner_zh,'') LIKE ?1 ESCAPE '\')
-ORDER BY repositories.stars_count DESC
-LIMIT 12
-"#,
-        )
-        .map_err(|error| format!("命令面板工具查询失败：{error}"))?;
-    let rows = repos
-        .query_map(params![pattern], |row| {
-            Ok(PaletteHit {
-                kind: "repository".to_owned(),
-                id: row.get(0)?,
-                title: row.get(1)?,
-                subtitle: row.get(2)?,
-            })
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|_| "无法打开快捷搜索")?;
+    let Some((account, _)) = crate::local_captures::delivery::visible(&tx)? else {
+        return Ok(vec![]);
+    };
+    let terms = crate::library_view::keyword_terms(query);
+    let mut rows = crate::search_lexicon::candidates(&tx, &account, &terms)?;
+    rows.sort_by(|a, b| {
+        a.proof
+            .expanded
+            .cmp(&b.proof.expanded)
+            .then(b.stars.cmp(&a.stars))
+            .then(a.id.cmp(&b.id))
+    });
+    let hits = rows
+        .into_iter()
+        .take(12)
+        .map(|r| PaletteHit {
+            kind: "repository".into(),
+            id: r.id,
+            title: r.name,
+            subtitle: r.subtitle,
         })
-        .map_err(|error| format!("命令面板工具读取失败：{error}"))?;
-    for row in rows {
-        hits.push(row.map_err(|error| format!("命令面板行失败：{error}"))?);
-    }
+        .collect();
     // 分类结果不进命令面板：界面只搜工具。命令名不变。
     Ok(hits)
 }

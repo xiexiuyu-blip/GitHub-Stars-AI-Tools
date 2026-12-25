@@ -132,3 +132,52 @@ impl AppStorage {
     })
     }
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Feedback {
+    pub id: String,
+    pub reading_group: String,
+    pub archived: bool,
+    pub trial_note: Option<String>,
+}
+
+// 从已保留的会话恢复或精选返回时只重查这些行，避免逐个加载 README 或再次发起精选。
+pub(crate) fn feedback(c: &Connection, ids: &[String]) -> Result<Vec<Feedback>, String> {
+    if ids.is_empty() || ids.len() > 32 || ids.iter().any(|id| id.len() > 512) {
+        return Err("请核对候选范围".into());
+    }
+    let account = delivery::visible(c)?.ok_or("无法确认当前账号")?.0;
+    let mut stmt=c.prepare("SELECT r.id,a.read_status,coalesce(r.archived,0),nullif(substr(trim(a.note_md),1,160),'')
+ FROM repositories r LEFT JOIN annotations a ON a.repo_id=r.id AND a.account_id=r.account_id
+ WHERE r.account_id=?1 AND r.sync_status='active' AND r.id IN (SELECT value FROM json_each(?2))").map_err(|_|"读取试用状态失败")?;
+    let rows = stmt
+        .query_map(
+            params![
+                account,
+                serde_json::to_string(ids).map_err(|_| "无法确认候选")?
+            ],
+            |r| {
+                Ok(Feedback {
+                    id: r.get(0)?,
+                    reading_group: crate::library_view::reading_group_name(
+                        r.get::<_, Option<String>>(1)?.as_deref(),
+                    )
+                    .into(),
+                    archived: r.get(2)?,
+                    trial_note: r.get(3)?,
+                })
+            },
+        )
+        .map_err(|_| "读取试用状态失败")?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|_| "试用记录不完整".into())
+}
+impl AppStorage {
+    pub(crate) fn solve_feedback(&self, ids: &[String]) -> Result<Vec<Feedback>, String> {
+        self.read(|c| {
+            let tx = c.unchecked_transaction().map_err(|_| "无法核对收藏")?;
+            feedback(&tx, ids)
+        })
+    }
+}

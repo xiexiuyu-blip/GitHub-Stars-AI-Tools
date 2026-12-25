@@ -1,0 +1,4418 @@
+{
+  "schema_version": "1.0",
+  "lexicon_version": "v2.3.0-lexicon.1",
+  "updated_at": "2026-12-25",
+  "matching_rules": {
+    "max_expansion_depth": 1,
+    "max_candidates_per_query_term": 12,
+    "ascii_case_insensitive": true,
+    "fold_fullwidth_ascii": true,
+    "phrase_atomic": true,
+    "strict_whole_word_rule": "len(ascii_single_word) <= 3 || term in strict_boundary_terms (left & right must not be ASCII alphanumeric)",
+    "regular_en_word_rule": "left non-alphanumeric boundary, right allows optional common inflection (s|es|ed|d|ing) unless listed in strict_boundary_terms",
+    "ranking_priority": "exact_original_term > lexicon_expanded_term",
+    "explanation_templates": {
+      "en": "匹配英文：{matched_term}",
+      "zh": "匹配中文：{matched_term}",
+      "related": "匹配相关词：{matched_term}"
+    }
+  },
+  "domain_summary": {
+    "ai": 54,
+    "dev": 54,
+    "productivity": 42,
+    "creation": 42
+  },
+  "cluster_count": 192,
+  "strict_boundary_terms": [
+    "a11y",
+    "act",
+    "api",
+    "asr",
+    "ass",
+    "ast",
+    "awk",
+    "awq",
+    "bge",
+    "bob",
+    "bpe",
+    "buf",
+    "cap",
+    "cli",
+    "clip",
+    "cms",
+    "cover",
+    "csv",
+    "cut",
+    "d2",
+    "d3",
+    "daw",
+    "dpo",
+    "dws",
+    "e2b",
+    "e2e",
+    "fd",
+    "frp",
+    "fzf",
+    "gif",
+    "git",
+    "i18n",
+    "ide",
+    "ink",
+    "jan",
+    "jq",
+    "jwt",
+    "k6",
+    "k8s",
+    "k9s",
+    "kap",
+    "kv",
+    "l10n",
+    "lsp",
+    "lut",
+    "lux",
+    "mcp",
+    "meme",
+    "mfa",
+    "mlx",
+    "mpv",
+    "msw",
+    "n8n",
+    "nix",
+    "obs",
+    "ocr",
+    "oha",
+    "orm",
+    "oxc",
+    "pdf",
+    "pii",
+    "ppt",
+    "pty",
+    "r2",
+    "rag",
+    "raw",
+    "rpa",
+    "rpc",
+    "rss",
+    "rvc",
+    "s3",
+    "sdk",
+    "sed",
+    "sox",
+    "srt",
+    "sse",
+    "ssg",
+    "ssh",
+    "sso",
+    "stt",
+    "svg",
+    "swc",
+    "tar",
+    "tgi",
+    "tts",
+    "tui",
+    "tun",
+    "ui",
+    "uv",
+    "uvr",
+    "ux",
+    "vad",
+    "vlc",
+    "vlm",
+    "vpn",
+    "vst",
+    "vtt",
+    "waf",
+    "wasi",
+    "wasm",
+    "wrk",
+    "wxt",
+    "xhs",
+    "xss",
+    "yq",
+    "yue",
+    "zed",
+    "zep",
+    "zip",
+    "zod",
+    "zx"
+  ],
+  "polysemy_splits": [
+    {
+      "ambiguous_concept": "代理（AI 智能体 vs 网络代理 vs 反向代理）",
+      "separated_clusters": [
+        "ai_agent_core",
+        "dev_network_proxy",
+        "dev_reverse_proxy"
+      ],
+      "rule": "禁止收录无上下文裸词「代理」；ai_agent_core 与 proxy/socks5/reverse proxy 彻底物理隔离"
+    },
+    {
+      "ambiguous_concept": "Token（大模型词元 vs 鉴权访问令牌）",
+      "separated_clusters": [
+        "ai_llm_tokenizer",
+        "dev_auth_token_identity"
+      ],
+      "rule": "分词/上下文计数与 JWT/OAuth 访问令牌严格分簇"
+    },
+    {
+      "ambiguous_concept": "脚本（影视分镜脚本 vs 命令行 Shell 脚本）",
+      "separated_clusters": [
+        "crea_storyboard_script",
+        "dev_shell_script"
+      ],
+      "rule": "screenplay/storyboard 与 bash/powershell 脚本互不串召"
+    },
+    {
+      "ambiguous_concept": "压缩/打包（图片压缩 vs 归档解压 vs 前端打包）",
+      "separated_clusters": [
+        "crea_image_compress",
+        "prod_archive_extract",
+        "dev_frontend_bundler"
+      ],
+      "rule": "压图、解压与前端构建彻底拆分"
+    },
+    {
+      "ambiguous_concept": "表格/表单/数据表",
+      "separated_clusters": [
+        "prod_spreadsheet_table",
+        "dev_web_form",
+        "dev_db_schema_migration"
+      ],
+      "rule": "电子表格、网页表单校验、数据库建表迁移严格隔离，且不收录裸词 form/table"
+    }
+  ],
+  "clusters": [
+    {
+      "id": "ai_agent_core",
+      "domain": "ai",
+      "zh": [
+        "智能体",
+        "AI智能体",
+        "AI助手",
+        "自主智能体",
+        "多智能体"
+      ],
+      "en": [
+        "ai agent",
+        "ai agents",
+        "agentic",
+        "autonomous agent",
+        "multi-agent",
+        "crewai",
+        "autogen"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "AI 智能体与多智能体编排；严格与网络代理(proxy/socks5)和反向代理隔离，不收录裸词「代理」"
+    },
+    {
+      "id": "ai_mcp_protocol",
+      "domain": "ai",
+      "zh": [
+        "MCP协议",
+        "模型上下文协议",
+        "MCP服务",
+        "MCP插件"
+      ],
+      "en": [
+        "mcp",
+        "model context protocol",
+        "mcp server",
+        "mcp client",
+        "fastmcp"
+      ],
+      "strict_boundary_en": [
+        "mcp"
+      ],
+      "bidirectional": true,
+      "note": "Anthropic 提出的 Model Context Protocol 生态"
+    },
+    {
+      "id": "ai_agent_skill",
+      "domain": "ai",
+      "zh": [
+        "技能包",
+        "AI技能",
+        "技能插件",
+        "提示技能"
+      ],
+      "en": [
+        "agent skill",
+        "agent skills",
+        "claude skill",
+        "codex skill",
+        "skill.md"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "面向 Claude Code / Codex / Cursor 等编程宿主的 Skill 扩展"
+    },
+    {
+      "id": "ai_coding_agent",
+      "domain": "ai",
+      "zh": [
+        "AI编程",
+        "编程助手",
+        "代码智能体",
+        "终端编程助手"
+      ],
+      "en": [
+        "coding agent",
+        "claude code",
+        "openai codex",
+        "aider",
+        "cline",
+        "roo code",
+        "openhands"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "终端与 IDE 级 AI 自主编程代理与代码协作宿主"
+    },
+    {
+      "id": "ai_rag_retrieval",
+      "domain": "ai",
+      "zh": [
+        "检索增强",
+        "知识库问答",
+        "文档问答",
+        "图检索增强"
+      ],
+      "en": [
+        "rag",
+        "retrieval augmented generation",
+        "graphrag",
+        "lightrag",
+        "ragflow"
+      ],
+      "strict_boundary_en": [
+        "rag"
+      ],
+      "bidirectional": true,
+      "note": "RAG 检索增强生成；rag 必须整词匹配防止命中 drag/storage/fragment"
+    },
+    {
+      "id": "ai_rerank",
+      "domain": "ai",
+      "zh": [
+        "重排模型",
+        "检索重排",
+        "精排",
+        "语义重排"
+      ],
+      "en": [
+        "rerank",
+        "reranker",
+        "reranking",
+        "cross-encoder",
+        "bge-reranker",
+        "cohere rerank"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "检索二阶段重排模型与精排服务"
+    },
+    {
+      "id": "ai_embedding",
+      "domain": "ai",
+      "zh": [
+        "向量化",
+        "文本嵌入",
+        "词向量",
+        "语义向量"
+      ],
+      "en": [
+        "embedding",
+        "embeddings",
+        "text embedding",
+        "bge",
+        "sentence-transformers",
+        "nomic-embed"
+      ],
+      "strict_boundary_en": [
+        "bge"
+      ],
+      "bidirectional": true,
+      "note": "文本与多模态向量嵌入编码"
+    },
+    {
+      "id": "ai_vector_db",
+      "domain": "ai",
+      "zh": [
+        "向量数据库",
+        "向量检索引擎",
+        "向量库"
+      ],
+      "en": [
+        "vector database",
+        "vector store",
+        "qdrant",
+        "milvus",
+        "pgvector",
+        "chromadb",
+        "lancedb",
+        "faiss"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "专门存储与检索高维向量的数据库与引擎"
+    },
+    {
+      "id": "ai_local_llm",
+      "domain": "ai",
+      "zh": [
+        "本地大模型",
+        "本地模型",
+        "离线大模型",
+        "端侧大模型"
+      ],
+      "en": [
+        "local llm",
+        "ollama",
+        "llama.cpp",
+        "gguf",
+        "lm studio",
+        "jan",
+        "mlx",
+        "mlx-lm",
+        "gpt4all"
+      ],
+      "strict_boundary_en": [
+        "jan",
+        "mlx"
+      ],
+      "bidirectional": true,
+      "note": "本地离线部署与运行开源大语言模型"
+    },
+    {
+      "id": "ai_inference_engine",
+      "domain": "ai",
+      "zh": [
+        "模型推理引擎",
+        "高吞吐推理",
+        "推理加速",
+        "模型服务化"
+      ],
+      "en": [
+        "vllm",
+        "sglang",
+        "tensorrt-llm",
+        "tgi",
+        "inference engine",
+        "kv cache"
+      ],
+      "strict_boundary_en": [
+        "tgi"
+      ],
+      "bidirectional": true,
+      "note": "生产级 GPU 大模型推理与吞吐加速框架"
+    },
+    {
+      "id": "ai_model_quantization",
+      "domain": "ai",
+      "zh": [
+        "模型量化",
+        "低精度压缩",
+        "端侧量化"
+      ],
+      "en": [
+        "quantization",
+        "awq",
+        "gptq",
+        "exllamav2",
+        "bitsandbytes",
+        "ggml"
+      ],
+      "strict_boundary_en": [
+        "awq"
+      ],
+      "bidirectional": true,
+      "note": "大模型权重 4-bit/8-bit 量化与显存优化"
+    },
+    {
+      "id": "ai_fine_tuning",
+      "domain": "ai",
+      "zh": [
+        "模型微调",
+        "参数微调",
+        "后训练",
+        "对齐训练"
+      ],
+      "en": [
+        "fine-tuning",
+        "finetuning",
+        "lora",
+        "qlora",
+        "unsloth",
+        "llama-factory",
+        "rlhf",
+        "dpo"
+      ],
+      "strict_boundary_en": [
+        "dpo"
+      ],
+      "bidirectional": true,
+      "note": "监督微调 SFT、LoRA 与偏好对齐训练"
+    },
+    {
+      "id": "ai_speech_to_text",
+      "domain": "ai",
+      "zh": [
+        "语音转文字",
+        "转写",
+        "转录",
+        "语音识别",
+        "听写"
+      ],
+      "en": [
+        "speech to text",
+        "speech-to-text",
+        "transcribe",
+        "transcription",
+        "whisper",
+        "faster-whisper",
+        "whisper.cpp",
+        "asr",
+        "stt",
+        "funasr",
+        "sensevoice"
+      ],
+      "strict_boundary_en": [
+        "asr",
+        "stt"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 转写/转录，覆盖 Whisper/ASR/FunASR 生态；asr/stt 严格整词"
+    },
+    {
+      "id": "ai_text_to_speech",
+      "domain": "ai",
+      "zh": [
+        "配音",
+        "文字转语音",
+        "语音合成",
+        "朗读合成",
+        "有声朗读"
+      ],
+      "en": [
+        "text to speech",
+        "text-to-speech",
+        "tts",
+        "voiceover",
+        "voice-over",
+        "dubbing",
+        "cosyvoice",
+        "kokoro",
+        "edge-tts",
+        "fish-speech",
+        "chattts"
+      ],
+      "strict_boundary_en": [
+        "tts"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 配音，覆盖 TTS 主流开源模型；tts 严格整词防命中 watts"
+    },
+    {
+      "id": "ai_voice_cloning",
+      "domain": "ai",
+      "zh": [
+        "声音克隆",
+        "音色克隆",
+        "语音变声",
+        "拟真配音"
+      ],
+      "en": [
+        "voice cloning",
+        "voice clone",
+        "gpt-sovits",
+        "rvc",
+        "openvoice",
+        "f5-tts"
+      ],
+      "strict_boundary_en": [
+        "rvc"
+      ],
+      "bidirectional": true,
+      "note": "少样本音色克隆与实时变声工具"
+    },
+    {
+      "id": "ai_voice_chat_realtime",
+      "domain": "ai",
+      "zh": [
+        "实时语音对话",
+        "语音交互",
+        "语音唤醒",
+        "语音活动检测"
+      ],
+      "en": [
+        "realtime voice",
+        "voice assistant",
+        "vad",
+        "silero-vad",
+        "livekit",
+        "pipecat"
+      ],
+      "strict_boundary_en": [
+        "vad"
+      ],
+      "bidirectional": true,
+      "note": "低延迟全双工语音对话、VAD 断句与通话管线"
+    },
+    {
+      "id": "ai_ocr_text_recognition",
+      "domain": "ai",
+      "zh": [
+        "文字识别",
+        "图片识字",
+        "扫描识别",
+        "公式识别"
+      ],
+      "en": [
+        "ocr",
+        "optical character recognition",
+        "paddleocr",
+        "surya",
+        "tesseract",
+        "rapidocr",
+        "pix2tex"
+      ],
+      "strict_boundary_en": [
+        "ocr"
+      ],
+      "bidirectional": true,
+      "note": "通用图像与公式 OCR 识别；ocr 严格整词防命中 mediocre/democrat"
+    },
+    {
+      "id": "ai_pdf_doc_parse",
+      "domain": "ai",
+      "zh": [
+        "PDF解析",
+        "文档版面解析",
+        "PDF转Markdown",
+        "复杂文档抽取"
+      ],
+      "en": [
+        "pdf parsing",
+        "pdf to markdown",
+        "document layout",
+        "mineru",
+        "docling",
+        "marker-pdf",
+        "pdfplumber",
+        "pymupdf",
+        "unstructured"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "多栏 PDF、表格与版面还原为结构化 Markdown/JSON"
+    },
+    {
+      "id": "ai_object_detection",
+      "domain": "ai",
+      "zh": [
+        "目标检测",
+        "图像识别",
+        "图像分割",
+        "物体识别"
+      ],
+      "en": [
+        "object detection",
+        "image segmentation",
+        "yolo",
+        "ultralytics",
+        "segment anything",
+        "sam2",
+        "groundingdino"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "计算机视觉检测、框选与实例分割模型"
+    },
+    {
+      "id": "ai_text_to_image",
+      "domain": "ai",
+      "zh": [
+        "文生图",
+        "AI生图",
+        "AI绘图",
+        "配图",
+        "生图工作流"
+      ],
+      "en": [
+        "text-to-image",
+        "image generation",
+        "stable diffusion",
+        "comfyui",
+        "flux",
+        "controlnet",
+        "illustration",
+        "infographic"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 配图，覆盖 Stable Diffusion/ComfyUI/Flux 生图生态"
+    },
+    {
+      "id": "ai_image_upscale",
+      "domain": "ai",
+      "zh": [
+        "图片放大",
+        "超分辨率",
+        "高清修复",
+        "无损放大"
+      ],
+      "en": [
+        "image upscale",
+        "upscaler",
+        "super resolution",
+        "upscayl",
+        "real-esrgan",
+        "waifu2x"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "老图与低清截图 AI 超分放大"
+    },
+    {
+      "id": "ai_image_inpainting",
+      "domain": "ai",
+      "zh": [
+        "图像修复",
+        "去路人",
+        "局部重绘",
+        "消除杂物"
+      ],
+      "en": [
+        "inpainting",
+        "object removal",
+        "iopaint",
+        "lama-cleaner",
+        "magic eraser"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "图像局部涂抹擦除与内容补全"
+    },
+    {
+      "id": "ai_face_swap_restore",
+      "domain": "ai",
+      "zh": [
+        "人脸修复",
+        "人像增强",
+        "换脸",
+        "老照片修复"
+      ],
+      "en": [
+        "face restoration",
+        "face swap",
+        "gfpgan",
+        "codeformer",
+        "insightface",
+        "facefusion"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "人像清晰化与面部重建模型"
+    },
+    {
+      "id": "ai_video_generation",
+      "domain": "ai",
+      "zh": [
+        "AI视频生成",
+        "文生视频",
+        "图生视频",
+        "视频生成模型"
+      ],
+      "en": [
+        "text-to-video",
+        "image-to-video",
+        "video generation",
+        "wan2",
+        "cogvideo",
+        "hunyuanvideo",
+        "mochi"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "开源视频扩散生成模型"
+    },
+    {
+      "id": "ai_music_generation",
+      "domain": "ai",
+      "zh": [
+        "AI作曲",
+        "音乐生成",
+        "智能编曲",
+        "配乐生成"
+      ],
+      "en": [
+        "music generation",
+        "text-to-music",
+        "audiocraft",
+        "musicgen",
+        "yue",
+        "ace-step"
+      ],
+      "strict_boundary_en": [
+        "yue"
+      ],
+      "bidirectional": true,
+      "note": "AI 背景音乐与歌曲合成模型"
+    },
+    {
+      "id": "ai_vlm_multimodal",
+      "domain": "ai",
+      "zh": [
+        "多模态模型",
+        "视觉大模型",
+        "看图理解",
+        "屏幕理解"
+      ],
+      "en": [
+        "vlm",
+        "vision language model",
+        "multimodal llm",
+        "qwen-vl",
+        "internvl",
+        "llava"
+      ],
+      "strict_boundary_en": [
+        "vlm"
+      ],
+      "bidirectional": true,
+      "note": "支持图像与屏幕理解的多模态大模型"
+    },
+    {
+      "id": "ai_computer_use",
+      "domain": "ai",
+      "zh": [
+        "操控电脑",
+        "桌面自动化智能体",
+        "视觉操作界面",
+        "手机自动化智能体"
+      ],
+      "en": [
+        "computer use",
+        "gui agent",
+        "osworld",
+        "ui-tars",
+        "omni-parser",
+        "mobile-agent"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "基于屏幕视觉直接操作桌面与移动界面的 GUI Agent"
+    },
+    {
+      "id": "ai_prompt_engineering",
+      "domain": "ai",
+      "zh": [
+        "提示词",
+        "提示词工程",
+        "系统提示词",
+        "提示词模板"
+      ],
+      "en": [
+        "prompt engineering",
+        "prompt library",
+        "prompt templates",
+        "system prompt",
+        "dspy"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 提示词，含提示词管理与自动优化框架"
+    },
+    {
+      "id": "ai_llm_eval",
+      "domain": "ai",
+      "zh": [
+        "模型评测",
+        "提示词测试",
+        "红队评测",
+        "基准测试"
+      ],
+      "en": [
+        "llm eval",
+        "llm evaluation",
+        "evals",
+        "promptfoo",
+        "deepeval",
+        "ragas",
+        "inspect_ai"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "大模型输出质量回归测试与安全红队评测"
+    },
+    {
+      "id": "ai_structured_output",
+      "domain": "ai",
+      "zh": [
+        "结构化输出",
+        "工具调用",
+        "函数调用",
+        "JSON约束输出"
+      ],
+      "en": [
+        "structured output",
+        "function calling",
+        "tool calling",
+        "instructor",
+        "outlines",
+        "baml"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "约束模型严格输出合法 JSON Schema 或调用外部函数"
+    },
+    {
+      "id": "ai_llm_gateway",
+      "domain": "ai",
+      "zh": [
+        "模型网关",
+        "接口聚合",
+        "模型路由",
+        "中转代理面板"
+      ],
+      "en": [
+        "llm gateway",
+        "ai gateway",
+        "litellm",
+        "one-api",
+        "new-api",
+        "openrouter proxy"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "统一纳管多家大模型 API、鉴权分发与限额统计；不与通用网络代理混串"
+    },
+    {
+      "id": "ai_workflow_orchestration",
+      "domain": "ai",
+      "zh": [
+        "AI工作流",
+        "智能体编排",
+        "低代码AI",
+        "应用编排"
+      ],
+      "en": [
+        "ai workflow",
+        "dify",
+        "langgraph",
+        "fastgpt",
+        "flowise",
+        "coze",
+        "mastra"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "可视化或图状大模型工作流与 Agent 编排平台"
+    },
+    {
+      "id": "ai_agent_memory",
+      "domain": "ai",
+      "zh": [
+        "智能体记忆",
+        "长期记忆",
+        "对话记忆",
+        "用户记忆库"
+      ],
+      "en": [
+        "agent memory",
+        "long-term memory",
+        "mem0",
+        "letta",
+        "memgpt",
+        "zep"
+      ],
+      "strict_boundary_en": [
+        "zep"
+      ],
+      "bidirectional": true,
+      "note": "跨会话持久化的 AI 记忆层"
+    },
+    {
+      "id": "ai_deep_research",
+      "domain": "ai",
+      "zh": [
+        "深度研究",
+        "联网调研",
+        "自动研报",
+        "AI搜索"
+      ],
+      "en": [
+        "deep research",
+        "ai search",
+        "perplexica",
+        "searxng-ai",
+        "open-deep-research",
+        "gpt-researcher"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "多跳联网检索、交叉核验并生成带引用研报"
+    },
+    {
+      "id": "ai_llm_tokenizer",
+      "domain": "ai",
+      "zh": [
+        "词元",
+        "分词器",
+        "上下文长度",
+        "Token计数"
+      ],
+      "en": [
+        "tokenizer",
+        "tiktoken",
+        "sentencepiece",
+        "context window",
+        "token count",
+        "bpe"
+      ],
+      "strict_boundary_en": [
+        "bpe"
+      ],
+      "bidirectional": true,
+      "note": "大模型词元切分与上下文窗口核算；严格与鉴权访问令牌(access token/jwt)隔离"
+    },
+    {
+      "id": "ai_guardrails_security",
+      "domain": "ai",
+      "zh": [
+        "提示注入防护",
+        "模型安全护栏",
+        "内容审核",
+        "脱敏防护"
+      ],
+      "en": [
+        "prompt injection",
+        "ai guardrails",
+        "llm security",
+        "nemo guardrails",
+        "presidio",
+        "pii",
+        "pii redaction"
+      ],
+      "strict_boundary_en": [
+        "pii"
+      ],
+      "bidirectional": true,
+      "note": "防越狱注入、敏感信息 PII 脱敏与输出安全过滤"
+    },
+    {
+      "id": "ai_knowledge_graph",
+      "domain": "ai",
+      "zh": [
+        "知识图谱",
+        "实体关系图",
+        "图数据库"
+      ],
+      "en": [
+        "knowledge graph",
+        "entity extraction",
+        "neo4j",
+        "kuzu",
+        "falkordb"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 知识图谱，实体关系抽取与图存储"
+    },
+    {
+      "id": "ai_summarize_digest",
+      "domain": "ai",
+      "zh": [
+        "总结",
+        "内容摘要",
+        "文章总结",
+        "视频总结"
+      ],
+      "en": [
+        "summarize",
+        "summary",
+        "summarizer",
+        "tldr",
+        "bibigpt"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 总结，对长文章与视频快速提炼核心摘要"
+    },
+    {
+      "id": "ai_chat_webui",
+      "domain": "ai",
+      "zh": [
+        "AI聊天客户端",
+        "模型对话界面",
+        "桌面AI客户端",
+        "多模型对话"
+      ],
+      "en": [
+        "ai chat client",
+        "open-webui",
+        "cherry studio",
+        "chatbox",
+        "lobechat",
+        "librechat"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "接自有 API Key 或本地 Ollama 的多模型桌面/网页对话外壳"
+    },
+    {
+      "id": "ai_sandbox_exec",
+      "domain": "ai",
+      "zh": [
+        "代码沙箱",
+        "代码解释器",
+        "隔离运行环境",
+        "智能体沙箱"
+      ],
+      "en": [
+        "code interpreter",
+        "code sandbox",
+        "e2b",
+        "microvm",
+        "firecracker",
+        "daytona"
+      ],
+      "strict_boundary_en": [
+        "e2b"
+      ],
+      "bidirectional": true,
+      "note": "给 AI 安全执行生成代码的隔离沙箱"
+    },
+    {
+      "id": "ai_observability",
+      "domain": "ai",
+      "zh": [
+        "模型调用追踪",
+        "提示词观测",
+        "大模型监控",
+        "费用追踪"
+      ],
+      "en": [
+        "llm observability",
+        "llm tracing",
+        "langfuse",
+        "phoenix",
+        "helicone",
+        "opik"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "记录与审计大模型调用链路、延迟和 Token 成本"
+    },
+    {
+      "id": "ai_3d_generation",
+      "domain": "ai",
+      "zh": [
+        "AI生成3D",
+        "图生3D",
+        "三维重建",
+        "高斯泼溅"
+      ],
+      "en": [
+        "text-to-3d",
+        "image-to-3d",
+        "gaussian splatting",
+        "trellis",
+        "triposr",
+        "hunyuan3d"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "单图或文字生成 3D 网格与 3DGS 场景"
+    },
+    {
+      "id": "ai_synthetic_dataset",
+      "domain": "ai",
+      "zh": [
+        "合成数据",
+        "数据集构建",
+        "语料清洗",
+        "数据标注"
+      ],
+      "en": [
+        "synthetic data",
+        "dataset curation",
+        "data labeling",
+        "label studio",
+        "argilla",
+        "distilabel"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "训练数据标注、过滤去重与合成数据流水线"
+    },
+    {
+      "id": "ai_notebook_ml",
+      "domain": "ai",
+      "zh": [
+        "交互笔记本",
+        "机器学习实验",
+        "数据科学笔记"
+      ],
+      "en": [
+        "jupyter",
+        "marimo",
+        "mlflow",
+        "weights and biases",
+        "tensorboard"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "代码与结果混排的实验笔记本与训练指标看板"
+    },
+    {
+      "id": "ai_audio_separation",
+      "domain": "ai",
+      "zh": [
+        "人声分离",
+        "伴奏提取",
+        "音频降噪",
+        "去背景音"
+      ],
+      "en": [
+        "vocal remover",
+        "stem separation",
+        "demucs",
+        "uvr",
+        "audio denoising",
+        "rnnoise"
+      ],
+      "strict_boundary_en": [
+        "uvr"
+      ],
+      "bidirectional": true,
+      "note": "将音乐与人声分离或消除录音环境噪声"
+    },
+    {
+      "id": "ai_translation_model",
+      "domain": "ai",
+      "zh": [
+        "AI翻译",
+        "文档翻译",
+        "PDF双语翻译",
+        "论文翻译"
+      ],
+      "en": [
+        "pdf translation",
+        "bilingual translation",
+        "pdfmath",
+        "babeldoc",
+        "pdf2zh",
+        "immersive translate"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "保留排版的论文/PDF/网页 AI 双语对照翻译"
+    },
+    {
+      "id": "ai_speech_subtitle_align",
+      "domain": "ai",
+      "zh": [
+        "字幕对齐",
+        "双语字幕生成",
+        "音画时间轴",
+        "视频自动字幕"
+      ],
+      "en": [
+        "auto subtitle",
+        "bilingual subtitle",
+        "videocaptioner",
+        "pyvideotrans",
+        "whisperx",
+        "forced alignment"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "语音识别后自动断句、翻译并压制双语字幕"
+    },
+    {
+      "id": "ai_browser_agent",
+      "domain": "ai",
+      "zh": [
+        "AI操控浏览器",
+        "网页智能体",
+        "自动填表智能体"
+      ],
+      "en": [
+        "browser-use",
+        "stagehand",
+        "skyvern",
+        "web agent",
+        "browser agent"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "由大模型驱动自主浏览网页、点击与填表的浏览器智能体"
+    },
+    {
+      "id": "ai_table_text2sql",
+      "domain": "ai",
+      "zh": [
+        "自然语言查库",
+        "问数",
+        "文本转SQL",
+        "智能数据分析"
+      ],
+      "en": [
+        "text-to-sql",
+        "text2sql",
+        "nl2sql",
+        "vanna",
+        "wrenai",
+        "pandas-ai"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "用自然语言提问自动生成 SQL 查询并绘表"
+    },
+    {
+      "id": "ai_code_review_gen",
+      "domain": "ai",
+      "zh": [
+        "AI代码审查",
+        "自动评审PR",
+        "提交信息生成"
+      ],
+      "en": [
+        "ai code review",
+        "pr-agent",
+        "coderabbit",
+        "commit message generator",
+        "opencommit"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "自动分析代码差异、发现缺陷并撰写评审意见"
+    },
+    {
+      "id": "ai_doc_chat_wiki",
+      "domain": "ai",
+      "zh": [
+        "代码库解读",
+        "AI读源码",
+        "项目架构解读"
+      ],
+      "en": [
+        "repo explainer",
+        "codebase chat",
+        "deepwiki",
+        "repomix",
+        "gitingest",
+        "code2prompt"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "打包或分析整套开源源码供 AI 快速读懂架构"
+    },
+    {
+      "id": "ai_mcp_aggregator",
+      "domain": "ai",
+      "zh": [
+        "MCP聚合",
+        "工具发现路由",
+        "MCP市场"
+      ],
+      "en": [
+        "mcp router",
+        "mcp hub",
+        "mcp proxy",
+        "smithery",
+        "mcpo"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "集中管理、桥接与按需暴露多个 MCP 服务"
+    },
+    {
+      "id": "ai_context_compression",
+      "domain": "ai",
+      "zh": [
+        "上下文压缩",
+        "提示词瘦身",
+        "记忆摘要压缩"
+      ],
+      "en": [
+        "context compression",
+        "prompt compression",
+        "llmlingua",
+        "token reduction"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "降低长上下文 Token 消耗的语义压缩工具"
+    },
+    {
+      "id": "ai_local_search_semantic",
+      "domain": "ai",
+      "zh": [
+        "本机语义搜索",
+        "桌面混合检索",
+        "全文语义查找"
+      ],
+      "en": [
+        "semantic search",
+        "hybrid search",
+        "bm25",
+        "meilisearch",
+        "typesense",
+        "tantivy"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "结合 BM25 词法与向量的轻量级本地/自托管搜索引擎"
+    },
+    {
+      "id": "dev_browser_automation",
+      "domain": "dev",
+      "zh": [
+        "浏览器自动化",
+        "端到端测试",
+        "网页自动化",
+        "无头浏览器"
+      ],
+      "en": [
+        "browser automation",
+        "playwright",
+        "puppeteer",
+        "selenium",
+        "e2e",
+        "e2e testing",
+        "headless browser",
+        "cypress"
+      ],
+      "strict_boundary_en": [
+        "e2e"
+      ],
+      "bidirectional": true,
+      "note": "确定性浏览器脚本驱动、UI 回归测试与无头页面操作"
+    },
+    {
+      "id": "dev_web_scraping",
+      "domain": "dev",
+      "zh": [
+        "爬虫",
+        "采集",
+        "抓取",
+        "网页抓取",
+        "数据采集"
+      ],
+      "en": [
+        "crawler",
+        "scraper",
+        "scraping",
+        "scrape",
+        "crawl",
+        "spider",
+        "scrapy",
+        "crawl4ai",
+        "firecrawl",
+        "crawlee"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "合并 solve.rs 爬虫/采集/抓取至单一无冲突双向簇，覆盖现代 AI 友好抓取框架"
+    },
+    {
+      "id": "dev_web_readability",
+      "domain": "dev",
+      "zh": [
+        "网页正文提取",
+        "网页转Markdown",
+        "去噪阅读提取"
+      ],
+      "en": [
+        "readability",
+        "jina reader",
+        "html to markdown",
+        "trafilatura",
+        "defuddle",
+        "turndown"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "把杂乱新闻或技术网页清洗为干净正文或 Markdown"
+    },
+    {
+      "id": "dev_flowchart_diagram",
+      "domain": "dev",
+      "zh": [
+        "流程图",
+        "时序图",
+        "文本画图",
+        "代码绘图"
+      ],
+      "en": [
+        "flowchart",
+        "flow chart",
+        "sequence diagram",
+        "mermaid",
+        "plantuml",
+        "d2",
+        "graphviz"
+      ],
+      "strict_boundary_en": [
+        "d2"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 流程图，覆盖 Mermaid/PlantUML/D2 等文本定义图表"
+    },
+    {
+      "id": "dev_architecture_diagram",
+      "domain": "dev",
+      "zh": [
+        "架构图",
+        "系统拓扑图",
+        "云架构绘图"
+      ],
+      "en": [
+        "architecture diagram",
+        "system diagram",
+        "c4 model",
+        "structurizr",
+        "mingrammer diagrams"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 架构图，系统与云基础设施拓扑绘制"
+    },
+    {
+      "id": "dev_desktop_framework",
+      "domain": "dev",
+      "zh": [
+        "跨平台桌面框架",
+        "桌面应用开发",
+        "混合桌面端"
+      ],
+      "en": [
+        "desktop app framework",
+        "tauri",
+        "electron",
+        "wails",
+        "gpui",
+        "slint"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "使用 Rust/Web/Go 构建 macOS、Windows、Linux 原生桌面软件"
+    },
+    {
+      "id": "dev_tui_terminal_ui",
+      "domain": "dev",
+      "zh": [
+        "终端界面",
+        "命令行界面库",
+        "字符界面"
+      ],
+      "en": [
+        "tui",
+        "terminal ui",
+        "ratatui",
+        "bubbletea",
+        "textual",
+        "ink"
+      ],
+      "strict_boundary_en": [
+        "ink",
+        "tui"
+      ],
+      "bidirectional": true,
+      "note": "在终端内绘制富交互表格、分屏与面板；tui/ink 严格整词"
+    },
+    {
+      "id": "dev_cli_toolkit",
+      "domain": "dev",
+      "zh": [
+        "命令行工具",
+        "命令行框架",
+        "终端命令解析"
+      ],
+      "en": [
+        "cli",
+        "command line",
+        "clap",
+        "cobra",
+        "typer",
+        "commander.js"
+      ],
+      "strict_boundary_en": [
+        "cli"
+      ],
+      "bidirectional": true,
+      "note": "CLI 参数解析与命令行工具；cli 严格整词防命中 click/client/clip"
+    },
+    {
+      "id": "dev_terminal_emulator",
+      "domain": "dev",
+      "zh": [
+        "终端模拟器",
+        "终端复用器",
+        "伪终端"
+      ],
+      "en": [
+        "terminal emulator",
+        "pty",
+        "tmux",
+        "zellij",
+        "ghostty",
+        "wezterm",
+        "alacritty",
+        "kitty"
+      ],
+      "strict_boundary_en": [
+        "pty"
+      ],
+      "bidirectional": true,
+      "note": "高性能 GPU 终端模拟器与多窗格复用器"
+    },
+    {
+      "id": "dev_embedded_db",
+      "domain": "dev",
+      "zh": [
+        "嵌入式数据库",
+        "轻量数据库",
+        "本地分析库"
+      ],
+      "en": [
+        "sqlite",
+        "duckdb",
+        "libsql",
+        "turso",
+        "rusqlite",
+        "better-sqlite3"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "单文件本地关系型与列式分析型嵌入式数据库"
+    },
+    {
+      "id": "dev_relational_db_orm",
+      "domain": "dev",
+      "zh": [
+        "关系数据库",
+        "对象关系映射",
+        "数据库客户端",
+        "PG数据库"
+      ],
+      "en": [
+        "postgresql",
+        "postgres",
+        "mysql",
+        "orm",
+        "prisma",
+        "drizzle",
+        "sqlalchemy",
+        "supabase"
+      ],
+      "strict_boundary_en": [
+        "orm"
+      ],
+      "bidirectional": true,
+      "note": "服务端关系型数据库与类型安全 ORM 工具链"
+    },
+    {
+      "id": "dev_db_schema_migration",
+      "domain": "dev",
+      "zh": [
+        "数据表结构",
+        "数据库迁移",
+        "建表工具",
+        "数据库可视化"
+      ],
+      "en": [
+        "database schema",
+        "database migration",
+        "sqlx migrate",
+        "atlas",
+        "dbeaver",
+        "beekeeper studio"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "数据库表结构设计与迁移；严格与电子表格(spreadsheet)和网页表单(web form)隔离"
+    },
+    {
+      "id": "dev_kv_cache",
+      "domain": "dev",
+      "zh": [
+        "键值存储",
+        "内存缓存",
+        "分布式缓存"
+      ],
+      "en": [
+        "kv",
+        "key-value store",
+        "redis",
+        "valkey",
+        "dragonfly",
+        "memcached"
+      ],
+      "strict_boundary_en": [
+        "kv"
+      ],
+      "bidirectional": true,
+      "note": "高速内存键值缓存与数据结构存储"
+    },
+    {
+      "id": "dev_docker_container",
+      "domain": "dev",
+      "zh": [
+        "容器",
+        "容器编排",
+        "镜像构建",
+        "本地容器桌面"
+      ],
+      "en": [
+        "docker",
+        "dockerfile",
+        "docker-compose",
+        "podman",
+        "orbstack",
+        "colima",
+        "lazydocker"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "容器运行、编排、轻量替代与可视化管理"
+    },
+    {
+      "id": "dev_kubernetes",
+      "domain": "dev",
+      "zh": [
+        "容器集群",
+        "K8S管理",
+        "云原生编排"
+      ],
+      "en": [
+        "kubernetes",
+        "k8s",
+        "helm",
+        "k9s",
+        "argocd",
+        "kind"
+      ],
+      "strict_boundary_en": [
+        "k8s",
+        "k9s"
+      ],
+      "bidirectional": true,
+      "note": "Kubernetes 集群部署、GitOps 与终端管理"
+    },
+    {
+      "id": "dev_network_proxy",
+      "domain": "dev",
+      "zh": [
+        "网络代理",
+        "代理转发",
+        "SOCKS代理",
+        "HTTP代理",
+        "流量抓包代理"
+      ],
+      "en": [
+        "network proxy",
+        "http proxy",
+        "socks5",
+        "socks proxy",
+        "clash",
+        "sing-box",
+        "mihomo",
+        "mitmproxy",
+        "whistle",
+        "tun"
+      ],
+      "strict_boundary_en": [
+        "tun"
+      ],
+      "bidirectional": true,
+      "note": "正向网络代理、分流与抓包调试；严格与 AI 智能体(ai agent)和反向代理隔离"
+    },
+    {
+      "id": "dev_reverse_proxy",
+      "domain": "dev",
+      "zh": [
+        "反向代理",
+        "反代",
+        "网关转发",
+        "负载均衡"
+      ],
+      "en": [
+        "reverse proxy",
+        "caddy",
+        "traefik",
+        "nginx",
+        "haproxy",
+        "envoy"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "服务端入口反向代理、自动 HTTPS 与流量路由；严格与智能体隔离"
+    },
+    {
+      "id": "dev_tunnel_mesh_vpn",
+      "domain": "dev",
+      "zh": [
+        "内网穿透",
+        "异地组网",
+        "安全隧道",
+        "端口映射"
+      ],
+      "en": [
+        "intranet penetration",
+        "reverse tunnel",
+        "frp",
+        "tailscale",
+        "headscale",
+        "wireguard",
+        "cloudflared",
+        "ngrok",
+        "vpn"
+      ],
+      "strict_boundary_en": [
+        "frp",
+        "vpn"
+      ],
+      "bidirectional": true,
+      "note": "跨 NAT 局域网安全互联与内网端口映射"
+    },
+    {
+      "id": "dev_auth_token_identity",
+      "domain": "dev",
+      "zh": [
+        "访问令牌",
+        "鉴权登录",
+        "身份认证",
+        "单点登录",
+        "通行密钥"
+      ],
+      "en": [
+        "access token",
+        "bearer token",
+        "jwt",
+        "oauth2",
+        "oidc",
+        "sso",
+        "mfa",
+        "passkey",
+        "webauthn",
+        "better-auth",
+        "keycloak"
+      ],
+      "strict_boundary_en": [
+        "jwt",
+        "mfa",
+        "sso"
+      ],
+      "bidirectional": true,
+      "note": "用户登录认证与令牌签发；严格与大模型词元(tokenizer/tiktoken)隔离"
+    },
+    {
+      "id": "dev_security_audit",
+      "domain": "dev",
+      "zh": [
+        "安全扫描",
+        "漏洞检测",
+        "密钥防泄漏",
+        "应用防火墙"
+      ],
+      "en": [
+        "vulnerability scanner",
+        "waf",
+        "ssrf",
+        "xss",
+        "gitleaks",
+        "trivy",
+        "nuclei",
+        "semgrep"
+      ],
+      "strict_boundary_en": [
+        "waf",
+        "xss"
+      ],
+      "bidirectional": true,
+      "note": "代码秘密扫描、依赖漏洞审计与 Web 安全防护"
+    },
+    {
+      "id": "dev_ast_code_parse",
+      "domain": "dev",
+      "zh": [
+        "语法树",
+        "代码解析",
+        "代码重构扫描"
+      ],
+      "en": [
+        "ast",
+        "tree-sitter",
+        "ast-grep",
+        "oxc",
+        "swc",
+        "babel"
+      ],
+      "strict_boundary_en": [
+        "ast",
+        "oxc",
+        "swc"
+      ],
+      "bidirectional": true,
+      "note": "抽象语法树解析与结构化代码改写；ast 严格整词防命中 fast/master/cast"
+    },
+    {
+      "id": "dev_lsp_editor",
+      "domain": "dev",
+      "zh": [
+        "代码编辑器",
+        "语言服务",
+        "代码补全引擎"
+      ],
+      "en": [
+        "lsp",
+        "ide",
+        "language server",
+        "neovim",
+        "helix",
+        "zed",
+        "vscode extension"
+      ],
+      "strict_boundary_en": [
+        "ide",
+        "lsp",
+        "zed"
+      ],
+      "bidirectional": true,
+      "note": "现代极速代码编辑器与 Language Server Protocol 生态"
+    },
+    {
+      "id": "dev_code_graph_analysis",
+      "domain": "dev",
+      "zh": [
+        "代码调用图",
+        "静态分析",
+        "代码索引",
+        "依赖图谱"
+      ],
+      "en": [
+        "call graph",
+        "codegraph",
+        "static analysis",
+        "linter",
+        "ruff",
+        "biome",
+        "eslint"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "代码符号依赖索引、影响面分析与高速静态检查"
+    },
+    {
+      "id": "dev_frontend_bundler",
+      "domain": "dev",
+      "zh": [
+        "前端打包",
+        "模块构建",
+        "脚手架构建"
+      ],
+      "en": [
+        "bundler",
+        "vite",
+        "esbuild",
+        "rspack",
+        "rolldown",
+        "turbopack",
+        "tsup"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "前端模块打包构建工具；严格与图片压缩和归档解压隔离"
+    },
+    {
+      "id": "dev_ui_components",
+      "domain": "dev",
+      "zh": [
+        "界面组件库",
+        "前端组件",
+        "原子化样式",
+        "无头组件"
+      ],
+      "en": [
+        "ui",
+        "ui components",
+        "shadcn",
+        "tailwind",
+        "tailwindcss",
+        "radix",
+        "base-ui"
+      ],
+      "strict_boundary_en": [
+        "ui"
+      ],
+      "bidirectional": true,
+      "note": "现代 Web UI 组件库与 CSS 框架；ui 严格整词防命中 build/uuid/suite/guide"
+    },
+    {
+      "id": "dev_web_form",
+      "domain": "dev",
+      "zh": [
+        "网页表单",
+        "表单校验",
+        "表单生成器",
+        "问卷收集"
+      ],
+      "en": [
+        "web form",
+        "form validation",
+        "react-hook-form",
+        "zod",
+        "surveyjs",
+        "formbricks"
+      ],
+      "strict_boundary_en": [
+        "zod"
+      ],
+      "bidirectional": true,
+      "note": "前端表单状态校验与开源问卷表单；不收录易误撞的裸词 form 避免命中 platform/format"
+    },
+    {
+      "id": "dev_i18n_l10n",
+      "domain": "dev",
+      "zh": [
+        "国际化",
+        "多语言适配",
+        "软件本地化"
+      ],
+      "en": [
+        "i18n",
+        "l10n",
+        "internationalization",
+        "localization",
+        "paraglide",
+        "lingui"
+      ],
+      "strict_boundary_en": [
+        "i18n",
+        "l10n"
+      ],
+      "bidirectional": true,
+      "note": "软件界面多语言国际化；i18n 严格整词边界兼容 solve.rs:1193 防误撞"
+    },
+    {
+      "id": "dev_accessibility",
+      "domain": "dev",
+      "zh": [
+        "无障碍适配",
+        "键盘可访问",
+        "读屏兼容"
+      ],
+      "en": [
+        "a11y",
+        "accessibility",
+        "wcag",
+        "aria",
+        "axe-core"
+      ],
+      "strict_boundary_en": [
+        "a11y"
+      ],
+      "bidirectional": true,
+      "note": "Web 与桌面应用的无障碍键盘导航与对比度规范"
+    },
+    {
+      "id": "dev_cron_scheduler",
+      "domain": "dev",
+      "zh": [
+        "定时任务",
+        "任务调度",
+        "自动化触发器"
+      ],
+      "en": [
+        "cron",
+        "cronjob",
+        "job scheduler",
+        "task scheduler",
+        "temporal",
+        "inngest",
+        "trigger.dev"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "周期定时任务与持久化后台作业编排"
+    },
+    {
+      "id": "dev_webhook_queue",
+      "domain": "dev",
+      "zh": [
+        "消息队列",
+        "事件总线",
+        "回调钩子",
+        "异步推送"
+      ],
+      "en": [
+        "webhook",
+        "message queue",
+        "nats",
+        "rabbitmq",
+        "kafka",
+        "bullmq"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "服务间异步事件流与 Webhook 回调分发"
+    },
+    {
+      "id": "dev_git_tooling",
+      "domain": "dev",
+      "zh": [
+        "版本控制",
+        "Git工具",
+        "工作树管理",
+        "代码提交工具"
+      ],
+      "en": [
+        "git",
+        "lazygit",
+        "git worktree",
+        "gitui",
+        "jujutsu",
+        "gh cli"
+      ],
+      "strict_boundary_en": [
+        "git"
+      ],
+      "bidirectional": true,
+      "note": "Git 终端效率工具与分支工作树管理；git 严格整词防命中 digital/digit/legit"
+    },
+    {
+      "id": "dev_diff_compare",
+      "domain": "dev",
+      "zh": [
+        "差异对比",
+        "文本比对",
+        "代码高亮比对"
+      ],
+      "en": [
+        "diff",
+        "difftastic",
+        "git-delta",
+        "meld",
+        "side-by-side diff"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "结构化代码与文件差异可视化对比工具"
+    },
+    {
+      "id": "dev_monorepo_pkg",
+      "domain": "dev",
+      "zh": [
+        "单仓多包",
+        "包管理器",
+        "依赖管理"
+      ],
+      "en": [
+        "monorepo",
+        "turborepo",
+        "pnpm",
+        "uv",
+        "pixi",
+        "mise",
+        "cargo"
+      ],
+      "strict_boundary_en": [
+        "uv"
+      ],
+      "bidirectional": true,
+      "note": "多包工作空间构建与跨语言高速包管理工具"
+    },
+    {
+      "id": "dev_api_client_mock",
+      "domain": "dev",
+      "zh": [
+        "接口调试",
+        "接口测试",
+        "接口文档",
+        "模拟接口"
+      ],
+      "en": [
+        "api",
+        "api client",
+        "rest client",
+        "hoppscotch",
+        "bruno",
+        "openapi",
+        "swagger",
+        "msw"
+      ],
+      "strict_boundary_en": [
+        "api",
+        "msw"
+      ],
+      "bidirectional": true,
+      "note": "HTTP/REST/GraphQL 调试与接口文档；api 严格整词防命中 rapid/capital"
+    },
+    {
+      "id": "dev_rpc_realtime",
+      "domain": "dev",
+      "zh": [
+        "实时通信",
+        "长连接",
+        "远程过程调用"
+      ],
+      "en": [
+        "websocket",
+        "sse",
+        "grpc",
+        "trpc",
+        "rpc",
+        "webrtc"
+      ],
+      "strict_boundary_en": [
+        "rpc",
+        "sse"
+      ],
+      "bidirectional": true,
+      "note": "服务端推送、WebSocket 双向长连接与强类型 RPC"
+    },
+    {
+      "id": "dev_logging_monitoring",
+      "domain": "dev",
+      "zh": [
+        "日志查看",
+        "系统监控",
+        "服务探活",
+        "错误追踪"
+      ],
+      "en": [
+        "log viewer",
+        "observability",
+        "opentelemetry",
+        "sentry",
+        "uptime-kuma",
+        "grafana",
+        "prometheus"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "应用异常上报、服务存活探针与指标监控"
+    },
+    {
+      "id": "dev_static_site_docs",
+      "domain": "dev",
+      "zh": [
+        "文档站点",
+        "静态博客",
+        "技术文档生成"
+      ],
+      "en": [
+        "static site generator",
+        "ssg",
+        "astro",
+        "vitepress",
+        "docusaurus",
+        "fumadocs",
+        "hugo",
+        "mkdocs"
+      ],
+      "strict_boundary_en": [
+        "ssg"
+      ],
+      "bidirectional": true,
+      "note": "Markdown 驱动的开源项目文档站与静态博客"
+    },
+    {
+      "id": "dev_wasm_runtime",
+      "domain": "dev",
+      "zh": [
+        "网页汇编",
+        "沙箱字节码",
+        "跨语言运行时"
+      ],
+      "en": [
+        "wasm",
+        "webassembly",
+        "wasi",
+        "wasmtime",
+        "extism"
+      ],
+      "strict_boundary_en": [
+        "wasi",
+        "wasm"
+      ],
+      "bidirectional": true,
+      "note": "WebAssembly 浏览器加速与服务端轻量插件运行时"
+    },
+    {
+      "id": "dev_shell_script",
+      "domain": "dev",
+      "zh": [
+        "命令行脚本",
+        "Shell脚本",
+        "批处理脚本",
+        "油猴脚本"
+      ],
+      "en": [
+        "shell script",
+        "bash script",
+        "powershell script",
+        "userscript",
+        "nushell",
+        "zx"
+      ],
+      "strict_boundary_en": [
+        "zx"
+      ],
+      "bidirectional": true,
+      "note": "终端自动化脚本与浏览器油猴脚本；严格与影视分镜脚本(screenplay)隔离"
+    },
+    {
+      "id": "dev_regex_text_proc",
+      "domain": "dev",
+      "zh": [
+        "正则表达式",
+        "文本处理",
+        "JSON命令行处理"
+      ],
+      "en": [
+        "regex",
+        "regular expression",
+        "jq",
+        "yq",
+        "awk",
+        "sed",
+        "miller"
+      ],
+      "strict_boundary_en": [
+        "awk",
+        "jq",
+        "sed",
+        "yq"
+      ],
+      "bidirectional": true,
+      "note": "正则调试与命令行流式 JSON/YAML/CSV 清洗"
+    },
+    {
+      "id": "dev_ci_cd_release",
+      "domain": "dev",
+      "zh": [
+        "持续集成",
+        "自动发版",
+        "构建流水线",
+        "打包发布"
+      ],
+      "en": [
+        "ci/cd",
+        "github actions",
+        "act",
+        "goreleaser",
+        "changesets",
+        "semantic-release"
+      ],
+      "strict_boundary_en": [
+        "act"
+      ],
+      "bidirectional": true,
+      "note": "自动化测试流水线、版本号管理与多平台安装包发布"
+    },
+    {
+      "id": "dev_self_hosted_paas",
+      "domain": "dev",
+      "zh": [
+        "自托管部署",
+        "私有云面板",
+        "一键部署平台"
+      ],
+      "en": [
+        "self-hosted",
+        "paas",
+        "coolify",
+        "dokploy",
+        "dokku",
+        "caprover"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "在自有服务器上替代 Vercel/Heroku 的开源部署面板"
+    },
+    {
+      "id": "dev_browser_extension_dev",
+      "domain": "dev",
+      "zh": [
+        "浏览器扩展开发",
+        "插件开发框架",
+        "跨浏览器插件"
+      ],
+      "en": [
+        "browser extension",
+        "chrome extension",
+        "wxt",
+        "plasmo",
+        "webextension"
+      ],
+      "strict_boundary_en": [
+        "wxt"
+      ],
+      "bidirectional": true,
+      "note": "Chrome/Firefox/Edge 浏览器扩展脚手架与开发工具"
+    },
+    {
+      "id": "dev_mobile_crossplatform",
+      "domain": "dev",
+      "zh": [
+        "移动应用开发",
+        "跨端App框架",
+        "小程序框架"
+      ],
+      "en": [
+        "mobile app",
+        "react native",
+        "expo",
+        "flutter",
+        "capacitor",
+        "uniapp"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "iOS 与 Android 跨端移动客户端开发框架"
+    },
+    {
+      "id": "dev_chart_dataviz",
+      "domain": "dev",
+      "zh": [
+        "数据可视化",
+        "统计图表",
+        "交互图表库"
+      ],
+      "en": [
+        "data visualization",
+        "charts",
+        "echarts",
+        "chart.js",
+        "recharts",
+        "d3",
+        "observable plot"
+      ],
+      "strict_boundary_en": [
+        "d3"
+      ],
+      "bidirectional": true,
+      "note": "折线柱状统计图与数据大屏渲染库"
+    },
+    {
+      "id": "dev_email_infra",
+      "domain": "dev",
+      "zh": [
+        "邮件发送服务",
+        "事务邮件",
+        "邮件模板"
+      ],
+      "en": [
+        "transactional email",
+        "smtp",
+        "react-email",
+        "listmonk",
+        "stalwart"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "程序化发信、邮件模板开发与开源邮件服务器"
+    },
+    {
+      "id": "dev_payment_billing",
+      "domain": "dev",
+      "zh": [
+        "支付接入",
+        "订阅计费",
+        "开源计费"
+      ],
+      "en": [
+        "billing",
+        "subscription",
+        "stripe",
+        "lemonsqueezy",
+        "lago",
+        "polar"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "SaaS 订阅计费、用量计量与支付网关 SDK"
+    },
+    {
+      "id": "dev_cms_headless",
+      "domain": "dev",
+      "zh": [
+        "内容管理系统",
+        "无头CMS",
+        "建站后台"
+      ],
+      "en": [
+        "headless cms",
+        "cms",
+        "strapi",
+        "payload",
+        "directus",
+        "sanity"
+      ],
+      "strict_boundary_en": [
+        "cms"
+      ],
+      "bidirectional": true,
+      "note": "开源内容后台与结构化 API 发布系统"
+    },
+    {
+      "id": "dev_object_storage",
+      "domain": "dev",
+      "zh": [
+        "对象存储",
+        "图床服务",
+        "静态文件托管"
+      ],
+      "en": [
+        "object storage",
+        "s3",
+        "minio",
+        "rustfs",
+        "r2",
+        "image hosting",
+        "picgo"
+      ],
+      "strict_boundary_en": [
+        "r2",
+        "s3"
+      ],
+      "bidirectional": true,
+      "note": "S3 兼容文件存储与轻量图床上传工具"
+    },
+    {
+      "id": "dev_dotfiles_env",
+      "domain": "dev",
+      "zh": [
+        "环境配置同步",
+        "开发配置管理",
+        "多版本切换"
+      ],
+      "en": [
+        "dotfiles",
+        "chezmoi",
+        "stow",
+        "nix",
+        "devbox",
+        "direnv"
+      ],
+      "strict_boundary_en": [
+        "nix"
+      ],
+      "bidirectional": true,
+      "note": "跨机器同步终端与开发配置，隔离项目运行环境"
+    },
+    {
+      "id": "dev_ssh_remote",
+      "domain": "dev",
+      "zh": [
+        "远程连接",
+        "SSH客户端",
+        "远程桌面"
+      ],
+      "en": [
+        "ssh",
+        "ssh client",
+        "remote desktop",
+        "rustdesk",
+        "tabby",
+        "electerm",
+        "mosh"
+      ],
+      "strict_boundary_en": [
+        "ssh"
+      ],
+      "bidirectional": true,
+      "note": "SSH 终端管理与跨平台开源远程桌面控制"
+    },
+    {
+      "id": "dev_performance_profiling",
+      "domain": "dev",
+      "zh": [
+        "性能分析",
+        "火焰图",
+        "压测工具",
+        "基准测速"
+      ],
+      "en": [
+        "profiler",
+        "flamegraph",
+        "load testing",
+        "k6",
+        "hyperfine",
+        "oha",
+        "wrk"
+      ],
+      "strict_boundary_en": [
+        "k6",
+        "oha",
+        "wrk"
+      ],
+      "bidirectional": true,
+      "note": "CPU/内存火焰图、命令行基准测速与 HTTP 压力测试"
+    },
+    {
+      "id": "dev_automation_rpa",
+      "domain": "dev",
+      "zh": [
+        "自动化",
+        "流程自动化",
+        "无代码串联"
+      ],
+      "en": [
+        "automation",
+        "workflow",
+        "n8n",
+        "activepieces",
+        "windmill",
+        "huginn",
+        "rpa"
+      ],
+      "strict_boundary_en": [
+        "n8n",
+        "rpa"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 自动化，跨软件定时联动与流程编排"
+    },
+    {
+      "id": "dev_sdk_codegen",
+      "domain": "dev",
+      "zh": [
+        "代码生成",
+        "接口SDK生成",
+        "模板脚手架"
+      ],
+      "en": [
+        "codegen",
+        "sdk",
+        "openapi-generator",
+        "orval",
+        "protobuf",
+        "buf"
+      ],
+      "strict_boundary_en": [
+        "buf",
+        "sdk"
+      ],
+      "bidirectional": true,
+      "note": "由 OpenAPI/Protobuf 规范自动生成强类型多语言 SDK"
+    },
+    {
+      "id": "prod_doc_to_markdown",
+      "domain": "productivity",
+      "zh": [
+        "文档转Markdown",
+        "办公文档转换",
+        "格式互转",
+        "文档转换"
+      ],
+      "en": [
+        "markitdown",
+        "pandoc",
+        "document converter",
+        "office to markdown",
+        "docx to markdown"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "覆盖 Microsoft MarkItDown、Pandoc 等 Office/PDF/HTML 统一转 Markdown 工具"
+    },
+    {
+      "id": "prod_screenshot_capture",
+      "domain": "productivity",
+      "zh": [
+        "截图",
+        "长截图",
+        "贴图工具",
+        "截图标注"
+      ],
+      "en": [
+        "screenshot",
+        "screen capture",
+        "sharex",
+        "flameshot",
+        "shottr",
+        "pixpin",
+        "snipaste"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "桌面区域截图、滚动长截图、贴图置顶与标注"
+    },
+    {
+      "id": "prod_screen_recording",
+      "domain": "productivity",
+      "zh": [
+        "录屏",
+        "屏幕录制",
+        "教学录制",
+        "演示录屏"
+      ],
+      "en": [
+        "screen recording",
+        "screen recorder",
+        "obs",
+        "obs-studio",
+        "cap",
+        "screen studio"
+      ],
+      "strict_boundary_en": [
+        "cap",
+        "obs"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 录屏，桌面高清录屏与演示光效录制"
+    },
+    {
+      "id": "prod_launcher_spotlight",
+      "domain": "productivity",
+      "zh": [
+        "启动器",
+        "快捷启动",
+        "全局搜应用",
+        "效率面板"
+      ],
+      "en": [
+        "app launcher",
+        "spotlight alternative",
+        "raycast",
+        "alfred",
+        "ueli",
+        "flow launcher",
+        "vicinae"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "键盘呼出快速打开应用、搜文件与执行扩展插件"
+    },
+    {
+      "id": "prod_clipboard_manager",
+      "domain": "productivity",
+      "zh": [
+        "剪贴板",
+        "剪贴板历史",
+        "复制记录"
+      ],
+      "en": [
+        "clipboard",
+        "clipboard manager",
+        "clipboard history",
+        "copyq",
+        "maccy",
+        "ecopaste"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "跨次复制粘贴历史记录、图片剪贴板与快速回查"
+    },
+    {
+      "id": "prod_window_manager",
+      "domain": "productivity",
+      "zh": [
+        "窗口管理",
+        "分屏平铺",
+        "窗口排列",
+        "置顶窗口"
+      ],
+      "en": [
+        "window manager",
+        "tiling window",
+        "window snapping",
+        "aerospace",
+        "yabai",
+        "rectangle",
+        "glazewm"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "桌面多窗口自动平铺分屏与快捷键排列"
+    },
+    {
+      "id": "prod_hotkey_remap",
+      "domain": "productivity",
+      "zh": [
+        "快捷键",
+        "改键工具",
+        "按键映射",
+        "键盘宏"
+      ],
+      "en": [
+        "hotkey",
+        "key remapper",
+        "autohotkey",
+        "karabiner",
+        "hammerspoon",
+        "kanata",
+        "powertoys"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "自定义全局快捷键、改键与系统级桌面自动化脚本"
+    },
+    {
+      "id": "prod_text_expander",
+      "domain": "productivity",
+      "zh": [
+        "文本展开",
+        "快捷短语",
+        "输入缩写展开"
+      ],
+      "en": [
+        "text expander",
+        "text expansion",
+        "snippets",
+        "espanso"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "输入简短缩写自动展开为常用模板、日期或签名"
+    },
+    {
+      "id": "prod_markdown_notes",
+      "domain": "productivity",
+      "zh": [
+        "双链笔记",
+        "本地笔记",
+        "Markdown笔记",
+        "个人知识库"
+      ],
+      "en": [
+        "markdown notes",
+        "bidirectional links",
+        "obsidian",
+        "logseq",
+        "siyuan",
+        "joplin",
+        "affine"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "本地优先的 Markdown 笔记与双向链接知识库"
+    },
+    {
+      "id": "prod_wiki_knowledge_base",
+      "domain": "productivity",
+      "zh": [
+        "知识库",
+        "团队文档库",
+        "维基百科系统"
+      ],
+      "en": [
+        "knowledge base",
+        "wiki",
+        "outline",
+        "bookstack",
+        "docmost",
+        "notion alternative"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 知识库（去除与 rag 重复），用于自建团队/个人文档门户"
+    },
+    {
+      "id": "prod_spaced_repetition",
+      "domain": "productivity",
+      "zh": [
+        "闪卡记忆",
+        "间隔重复",
+        "背单词卡片",
+        "记忆卡片"
+      ],
+      "en": [
+        "spaced repetition",
+        "flashcards",
+        "anki",
+        "fsrs",
+        "remnote"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "基于记忆曲线的复习闪卡与学习辅助"
+    },
+    {
+      "id": "prod_spreadsheet_table",
+      "domain": "productivity",
+      "zh": [
+        "表格",
+        "电子表格",
+        "多维表格",
+        "Excel处理"
+      ],
+      "en": [
+        "spreadsheet",
+        "xlsx",
+        "excel",
+        "csv",
+        "nocodb",
+        "teable",
+        "baserow",
+        "univer"
+      ],
+      "strict_boundary_en": [
+        "csv"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 表格；覆盖电子表格与开源多维表，严格与网页表单和数据库迁移隔离"
+    },
+    {
+      "id": "prod_presentation_ppt",
+      "domain": "productivity",
+      "zh": [
+        "幻灯片",
+        "演示文稿",
+        "做PPT",
+        "Markdown做PPT"
+      ],
+      "en": [
+        "ppt",
+        "pptx",
+        "powerpoint",
+        "slides",
+        "slideshow",
+        "presentation",
+        "slidev",
+        "marp",
+        "reveal.js"
+      ],
+      "strict_boundary_en": [
+        "ppt"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs ppt/幻灯片/演示文稿；ppt 严格整词且支持全角 ＰＰＴ 折叠"
+    },
+    {
+      "id": "prod_word_typesetting",
+      "domain": "productivity",
+      "zh": [
+        "文档",
+        "Word文档",
+        "学术排版",
+        "论文排版"
+      ],
+      "en": [
+        "document",
+        "documents",
+        "docx",
+        "word document",
+        "typst",
+        "latex",
+        "libreoffice"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 文档，覆盖 Word、Typst 与 LaTeX 精准排版"
+    },
+    {
+      "id": "prod_ebook_reader",
+      "domain": "productivity",
+      "zh": [
+        "电子书",
+        "电子书阅读器",
+        "书库管理"
+      ],
+      "en": [
+        "ebook",
+        "ebook reader",
+        "epub",
+        "calibre",
+        "koodo reader",
+        "koreader",
+        "readest"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "EPUB/MOBI/PDF 电子书阅读、标注与书库管理"
+    },
+    {
+      "id": "prod_rss_reader",
+      "domain": "productivity",
+      "zh": [
+        "信息聚合",
+        "RSS订阅",
+        "资讯阅读器"
+      ],
+      "en": [
+        "rss",
+        "rss reader",
+        "atom feed",
+        "miniflux",
+        "folo",
+        "rsshub",
+        "freshrss"
+      ],
+      "strict_boundary_en": [
+        "rss"
+      ],
+      "bidirectional": true,
+      "note": "自定义订阅源聚合、去算法推荐的高效信息流"
+    },
+    {
+      "id": "prod_translation_general",
+      "domain": "productivity",
+      "zh": [
+        "翻译",
+        "划词翻译",
+        "词典查词",
+        "本地翻译"
+      ],
+      "en": [
+        "translate",
+        "translation",
+        "dictionary",
+        "pot-desktop",
+        "bob",
+        "goldendict",
+        "argos-translate"
+      ],
+      "strict_boundary_en": [
+        "bob"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 翻译，覆盖桌面划词翻译、离线词典与多引擎查词"
+    },
+    {
+      "id": "prod_meeting_minutes",
+      "domain": "productivity",
+      "zh": [
+        "会议纪要",
+        "会议记录",
+        "会议助手",
+        "会议"
+      ],
+      "en": [
+        "meeting",
+        "meetings",
+        "meeting notes",
+        "meeting minutes",
+        "meetily",
+        "hyperfleet"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 会议/会议纪要，会议录音摘要与待办提取"
+    },
+    {
+      "id": "prod_voice_memo",
+      "domain": "productivity",
+      "zh": [
+        "录音",
+        "语音备忘",
+        "拾音录制",
+        "系统内录"
+      ],
+      "en": [
+        "voice memo",
+        "audio recording",
+        "sound recording",
+        "blackhole",
+        "voice notes"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 录音，本机麦克风与系统内录备忘"
+    },
+    {
+      "id": "prod_transcript_text",
+      "domain": "productivity",
+      "zh": [
+        "文字稿",
+        "逐字稿",
+        "发言记录"
+      ],
+      "en": [
+        "transcript",
+        "transcripts",
+        "verbatim transcript",
+        "speaker diarization",
+        "pyannote"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 文字稿，含说话人分离与逐字整理"
+    },
+    {
+      "id": "prod_daily_weekly_report",
+      "domain": "productivity",
+      "zh": [
+        "日报",
+        "周报",
+        "月报",
+        "工作汇报汇总"
+      ],
+      "en": [
+        "daily report",
+        "daily digest",
+        "daily summary",
+        "daily brief",
+        "weekly report",
+        "weekly digest",
+        "weekly summary",
+        "monthly report",
+        "monthly digest"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 日报/周报/月报，自动汇总每日与每周进展"
+    },
+    {
+      "id": "prod_kanban_todo",
+      "domain": "productivity",
+      "zh": [
+        "看板",
+        "任务看板",
+        "待办清单",
+        "项目管理"
+      ],
+      "en": [
+        "kanban",
+        "todo list",
+        "task manager",
+        "plane",
+        "vikunja",
+        "planka",
+        "super-productivity"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 看板，个人待办与团队任务看板"
+    },
+    {
+      "id": "prod_backup_file_sync",
+      "domain": "productivity",
+      "zh": [
+        "备份同步",
+        "文件同步",
+        "加密备份",
+        "网盘挂载"
+      ],
+      "en": [
+        "backup",
+        "file sync",
+        "syncthing",
+        "restic",
+        "rclone",
+        "kopia",
+        "borgbackup"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "多设备增量文件同步、快照备份与云盘挂载"
+    },
+    {
+      "id": "prod_fast_file_search",
+      "domain": "productivity",
+      "zh": [
+        "文件搜索",
+        "本地搜文件",
+        "极速查找",
+        "全文搜代码"
+      ],
+      "en": [
+        "file search",
+        "ripgrep",
+        "fd",
+        "fzf",
+        "everything",
+        "ugrep"
+      ],
+      "strict_boundary_en": [
+        "fd",
+        "fzf"
+      ],
+      "bidirectional": true,
+      "note": "毫秒级本地文件名与文本内容搜索"
+    },
+    {
+      "id": "prod_archive_extract",
+      "domain": "productivity",
+      "zh": [
+        "解压软件",
+        "归档压缩包",
+        "打包解压"
+      ],
+      "en": [
+        "archive extractor",
+        "unzip",
+        "zip",
+        "7zip",
+        "zstd",
+        "tar",
+        "peazip",
+        "keka"
+      ],
+      "strict_boundary_en": [
+        "tar",
+        "zip"
+      ],
+      "bidirectional": true,
+      "note": "压缩包打包与解压；严格与图片体积压缩(squoosh/tinypng)和前端打包(vite)隔离"
+    },
+    {
+      "id": "prod_password_manager",
+      "domain": "productivity",
+      "zh": [
+        "密码管理",
+        "密码库",
+        "二次验证",
+        "密钥保险箱"
+      ],
+      "en": [
+        "password manager",
+        "vaultwarden",
+        "bitwarden",
+        "keepass",
+        "keepassxc",
+        "totp"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "开源离线与自托管密码保险箱和 TOTP 动态验证码"
+    },
+    {
+      "id": "prod_lan_file_transfer",
+      "domain": "productivity",
+      "zh": [
+        "局域网传文件",
+        "跨设备互传",
+        "隔空投送替代"
+      ],
+      "en": [
+        "local file transfer",
+        "airdrop alternative",
+        "localsend",
+        "pairdrop",
+        "croc"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "Mac、Windows、手机同局域网免登录高速互传文件"
+    },
+    {
+      "id": "prod_disk_cleaner",
+      "domain": "productivity",
+      "zh": [
+        "磁盘清理",
+        "空间分析",
+        "大文件扫描",
+        "清理缓存"
+      ],
+      "en": [
+        "disk usage",
+        "disk cleaner",
+        "ncdu",
+        "dust",
+        "mole",
+        "pearcleaner"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "可视化扫描磁盘占用、清理冗余构建缓存与残留文件"
+    },
+    {
+      "id": "prod_bookmark_readlater",
+      "domain": "productivity",
+      "zh": [
+        "书签管理",
+        "稍后阅读",
+        "网页收藏",
+        "剪藏工具"
+      ],
+      "en": [
+        "bookmark manager",
+        "read it later",
+        "web clipper",
+        "karakeep",
+        "hoarder",
+        "wallabag",
+        "linkwarden",
+        "raindrop"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "网页剪藏、离线快照存档与书签检索"
+    },
+    {
+      "id": "prod_email_client",
+      "domain": "productivity",
+      "zh": [
+        "邮件客户端",
+        "邮箱管理",
+        "电子通讯"
+      ],
+      "en": [
+        "email client",
+        "imap",
+        "thunderbird",
+        "mailspring",
+        "newsletter"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "跨平台本地邮件收发与订阅汇总"
+    },
+    {
+      "id": "prod_calendar_schedule",
+      "domain": "productivity",
+      "zh": [
+        "日历日程",
+        "预约排期",
+        "时间块管理"
+      ],
+      "en": [
+        "calendar",
+        "caldav",
+        "cal.com",
+        "scheduling"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "日程安排、开源会议预约与日历同步"
+    },
+    {
+      "id": "prod_time_tracking",
+      "domain": "productivity",
+      "zh": [
+        "时间统计",
+        "番茄钟",
+        "专注计时",
+        "活动记录"
+      ],
+      "en": [
+        "time tracking",
+        "pomodoro",
+        "activitywatch",
+        "wakapi",
+        "focus timer"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "自动统计本机软件使用时长与番茄专注计时"
+    },
+    {
+      "id": "prod_feishu_lark",
+      "domain": "productivity",
+      "zh": [
+        "飞书",
+        "飞书文档",
+        "飞书机器人",
+        "飞书多维表"
+      ],
+      "en": [
+        "feishu",
+        "lark",
+        "larksuite",
+        "feishu-mcp"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 飞书，涵盖飞书云文档、表格与消息集成"
+    },
+    {
+      "id": "prod_dingtalk",
+      "domain": "productivity",
+      "zh": [
+        "钉钉",
+        "钉钉文档",
+        "钉钉机器人",
+        "钉钉听记"
+      ],
+      "en": [
+        "dingtalk",
+        "dingding",
+        "dws"
+      ],
+      "strict_boundary_en": [
+        "dws"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 钉钉，涵盖钉钉群机器人、听记与工作台集成"
+    },
+    {
+      "id": "prod_wechat_chat_export",
+      "domain": "productivity",
+      "zh": [
+        "微信",
+        "群聊",
+        "聊天记录",
+        "聊天导出"
+      ],
+      "en": [
+        "wechat",
+        "weixin",
+        "group chat",
+        "group chats",
+        "chat history",
+        "chat log",
+        "chat logs",
+        "chat records",
+        "wechat group"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 微信/群聊/聊天记录，本地聊天记录导出分析"
+    },
+    {
+      "id": "prod_file_manager",
+      "domain": "productivity",
+      "zh": [
+        "文件管理器",
+        "双栏资源管理器",
+        "终端文件浏览"
+      ],
+      "en": [
+        "file manager",
+        "yazi",
+        "ranger",
+        "spacedrive",
+        "superfile"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "极速终端/桌面跨盘文件管理与预览"
+    },
+    {
+      "id": "prod_pdf_toolbox",
+      "domain": "productivity",
+      "zh": [
+        "PDF合并拆分",
+        "PDF编辑",
+        "PDF压缩",
+        "PDF加密"
+      ],
+      "en": [
+        "pdf",
+        "pdf editor",
+        "pdf merge",
+        "stirling-pdf",
+        "bento-pdf",
+        "qpdf",
+        "pdfcpu"
+      ],
+      "strict_boundary_en": [
+        "pdf"
+      ],
+      "bidirectional": true,
+      "note": "本地离线 PDF 合并、拆分、加签、转图与压缩工具集"
+    },
+    {
+      "id": "prod_finance_accounting",
+      "domain": "productivity",
+      "zh": [
+        "个人记账",
+        "开源财务",
+        "复式记账",
+        "发票管理"
+      ],
+      "en": [
+        "personal finance",
+        "accounting",
+        "actual budget",
+        "firefly-iii",
+        "beancount",
+        "maybe finance"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "自托管个人记账、预算追踪与复式记账工具"
+    },
+    {
+      "id": "prod_home_automation",
+      "domain": "productivity",
+      "zh": [
+        "智能家居",
+        "家庭自动化",
+        "物联网中枢"
+      ],
+      "en": [
+        "smart home",
+        "home assistant",
+        "homebridge",
+        "zigbee2mqtt",
+        "esphome"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "本地优先的智能家居控制与设备协议桥接"
+    },
+    {
+      "id": "prod_media_server",
+      "domain": "productivity",
+      "zh": [
+        "家庭影音",
+        "私人影院",
+        "相册管理",
+        "照片备份"
+      ],
+      "en": [
+        "media server",
+        "photo management",
+        "jellyfin",
+        "immich",
+        "navidrome",
+        "plex"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "自托管家庭相册备份与私人影音流媒体库"
+    },
+    {
+      "id": "prod_input_method",
+      "domain": "productivity",
+      "zh": [
+        "输入法",
+        "拼音词库",
+        "语音输入"
+      ],
+      "en": [
+        "input method",
+        "rime",
+        "fcitx5",
+        "voice input",
+        "handy"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "开源跨平台输入法框架与本地语音听写输入"
+    },
+    {
+      "id": "prod_competitor_research",
+      "domain": "productivity",
+      "zh": [
+        "竞品分析",
+        "竞品调研",
+        "市场监控",
+        "价格追踪"
+      ],
+      "en": [
+        "competitor",
+        "competitors",
+        "competitive analysis",
+        "changedetection",
+        "price tracker"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 竞品，网页变动监控与竞品情报跟踪"
+    },
+    {
+      "id": "crea_bg_removal",
+      "domain": "creation",
+      "zh": [
+        "抠图",
+        "去背景",
+        "背景移除",
+        "透明背景",
+        "人像抠图"
+      ],
+      "en": [
+        "remove background",
+        "background removal",
+        "rembg",
+        "matting",
+        "image matting",
+        "bg removal",
+        "birefnet"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "核心标杆簇：兼容 solve.rs 抠图，双向覆盖 rembg/Remove Background/BiRefNet"
+    },
+    {
+      "id": "crea_image_compress",
+      "domain": "creation",
+      "zh": [
+        "图片压缩",
+        "无损压图",
+        "压图",
+        "压缩图片"
+      ],
+      "en": [
+        "image compression",
+        "compress image",
+        "image optimizer",
+        "tinypng",
+        "squoosh",
+        "caesium",
+        "oxipng",
+        "mozjpeg"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "专指图像体积压缩优化；严格与归档解压(7zip/tar)和前端打包(bundler)隔离"
+    },
+    {
+      "id": "crea_image_crop",
+      "domain": "creation",
+      "zh": [
+        "裁剪",
+        "图片裁剪",
+        "切图"
+      ],
+      "en": [
+        "crop",
+        "cropping",
+        "image crop",
+        "smartcrop"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 裁剪，图像自由裁剪与主体智能裁切"
+    },
+    {
+      "id": "crea_image_resize",
+      "domain": "creation",
+      "zh": [
+        "尺寸",
+        "缩放",
+        "改尺寸",
+        "批量缩放"
+      ],
+      "en": [
+        "resize",
+        "resizing",
+        "dimensions",
+        "aspect ratio",
+        "scaling",
+        "batch resize"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 尺寸/缩放，按比例或指定像素批量调整图像大小"
+    },
+    {
+      "id": "crea_image_edit_retouch",
+      "domain": "creation",
+      "zh": [
+        "改图",
+        "修图",
+        "图片编辑",
+        "批量处理图片"
+      ],
+      "en": [
+        "image editing",
+        "edit image",
+        "photo editing",
+        "image editor",
+        "retouch",
+        "imagemagick",
+        "sharp",
+        "gimp",
+        "photopea"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 改图/修图，桌面修图与命令行批量图像处理"
+    },
+    {
+      "id": "crea_image_general",
+      "domain": "creation",
+      "zh": [
+        "图片",
+        "图像工具",
+        "看图软件",
+        "素材管理"
+      ],
+      "en": [
+        "image",
+        "images",
+        "picture",
+        "image viewer",
+        "eagle alternative",
+        "billfish",
+        "allusion"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 图片，看图预览与设计师图片素材库"
+    },
+    {
+      "id": "crea_watermark",
+      "domain": "creation",
+      "zh": [
+        "水印",
+        "加水印",
+        "去水印",
+        "盲水印"
+      ],
+      "en": [
+        "watermark",
+        "watermarks",
+        "watermark remover",
+        "blind watermark"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 水印，批量版权水印添加与去水印"
+    },
+    {
+      "id": "crea_video_edit_ffmpeg",
+      "domain": "creation",
+      "zh": [
+        "剪辑",
+        "视频剪辑",
+        "视频转码",
+        "无损剪辑",
+        "视频处理"
+      ],
+      "en": [
+        "video editing",
+        "video editor",
+        "clip",
+        "cut",
+        "edit video",
+        "ffmpeg",
+        "handbrake",
+        "losslesscut",
+        "kdenlive",
+        "shotcut"
+      ],
+      "strict_boundary_en": [
+        "clip",
+        "cut"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 剪辑；clip 与 cut 严格整词，防命中 clipboard/execute/shortcut"
+    },
+    {
+      "id": "crea_video_general",
+      "domain": "creation",
+      "zh": [
+        "视频",
+        "播放器",
+        "视频播放",
+        "硬解播放"
+      ],
+      "en": [
+        "video",
+        "videos",
+        "video player",
+        "mpv",
+        "iina",
+        "vlc"
+      ],
+      "strict_boundary_en": [
+        "mpv",
+        "vlc"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 视频，本地高清视频播放器与基础处理"
+    },
+    {
+      "id": "crea_short_video_clips",
+      "domain": "creation",
+      "zh": [
+        "短视频",
+        "切片剪辑",
+        "静音切片",
+        "抖音",
+        "高光切片"
+      ],
+      "en": [
+        "short video",
+        "short-video",
+        "shorts",
+        "reels",
+        "tiktok",
+        "douyin",
+        "auto-editor",
+        "moneyprinter"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 短视频/抖音，静音自动切条与短视频批量生成"
+    },
+    {
+      "id": "crea_video_downloader",
+      "domain": "creation",
+      "zh": [
+        "视频下载",
+        "音频下载",
+        "流媒体下载",
+        "网页抓视频"
+      ],
+      "en": [
+        "video downloader",
+        "yt-dlp",
+        "cobalt",
+        "lux",
+        "annie",
+        "m3u8"
+      ],
+      "strict_boundary_en": [
+        "lux"
+      ],
+      "bidirectional": true,
+      "note": "B站/YouTube/播客音视频与 m3u8 流下载工具"
+    },
+    {
+      "id": "crea_subtitle_srt",
+      "domain": "creation",
+      "zh": [
+        "字幕",
+        "字幕文件",
+        "字幕编辑",
+        "字幕轴"
+      ],
+      "en": [
+        "subtitle",
+        "subtitles",
+        "caption",
+        "captions",
+        "srt",
+        "ass",
+        "vtt",
+        "subtitleedit"
+      ],
+      "strict_boundary_en": [
+        "ass",
+        "srt",
+        "vtt"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 字幕；srt/ass/vtt 严格整词防误撞"
+    },
+    {
+      "id": "crea_cover_thumbnail",
+      "domain": "creation",
+      "zh": [
+        "封面",
+        "缩略图",
+        "文章头图",
+        "视频封面"
+      ],
+      "en": [
+        "cover",
+        "thumbnail",
+        "thumbnails",
+        "cover image",
+        "og image"
+      ],
+      "strict_boundary_en": [
+        "cover"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 封面；cover 严格整词防命中 coverage/discover/recovery"
+    },
+    {
+      "id": "crea_poster_banner",
+      "domain": "creation",
+      "zh": [
+        "海报",
+        "横幅图",
+        "分享卡片",
+        "长图生成"
+      ],
+      "en": [
+        "poster",
+        "banner",
+        "share card",
+        "social card",
+        "satori"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 海报，营销海报、代码美图与社交分享卡片"
+    },
+    {
+      "id": "crea_mindmap",
+      "domain": "creation",
+      "zh": [
+        "思维导图",
+        "脑图",
+        "大纲导图"
+      ],
+      "en": [
+        "mind map",
+        "mindmap",
+        "markmap",
+        "simple-mind-map",
+        "xmind"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 思维导图，Markdown 转脑图与本地脑图编辑器"
+    },
+    {
+      "id": "crea_whiteboard_canvas",
+      "domain": "creation",
+      "zh": [
+        "手绘白板",
+        "无限画布",
+        "原型草图",
+        "画图板"
+      ],
+      "en": [
+        "whiteboard",
+        "infinite canvas",
+        "excalidraw",
+        "tldraw",
+        "drawio",
+        "diagrams.net"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "手绘风格架构白板与无限画布协作工具"
+    },
+    {
+      "id": "crea_qrcode",
+      "domain": "creation",
+      "zh": [
+        "二维码",
+        "二维码生成",
+        "扫码识别"
+      ],
+      "en": [
+        "qr code",
+        "qrcode",
+        "zxing",
+        "qr-code-styling"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 二维码，美观二维码生成与解码"
+    },
+    {
+      "id": "crea_gif_meme_sticker",
+      "domain": "creation",
+      "zh": [
+        "表情包",
+        "动图录制",
+        "贴纸制作",
+        "GIF制作"
+      ],
+      "en": [
+        "sticker",
+        "stickers",
+        "meme",
+        "gif",
+        "gif recorder",
+        "screentogif",
+        "kap"
+      ],
+      "strict_boundary_en": [
+        "gif",
+        "kap",
+        "meme"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 表情包；meme 严格整词防命中 techmeme，gif/kap 严格整词"
+    },
+    {
+      "id": "crea_svg_icons",
+      "domain": "creation",
+      "zh": [
+        "矢量图标",
+        "图标库",
+        "SVG压缩",
+        "矢量绘图"
+      ],
+      "en": [
+        "svg",
+        "svgo",
+        "icon pack",
+        "lucide",
+        "iconify",
+        "inkscape",
+        "penpot"
+      ],
+      "strict_boundary_en": [
+        "svg"
+      ],
+      "bidirectional": true,
+      "note": "开源矢量图标集、SVG 精简优化与 UI 矢量设计软件"
+    },
+    {
+      "id": "crea_typography_fonts",
+      "domain": "creation",
+      "zh": [
+        "排版",
+        "字体工具",
+        "中文字体",
+        "字体子集化"
+      ],
+      "en": [
+        "typesetting",
+        "typography",
+        "font subset",
+        "webfont",
+        "fonttools"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 排版，Web 字体裁剪压缩与中英文混排规范"
+    },
+    {
+      "id": "crea_podcast_audio",
+      "domain": "creation",
+      "zh": [
+        "播客",
+        "音频剪辑",
+        "播客制作",
+        "音频处理"
+      ],
+      "en": [
+        "podcast",
+        "audio editor",
+        "audacity",
+        "tenacity",
+        "sox"
+      ],
+      "strict_boundary_en": [
+        "sox"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 播客，播客录制剪辑与响度标准化"
+    },
+    {
+      "id": "crea_digital_human",
+      "domain": "creation",
+      "zh": [
+        "数字人",
+        "口播",
+        "对口型",
+        "虚拟主播"
+      ],
+      "en": [
+        "digital human",
+        "talking avatar",
+        "talking head",
+        "lip sync",
+        "heygen",
+        "liveportrait",
+        "musetalk",
+        "wav2lip"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 数字人/口播，音频驱动口型与数字人播报"
+    },
+    {
+      "id": "crea_storyboard_script",
+      "domain": "creation",
+      "zh": [
+        "分镜",
+        "分镜脚本",
+        "口播脚本",
+        "台词提词器",
+        "短剧"
+      ],
+      "en": [
+        "storyboard",
+        "screenplay",
+        "teleprompter",
+        "short drama",
+        "micro drama",
+        "narration"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 分镜/脚本/旁白/短剧；严格与 Shell 命令行脚本隔离"
+    },
+    {
+      "id": "crea_programmatic_video",
+      "domain": "creation",
+      "zh": [
+        "代码做视频",
+        "动效视频",
+        "数学动画",
+        "矢量动效"
+      ],
+      "en": [
+        "programmatic video",
+        "remotion",
+        "manim",
+        "lottie",
+        "motion canvas"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "用 React/Python 代码生成高帧率动画与宣传视频"
+    },
+    {
+      "id": "crea_3d_modeling",
+      "domain": "creation",
+      "zh": [
+        "三维建模",
+        "3D渲染",
+        "网页3D",
+        "着色器"
+      ],
+      "en": [
+        "3d modeling",
+        "3d rendering",
+        "blender",
+        "threejs",
+        "three.js",
+        "babylonjs",
+        "shader"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "3D 建模、渲染引擎与 WebGL/WebGPU 交互场景"
+    },
+    {
+      "id": "crea_xiaohongshu",
+      "domain": "creation",
+      "zh": [
+        "小红书",
+        "小红书配图",
+        "小红书运营"
+      ],
+      "en": [
+        "xiaohongshu",
+        "xhs",
+        "rednote",
+        "xhs-downloader"
+      ],
+      "strict_boundary_en": [
+        "xhs"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 小红书，图文卡片排版与素材整理"
+    },
+    {
+      "id": "crea_wechat_official",
+      "domain": "creation",
+      "zh": [
+        "公众号",
+        "公众号排版",
+        "微信排版",
+        "朋友圈"
+      ],
+      "en": [
+        "official account",
+        "wechat official account",
+        "markdown to wechat",
+        "doocs md",
+        "wechat moments"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 公众号/朋友圈，Markdown 一键转公众号精美排版"
+    },
+    {
+      "id": "crea_copywriting_headline",
+      "domain": "creation",
+      "zh": [
+        "文案",
+        "标题",
+        "爆款",
+        "选题"
+      ],
+      "en": [
+        "copywriting",
+        "copy writing",
+        "marketing copy",
+        "headline",
+        "headlines",
+        "viral",
+        "topic ideas",
+        "content ideas"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 文案/标题/爆款/选题"
+    },
+    {
+      "id": "crea_ecommerce_listing",
+      "domain": "creation",
+      "zh": [
+        "电商",
+        "详情页",
+        "主图",
+        "淘宝",
+        "亚马逊"
+      ],
+      "en": [
+        "ecommerce",
+        "e-commerce",
+        "shopify",
+        "taobao",
+        "tmall",
+        "amazon",
+        "detail page",
+        "product page",
+        "listing",
+        "product image",
+        "main image"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 电商/详情页/主图/淘宝/亚马逊"
+    },
+    {
+      "id": "crea_live_streaming",
+      "domain": "creation",
+      "zh": [
+        "直播",
+        "推流工具",
+        "直播弹幕",
+        "直播带货"
+      ],
+      "en": [
+        "live stream",
+        "livestream",
+        "live streaming",
+        "live commerce",
+        "rtmp",
+        "mediamtx"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 直播，低延迟推流与直播互动工具"
+    },
+    {
+      "id": "crea_social_growth",
+      "domain": "creation",
+      "zh": [
+        "私信",
+        "涨粉",
+        "投放",
+        "社媒多端发布"
+      ],
+      "en": [
+        "direct message",
+        "direct messages",
+        "audience growth",
+        "growth hacking",
+        "ad campaign",
+        "ad placement",
+        "postiz"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 私信/涨粉/投放与开源社媒定时分发"
+    },
+    {
+      "id": "crea_zhihu_kuaishou_bili",
+      "domain": "creation",
+      "zh": [
+        "知乎",
+        "快手",
+        "B站",
+        "弹幕工具"
+      ],
+      "en": [
+        "zhihu",
+        "kuaishou",
+        "bilibili",
+        "danmaku"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 知乎/快手，补充 B 站与弹幕工具"
+    },
+    {
+      "id": "crea_capcut_jianying",
+      "domain": "creation",
+      "zh": [
+        "剪映",
+        "剪映草稿",
+        "自动剪辑草稿"
+      ],
+      "en": [
+        "capcut",
+        "jianying",
+        "pyjianyingdraft"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 剪映，批量生成与解析剪映工程草稿"
+    },
+    {
+      "id": "crea_avatar_profile",
+      "domain": "creation",
+      "zh": [
+        "头像",
+        "头像生成",
+        "个人名片"
+      ],
+      "en": [
+        "avatar",
+        "profile picture",
+        "dicebear",
+        "boring-avatars"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 头像，确定性矢量头像与个人简介卡"
+    },
+    {
+      "id": "crea_resume_portfolio",
+      "domain": "creation",
+      "zh": [
+        "简历",
+        "简历制作",
+        "作品集模板"
+      ],
+      "en": [
+        "resume",
+        "resume builder",
+        "reactive-resume",
+        "rendercv",
+        "portfolio"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 简历，Markdown/JSON 驱动的高颜值简历生成"
+    },
+    {
+      "id": "crea_user_persona_ux",
+      "domain": "creation",
+      "zh": [
+        "用户画像",
+        "交互原型",
+        "界面设计",
+        "设计规范"
+      ],
+      "en": [
+        "user persona",
+        "wireframe",
+        "ui/ux",
+        "ux",
+        "design system",
+        "figma"
+      ],
+      "strict_boundary_en": [
+        "ux"
+      ],
+      "bidirectional": true,
+      "note": "兼容 solve.rs 用户画像，含线框原型与设计系统"
+    },
+    {
+      "id": "crea_color_palette",
+      "domain": "creation",
+      "zh": [
+        "配色方案",
+        "色板工具",
+        "设计令牌",
+        "对比度检查"
+      ],
+      "en": [
+        "color palette",
+        "design tokens",
+        "oklch",
+        "contrast checker",
+        "radix colors"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "色彩搭配、WCAG 对比度核验与 OKLCH 主题令牌"
+    },
+    {
+      "id": "crea_code_screenshot",
+      "domain": "creation",
+      "zh": [
+        "代码截图",
+        "终端美图",
+        "代码演示图"
+      ],
+      "en": [
+        "code screenshot",
+        "carbon",
+        "ray.so",
+        "silicon",
+        "freeze"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "生成带语法高亮与窗口阴影的精美代码/终端截图"
+    },
+    {
+      "id": "crea_markdown_editor_rich",
+      "domain": "creation",
+      "zh": [
+        "富文本编辑器",
+        "所见即所得写作",
+        "长文写作工具"
+      ],
+      "en": [
+        "rich text editor",
+        "wysiwyg",
+        "tiptap",
+        "lexical",
+        "milkdown",
+        "vditor",
+        "typora"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "现代块级富文本与双栏 Markdown 写作编辑器"
+    },
+    {
+      "id": "crea_music_daw_midi",
+      "domain": "creation",
+      "zh": [
+        "编曲软件",
+        "音频插件",
+        "乐谱排版",
+        "合成器"
+      ],
+      "en": [
+        "daw",
+        "midi",
+        "vst",
+        "musescore",
+        "lmms",
+        "synthesizer"
+      ],
+      "strict_boundary_en": [
+        "daw",
+        "vst"
+      ],
+      "bidirectional": true,
+      "note": "数字音频工作站、MIDI 与五线谱排版"
+    },
+    {
+      "id": "crea_photo_raw_color",
+      "domain": "creation",
+      "zh": [
+        "调色软件",
+        "RAW修图",
+        "滤镜预设",
+        "摄影后期"
+      ],
+      "en": [
+        "raw",
+        "raw editor",
+        "color grading",
+        "darktable",
+        "rawtherapee",
+        "lut"
+      ],
+      "strict_boundary_en": [
+        "lut",
+        "raw"
+      ],
+      "bidirectional": true,
+      "note": "摄影 RAW 后期调色与电影感 LUT 预设"
+    },
+    {
+      "id": "crea_game_pixel_art",
+      "domain": "creation",
+      "zh": [
+        "像素画",
+        "游戏美术",
+        "精灵图集",
+        "关卡场景编辑"
+      ],
+      "en": [
+        "pixel art",
+        "aseprite",
+        "libresprite",
+        "sprite sheet",
+        "tiled",
+        "godot"
+      ],
+      "strict_boundary_en": [],
+      "bidirectional": true,
+      "note": "像素美术绘制与独立游戏素材制作"
+    }
+  ]
+}

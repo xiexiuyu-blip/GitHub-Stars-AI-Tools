@@ -51,6 +51,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
             ])
         && result["library"] == json!([1, ["42:9"], []])
         && result["missingItem"] == "没有找到这个条目"
+        && result["feedback"] == json!([true, true])
         && result["trial"] == json!([true, true, true, true])
         && result["inbox"] == json!([0, [], 0])
         && result["backup"]
@@ -151,6 +152,7 @@ pub(super) fn start() {
             commands::library::get_library_detail,
             commands::library::save_trial_record,
             local_captures::get_local_capture_record,
+            commands::solve::get_solve_feedback,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,

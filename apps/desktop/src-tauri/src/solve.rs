@@ -174,260 +174,21 @@ const README_BOOST: f64 = 1.5;
 const README_ONLY: f64 = 1.5;
 const ONE_LINER_LIMIT: usize = 120;
 
-/// 中文意图词 → 同义词（全小写）：多数是英文，少数是中文近义说法（「抓取」↔「采集」「爬虫」）。
-/// 只在内容字段没有直接命中时用来补「对上」，按「描述」那一档（1.0 × idf）算。
-/// 英文词整词命中：左边不能紧贴字母 / 数字，右边只允许多一个常见词尾（s / es / ed / d / ing），
-/// 所以 `meme` 不会命中 techmeme，`cover` 不会命中 coverage；长度 ≤ 3 的词和 `i18n` 两边都要严格整词。
-/// 中文同义词直接查全部内容字段。
-const SYNONYMS: &[(&str, &[&str])] = &[
-    (
-        "字幕",
-        &["subtitle", "subtitles", "caption", "captions", "srt"],
-    ),
-    ("封面", &["cover", "thumbnail", "poster"]),
-    ("海报", &["poster", "banner"]),
-    (
-        "配图",
-        &[
-            "illustration",
-            "infographic",
-            "image generation",
-            "text-to-image",
-        ],
-    ),
-    ("图片", &["image", "images", "picture"]),
-    ("视频", &["video", "videos"]),
-    (
-        "短视频",
-        &[
-            "short video",
-            "short-video",
-            "shorts",
-            "reels",
-            "tiktok",
-            "douyin",
-        ],
-    ),
-    (
-        "剪辑",
-        &["video editing", "video editor", "clip", "cut", "edit video"],
-    ),
-    (
-        "配音",
-        &[
-            "voiceover",
-            "voice-over",
-            "tts",
-            "text-to-speech",
-            "dubbing",
-            "语音合成",
-            "文字转语音",
-        ],
-    ),
-    ("口播", &["talking head", "voiceover"]),
-    ("小红书", &["xiaohongshu", "xhs", "rednote"]),
-    ("抖音", &["douyin", "tiktok"]),
-    ("公众号", &["wechat", "weixin", "official account"]),
-    ("微信", &["wechat", "weixin"]),
-    (
-        "电商",
-        &["ecommerce", "e-commerce", "shopify", "taobao", "amazon"],
-    ),
-    ("详情页", &["detail page", "product page", "listing"]),
-    ("主图", &["product image", "main image"]),
-    ("文案", &["copywriting", "copy writing", "marketing copy"]),
-    ("ppt", &["slides", "presentation", "pptx", "powerpoint"]),
-    ("文档", &["document", "documents", "docx"]),
-    ("翻译", &["translate", "translation", "i18n"]),
-    (
-        "采集",
-        &["crawler", "scraper", "scraping", "spider", "抓取", "爬取"],
-    ),
-    (
-        "爬虫",
-        &[
-            "crawler", "scraper", "scraping", "spider", "抓取", "爬取", "采集",
-        ],
-    ),
-    (
-        "抓取",
-        &[
-            "scrape", "scraper", "scraping", "crawl", "crawler", "采集", "爬取", "爬虫",
-        ],
-    ),
-    ("总结", &["summarize", "summary"]),
-    ("知识库", &["knowledge base", "rag"]),
-    ("自动化", &["automation", "workflow"]),
-    (
-        "压缩",
-        &[
-            "compress",
-            "compression",
-            "minify",
-            "tinypng",
-            "squoosh",
-            "imagemagick",
-        ],
-    ),
-    (
-        "尺寸",
-        &["resize", "resizing", "dimensions", "aspect ratio"],
-    ),
-    ("缩放", &["resize", "resizing", "scaling"]),
-    ("裁剪", &["crop", "cropping"]),
-    (
-        "改图",
-        &[
-            "image editing",
-            "edit image",
-            "photo editing",
-            "image editor",
-            "retouch",
-            "图片编辑",
-        ],
-    ),
-    (
-        "修图",
-        &[
-            "retouch",
-            "photo editing",
-            "image editing",
-            "图片编辑",
-            "改图",
-        ],
-    ),
-    (
-        "抠图",
-        &[
-            "background removal",
-            "remove background",
-            "matting",
-            "rembg",
-            "去背景",
-            "背景移除",
-            "透明背景",
-        ],
-    ),
-    ("水印", &["watermark", "watermarks"]),
-    (
-        "日报",
-        &[
-            "daily report",
-            "daily digest",
-            "daily summary",
-            "daily brief",
-        ],
-    ),
-    (
-        "周报",
-        &["weekly report", "weekly digest", "weekly summary"],
-    ),
-    ("月报", &["monthly report", "monthly digest"]),
-    (
-        "转写",
-        &[
-            "transcribe",
-            "transcription",
-            "whisper",
-            "speech-to-text",
-            "asr",
-            "stt",
-            "转录",
-            "语音转文字",
-        ],
-    ),
-    (
-        "转录",
-        &[
-            "转写",
-            "语音转文字",
-            "transcribe",
-            "transcription",
-            "whisper",
-        ],
-    ),
-    (
-        "录音",
-        &["voice memo", "audio recording", "sound recording"],
-    ),
-    ("会议", &["meeting", "meetings"]),
-    ("会议纪要", &["meeting notes", "meeting minutes"]),
-    (
-        "文字稿",
-        &[
-            "transcript",
-            "transcripts",
-            "转录",
-            "转写",
-            "逐字稿",
-            "语音转文字",
-        ],
-    ),
-    ("排版", &["typesetting", "typography"]),
-    ("标题", &["headline", "headlines"]),
-    ("爆款", &["viral"]),
-    ("选题", &["topic ideas", "content ideas"]),
-    ("脚本", &["screenplay"]),
-    (
-        "直播",
-        &[
-            "live stream",
-            "livestream",
-            "live streaming",
-            "live commerce",
-        ],
-    ),
-    ("私信", &["direct message", "direct messages"]),
-    ("涨粉", &["audience growth", "growth hacking"]),
-    ("投放", &["ad campaign", "ad placement"]),
-    (
-        "竞品",
-        &["competitor", "competitors", "competitive analysis"],
-    ),
-    (
-        "群聊",
-        &["group chat", "group chats", "chat history", "wechat group"],
-    ),
-    (
-        "聊天记录",
-        &["chat history", "chat log", "chat logs", "chat records"],
-    ),
-    ("表格", &["spreadsheet", "xlsx"]),
-    ("简历", &["resume"]),
-    ("淘宝", &["taobao", "tmall"]),
-    ("亚马逊", &["amazon"]),
-    ("头像", &["avatar", "profile picture"]),
-    ("表情包", &["sticker", "stickers", "meme"]),
-    ("播客", &["podcast"]),
-    ("分镜", &["storyboard"]),
-    ("数字人", &["digital human", "talking avatar", "heygen"]),
-    ("录屏", &["screen recording", "screen recorder"]),
-    ("思维导图", &["mind map", "mindmap"]),
-    ("流程图", &["flowchart", "flow chart", "mermaid"]),
-    ("幻灯片", &["slides", "slideshow"]),
-    ("演示文稿", &["presentation", "slides", "pptx"]),
-    ("二维码", &["qr code", "qrcode"]),
-    (
-        "提示词",
-        &["prompt engineering", "prompt library", "prompt templates"],
-    ),
-    ("知识图谱", &["knowledge graph"]),
-    ("看板", &["kanban"]),
-    ("飞书", &["feishu"]),
-    ("钉钉", &["dingtalk"]),
-    ("知乎", &["zhihu"]),
-    ("快手", &["kuaishou"]),
-    ("剪映", &["capcut", "jianying"]),
-    ("旁白", &["narration", "voiceover"]),
-    ("短剧", &["short drama", "micro drama"]),
-    ("用户画像", &["user persona"]),
-    ("架构图", &["architecture diagram"]),
-    ("朋友圈", &["wechat moments"]),
-];
+use crate::search_lexicon::{self, field_has_synonym, synonym_list};
+#[cfg(test)]
+use crate::search_lexicon::{contains_word, count_whole_word, count_word_with_endings};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolveHit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading_group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_eligible: Option<bool>,
     pub id: String,
     pub full_name: String,
     pub html_url: String,
@@ -485,6 +246,8 @@ struct TextBlocks {
 }
 
 struct RepoRecord {
+    reading_group: Option<String>,
+    trial_note: Option<String>,
     id: String,
     full_name: String,
     html_url: String,
@@ -514,6 +277,7 @@ struct CardBits {
 }
 
 struct ScoreParts {
+    proof: Option<search_lexicon::Proof>,
     score: f64,
     matched: Vec<String>,
     missing: Vec<String>,
@@ -568,11 +332,25 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
         return Err("先写一句你想做的事".to_owned());
     }
     let connection = open_read(db_path)?;
+    let connection = connection
+        .unchecked_transaction()
+        .map_err(|_| "无法读取收藏快照")?;
     let scenarios = load_scenarios(&connection)?;
     let lexicon = lexicon(&scenarios);
     // 分词要看收藏里出现过哪些词，所以先读仓库。没有任何概念时不再去读 README。
     let repos = load_repos(&connection, &scenarios)?;
-    let (main, extra) = concepts(query, &lexicon, &repos);
+    let keywords = crate::library_view::keyword_terms(query)
+        .into_iter()
+        .map(|s| search_lexicon::fold(&s))
+        .collect::<Vec<_>>();
+    let separated = query.split_whitespace().count() > 1;
+    let literal = !keywords.is_empty() && keywords.iter().all(|s| search_lexicon::registered(s));
+    let (main, extra) = if literal {
+        (keywords, vec![])
+    } else {
+        concepts(query, &lexicon, &repos)
+    };
+    let groups = search_lexicon::expand_query_groups(&main)?;
     if main.is_empty() && extra.is_empty() {
         return Ok(empty_result(query));
     }
@@ -581,7 +359,7 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
     let mut cache = HashMap::new();
     let mut scored = Vec::new();
     for (index, repo) in repos.iter().enumerate() {
-        if let Some(parts) = score_repo(
+        if let Some(mut parts) = score_repo(
             repo,
             &main,
             &extra,
@@ -589,15 +367,38 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
             &mut cache,
             readme.get(&repo.id),
         ) {
+            let blocks = &repo.blocks;
+            let text = [
+                blocks.name.as_str(),
+                &blocks.description,
+                &blocks.one_liner,
+                &blocks.topics,
+                &blocks.summary,
+                &blocks.keywords,
+                &blocks.capabilities,
+                &blocks.problems,
+            ]
+            .join("\n");
+            parts.proof = search_lexicon::match_item(&groups, &text);
+            if literal && separated && main.len() > 1 && !parts.missing.is_empty() {
+                continue;
+            }
             scored.push((index, parts));
         }
     }
-    // 同分：有卡的在前，再比星数，最后按 id，结果稳定。
+    // 个人反馈只影响本机排序和选择，不进入精选提示或缓存。
+    let unavailable =
+        |r: &RepoRecord| r.archived == Some(true) || r.reading_group.as_deref() == Some("dropped");
+    let tier = |p: &ScoreParts| p.proof.as_ref().map_or(usize::MAX, |proof| proof.expanded);
     scored.sort_by(|left, right| {
-        right
-            .1
-            .score
-            .total_cmp(&left.1.score)
+        unavailable(&repos[left.0])
+            .cmp(&unavailable(&repos[right.0]))
+            .then_with(|| tier(&left.1).cmp(&tier(&right.1)))
+            .then_with(|| right.1.score.total_cmp(&left.1.score))
+            .then_with(|| {
+                (repos[right.0].reading_group.as_deref() == Some("in_use"))
+                    .cmp(&(repos[left.0].reading_group.as_deref() == Some("in_use")))
+            })
             .then_with(|| repos[right.0].has_card.cmp(&repos[left.0].has_card))
             .then_with(|| repos[right.0].stars.cmp(&repos[left.0].stars))
             .then_with(|| repos[left.0].id.cmp(&repos[right.0].id))
@@ -619,12 +420,16 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
         let in_main_list = rank < HIT_LIMIT;
         if in_main_list {
             readme_only.push(parts.readme_only);
-            host_unsupported.push(repo.host_unsupported);
+            host_unsupported.push(repo.host_unsupported || unavailable(repo));
         }
         // 没有意图词时不知道用户要什么，不能说「全部对上」。
         let full_match = !main.is_empty() && parts.missing.is_empty();
         let why = why_text(repo, &main, &parts.matched, &extra, readme.get(&repo.id));
         let hit = SolveHit {
+            reading_group: repo.reading_group.clone(),
+            trial_note: repo.trial_note.clone(),
+            auto_eligible: Some(full_match && !parts.readme_only && !repo.host_unsupported),
+            match_reason: parts.proof.and_then(|p| p.reason),
             id: repo.id.clone(),
             full_name: repo.full_name.clone(),
             html_url: repo.html_url.clone(),
@@ -833,29 +638,35 @@ fn load_repos(
                     IFNULL(repo_ai_documents.keywords_json, '[]'),
                     IFNULL(repo_ai_documents.card_json, ''),
                     IFNULL(repositories.topics_json, '[]'),
-                    repositories.pushed_at, repositories.archived
+                    repositories.pushed_at, repositories.archived,a.read_status, NULLIF(substr(trim(a.note_md),1,160),'')
              FROM repositories
              LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-             WHERE repositories.sync_status = 'active'",
+             LEFT JOIN annotations a ON a.repo_id= repositories.id AND a.account_id=repositories.account_id
+             WHERE repositories.sync_status = 'active' AND repositories.account_id=?1",
         )
         .map_err(|error| format!("找方案仓库读取失败：{error}"))?;
     let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, String>(7)?,
-                row.get::<_, String>(8)?,
-                row.get::<_, String>(9)?,
-                row.get::<_, Option<String>>(10)?,
-                row.get::<_, Option<bool>>(11)?,
-            ))
-        })
+        .query_map(
+            [crate::local_captures::delivery::visible(connection)?.map(|p| p.0)],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, String>(8)?,
+                    row.get::<_, String>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, Option<bool>>(11)?,
+                    row.get::<_, Option<String>>(12)?,
+                    row.get::<_, Option<String>>(13)?,
+                ))
+            },
+        )
         .map_err(|error| format!("找方案仓库查询失败：{error}"))?;
 
     let mut repos = Vec::new();
@@ -873,6 +684,8 @@ fn load_repos(
             topics_json,
             pushed_at,
             archived,
+            status,
+            trial_note,
         ) = row.map_err(|error| format!("找方案仓库行读取失败：{error}"))?;
         let parsed = read_card_json(&card_json);
         let shown = crate::card_view::display_one_liner(Some(one_liner.as_str()), &parsed)
@@ -900,6 +713,8 @@ fn load_repos(
             }
         }
         repos.push(RepoRecord {
+            reading_group: Some(crate::library_view::reading_group_name(status.as_deref()).into()),
+            trial_note,
             id,
             html_url,
             stars,
@@ -961,7 +776,10 @@ fn score_repo(
         let gained = if content > 0.0 {
             content_evidence = true;
             content + README_BOOST * evidence * weight
-        } else if synonym_matches(&repo.blocks, intent) {
+        } else if synonym_matches(&repo.blocks, intent)
+           // 自然语言任务已分出两个同簇意图时，不能靠一个上位词填满两项要求。
+           && !main.iter().any(|other|other!=intent && synonym_list(intent).is_some_and(|words|words.contains(&other.as_str())))
+        {
             content_evidence = true;
             weight + README_BOOST * evidence * weight
         } else if evidence > 0.0 {
@@ -1006,6 +824,7 @@ fn score_repo(
     if score > 0.0 {
         let readme_only = !matched.is_empty() && !content_evidence;
         Some(ScoreParts {
+            proof: None,
             score,
             matched,
             missing,
@@ -1030,13 +849,17 @@ fn load_readme_stats(
             "SELECT repo_readmes.repo_id, substr(repo_readmes.raw_markdown, 1, ?1)
              FROM repo_readmes
              JOIN repositories ON repositories.id = repo_readmes.repo_id
-             WHERE repositories.sync_status = 'active'",
+             WHERE repositories.sync_status = 'active' AND repositories.account_id=?2",
         )
         .map_err(|error| format!("找方案 README 读取失败：{error}"))?;
     let rows = statement
-        .query_map([README_SCAN_CHARS], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-        })
+        .query_map(
+            rusqlite::params![
+                README_SCAN_CHARS,
+                crate::local_captures::delivery::visible(connection)?.map(|p| p.0)
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        )
         .map_err(|error| format!("找方案 README 查询失败：{error}"))?;
     for row in rows {
         let (repo_id, text) = row.map_err(|error| format!("找方案 README 行读取失败：{error}"))?;
@@ -1064,7 +887,11 @@ fn load_readme_stats(
 /// 意图词本身加上它的英文同义词在文本里一共出现几次（文本已转小写）。
 /// 短同义词要整词命中（`cut` 不能命中 `execute`），和 `field_has_synonym` 同一个规矩。
 fn count_mentions(lower: &str, intent: &str) -> usize {
-    let mut total = count_plain(lower, intent);
+    let mut total = if intent.is_ascii() && search_lexicon::registered(intent) {
+        search_lexicon::occurrences(lower, intent)
+    } else {
+        count_plain(lower, intent)
+    };
     if let Some(words) = synonym_list(intent) {
         for word in words {
             total += count_synonym(lower, word);
@@ -1073,42 +900,8 @@ fn count_mentions(lower: &str, intent: &str) -> usize {
     total
 }
 
-/// 一个同义词在文本里出现几次：中文直接数；英文按上面的整词规则数。
 fn count_synonym(haystack: &str, word: &str) -> usize {
-    if word.chars().any(is_han) {
-        count_plain(haystack, word)
-    } else if synonym_needs_boundary(word) {
-        count_whole_word(haystack, word)
-    } else {
-        count_word_with_endings(haystack, word)
-    }
-}
-
-/// 数英文词出现几次：左边不能紧贴字母 / 数字；右边要么是词尾，要么只多一个常见词尾（s / es / ed / d / ing）。
-/// `compress` 命中 compressed / compressing，`meme` 不命中 techmeme，`cover` 不命中 coverage。
-fn count_word_with_endings(haystack: &str, word: &str) -> usize {
-    const ENDINGS: [&str; 5] = ["ing", "es", "ed", "s", "d"];
-    if word.is_empty() {
-        return 0;
-    }
-    let bytes = haystack.as_bytes();
-    let is_alnum = |index: usize| bytes[index].is_ascii_alphanumeric();
-    haystack
-        .match_indices(word)
-        .filter(|(start, _)| {
-            if *start > 0 && is_alnum(*start - 1) {
-                return false;
-            }
-            let end = start + word.len();
-            if end >= bytes.len() || !is_alnum(end) {
-                return true;
-            }
-            ENDINGS.iter().any(|ending| {
-                let after = end + ending.len();
-                haystack[end..].starts_with(ending) && (after >= bytes.len() || !is_alnum(after))
-            })
-        })
-        .count()
+    search_lexicon::occurrences(haystack, word)
 }
 
 fn count_plain(haystack: &str, needle: &str) -> usize {
@@ -1116,23 +909,6 @@ fn count_plain(haystack: &str, needle: &str) -> usize {
         return 0;
     }
     haystack.matches(needle).count()
-}
-
-/// 数整词出现的次数：前后不能紧贴英文字母或数字（汉字不算字母，可以紧贴）。
-fn count_whole_word(haystack: &str, word: &str) -> usize {
-    if word.is_empty() {
-        return 0;
-    }
-    let bytes = haystack.as_bytes();
-    haystack
-        .match_indices(word)
-        .filter(|(start, _)| {
-            let before_ok = *start == 0 || !bytes[*start - 1].is_ascii_alphanumeric();
-            let end = start + word.len();
-            let after_ok = end >= bytes.len() || !bytes[end].is_ascii_alphanumeric();
-            before_ok && after_ok
-        })
-        .count()
 }
 
 fn cached_idf(cache: &mut HashMap<String, f64>, token: &str, repos: &[RepoRecord]) -> f64 {
@@ -1159,38 +935,30 @@ fn field_score(blocks: &TextBlocks, token: &str, idf_weight: f64) -> f64 {
         return 0.0;
     }
     let mut max = 0.0_f64;
-    if blocks.name.contains(token) {
+    if search_lexicon::direct(&blocks.name, token) {
         max = max.max(3.0 * idf_weight);
     }
-    if blocks.one_liner.contains(token) {
+    if search_lexicon::direct(&blocks.one_liner, token) {
         max = max.max(2.5 * idf_weight);
     }
-    if blocks.keywords.contains(token) {
+    if search_lexicon::direct(&blocks.keywords, token) {
         max = max.max(2.5 * idf_weight);
     }
-    if blocks.capabilities.contains(token) || blocks.problems.contains(token) {
+    if search_lexicon::direct(&blocks.capabilities, token)
+        || search_lexicon::direct(&blocks.problems, token)
+    {
         max = max.max(2.0 * idf_weight);
     }
-    if blocks.summary.contains(token) {
+    if search_lexicon::direct(&blocks.summary, token) {
         max = max.max(1.5 * idf_weight);
     }
     // 话题和 GitHub 描述同一档。场景名不在这里计分。
-    if blocks.description.contains(token) || blocks.topics.contains(token) {
+    if search_lexicon::direct(&blocks.description, token)
+        || search_lexicon::direct(&blocks.topics, token)
+    {
         max = max.max(idf_weight);
     }
     max
-}
-
-fn synonym_list(intent: &str) -> Option<&'static [&'static str]> {
-    SYNONYMS
-        .iter()
-        .find(|(word, _)| *word == intent)
-        .map(|(_, words)| *words)
-}
-
-fn synonym_needs_boundary(word: &str) -> bool {
-    // `i18n` 有 4 个字符，任务卡仍要求词边界，避免命中 i18next。
-    word.chars().count() <= 3 || word == "i18n"
 }
 
 fn synonym_matches(blocks: &TextBlocks, intent: &str) -> bool {
@@ -1224,48 +992,6 @@ fn synonym_matches(blocks: &TextBlocks, intent: &str) -> bool {
                 .any(|field| field_has_synonym(field, word))
         }
     })
-}
-
-fn field_has_synonym(field: &str, word: &str) -> bool {
-    if word.is_empty() {
-        return false;
-    }
-    if word.chars().any(is_han) {
-        field.contains(word)
-    } else if synonym_needs_boundary(word) {
-        contains_word(field, word)
-    } else {
-        count_word_with_endings(field, word) > 0
-    }
-}
-
-/// 短同义词要整词命中：`cut` 不能命中 `execute`。汉字不算字母，可以紧贴英文词。
-fn contains_word(haystack: &str, word: &str) -> bool {
-    if word.is_empty() || haystack.is_empty() {
-        return false;
-    }
-    let word_chars: Vec<char> = word.chars().collect();
-    let hay: Vec<char> = haystack.chars().collect();
-    let width = word_chars.len();
-    if width > hay.len() {
-        return false;
-    }
-    for start in 0..=hay.len() - width {
-        if hay[start..start + width] != word_chars[..] {
-            continue;
-        }
-        let before_ok = start == 0 || !is_latin_word_char(hay[start - 1]);
-        let after = start + width;
-        let after_ok = after == hay.len() || !is_latin_word_char(hay[after]);
-        if before_ok && after_ok {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_latin_word_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric()
 }
 
 fn lexicon(scenarios: &[ScenarioRecord]) -> Vec<String> {
@@ -3469,6 +3195,10 @@ mod tests {
     #[test]
     fn contract_json_keys_and_types() {
         let hit = SolveHit {
+            reading_group: None,
+            trial_note: None,
+            match_reason: None,
+            auto_eligible: None,
             id: "r1".to_owned(),
             full_name: "fox/one".to_owned(),
             html_url: "https://github.com/fox/one".to_owned(),
@@ -4973,6 +4703,8 @@ mod tests {
 
     fn text_repo(id: &str, text: &str) -> RepoRecord {
         RepoRecord {
+            reading_group: None,
+            trial_note: None,
             id: id.to_owned(),
             full_name: format!("lab/{id}"),
             html_url: String::new(),
@@ -5761,7 +5493,7 @@ mod tests {
     }
 
     #[test]
-    fn maintenance_facts_survive_all_hits_without_changing_ranking_or_picks() {
+    fn maintenance_facts_survive_all_hits_and_only_archive_changes_ranking_or_picks() {
         let db = prepare("maintenance-hits", |conn| {
             for index in 0..20 {
                 let id = format!("r{index:02}");
@@ -5797,7 +5529,7 @@ mod tests {
             };
             conn.execute(
                 "UPDATE repositories SET pushed_at = ?1, archived = ?2 WHERE id = ?3",
-                params![pushed, index % 3 == 0, hit.id],
+                params![pushed, false, hit.id],
             )
             .expect("写入维护事实");
         }
@@ -5817,7 +5549,7 @@ mod tests {
                 _ => None,
             };
             assert_eq!(hit.pushed_at.as_deref(), pushed, "{}", hit.id);
-            assert_eq!(hit.archived, Some(index % 3 == 0), "{}", hit.id);
+            assert_eq!(hit.archived, Some(false), "{}", hit.id);
         }
         let without_maintenance = |result: &SolveResult| {
             let mut json = serde_json::to_value(result).expect("序列化结果");
@@ -5831,6 +5563,54 @@ mod tests {
             json
         };
         assert_eq!(without_maintenance(&before), without_maintenance(&after));
+        for (index, hit) in before.hits.iter().chain(&before.more_hits).enumerate() {
+            conn.execute(
+                "UPDATE repositories SET archived=?1 WHERE id=?2",
+                params![index % 3 == 0, hit.id],
+            )
+            .unwrap();
+        }
+        let reranked = run(&db, "封面");
+        assert_eq!(reranked.hits.len(), HIT_LIMIT);
+        assert_eq!(reranked.more_hits.len(), MORE_HIT_LIMIT);
+        let all = reranked
+            .hits
+            .iter()
+            .chain(&reranked.more_hits)
+            .collect::<Vec<_>>();
+        assert!(all[..14].iter().all(|h| h.archived != Some(true)));
+        assert!(all[14..].iter().all(|h| h.archived == Some(true)));
+        assert_eq!(
+            reranked.preselected,
+            vec![&before.hits[1].id, &before.hits[2].id, &before.hits[4].id]
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        for h in all {
+            if let Some((i, prior)) = before
+                .hits
+                .iter()
+                .chain(&before.more_hits)
+                .enumerate()
+                .find(|(_, old)| old.id == h.id)
+            {
+                assert_eq!(
+                    (h.archived, &h.pushed_at, h.score),
+                    (
+                        Some(i % 3 == 0),
+                        &after
+                            .hits
+                            .iter()
+                            .chain(&after.more_hits)
+                            .find(|old| old.id == h.id)
+                            .unwrap()
+                            .pushed_at,
+                        prior.score
+                    )
+                );
+            }
+        }
     }
 
     #[test]

@@ -173,6 +173,10 @@ export type TodayView = {
 
 /** 命令 `solve_v2({ query })` → SolveResult。从 Fox 的收藏里按「意图」找能用的项目。 */
 export type SolveHit = {
+  readingGroup?:ReadingGroup;
+  trialNote?:string|null;
+  matchReason?:string;
+  autoEligible?:boolean;
   id: string;
   fullName: string;
   htmlUrl: string;

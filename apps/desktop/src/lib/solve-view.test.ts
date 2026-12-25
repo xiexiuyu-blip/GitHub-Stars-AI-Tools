@@ -1130,3 +1130,28 @@ describe('精选文案', () => {
     expect(RERANK_TOGGLE_LABEL(false)).toBe('AI 精选：关');
   });
 });
+
+describe('试用反馈在本机生效', () => {
+  const rows=[
+    {...hit({id:'a'}),readingGroup:'dropped' as const,trialNote:'NOTE_PRIVATE'},
+    {...hit({id:'b'}),archived:true},
+    {...hit({id:'c'}),readingGroup:'in_use' as const,autoEligible:true},
+    {...hit({id:'d'}),autoEligible:true}
+  ];
+  it('只用合格项补位，仍允许手动选择与清空',()=>{
+    expect(initialPicks(result({hits:rows,preselected:['a','b']}))).toEqual(['c','d']);
+    expect(initialPicks(result({hits:rows.slice(0,2),preselected:['a','b']}))).toEqual([]);
+    expect(togglePick([],'a')).toEqual(['a']);
+    expect(togglePick(['a'],'a')).toEqual([]);
+    expect(JSON.stringify(buildPackRequest('test',rows))).not.toContain('NOTE_PRIVATE');
+  });
+  for(const status of ['ok','cached'] as const){
+    it(status+' 重排和后备项都跳过已放弃与归档项',()=>{
+      const order=rerank({status,items:rows.map(h=>({repoId:h.id,fit:'good' as const,reason:''}))});
+      expect(rerankPicks(order,rows)).toEqual(['c','d']);
+      expect(rerankPicks(order,rows.slice(0,2))).toEqual([]);
+      expect(applyRerank(rows,order).map(h=>h.id)).toEqual(['c','d','a','b']);
+      expect(promotedHits({hits:[],moreHits:rows},order).map(h=>h.id)).toEqual(['c','d']);
+    });
+  }
+});

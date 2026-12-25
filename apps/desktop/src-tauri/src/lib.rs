@@ -43,6 +43,7 @@ mod readme_follow;
 mod repo_facts;
 mod repository_snapshot;
 mod scenarios;
+mod search_lexicon;
 mod solve;
 mod solve_rerank;
 mod spend_contract;
@@ -312,6 +313,7 @@ pub fn run() {
             commands::backup::restart_for_pending_restore,
             commands::library::save_trial_record,
             local_captures::get_local_capture_record,
+            commands::solve::get_solve_feedback,
         ])
         .build(tauri::generate_context!());
     match built {

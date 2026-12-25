@@ -94,3 +94,12 @@ fn solve_rerank_v2_worker(
         },
     ))
 }
+
+use crate::storage::trial::Feedback;
+#[tauri::command]
+pub(crate) fn get_solve_feedback(
+    app_handle: tauri::AppHandle,
+    ids: Vec<String>,
+) -> Result<Vec<Feedback>, String> {
+    AppStorage::from_app_handle(&app_handle)?.solve_feedback(&ids)
+}

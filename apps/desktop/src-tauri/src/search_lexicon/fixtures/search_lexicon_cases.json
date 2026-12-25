@@ -1,0 +1,931 @@
+{
+  "schema_version": "1.0",
+  "lexicon_version": "v2.3.0-lexicon.1",
+  "case_count": 50,
+  "summary": {
+    "zh_to_en": 14,
+    "en_to_zh": 10,
+    "ranking_and_syntax": 7,
+    "boundary_guards": 12,
+    "polysemy_isolation": 7
+  },
+  "cases": [
+    {
+      "id": "LEX-01",
+      "category": "zh_to_en",
+      "query": "抠图",
+      "doc": {
+        "full_name": "danielgatis/rembg",
+        "description": "Rembg is a tool to remove images background",
+        "topics": [
+          "rembg",
+          "matting"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "rembg",
+        "matting"
+      ]
+    },
+    {
+      "id": "LEX-02",
+      "category": "zh_to_en",
+      "query": "去背景",
+      "doc": {
+        "full_name": "imgly/background-removal-js",
+        "description": "Remove background from images right in the browser",
+        "topics": [
+          "background-removal"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "remove background",
+        "background removal"
+      ]
+    },
+    {
+      "id": "LEX-03",
+      "category": "zh_to_en",
+      "query": "语音转文字",
+      "doc": {
+        "full_name": "openai/whisper",
+        "description": "Robust Speech Recognition via Large-Scale Weak Supervision (ASR)",
+        "topics": [
+          "whisper",
+          "asr"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "whisper",
+        "asr"
+      ]
+    },
+    {
+      "id": "LEX-04",
+      "category": "zh_to_en",
+      "query": "转写",
+      "doc": {
+        "full_name": "SYSTRAN/faster-whisper",
+        "description": "Faster Whisper transcription with CTranslate2",
+        "topics": [
+          "speech-to-text"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "faster-whisper",
+        "whisper",
+        "transcription",
+        "speech to text",
+        "speech-to-text"
+      ]
+    },
+    {
+      "id": "LEX-05",
+      "category": "zh_to_en",
+      "query": "文字转语音",
+      "doc": {
+        "full_name": "FunAudioLLM/CosyVoice",
+        "description": "Multi-lingual large voice generation model for TTS",
+        "topics": [
+          "tts",
+          "cosyvoice"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "tts",
+        "cosyvoice"
+      ]
+    },
+    {
+      "id": "LEX-06",
+      "category": "zh_to_en",
+      "query": "浏览器自动化",
+      "doc": {
+        "full_name": "microsoft/playwright",
+        "description": "Playwright is a framework for Web Testing and Automation",
+        "topics": [
+          "playwright",
+          "e2e"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "playwright",
+        "e2e"
+      ]
+    },
+    {
+      "id": "LEX-07",
+      "category": "zh_to_en",
+      "query": "AI操控浏览器",
+      "doc": {
+        "full_name": "browser-use/browser-use",
+        "description": "Make websites accessible for AI agents",
+        "topics": [
+          "browser-use"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "browser-use"
+      ]
+    },
+    {
+      "id": "LEX-08",
+      "category": "zh_to_en",
+      "query": "文档转Markdown",
+      "doc": {
+        "full_name": "microsoft/markitdown",
+        "description": "Python tool for converting files and office documents to Markdown",
+        "topics": [
+          "markitdown"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "markitdown"
+      ]
+    },
+    {
+      "id": "LEX-09",
+      "category": "zh_to_en",
+      "query": "文字识别",
+      "doc": {
+        "full_name": "PaddlePaddle/PaddleOCR",
+        "description": "Awesome multilingual OCR toolkits based on PaddlePaddle",
+        "topics": [
+          "ocr",
+          "paddleocr"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "ocr",
+        "paddleocr"
+      ]
+    },
+    {
+      "id": "LEX-10",
+      "category": "zh_to_en",
+      "query": "流程图",
+      "doc": {
+        "full_name": "mermaid-js/mermaid",
+        "description": "Generation of diagrams like flowcharts or sequence diagrams from text",
+        "topics": [
+          "mermaid",
+          "flowchart"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "mermaid",
+        "flowchart",
+        "sequence diagram"
+      ]
+    },
+    {
+      "id": "LEX-11",
+      "category": "zh_to_en",
+      "query": "本地大模型",
+      "doc": {
+        "full_name": "ollama/ollama",
+        "description": "Get up and running with GGUF models locally",
+        "topics": [
+          "ollama",
+          "gguf"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "ollama",
+        "gguf"
+      ]
+    },
+    {
+      "id": "LEX-12",
+      "category": "zh_to_en",
+      "query": "字幕",
+      "doc": {
+        "full_name": "SubtitleEdit/subtitleedit",
+        "description": "The subtitle editor for SRT and ASS captions",
+        "topics": [
+          "subtitles",
+          "srt"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "subtitle",
+        "subtitles",
+        "captions",
+        "srt",
+        "ass"
+      ]
+    },
+    {
+      "id": "LEX-13",
+      "category": "zh_to_en",
+      "query": "人声分离",
+      "doc": {
+        "full_name": "facebookresearch/demucs",
+        "description": "Music source separation and vocal remover",
+        "topics": [
+          "demucs"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "demucs",
+        "vocal remover"
+      ]
+    },
+    {
+      "id": "LEX-14",
+      "category": "zh_to_en",
+      "query": "截图",
+      "doc": {
+        "full_name": "ShareX/ShareX",
+        "description": "Free and open source screen capture and file sharing tool",
+        "topics": [
+          "screenshot",
+          "sharex"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "screenshot",
+        "screen capture",
+        "sharex"
+      ]
+    },
+    {
+      "id": "LEX-15",
+      "category": "en_to_zh",
+      "query": "rembg",
+      "doc": {
+        "full_name": "studio/cutout-box",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "本地批量商品图抠图并导出透明背景"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "抠图",
+        "透明背景"
+      ]
+    },
+    {
+      "id": "LEX-16",
+      "category": "en_to_zh",
+      "query": "whisper",
+      "doc": {
+        "full_name": "studio/audio-notes",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "离线录音转写并输出逐字稿"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "转写"
+      ]
+    },
+    {
+      "id": "LEX-17",
+      "category": "en_to_zh",
+      "query": "playwright",
+      "doc": {
+        "full_name": "studio/web-runner",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "跨平台浏览器自动化与端到端测试工具"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "浏览器自动化",
+        "端到端测试"
+      ]
+    },
+    {
+      "id": "LEX-18",
+      "category": "en_to_zh",
+      "query": "markitdown",
+      "doc": {
+        "full_name": "studio/office-md",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "一键完成办公文档转换与文档转Markdown"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "办公文档转换",
+        "文档转Markdown"
+      ]
+    },
+    {
+      "id": "LEX-19",
+      "category": "en_to_zh",
+      "query": "mermaid",
+      "doc": {
+        "full_name": "studio/chart-pen",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "用简洁文本语法快速画流程图和时序图"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "流程图",
+        "时序图"
+      ]
+    },
+    {
+      "id": "LEX-20",
+      "category": "en_to_zh",
+      "query": "rag",
+      "doc": {
+        "full_name": "studio/doc-qa",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "面向个人资料的本地检索增强与文档问答系统"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "检索增强",
+        "文档问答"
+      ]
+    },
+    {
+      "id": "LEX-21",
+      "category": "en_to_zh",
+      "query": "tts",
+      "doc": {
+        "full_name": "studio/voice-pack",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "本地批量短视频配音与语音合成软件"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "配音",
+        "语音合成"
+      ]
+    },
+    {
+      "id": "LEX-22",
+      "category": "en_to_zh",
+      "query": "ocr",
+      "doc": {
+        "full_name": "studio/scan-reader",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "离线截图文字识别与数学公式识别"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "文字识别",
+        "公式识别"
+      ]
+    },
+    {
+      "id": "LEX-23",
+      "category": "en_to_zh",
+      "query": "mcp",
+      "doc": {
+        "full_name": "studio/bridge-kit",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "把本机接口封装为标准模型上下文协议服务"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "模型上下文协议"
+      ]
+    },
+    {
+      "id": "LEX-24",
+      "category": "en_to_zh",
+      "query": "browser-use",
+      "doc": {
+        "full_name": "studio/auto-surf",
+        "description": "",
+        "topics": [],
+        "one_liner_zh": "用大模型实现网页智能体与自动填表智能体"
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配中文：",
+      "expect_matched_any": [
+        "网页智能体",
+        "自动填表智能体"
+      ]
+    },
+    {
+      "id": "LEX-25",
+      "category": "ranking_four_row_fixture",
+      "query": "抠图",
+      "docs": [
+        {
+          "id": "A",
+          "full_name": "local/koutu",
+          "description": "",
+          "topics": [],
+          "one_liner_zh": "桌面批量抠图工具"
+        },
+        {
+          "id": "B",
+          "full_name": "ext/bg-rm",
+          "description": "Fast Remove Background tool",
+          "topics": [],
+          "one_liner_zh": ""
+        },
+        {
+          "id": "C",
+          "full_name": "ext/rembg-cli",
+          "description": "Powered by rembg engine",
+          "topics": [],
+          "one_liner_zh": ""
+        },
+        {
+          "id": "D",
+          "full_name": "ext/unrelated",
+          "description": "JSON formatter and validator",
+          "topics": [],
+          "one_liner_zh": ""
+        }
+      ],
+      "expect_order_prefix": [
+        "A"
+      ],
+      "expect_matched_ids": [
+        "A",
+        "B",
+        "C"
+      ],
+      "expect_excluded_ids": [
+        "D"
+      ]
+    },
+    {
+      "id": "LEX-26",
+      "category": "exact_original_priority",
+      "query": "rembg",
+      "doc": {
+        "full_name": "danielgatis/rembg",
+        "description": "Rembg background removal",
+        "topics": [],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "exact",
+      "expect_explanation_prefix": null
+    },
+    {
+      "id": "LEX-27",
+      "category": "multi_term_and_or",
+      "query": "语音转文字 字幕",
+      "doc": {
+        "full_name": "org/whisper-srt",
+        "description": "Transcribe audio with Whisper and export SRT captions",
+        "topics": [],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "whisper",
+        "transcribe",
+        "srt",
+        "captions"
+      ]
+    },
+    {
+      "id": "LEX-28",
+      "category": "multi_term_and_reject_partial",
+      "query": "语音转文字 字幕",
+      "doc": {
+        "full_name": "org/whisper-only",
+        "description": "Pure ASR speech-to-text model returning raw plain text",
+        "topics": [
+          "whisper"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false
+    },
+    {
+      "id": "LEX-29",
+      "category": "fullwidth_folding",
+      "query": "ＰＰＴ",
+      "doc": {
+        "full_name": "slidevjs/slidev",
+        "description": "Presentation slides for developers",
+        "topics": [
+          "slides"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "presentation",
+        "slides",
+        "slidev"
+      ]
+    },
+    {
+      "id": "LEX-30",
+      "category": "uppercase_abbr_casefold",
+      "query": "ＭＣＰ",
+      "doc": {
+        "full_name": "modelcontextprotocol/servers",
+        "description": "Reference Model Context Protocol servers",
+        "topics": [],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "model context protocol"
+      ]
+    },
+    {
+      "id": "LEX-31",
+      "category": "unknown_term_literal_fallback",
+      "query": "zigbee2custom",
+      "doc": {
+        "full_name": "maker/zigbee2custom",
+        "description": "Custom bridge for zigbee2custom hardware",
+        "topics": [],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "exact",
+      "expect_explanation_prefix": null
+    },
+    {
+      "id": "LEX-32",
+      "category": "boundary_negative",
+      "query": "界面组件库",
+      "doc": {
+        "full_name": "org/fast-builder",
+        "description": "A build suite with uuid generator and fruit guide",
+        "topics": [
+          "build",
+          "uuid"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "ui 不得命中 build / suite / uuid / fruit / guide"
+    },
+    {
+      "id": "LEX-33",
+      "category": "boundary_positive_short",
+      "query": "界面组件库",
+      "doc": {
+        "full_name": "shadcn-ui/ui",
+        "description": "Accessible web UI primitives",
+        "topics": [],
+        "one_liner_zh": ""
+      },
+      "expect_match": true,
+      "expect_tier": "expanded",
+      "expect_explanation_prefix": "匹配英文：",
+      "expect_matched_any": [
+        "ui",
+        "shadcn"
+      ]
+    },
+    {
+      "id": "LEX-34",
+      "category": "boundary_negative",
+      "query": "封面",
+      "doc": {
+        "full_name": "org/test-cov",
+        "description": "Code coverage discovery and disaster recovery toolkit",
+        "topics": [
+          "coverage",
+          "discovery"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "cover 不得命中 coverage / discovery / recovery"
+    },
+    {
+      "id": "LEX-35",
+      "category": "boundary_negative",
+      "query": "剪辑",
+      "doc": {
+        "full_name": "org/cmd-exec",
+        "description": "Execute keyboard shortcuts and inspect clipboard contents",
+        "topics": [
+          "shortcut",
+          "clipboard"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "cut 不得命中 execute/shortcut，clip 不得命中 clipboard"
+    },
+    {
+      "id": "LEX-36",
+      "category": "boundary_negative",
+      "query": "文字识别",
+      "doc": {
+        "full_name": "org/politics",
+        "description": "Avoiding mediocre democratic voting simulations",
+        "topics": [],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "ocr 不得命中 mediocre / democratic"
+    },
+    {
+      "id": "LEX-37",
+      "category": "boundary_negative",
+      "query": "检索增强",
+      "doc": {
+        "full_name": "org/drag-drop",
+        "description": "Drag and drop fragment storage with average coverage",
+        "topics": [
+          "storage",
+          "drag"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "rag 不得命中 drag / fragment / storage / average"
+    },
+    {
+      "id": "LEX-38",
+      "category": "boundary_negative",
+      "query": "命令行工具",
+      "doc": {
+        "full_name": "org/mouse-tool",
+        "description": "One-click desktop client for eclipse plugins",
+        "topics": [
+          "client",
+          "click"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "cli 不得命中 click / client / eclipse"
+    },
+    {
+      "id": "LEX-39",
+      "category": "boundary_negative",
+      "query": "接口调试",
+      "doc": {
+        "full_name": "org/rapid-math",
+        "description": "Rapid capital calculation engine",
+        "topics": [
+          "rapid"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "api 不得命中 rapid / capital"
+    },
+    {
+      "id": "LEX-40",
+      "category": "boundary_negative",
+      "query": "文字转语音",
+      "doc": {
+        "full_name": "org/power-meter",
+        "description": "Measure CPU watts consumption in real time",
+        "topics": [
+          "watts"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "tts 不得命中 watts"
+    },
+    {
+      "id": "LEX-41",
+      "category": "boundary_negative",
+      "query": "语法树",
+      "doc": {
+        "full_name": "org/fast-toast",
+        "description": "Fast master pastel toast notification banner",
+        "topics": [
+          "fast",
+          "master"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "ast 不得命中 fast / master / pastel / toast"
+    },
+    {
+      "id": "LEX-42",
+      "category": "boundary_negative",
+      "query": "国际化",
+      "doc": {
+        "full_name": "i18next/i18next",
+        "description": "i18next_core runtime plugin",
+        "topics": [
+          "i18next"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "遵循 solve.rs:1193 契约，i18n 严格整词不误撞 i18next"
+    },
+    {
+      "id": "LEX-43",
+      "category": "boundary_negative",
+      "query": "表情包",
+      "doc": {
+        "full_name": "news/techmeme-feed",
+        "description": "Techmeme aggregator and news reader",
+        "topics": [
+          "techmeme"
+        ],
+        "one_liner_zh": ""
+      },
+      "expect_match": false,
+      "note": "meme 不得命中 techmeme"
+    },
+    {
+      "id": "LEX-44",
+      "category": "polysemy_isolation",
+      "query": "智能体",
+      "doc": {
+        "full_name": "SagerNet/sing-box",
+        "description": "Universal network proxy platform supporting SOCKS5 and HTTP proxy",
+        "topics": [
+          "proxy",
+          "socks5",
+          "clash"
+        ],
+        "one_liner_zh": "网络代理与分流转发内核"
+      },
+      "expect_match": false,
+      "note": "AI 智能体绝不混串网络代理"
+    },
+    {
+      "id": "LEX-45",
+      "category": "polysemy_isolation",
+      "query": "网络代理",
+      "doc": {
+        "full_name": "microsoft/autogen",
+        "description": "A programming framework for agentic AI and multi-agent workflows",
+        "topics": [
+          "ai-agent",
+          "multi-agent"
+        ],
+        "one_liner_zh": "多智能体协作框架"
+      },
+      "expect_match": false,
+      "note": "网络代理绝不混串 AI Agent"
+    },
+    {
+      "id": "LEX-46",
+      "category": "polysemy_isolation",
+      "query": "反向代理",
+      "doc": {
+        "full_name": "crewAIInc/crewAI",
+        "description": "Framework for orchestrating autonomous AI agents",
+        "topics": [
+          "autonomous-agent"
+        ],
+        "one_liner_zh": "自主智能体编排工具"
+      },
+      "expect_match": false,
+      "note": "反向代理绝不混串自主智能体"
+    },
+    {
+      "id": "LEX-47",
+      "category": "polysemy_isolation",
+      "query": "访问令牌",
+      "doc": {
+        "full_name": "openai/tiktoken",
+        "description": "Fast BPE tokenizer for counting LLM context window tokens",
+        "topics": [
+          "tokenizer",
+          "bpe"
+        ],
+        "one_liner_zh": "大模型词元分词与计数库"
+      },
+      "expect_match": false,
+      "note": "鉴权访问令牌绝不混串大模型词元"
+    },
+    {
+      "id": "LEX-48",
+      "category": "polysemy_isolation",
+      "query": "分镜脚本",
+      "doc": {
+        "full_name": "google/zx",
+        "description": "A tool for writing better bash scripts and shell scripts",
+        "topics": [
+          "shell-script"
+        ],
+        "one_liner_zh": "更顺手的命令行脚本工具"
+      },
+      "expect_match": false,
+      "note": "影视分镜脚本绝不混串命令行 Shell 脚本"
+    },
+    {
+      "id": "LEX-49",
+      "category": "polysemy_isolation",
+      "query": "图片压缩",
+      "doc": {
+        "full_name": "vitejs/vite",
+        "description": "Next generation frontend bundler and archive tar/zstd build helper",
+        "topics": [
+          "bundler",
+          "tar"
+        ],
+        "one_liner_zh": "前端打包构建与归档工具"
+      },
+      "expect_match": false,
+      "note": "图片压缩绝不混串前端打包构建与归档解压"
+    },
+    {
+      "id": "LEX-50",
+      "category": "polysemy_isolation",
+      "query": "表格",
+      "doc": {
+        "full_name": "colinhacks/zod",
+        "description": "TypeScript-first web form validation and database schema migration helper",
+        "topics": [
+          "form-validation",
+          "database-schema"
+        ],
+        "one_liner_zh": "网页表单校验与数据表结构检查"
+      },
+      "expect_match": false,
+      "note": "电子表格绝不混串网页表单校验与数据库建表迁移"
+    }
+  ]
+}

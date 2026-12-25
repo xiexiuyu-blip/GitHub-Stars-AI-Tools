@@ -35,5 +35,6 @@ export function matchReasonsLine(reasons: readonly unknown[] | null | undefined)
     if (labels.length === MAX_REASON_LABELS) break;
   }
   if (labels.length === 0) return null;
+  if (labels.length === 1 && /^匹配(中文|英文|相关词)：/.test(labels[0])) return labels[0];
   return `命中：${labels.join(' / ')}`;
 }

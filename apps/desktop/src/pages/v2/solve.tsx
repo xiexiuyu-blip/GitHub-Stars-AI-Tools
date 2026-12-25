@@ -3,6 +3,7 @@ import type { LocalCapabilityInput, PackFormat } from '@/lib/api';
 import { buildReferencePack, describeInvokeError, listScenarios, scanLocalCapabilities, solveRerankV2, solveV2 } from '@/lib/api';
 import type { RerankFit, RerankResult, ScenarioSummary, SolveHit, SolveResult } from '@/lib/contracts';
 import {
+  initialPicks,
   applyRerank,
   promotedHits,
   buildPackRequest,
@@ -30,6 +31,7 @@ import {
 } from '@/lib/solve-view';
 import { readSolveResult } from '@/lib/solve-result';
 import { reconcileSelection, rememberSelection, type ManualSelection } from '@/lib/solve-selection';
+import { refreshFeedback } from '@/lib/solve-feedback';
 import { draftSelection, type SolveDraft, type SolveDraftStore, type SolveRerankPhase } from '@/lib/solve-draft';
 import { currentSolvePack, generateSolvePack, solvePackInput, type SolvePackState } from '@/lib/solve-pack-state';
 import { useSolveAiAccess } from '@/hooks/use-solve-ai-access';
@@ -241,6 +243,27 @@ export function SolvePage(props: {
       cancelled = true;
     };
   }, []);
+
+  // 从草稿回来、关闭详情或精选返回时只重读本机状态。迟到的回执不得替换用户手选。
+  const recheck = useEffectEvent((active:()=>boolean) => {
+    if (!result || !result.hits.some(h => h.readingGroup)) return;
+    const current = searchSeq.current;
+    void refreshFeedback(result).then(latest => {
+      if (!active() || current !== searchSeq.current) return;
+      setResult(latest);
+      if (!manualRef.current) setPicked(rerankPicks(rerank,latest.hits) ?? initialPicks(latest));
+    }).catch(() => {
+      if (active() && current === searchSeq.current && !manualRef.current) {
+        setPicked([]);
+        setSelectionNotice('暂时无法核对试用状态，请手动勾选。');
+      }
+    });
+  });
+  useEffect(() => {
+    let live=true;
+    if (!openedId) recheck(()=>live);
+    return ()=>{live=false;};
+  },[openedId,rerank]);
 
   const [includeLocal, setIncludeLocal] = useState(false);
   useEffect(() => {

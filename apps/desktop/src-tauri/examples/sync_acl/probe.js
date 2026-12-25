@@ -54,6 +54,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     const missing = await rejection('get_local_capture_record', {id:'absent'});
     result.trial = [saved.note==='wire' && saved.tags[0]==='fixture',
       String(wrong).includes('账号已变化'), post.body==='demo',String(missing).includes('归档或不存在')];
+    const feedback=await invoke('get_solve_feedback',{ids:['42:9','unknown']});
+    const noCandidates=await rejection('get_solve_feedback',{ids:[]});
+    result.feedback=[feedback.length===1 && feedback[0].trialNote==='wire',String(noCandidates).includes('候选范围')];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

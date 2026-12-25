@@ -134,6 +134,8 @@ fn perf_lookup() {
                             &path,
                             &LibraryFilters {
                                 keyword: Some(q.into()),
+                                card_state: Some("all".into()),
+                                sort: Some("relevance".into()),
                                 limit: Some(80),
                                 ..Default::default()
                             },
