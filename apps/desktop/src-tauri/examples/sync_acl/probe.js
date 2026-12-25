@@ -57,6 +57,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     const feedback=await invoke('get_solve_feedback',{ids:['42:9','unknown']});
     const noCandidates=await rejection('get_solve_feedback',{ids:[]});
     result.feedback=[feedback.length===1 && feedback[0].trialNote==='wire',String(noCandidates).includes('候选范围')];
+    result.reading=[
+      String(await rejection('open_reading',{sourceRef:{fullName:'bad'}})).includes('公开 GitHub'),
+      String(await rejection('load_reading_image',{documentId:'x',revision:'v',index:0})).includes('重新打开'),
+      String(await rejection('star_reading_project',{documentId:'x',revision:'v',accountId:'42',confirmed:false,repair:false})).includes('重新打开'),
+    ];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

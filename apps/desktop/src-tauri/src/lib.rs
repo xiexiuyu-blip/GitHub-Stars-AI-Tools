@@ -39,6 +39,7 @@ mod pack_guard;
 mod packs;
 mod ranking_query;
 mod rankings_live;
+mod reading;
 mod readme_follow;
 mod repo_facts;
 mod repository_snapshot;
@@ -314,6 +315,9 @@ pub fn run() {
             commands::library::save_trial_record,
             local_captures::get_local_capture_record,
             commands::solve::get_solve_feedback,
+            commands::reading::open_reading,
+            commands::reading::load_reading_image,
+            commands::reading::star_reading_project,
         ])
         .build(tauri::generate_context!());
     match built {

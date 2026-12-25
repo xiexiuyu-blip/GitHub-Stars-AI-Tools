@@ -155,3 +155,11 @@ fn local_api_search_token_commands_are_allowed_by_main_capability() {
         assert!(manifest.contains(&format!("\"{command}\"")), "{command}");
     }
 }
+
+#[test]
+fn reading_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["open_reading", "load_reading_image", "star_reading_project"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}

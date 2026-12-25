@@ -5,3 +5,6 @@
 #[tauri::command] fn save_trial_record(app_handle: tauri::AppHandle, request: TrialChange) -> Result<Snapshot,String>
 #[tauri::command] fn get_local_capture_record(app_handle: tauri::AppHandle, id: String) -> Result<Source,String>
 #[tauri::command] fn get_solve_feedback(app_handle: tauri::AppHandle, ids: Vec<String>) -> Result<Vec<Feedback>,String>
+#[tauri::command] async fn open_reading(app_handle: tauri::AppHandle, source_ref: SourceRef) -> Result<Document,String>
+#[tauri::command] async fn load_reading_image(app_handle: tauri::AppHandle, document_id: String, revision: String, index: usize) -> Result<String,String>
+#[tauri::command] async fn star_reading_project(app_handle: tauri::AppHandle, document_id: String, revision: String, account_id: String, confirmed: bool, repair: bool) -> Result<StarInboxRepositoryResult,String>

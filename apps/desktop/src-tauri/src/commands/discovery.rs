@@ -20,8 +20,9 @@ pub(crate) async fn refresh_discover(
         let storage = AppStorage::from_app_handle(&app_handle)?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let token = auth::optional_github_token();
+        let gateway = crate::reading::network::Github::new(token.clone());
         discover::refresh_discover_with_token(
-            &web_fetch::ReqwestFetcher,
+            &gateway,
             storage.database_path(),
             &scenario_id,
             now,
@@ -52,8 +53,9 @@ pub(crate) async fn refresh_discover_feed(
         let storage = AppStorage::from_app_handle(&app_handle)?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let token = auth::optional_github_token();
+        let gateway = crate::reading::network::Github::new(token.clone());
         discover_feeds::refresh_discover_feed_with(
-            &web_fetch::ReqwestFetcher,
+            &gateway,
             storage.database_path(),
             &feed_id,
             language.as_deref(),
@@ -77,8 +79,9 @@ pub(crate) async fn search_discover_github(
         let storage = AppStorage::from_app_handle(&app_handle)?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let token = auth::optional_github_token();
+        let gateway = crate::reading::network::Github::new(token.clone());
         discover_feeds::search_discover_github_with(
-            &web_fetch::ReqwestFetcher,
+            &gateway,
             storage.database_path(),
             &query,
             time_range.as_deref(),

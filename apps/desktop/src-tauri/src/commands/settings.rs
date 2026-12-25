@@ -62,6 +62,7 @@ pub(crate) fn clear_local_database(app_handle: tauri::AppHandle) -> Result<(), S
     let db = AppStorage::database_path_from_app_handle(&app_handle)?;
     let settings = app_settings_path(&app_handle)?;
     let next = PROCESS.begin(|| AppStorage::clear_local_database(&app_handle))?;
+    crate::reading::invalidate();
     // 历史同步命令返回只表示资料库已退役。页面从 get_backend_status 读取后续清理结果。
     tauri::async_runtime::spawn_blocking(move || {
         PROCESS.finish(&db, next, |step| match step {

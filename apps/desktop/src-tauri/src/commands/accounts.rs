@@ -60,6 +60,7 @@ fn get_github_auth_state_worker(
         .is_some_and(auth::can_restore_cached_user_after_auth_error)
     {
         auth::clear_github_token()?;
+        crate::reading::invalidate();
         storage.mark_github_accounts_disconnected()?;
         return Ok(auth::GitHubAuthState {
             has_token: false,
@@ -170,6 +171,7 @@ fn save_github_token_worker(
     // 验证和写入令牌前先进入活动世代，整个连接期间不允许清库。
     let storage = AppStorage::from_app_handle(&app_handle)?;
     let user = auth::save_github_token(token)?;
+    crate::reading::invalidate();
     if timeout_guard.load(Ordering::SeqCst) {
         return Ok(user);
     }
@@ -228,6 +230,7 @@ pub(crate) async fn clear_github_token(app_handle: tauri::AppHandle) -> Result<(
     run_keychain_blocking(move || {
         let storage = AppStorage::from_app_handle(&app_handle)?;
         auth::clear_github_token()?;
+        crate::reading::invalidate();
         storage.mark_github_accounts_disconnected()
     })
     .await

@@ -163,4 +163,7 @@ commands.allow = [
   "save_trial_record",
   "get_local_capture_record",
   "get_solve_feedback",
+  "open_reading",
+  "load_reading_image",
+  "star_reading_project",
 ]

@@ -17,7 +17,13 @@ use std::{
     time::Duration,
 };
 
-const HOSTS: [&str; 4] = ["api.github.com", "localhost", "inbox.test", "t.co"];
+const HOSTS: [&str; 5] = [
+    "raw.githubusercontent.com",
+    "api.github.com",
+    "localhost",
+    "inbox.test",
+    "t.co",
+];
 const MAX_REQUEST_HEAD: u64 = 64 * 1024;
 const MAX_REQUESTS: usize = 128;
 const IO_TIMEOUT: Duration = Duration::from_secs(3);

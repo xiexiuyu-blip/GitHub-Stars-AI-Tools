@@ -36,3 +36,4 @@ mod windows_open;
 
 #[cfg(test)]
 mod permissions_tests;
+pub(crate) mod reading;

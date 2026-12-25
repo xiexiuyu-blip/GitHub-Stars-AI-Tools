@@ -151,3 +151,30 @@ fn b2_acceptance_guest_pair_explicit_star_sync_read_both_posts() {
     assert_eq!(remote.put_count.load(SeqCst), 1);
     eprintln!("GUEST local=2 account=0 annotation=0 jobs=0 CONNECT no_migration=1 EXPLICIT_STAR mock_put=1 IMPORT=1 READ posts=2 old_urls=2 writes=0");
 }
+
+#[test]
+fn reading_star_interrupted_then_repair_without_second_put() {
+    let db = TestDb::new();
+    let remote = MockGitHub::default();
+    let bind = |account: &str, id: &str| {
+        local::bind_identity(db.connection(), account, "fox/canonical", id, None)
+    };
+    assert!(bind("other", "42").is_err());
+    let id = bind("acct", "42").unwrap();
+    assert!(bind("acct", "99").is_err());
+    db.connection().execute_batch("CREATE TRIGGER fail BEFORE INSERT ON repositories BEGIN SELECT raise(ABORT,'stop'); END").unwrap();
+    let failed = db.run(&id, &remote);
+    assert!(failed.github_starred);
+    assert_eq!(failed.status, ImportStatus::StarredPendingSync);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    db.connection().execute_batch("DROP TRIGGER fail").unwrap();
+    let retry = bind("acct", "42").unwrap();
+    assert_eq!(id, retry);
+    let saved = reconcile(Action::Reconcile, &db.path, "acct", &retry, &remote, |_| {
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(saved.repository_id.as_deref(), Some(REPO_ID));
+    assert_eq!(saved.status, ImportStatus::Imported);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+}
