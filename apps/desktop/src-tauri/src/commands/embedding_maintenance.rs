@@ -71,9 +71,15 @@ fn run_embedding_maintenance_once(app_handle: &tauri::AppHandle) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn start_embedding_maintenance(app_handle: tauri::AppHandle) {
+pub(crate) fn start_embedding_maintenance(
+    app_handle: tauri::AppHandle,
+    generation: crate::storage::DatabaseGeneration,
+) {
     thread::spawn(move || loop {
-        let _ = run_embedding_maintenance_once(&app_handle);
+        {
+            let Ok(_db) = generation.enter() else { break };
+            let _ = run_embedding_maintenance_once(&app_handle);
+        }
         wait_for_embedding_maintenance();
     });
 }

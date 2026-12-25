@@ -129,7 +129,7 @@ fn data_upgrade_failure_at_041_rolls_back_040() {
         0
     );
     c.execute_batch("DROP TRIGGER stop_upgrade").unwrap();
-    assert_eq!(migrate_database(&lab.path()).unwrap().applied.len(), 4);
+    assert_eq!(migrate_database(&lab.path()).unwrap().applied.len(), 5);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn data_upgrade_restored_receipt_is_history_only() {
     jobs::set_daily_budget(&control, 100000).unwrap();
     jobs::begin_full_scan(&control, &jobs::now_db_time(), 1).unwrap();
     let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
-    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).unwrap();
+    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 44).unwrap();
     let report = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
         jobs::reset_spending_authorization(&control)
     })
@@ -230,7 +230,7 @@ fn data_upgrade_wal_preimage_and_second_run_preserve_each_field() {
                 > 32
         );
         let report = migrate_database(&lab.path()).unwrap();
-        assert_eq!(report.applied.len(), if version == "039" { 4 } else { 3 });
+        assert_eq!(report.applied.len(), if version == "039" { 5 } else { 4 });
         let saved = Connection::open_with_flags(
             report.backup_path.unwrap(),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -249,7 +249,7 @@ fn data_upgrade_wal_preimage_and_second_run_preserve_each_field() {
             let c = lab.conn();
             assert_eq!(
                 text(&c, "SELECT max(version) FROM schema_migrations"),
-                "043"
+                "044"
             );
             assert_eq!(
                 text(
@@ -301,12 +301,13 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
     let lab = Lab::old("040");
     lab.seed("040");
     migrate_database(&lab.path()).unwrap();
+    let clean = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
     lab.conn().execute_batch("CREATE TRIGGER stop_reset BEFORE UPDATE ON jobs WHEN OLD.id='batch' BEGIN SELECT RAISE(IGNORE);END").unwrap();
     let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
     lab.conn()
         .execute_batch("UPDATE annotations SET note_md='恢复前新增'")
         .unwrap();
-    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 43).unwrap();
+    backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 44).unwrap();
     let err =
         backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("撤销失败不能启动消费者"))
             .unwrap_err();
@@ -319,9 +320,29 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
         ),
         "2999-01-01"
     );
-    lab.conn()
-        .execute_batch("DROP TRIGGER stop_reset; UPDATE annotations SET note_md='替换后新增'")
-        .unwrap();
+    assert_eq!(
+        text(&lab.conn(), "SELECT note_md FROM annotations"),
+        "恢复前新增"
+    );
+    assert!(
+        backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("坏快照不能撤权或切库"))
+            .is_err()
+    );
+    fs::rename(
+        lab.backups().join(&saved.file_name),
+        lab.backups().join("rejected.sqlite3"),
+    )
+    .unwrap();
+    let rejected =
+        backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("不能撤销原库权限"))
+            .unwrap()
+            .unwrap();
+    assert!(!rejected.ok);
+    assert_eq!(
+        text(&lab.conn(), "SELECT note_md FROM annotations"),
+        "恢复前新增"
+    );
+    backup::request_restore(&lab.0, &lab.backups(), &clean.file_name, 44).unwrap();
     let result = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
         jobs::reset_spending_authorization(&jobs::queue_control_path(&lab.path()))
     })
@@ -336,6 +357,18 @@ fn data_upgrade_restore_failed_revoke_keeps_pending_and_never_replaces_again() {
     );
     assert_eq!(
         text(&lab.conn(), "SELECT note_md FROM annotations"),
+        "人工笔记"
+    );
+    lab.conn()
+        .execute("UPDATE annotations SET note_md='替换后新增'", [])
+        .unwrap();
+    assert!(
+        backup::apply_pending_restore(&lab.0, &lab.backups(), || panic!("不得再次替换"))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        text(&lab.conn(), "SELECT note_md FROM annotations"),
         "替换后新增"
     );
     assert!(!lab.0.join("pending-restore.json").exists());
@@ -347,6 +380,11 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
     src.seed("040");
     migrate_database(&src.path()).unwrap();
     crate::local_captures::seed_for_restore(&src.path());
+    src.conn().execute_batch("INSERT INTO ai_spend_requests(request_id,usage_scope,status,reserved_tokens,input_tokens,output_tokens,reserved_at,sent_at,settled_at)
+        VALUES('private-device-request-044','probe','succeeded',64,7,2,'2026-01-01','2026-01-01','2026-01-01')").unwrap();
+    let control = jobs::queue_control_path(&src.path());
+    jobs::set_on_demand_budget(&control, 50000).unwrap();
+    jobs::set_all_paid_paused(&control, true).unwrap();
     let library = src
         .storage()
         .export_repository_library_snapshot("acct")
@@ -363,6 +401,10 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
             "推荐原文",
             "推荐备注",
             "fox/old",
+            "private-device-request-044",
+            "ai_spend_requests",
+            "onDemandDailyBudgetTokens",
+            "pauseAllPaidAi",
             "stopTokens",
             "2999-01-01",
             "SKILL.md",
@@ -414,3 +456,4 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
 }
 
 mod rehearsal;
+mod spend_schema;

@@ -11,7 +11,6 @@ import {
 import type { AppSettings } from '@/types-settings';
 import { DEFAULT_SETTINGS } from '@/types-settings';
 
-const STALE_SETTINGS_CACHE_KEY = 'fox-stars-lab-settings';
 const SETTINGS_NOT_READ = '设置没读出来，先用了默认设置。你的资料都还在。重启应用再试一次；还不行就把这条截图发给开发者。';
 const SETTINGS_NOT_SAVED = '设置没保存上。你的资料都还在。再改一次试试；还不行就重启应用，再不行把这条截图发给开发者。';
 type AiKeySaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -36,6 +35,7 @@ export function useSettings() {
   const settingsRef = useRef<AppSettings>(settings);
   const persistChainRef = useRef<Promise<void>>(Promise.resolve());
   const persistEpochRef = useRef(0);
+  const retired = useRef(false);
   const aiKeyEpochRef = useRef(0);
   const embeddingKeyEpochRef = useRef(0);
   settingsRef.current = settings;
@@ -382,51 +382,14 @@ export function useSettings() {
     await updateSettings({ runtime });
   }
 
-  async function resetSettings() {
+  // 资料库已经退役，卸载和晚到的保存不能再把旧设置或密钥写回。
+  function stopSettingsWrites() {
+    retired.current = true;
     persistEpochRef.current += 1;
     aiKeyEpochRef.current += 1;
     embeddingKeyEpochRef.current += 1;
-    settingsRef.current = DEFAULT_SETTINGS;
-    setSettings(DEFAULT_SETTINGS);
     clearAiKeySaveTimer();
-    const failures: string[] = [];
-
-    try {
-      await invoke('clear_ai_api_key', { provider: null });
-    } catch {
-      failures.push('没能清掉保存的 AI 密钥');
-    }
-
-    try {
-      await invoke('clear_embedding_api_key');
-    } catch {
-      failures.push('没能清掉保存的检索服务密钥');
-    }
-
-    try {
-      await invoke('clear_app_settings');
-    } catch {
-      failures.push('没能清掉设置文件');
-    }
-
-    try {
-      localStorage.removeItem(STALE_SETTINGS_CACHE_KEY);
-    } catch {
-      failures.push('没能清掉设置的临时副本');
-    }
-
     pendingAiKeyRef.current = null;
-    pendingAiKeyProviderRef.current = DEFAULT_SETTINGS.ai.provider;
-    setAiKeySaveStatus('idle');
-    setEmbeddingKeySaveStatus('idle');
-
-    if (failures.length > 0) {
-      const message = `设置没能重置：${failures.join('；')}。再点一次；还不行就重启应用，再不行把这条截图发给开发者。`;
-      setSettingsError(message);
-      throw new Error(message);
-    }
-
-    setSettingsError(null);
   }
 
   function clearAiKeySaveTimer() {
@@ -458,6 +421,7 @@ export function useSettings() {
   }
 
   async function persistAiApiKey(apiKey: string, provider: AppSettings['ai']['provider']) {
+    if (retired.current) return;
     if (provider === 'none') {
       return;
     }
@@ -476,6 +440,7 @@ export function useSettings() {
     apiKey: string,
     embedding: AppSettings['embedding'],
   ) {
+    if (retired.current) return;
     const normalizedApiKey = apiKey.trim();
     if (isSavedAiApiKeyPlaceholder(normalizedApiKey)) {
       return;
@@ -492,6 +457,7 @@ export function useSettings() {
   }
 
   async function persistSettingsSnapshot(nextSettings: AppSettings) {
+    if (retired.current) return;
     const sanitizedSettings = sanitizeSettingsForStorage(nextSettings);
     await invoke('save_app_settings', { settings: sanitizedSettings });
   }
@@ -512,7 +478,7 @@ export function useSettings() {
     flushEmbeddingKey,
     updateGeneral,
     updateRuntime,
-    resetSettings,
+    stopSettingsWrites,
   };
 }
 

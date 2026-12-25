@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import { button, question, submit, configure, clipboard, settle, format, pendingRead, releaseRead, copyPack, blocked } from './flow-helpers.mjs';
 import { runSessionChecks } from './flow-session.mjs';
 
+// 这两趟要真的发到精选替身；只有明确的按需授权有效，后台仍单独暂停。
+function preparePaidRerank() {
+  window.__FSL_ACCEPTANCE__.spend.seed({providerConfigured:true,onDemandLimit:50000,backgroundLimit:0,paused:true});
+}
+
 export async function runEditedQuestion({ run, find, copyButton }) {
   await run('UI-02', async (page) => {
     await find(page, '制作封面');
@@ -252,7 +257,8 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
     await checkPack(page, [archived, cover]);
     await releaseRead(page);
     await checkPack(page, [archived, cover]);
-  });
+    assert.equal(await page.evaluate(() => window.__FSL_ACCEPTANCE__.spend.data.sentReranks), 2);
+  }, { prepare: preparePaidRerank });
 
   await run('54-flow-search-order', async (page) => {
     await find(page);
@@ -314,7 +320,8 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
     await releaseRead(page);
     assert.equal(await page.getByRole('button', { name: /^从交接单移除 / }).count(), 0);
     await blocked(page, copyButton);
-  });
+    assert.equal(await page.evaluate(() => window.__FSL_ACCEPTANCE__.spend.data.sentReranks), 2);
+  }, { prepare: preparePaidRerank });
 
   await run('58-flow-append-during-refresh', async (page) => {
     await find(page);

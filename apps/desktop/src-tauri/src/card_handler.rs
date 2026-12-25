@@ -4,9 +4,7 @@
 use crate::durable_followups::authorization::{self, CURRENT_REPOSITORY};
 
 use crate::ai::AiRequestConfig;
-use crate::card_pipeline::{
-    self, CardRunError, CardRunErrorKind, CardRunOutcome, LlmClient, RealLlmClient,
-};
+use crate::card_pipeline::{self, CardRunError, CardRunErrorKind, CardRunOutcome, LlmClient};
 use crate::jobs::{self, ErrorKind, JobFailure, JobHandler, JobRecord, JobSuccess};
 use crate::scenarios;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction};
@@ -45,14 +43,19 @@ pub enum CardEnqueueScope {
 type ConfigLoader = Arc<dyn Fn() -> Result<AiRequestConfig, String> + Send + Sync>;
 type ClientFactory = Arc<dyn Fn() -> Box<dyn LlmClient + Send> + Send + Sync>;
 
-/// `run_repo_card` 要求客户端是有固定大小的类型。测试注入的是 trait 对象，这里包一层。
-struct SizedClient(Box<dyn LlmClient + Send>);
+enum CardBackend {
+    Model(AiRequestConfig),
+    Injected(Box<dyn LlmClient + Send>),
+}
 
 struct RetryBudgetClient<'a> {
-    inner: SizedClient,
+    inner: CardBackend,
     db_path: &'a Path,
     job: &'a JobRecord,
     extra: std::cell::Cell<i64>,
+    seq: std::cell::Cell<i64>,
+    spent: std::cell::Cell<u64>,
+    last_estimate: std::cell::Cell<u64>,
 }
 
 impl LlmClient for RetryBudgetClient<'_> {
@@ -60,46 +63,39 @@ impl LlmClient for RetryBudgetClient<'_> {
         &self,
         request: &card_pipeline::LlmRequest,
     ) -> Result<card_pipeline::LlmReply, card_pipeline::LlmError> {
-        crate::durable_followups::authorization::before_request(self.db_path, self.job).map_err(
-            |message| card_pipeline::LlmError {
-                kind: card_pipeline::LlmErrorKind::Budget,
-                message,
-            },
-        )?;
-        self.inner.complete_json(request)
+        let estimate = crate::spend_guard::estimate_tokens(&request.system)
+            .saturating_add(crate::spend_guard::estimate_tokens(&request.user))
+            .saturating_add(u64::from(request.max_output_tokens));
+        let admit = || {
+            let seq = self.seq.get().checked_add(1).ok_or("请求计数超出范围")?;
+            let extra =
+                jobs::admit_card_send(self.db_path, self.job, seq, self.spent.get(), estimate)?;
+            self.extra.set(extra);
+            self.seq.set(seq);
+            self.last_estimate.set(estimate);
+            Ok(())
+        };
+        match &self.inner {
+            CardBackend::Model(config) => {
+                card_pipeline::complete_queued_json(config, request, &admit)
+            }
+            CardBackend::Injected(client) => {
+                admit().map_err(|message| card_pipeline::LlmError {
+                    kind: card_pipeline::LlmErrorKind::Budget,
+                    message,
+                })?;
+                client.complete_json(request)
+            }
+        }
     }
     fn before_retry(
         &self,
         spent: u64,
-        request: &card_pipeline::LlmRequest,
+        _request: &card_pipeline::LlmRequest,
     ) -> Result<(), card_pipeline::LlmError> {
-        let estimate = crate::spend_guard::estimate_tokens(&request.system)
-            .saturating_add(crate::spend_guard::estimate_tokens(&request.user))
-            .saturating_add(u64::from(request.max_output_tokens));
-        let extra = jobs::reserve_card_retry(
-            self.db_path,
-            &self.job.id,
-            self.job.attempts,
-            self.job.reserved,
-            self.extra.get(),
-            spent,
-            estimate,
-        )
-        .map_err(|message| card_pipeline::LlmError {
-            kind: card_pipeline::LlmErrorKind::Budget,
-            message,
-        })?;
-        self.extra.set(extra);
+        // 只传递前次累计实付；预算与状态判断不缓存，紧贴下一次物理发送。
+        self.spent.set(spent);
         Ok(())
-    }
-}
-
-impl LlmClient for SizedClient {
-    fn complete_json(
-        &self,
-        request: &card_pipeline::LlmRequest,
-    ) -> Result<card_pipeline::LlmReply, card_pipeline::LlmError> {
-        self.0.complete_json(request)
     }
 }
 
@@ -220,6 +216,12 @@ impl JobHandler for RepoCardHandler {
             });
         }
         let repo_id = job.target_id.trim();
+        if job.claim_nonce.is_some() {
+            authorization::before_request(db_path, job).map_err(|message| JobFailure::Fatal {
+                kind: ErrorKind::Recorded,
+                message,
+            })?;
+        }
         let config = match (self.config)() {
             Ok(config) if config_ready(&config) => config,
             _ => {
@@ -230,15 +232,16 @@ impl JobHandler for RepoCardHandler {
             }
         };
         let client = RetryBudgetClient {
-            inner: SizedClient(match &self.client_factory {
-                Some(factory) => factory(),
-                None => Box::new(RealLlmClient {
-                    config: config.clone(),
-                }),
-            }),
+            inner: match &self.client_factory {
+                Some(factory) => CardBackend::Injected(factory()),
+                None => CardBackend::Model(config.clone()),
+            },
             db_path,
             job,
             extra: std::cell::Cell::new(0),
+            seq: std::cell::Cell::new(0),
+            spent: std::cell::Cell::new(0),
+            last_estimate: std::cell::Cell::new(0),
         };
         let mut conn = open_db(db_path).map_err(|message| JobFailure::Retryable {
             kind: ErrorKind::Other,
@@ -257,6 +260,13 @@ impl JobHandler for RepoCardHandler {
             },
         )
         .map_err(|error| {
+            if matches!(error.kind, CardRunErrorKind::Uncertain) {
+                return JobFailure::UnknownReceipt {
+                    spent_tokens: error.spent_tokens,
+                    estimated_tokens: client.last_estimate.get(),
+                    message: error.message,
+                };
+            }
             // 第一次调用已经计费、修复调用才失败：把已经花掉的记到这条任务上，
             // 否则网络 / 限流这类「没花钱」的失败会把它丢掉
             if error.spent_tokens > 0 {
@@ -275,6 +285,7 @@ impl JobHandler for RepoCardHandler {
                                 | CardRunErrorKind::Schema
                                 | CardRunErrorKind::Budget
                                 | CardRunErrorKind::Database
+                                | CardRunErrorKind::Uncertain
                         ),
                     };
                 }
@@ -616,7 +627,7 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
     let conn = open_db(db_path)?;
     // 全量整理整理完了 / 到时间了：先收尾，界面读到的就是收尾后的样子
     jobs::settle_full_scan(&conn, &control_path, &now)?;
-    let control = jobs::read_control(&control_path);
+    let control = jobs::with_paid_control(&control_path, |c| Ok(c.clone()))?;
     let queue = jobs::queue_status(db_path)?;
     let (provider_configured, model) = provider_from_settings(settings);
     let unlimited = control.full_scan_active(&now);
@@ -641,7 +652,9 @@ pub fn automation_status(db_path: &Path, settings: &Value) -> Result<AutomationS
         } else {
             crate::spend_contract::preview(&conn, &now)?
         },
-        enabled: (control.daily_budget_tokens > 0 || unlimited) && !control.paused,
+        enabled: (control.daily_budget_tokens > 0 || unlimited)
+            && !control.paused
+            && !control.pause_all_paid_ai,
         daily_budget_tokens: control.daily_budget_tokens,
         paused: control.paused,
         pause_reason: control.pause_reason,
@@ -797,6 +810,10 @@ fn map_card_error(error: CardRunError) -> JobFailure {
             kind: ErrorKind::Network,
             message,
             retry_after_secs: error.retry_after_secs,
+        },
+        CardRunErrorKind::Uncertain => JobFailure::Fatal {
+            kind: ErrorKind::Recorded,
+            message,
         },
         CardRunErrorKind::Auth => JobFailure::PauseQueue {
             kind: ErrorKind::Auth,
@@ -1155,7 +1172,68 @@ mod tests {
             max_attempts: 3,
             input_hash: None,
             reserved: 0,
+            claim_nonce: None,
+            generation: None,
         }
+    }
+
+    fn funded_job(db: &TempDb, id: &str, target_type: &str, target_id: &str) -> JobRecord {
+        let control = jobs::queue_control_path(db.path());
+        if !control.exists() {
+            jobs::set_daily_budget(&control, 600_000).unwrap();
+        }
+        let mut c = db.open();
+        let now = jobs::now_db_time();
+        let exists: bool = c
+            .query_row(
+                "SELECT exists(SELECT 1 FROM ai_jobs WHERE id=?1)",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        if !exists {
+            c.execute(
+                "INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status)
+               VALUES(?1,'acct','repo_card',?2,?3,'queued')",
+                params![id, target_type, target_id],
+            )
+            .unwrap();
+            let h = RepoCardHandler::new(Arc::new(|| panic!("认领不读取模型配置")));
+            let handlers: Vec<Arc<dyn JobHandler>> = vec![Arc::new(h)];
+            let j = jobs::claim_for_worker(db.path(), &handlers)
+                .unwrap()
+                .unwrap();
+            assert_eq!(j.id, id);
+            return j;
+        }
+        let tx = c.transaction().unwrap();
+        let mut rec = job(id, target_type, target_id);
+        rec.reserved = tx
+            .query_row(
+                "SELECT min(input_tokens,12000) FROM ai_jobs WHERE id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        tx.execute("UPDATE ai_jobs SET spend_scope='background',reserved_tokens=min(12000,input_tokens),started_at=coalesce(started_at,?2)
+            WHERE id=?1 AND status='running' AND reserved_tokens=0",params![id,now]).unwrap();
+        let key = format!("spend-claim:v1:{id}");
+        rec.claim_nonce = Some(
+            if tx
+                .query_row(
+                    "SELECT exists(SELECT 1 FROM jobs WHERE idempotency_key=?1)",
+                    [&key],
+                    |r| r.get::<_, bool>(0),
+                )
+                .unwrap()
+            {
+                tx.query_row("SELECT json_extract(payload_json,'$.nonce') FROM jobs WHERE idempotency_key=?1",[key],|r|r.get(0)).unwrap()
+            } else {
+                authorization::bind_claim(&tx, id, "background", "").unwrap()
+            },
+        );
+        tx.commit().unwrap();
+        rec
     }
 
     fn usable_readme() -> String {
@@ -1243,7 +1321,7 @@ mod tests {
                 [jobs::now_db_time()],
             )
             .unwrap();
-        let mut record = job("job-1", "repository", "r1");
+        let mut record = funded_job(&db, "job-1", "repository", "r1");
         record.reserved = 12_000;
         record
     }
@@ -1312,7 +1390,7 @@ mod tests {
             vec![reply(&valid_json(), "fake-model", 111, 22)],
         );
         let success = handler
-            .run(&job("job-r1", "repository", "r1"), db.path())
+            .run(&funded_job(&db, "job-r1", "repository", "r1"), db.path())
             .expect("合法卡应成功");
         assert!(
             handler.is_proven(&config_fingerprint(&ok_config())),
@@ -1398,7 +1476,7 @@ mod tests {
 
         assert!(jobs::finish_job(
             db.path(),
-            &job("job-r1", "repository", "r1"),
+            &funded_job(&db, "job-r1", "repository", "r1"),
             &now_stamp(),
             Ok(success.clone()),
             0.0
@@ -1452,10 +1530,12 @@ mod tests {
             Ok(ok_config()),
             vec![reply(&valid_json(), "fake-model", 11, 5)],
         );
-        let first = handler
-            .run(&job("job-1", "repository", "r1"), db.path())
-            .expect("第一次应生成");
+        let first_job = funded_job(&db, "job-1", "repository", "r1");
+        let first = handler.run(&first_job, db.path()).expect("第一次应生成");
         assert!(!first.skipped);
+        assert!(
+            jobs::finish_job(db.path(), &first_job, &now_stamp(), Ok(first.clone()), 0.).unwrap()
+        );
         let second = handler
             .run(&job("job-2", "repository", "r1"), db.path())
             .expect("内容没变应跳过");
@@ -1573,7 +1653,7 @@ mod tests {
         });
         let (handler, calls) = scripted(config, vec![llm_err(LlmErrorKind::Timeout, "本地超时")]);
         assert_retryable(
-            handler.run(&job("job-1", "repository", "r1"), db.path()),
+            handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()),
             ErrorKind::Timeout,
             None,
             "本地超时",
@@ -1652,7 +1732,7 @@ mod tests {
             )],
         );
         assert_retryable(
-            handler.run(&job("job-1", "repository", "r1"), db.path()),
+            handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()),
             ErrorKind::RateLimit,
             Some(42),
             "太频繁",
@@ -1668,7 +1748,7 @@ mod tests {
             vec![llm_err(LlmErrorKind::Timeout, "超时了")],
         );
         assert_retryable(
-            handler.run(&job("job-1", "repository", "r1"), db.path()),
+            handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()),
             ErrorKind::Timeout,
             None,
             "超时了",
@@ -1684,7 +1764,7 @@ mod tests {
             vec![llm_err(LlmErrorKind::Network, "网络断了")],
         );
         assert_retryable(
-            handler.run(&job("job-1", "repository", "r1"), db.path()),
+            handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()),
             ErrorKind::Network,
             None,
             "网络断了",
@@ -1699,7 +1779,7 @@ mod tests {
             Ok(ok_config()),
             vec![llm_err(LlmErrorKind::Auth, "密钥被拒绝")],
         );
-        match handler.run(&job("job-1", "repository", "r1"), db.path()) {
+        match handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()) {
             Err(JobFailure::PauseQueue { kind, message }) => {
                 assert_eq!(kind, ErrorKind::Auth);
                 assert_eq!(message, "密钥被拒绝");
@@ -1716,7 +1796,7 @@ mod tests {
             Ok(ok_config()),
             vec![llm_err(LlmErrorKind::ContentTooLarge, "材料太长")],
         );
-        match handler.run(&job("job-1", "repository", "r1"), db.path()) {
+        match handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()) {
             Err(JobFailure::Fatal { kind, message }) => {
                 assert_eq!(kind, ErrorKind::ContentTooLarge);
                 assert_eq!(message, "材料太长");
@@ -1808,7 +1888,7 @@ mod tests {
             vec![llm_err(LlmErrorKind::Other, "服务暂时不可用")],
         );
         assert_retryable(
-            handler.run(&job("job-1", "repository", "r1"), db.path()),
+            handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()),
             ErrorKind::Other,
             None,
             "服务暂时不可用",
@@ -3204,7 +3284,8 @@ mod tests {
         fs::write(
             jobs::queue_control_path(db.path()),
             format!(
-                r#"{{"dailyBudgetTokens":0,"fullScan":{{"startedAt":"{long_ago}","until":"x","total":9}}}}"#
+                r#"{{"dailyBudgetTokens":0,"fullScan":{{"startedAt":"{long_ago}","until":"{}","total":9}}}}"#,
+                jobs::shift_db_time(&long_ago, 48 * 3600).unwrap()
             ),
         )
         .expect("控制文件应能写入");
@@ -3229,7 +3310,8 @@ mod tests {
         fs::write(
             jobs::queue_control_path(db.path()),
             format!(
-                r#"{{"dailyBudgetTokens":100000,"fullScan":{{"startedAt":"{started}","until":"x","total":4}}}}"#
+                r#"{{"dailyBudgetTokens":100000,"fullScan":{{"startedAt":"{started}","until":"{}","total":4}}}}"#,
+                jobs::shift_db_time(&started, 48 * 3600).unwrap()
             ),
         )
         .expect("控制文件应能写入");
@@ -3433,7 +3515,7 @@ mod tests {
             ],
         );
         assert_retryable(
-            handler.run(&job("job-1", "repository", "r1"), db.path()),
+            handler.run(&funded_job(&db, "job-1", "repository", "r1"), db.path()),
             ErrorKind::Network,
             None,
             "断了",
@@ -3460,7 +3542,7 @@ mod tests {
             conn.execute("INSERT INTO ai_jobs(id, account_id, job_type, target_type, target_id, status, attempts, input_tokens) VALUES ('job-1', 'acct', 'repo_card', 'repository', 'r1', 'running', 1, 12000)", []).unwrap();
             conn.execute_batch(&format!("CREATE TRIGGER fail_write BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT, 'write failure'); END;")).unwrap();
             let (handler, _) = scripted(Ok(ok_config()), vec![reply(&valid_json(), "m", 111, 22)]);
-            let mut record = job("job-1", "repository", "r1");
+            let mut record = funded_job(&db, "job-1", "repository", "r1");
             record.reserved = 12_000;
             let result = handler.run(&record, db.path());
             assert!(result.is_err(), "{name}");
@@ -3489,7 +3571,7 @@ mod tests {
                 Ok(ok_config()),
                 vec![reply(text, "m", 100, 20), reply(text, "m", 200, 30)],
             );
-            let mut record = job("job-1", "repository", "r1");
+            let mut record = funded_job(&db, "job-1", "repository", "r1");
             record.reserved = 12_000;
             let result = handler.run(&record, db.path());
             let expected = if schema {
@@ -3528,7 +3610,7 @@ mod tests {
                 Ok(ok_config()),
                 vec![reply(&valid_json(), "m", 15_000, 1_000)],
             );
-            let mut record = job("job-1", "repository", "r1");
+            let mut record = funded_job(&db, "job-1", "repository", "r1");
             record.reserved = 12_000;
             let result = handler.run(&record, db.path());
             assert!(matches!(
@@ -3572,7 +3654,7 @@ mod tests {
                 reply(&valid_json(), "m", 10, 10),
             ],
         );
-        let mut record = job("job-1", "repository", "r1");
+        let mut record = funded_job(&db, "job-1", "repository", "r1");
         record.reserved = 12_000;
         let result = handler.run(&record, db.path());
         assert!(matches!(
@@ -3680,14 +3762,19 @@ mod tests {
         let (handler, _) = scripted(Ok(ok_config()), (0..6).map(|_| rejection_reply()).collect());
         for index in 1..=4 {
             match handler.run(
-                &job(&format!("j{index}"), "repository", &format!("r{index}")),
+                &funded_job(
+                    &db,
+                    &format!("j{index}"),
+                    "repository",
+                    &format!("r{index}"),
+                ),
                 db.path(),
             ) {
                 Err(JobFailure::Fatal { .. }) => {}
                 other => panic!("第 {index} 个只应各自失败，实际 {other:?}"),
             }
         }
-        match handler.run(&job("j5", "repository", "r5"), db.path()) {
+        match handler.run(&funded_job(&db, "j5", "repository", "r5"), db.path()) {
             Err(JobFailure::PauseQueue { message, .. }) => {
                 assert!(message.contains("连续 5 个"), "{message}");
             }
@@ -3703,12 +3790,17 @@ mod tests {
         replies.extend((0..22).map(|_| rejection_reply()));
         let (handler, _) = scripted(Ok(ok_config()), replies);
         handler
-            .run(&job("j1", "repository", "r1"), db.path())
+            .run(&funded_job(&db, "j1", "repository", "r1"), db.path())
             .expect("第一张应成功");
         // 成功之后：连着 19 个内容被拒绝，只是各自失败
         for index in 2..=20 {
             match handler.run(
-                &job(&format!("j{index}"), "repository", &format!("r{index}")),
+                &funded_job(
+                    &db,
+                    &format!("j{index}"),
+                    "repository",
+                    &format!("r{index}"),
+                ),
                 db.path(),
             ) {
                 Err(JobFailure::Fatal { .. }) => {}
@@ -3716,7 +3808,7 @@ mod tests {
             }
         }
         // 第 20 个还是停下（比如账户余额没了、Anthropic 也回 400）
-        match handler.run(&job("j21", "repository", "r21"), db.path()) {
+        match handler.run(&funded_job(&db, "j21", "repository", "r21"), db.path()) {
             Err(JobFailure::PauseQueue { message, .. }) => {
                 assert!(message.contains("连续 20 个"), "{message}");
             }
@@ -3752,19 +3844,24 @@ mod tests {
             }),
         );
         handler
-            .run(&job("j1", "repository", "r1"), db.path())
+            .run(&funded_job(&db, "j1", "repository", "r1"), db.path())
             .expect("模型 A 应成功");
         *model.lock().expect("模型锁应可用") = "model-b".to_owned();
         for index in 2..=5 {
             match handler.run(
-                &job(&format!("j{index}"), "repository", &format!("r{index}")),
+                &funded_job(
+                    &db,
+                    &format!("j{index}"),
+                    "repository",
+                    &format!("r{index}"),
+                ),
                 db.path(),
             ) {
                 Err(JobFailure::Fatal { .. }) => {}
                 other => panic!("第 {index} 个只应各自失败，实际 {other:?}"),
             }
         }
-        match handler.run(&job("j6", "repository", "r6"), db.path()) {
+        match handler.run(&funded_job(&db, "j6", "repository", "r6"), db.path()) {
             Err(JobFailure::PauseQueue { message, .. }) => {
                 assert!(message.contains("连续 5 个"), "{message}");
             }

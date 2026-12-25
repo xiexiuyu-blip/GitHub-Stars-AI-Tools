@@ -11,6 +11,7 @@ mod commands;
 mod community;
 mod db;
 mod desktop_host;
+mod desktop_lifecycle;
 mod dev_guard;
 mod discover;
 mod discover_feeds;
@@ -86,10 +87,17 @@ fn enforce_dev_data_isolation(app: &tauri::AppHandle) -> Result<(), Box<dyn std:
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let built = tauri::Builder::default()
+        .on_window_event(desktop_lifecycle::window_event)
         .setup(|app| {
             enforce_dev_data_isolation(app.handle())?;
             // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
+            AppStorage::claim_process(app.handle())?;
+            if storage::local_clear::PROCESS
+                .resume(&AppStorage::database_path_from_app_handle(app.handle())?)?
+            {
+                return Ok(());
+            }
             let restore_ready = apply_pending_restore_at_startup(app.handle())?;
             if dev_guard::is_dev_identifier(&app.config().identifier) {
                 if let Some(window) = app.get_webview_window("main") {
@@ -99,11 +107,15 @@ pub fn run() {
             // 旧版 AI 功能（整批解析、标签网络、AI 搜索……）和队列共用同一个每日额度：
             // 必须在起任何后台线程、打开数据库之前装上闸，并且只靠路径，不依赖数据库能不能打开。
             // 以前装在「打开数据库成功」的分支里，那一步失败时闸门就一直是开着的。
-            match AppStorage::database_path_from_app_handle(app.handle()) {
-                Ok(path) => spend_guard::install(&path),
-                Err(error) => eprintln!("额度闸门没有装上，旧版 AI 功能会被拒绝：{error}"),
+            if !restore_ready {
+                return commands::backup::show_failed_restore(app.handle());
             }
-            start_embedding_maintenance(app.handle().clone());
+            AppStorage::activate_process(app.handle())?;
+            let storage = AppStorage::from_app_handle(app.handle())?;
+            spend_guard::ledger::recover(storage.database_path())?;
+            spend_guard::install(&storage)?;
+            let generation = storage.generation().clone();
+            start_embedding_maintenance(app.handle().clone(), generation.clone());
             if let Ok(storage) = AppStorage::from_app_handle(app.handle()) {
                 let _ = local_api::start_if_enabled(storage.database_path());
                 let database_path = storage.database_path().to_path_buf();
@@ -113,7 +125,7 @@ pub fn run() {
                     load_card_ai_config(&settings_handle)
                 }));
                 item_commands::observe(app.handle().clone());
-                let worker = jobs::start_worker(&database_path, vec![Arc::new(handler)]);
+                let worker = jobs::start_worker_for_storage(&storage, vec![Arc::new(handler)]);
                 app.manage(worker);
                 if restore_ready {
                     durable_followups::start(storage);
@@ -121,7 +133,11 @@ pub fn run() {
                 // 场景：补种子，库里还没有规则归类时给全部有效仓库做一次（不联网、不读钥匙串、不花钱）。
                 // 放在后台线程里，失败只记日志，不挡启动。
                 let scenarios_db = database_path.clone();
+                let scenarios_generation = generation.clone();
                 std::thread::spawn(move || {
+                    let Ok(_db) = scenarios_generation.enter() else {
+                        return;
+                    };
                     match scenarios::ensure_initial_classification(&scenarios_db) {
                         Ok(Some(stats)) => eprintln!(
                             "场景首次归类完成：{} 个仓库，写入 {} 条",
@@ -132,7 +148,7 @@ pub fn run() {
                     }
                 });
             }
-            start_auto_backup(app.handle().clone());
+            start_auto_backup(app.handle().clone(), generation);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -289,9 +305,19 @@ pub fn run() {
             commands::recommendations::translate_github_recommendation_readme,
             commands::recommendations::star_github_recommendation_candidate,
             local_scan::scan_local_capabilities,
+            commands::spend::get_ai_spend_snapshot,
+            commands::spend::set_ai_on_demand_budget,
+            commands::spend::set_all_paid_ai_paused,
+            commands::backup::restart_for_pending_restore,
         ])
-        .run(tauri::generate_context!())
-        .expect("Tauri 应用运行失败");
+        .build(tauri::generate_context!());
+    match built {
+        Ok(app) => app.run(desktop_lifecycle::run_event),
+        Err(error) => {
+            eprintln!("Tauri 应用启动失败：{error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 #[cfg(test)]

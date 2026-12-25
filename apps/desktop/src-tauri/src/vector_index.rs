@@ -41,6 +41,7 @@ pub struct VectorSearchRequest {
 #[derive(Debug, Clone)]
 pub struct ZvecRepositoryIndex {
     base_dir: PathBuf,
+    generation: Option<crate::storage::DatabaseGeneration>,
 }
 
 impl ZvecRepositoryIndex {
@@ -54,12 +55,21 @@ impl ZvecRepositoryIndex {
             app_handle.config().identifier.as_str(),
             &data_dir,
         )?;
-        let base_dir = data_dir.join("vector-index");
-        Ok(Self::new(base_dir))
+        let generation = crate::storage::DatabaseGeneration::capture(
+            &data_dir.join(crate::storage::SQLITE_DATABASE_FILE_NAME),
+        )?;
+        Ok(Self {
+            base_dir: data_dir.join("vector-index"),
+            generation: Some(generation),
+        })
     }
 
+    #[cfg(test)]
     pub fn new(base_dir: PathBuf) -> Self {
-        Self { base_dir }
+        Self {
+            base_dir,
+            generation: None,
+        }
     }
 
     pub fn replace_bucket(
@@ -84,6 +94,7 @@ impl ZvecRepositoryIndex {
                 .map(|record| (record.repo_id.as_str(), record.source_hash.as_str())),
         );
 
+        let _db = self.generation.as_ref().map(|g| g.enter()).transpose()?;
         let _guard = lock_zvec()?;
         ensure_zvec_initialized()?;
         let path = self.bucket_path(account_id, model, dimensions);
@@ -127,6 +138,7 @@ impl ZvecRepositoryIndex {
         if request.limit == 0 {
             return Ok(Vec::new());
         }
+        let _db = self.generation.as_ref().map(|g| g.enter()).transpose()?;
         let _guard = lock_zvec()?;
         ensure_zvec_initialized()?;
         let path = self.bucket_path(&request.account_id, &request.model, request.vector.len());
@@ -164,6 +176,7 @@ impl ZvecRepositoryIndex {
     }
 
     pub fn count(&self, account_id: &str, model: &str, dimensions: usize) -> Result<usize, String> {
+        let _db = self.generation.as_ref().map(|g| g.enter()).transpose()?;
         let _guard = lock_zvec()?;
         ensure_zvec_initialized()?;
         let path = self.bucket_path(account_id, model, dimensions);
@@ -183,6 +196,7 @@ impl ZvecRepositoryIndex {
         model: &str,
         dimensions: usize,
     ) -> Result<Option<String>, String> {
+        let _db = self.generation.as_ref().map(|g| g.enter()).transpose()?;
         let _guard = lock_zvec()?;
         let path = self.bucket_path(account_id, model, dimensions);
         let staged_fingerprint_path = path.join(FINGERPRINT_FILE);
@@ -207,17 +221,11 @@ impl ZvecRepositoryIndex {
         Ok(Some(fingerprint.to_owned()))
     }
 
+    #[cfg(test)]
     pub fn reset_all(&self) -> Result<(), String> {
+        let _db = self.generation.as_ref().map(|g| g.enter()).transpose()?;
         let _guard = lock_zvec()?;
-        if self.base_dir.exists() {
-            fs::remove_dir_all(&self.base_dir).map_err(|error| {
-                format!(
-                    "清理全部 zvec 索引失败（{}）：{error}",
-                    self.base_dir.display()
-                )
-            })?;
-        }
-        Ok(())
+        remove_directory_if_exists(&self.base_dir, "清理向量索引失败")
     }
 
     fn bucket_path(&self, account_id: &str, model: &str, dimensions: usize) -> PathBuf {
@@ -231,6 +239,11 @@ impl ZvecRepositoryIndex {
         self.base_dir
             .join(format!("{}-{dimensions}", &digest[..20]))
     }
+}
+
+pub(crate) fn remove_retired_index(data: &Path) -> Result<(), String> {
+    let _guard = lock_zvec()?;
+    remove_directory_if_exists(&data.join("vector-index"), "清理向量索引失败")
 }
 
 fn create_bucket(path: &Path, dimensions: usize) -> Result<Collection, String> {
@@ -437,6 +450,9 @@ fn decode_hex_digit(value: u8) -> Result<u8, String> {
 fn zvec_error(prefix: &'static str) -> impl FnOnce(zvec_rust::Error) -> String {
     move |error| format!("{prefix}：{error}")
 }
+
+#[cfg(test)]
+mod retirement_tests;
 
 #[cfg(test)]
 mod tests {

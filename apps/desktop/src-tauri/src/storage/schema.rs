@@ -3,6 +3,23 @@ use std::collections::HashSet;
 
 const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
     ("schema_migrations", &["version", "name", "applied_at"]),
+    ("ai_jobs", &["reserved_tokens", "spend_scope"]),
+    (
+        "ai_spend_requests",
+        &[
+            "request_id",
+            "usage_scope",
+            "account_id",
+            "status",
+            "reserved_tokens",
+            "input_tokens",
+            "output_tokens",
+            "reserved_at",
+            "sent_at",
+            "settled_at",
+            "estimated",
+        ],
+    ),
     (
         "github_accounts",
         &[
@@ -137,6 +154,7 @@ const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
 
 impl AppStorage {
     pub(super) fn migrate(&self) -> Result<(), String> {
+        let _use = self.generation.enter()?;
         crate::db::migrations::migrate_database(&self.database_path)?;
         self.read(|tx| verify_schema(tx))
     }

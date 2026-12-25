@@ -253,6 +253,23 @@ impl Limits {
     }
 }
 
+pub(crate) fn cached_for(conn: &Connection, query: &str, ids: &[String]) -> Option<RerankResult> {
+    if ids.len() < 2
+        || !conn
+            .query_row("SELECT exists(SELECT 1 FROM solve_rerank_cache)", [], |r| {
+                r.get::<_, bool>(0)
+            })
+            .ok()?
+    {
+        return None;
+    }
+    let candidates = load_candidates(conn, &normalize_ids(ids)).ok()?;
+    if candidates.len() < 2 {
+        return None;
+    }
+    read_cache(conn, &cache_key(query.trim(), &candidates))
+}
+
 /// 永远返回结果，不返回 `Err`、不 panic。额度、解析失败、候选不够都折进 `status`。
 /// 时间用真实时钟、后来者最多等 `WAIT_SECONDS`；要自己给时钟（单元测试）用 `rerank_with_clock`。
 pub fn rerank_with(
@@ -1847,6 +1864,17 @@ mod tests {
         assert_eq!(second.tokens, Some(0));
         assert_eq!(second.items, first.items);
         assert_eq!(second.none_fit, first.none_fit);
+        let offline = cached_for(
+            &Connection::open(&db.path).unwrap(),
+            "给短视频加字幕",
+            &["a".into(), "b".into()],
+        )
+        .unwrap();
+        assert_eq!(
+            (offline.status.as_str(), offline.tokens),
+            ("cached", Some(0))
+        );
+        assert_eq!(offline.items, first.items);
         assert_eq!(seen.calls(), 1);
         assert_eq!(cache_count(&db), 1);
     }

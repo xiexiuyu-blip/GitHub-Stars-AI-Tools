@@ -263,7 +263,8 @@ def contract(root, *, exact):
     gold = (root / GOLD).read_text(encoding="utf-8").splitlines()
     if len(gold) != 153 or sha256(("\n".join(gold) + "\n").encode()).hexdigest() != GOLD_SHA256:
         raise ValueError("固定基线的 153 行 IPC 金样发生漂移")
-    ipc.compare_rows(gold, rows)
+    extensions = [] if exact else ipc.EXTENSIONS.read_text(encoding="utf-8").splitlines()
+    ipc.compare_rows(gold, rows, extensions=extensions)
     _, registered = ipc.mounted_paths(tree)
     storage.check_ipc({p[-1] for p in registered}, *rust.command_definitions(tree))
 

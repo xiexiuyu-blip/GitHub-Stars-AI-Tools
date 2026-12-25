@@ -27,21 +27,22 @@ fn cost_contract_daily_zero_does_not_fund_rerank() {
 #[test]
 fn cost_contract_cancelled_rerank_reconciles_same_request() {
     let dir = crate::spend_guard::testing::Dir::new();
-    dir.control(r#"{"dailyBudgetTokens":50000}"#);
+    dir.control(r#"{"onDemandDailyBudgetTokens":50000}"#);
     let _scope = dir.use_in_this_thread();
     let _permit =
         crate::spend_guard::solve_rerank(|| crate::spend_guard::check_before_request("测试"))
             .unwrap();
+    crate::spend_guard::before_send().unwrap();
     let c = open_db(dir.path()).unwrap();
     c.execute(
-        "UPDATE ai_jobs SET status='cancelled',finished_at=updated_at",
+        "UPDATE ai_spend_requests SET status='cancelled' WHERE status='sent'",
         [],
     )
     .unwrap();
-    crate::spend_guard::record_after_request("fake", "test", "p", "c", Some((700, 300)));
+    crate::spend_guard::record_after_request("fake", "test", "p", "c", Some((700, 300))).unwrap();
     let result: (i64, String, i64) = c
         .query_row(
-            "SELECT count(*),status,sum(input_tokens+output_tokens) FROM ai_jobs",
+            "SELECT count(*),status,sum(input_tokens+output_tokens) FROM ai_spend_requests",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -232,7 +233,7 @@ fn cancelled_late_reply_is_idempotent() {
     launch(&db);
     let j = claim(&db).unwrap();
     c.execute(
-        "UPDATE ai_jobs SET status='cancelled',finished_at=updated_at",
+        "UPDATE ai_jobs SET status='cancelled',finished_at=updated_at WHERE status='running'",
         [],
     )
     .unwrap();
@@ -263,7 +264,7 @@ fn two_replies_preserve_seven_hundred_and_three_hundred_after_save_failure() {
         prepare_runnable(&db);
         let c = db.open();
         jobs::set_daily_budget(&jobs::queue_control_path(db.path()), budget).unwrap();
-        c.execute_batch("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,attempts,input_tokens) VALUES('job-1','acct','repo_card','repository','r1','running',1,12000);
+        c.execute_batch("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status) VALUES('job-1','acct','repo_card','repository','r1','queued');
  CREATE TRIGGER fail_save BEFORE INSERT ON repo_ai_documents BEGIN SELECT raise(ABORT,'no space');END;").unwrap();
         let (handler, calls) = scripted(
             Ok(ok_config()),
@@ -272,8 +273,8 @@ fn two_replies_preserve_seven_hundred_and_three_hundred_after_save_failure() {
                 reply(&valid_json(), "test", 200, 100),
             ],
         );
-        let mut j = job("job-1", "repository", "r1");
-        j.reserved = 12000;
+        let j = claim(&db).unwrap();
+        assert_eq!(j.reserved, 12000);
         let r = handler.run(&j, db.path());
         assert!(r.is_err());
         assert_eq!(calls.load(Ordering::SeqCst), requests);
@@ -332,3 +333,4 @@ fn one_off_repeated_confirm_does_not_extend_or_cover_neighbor() {
 
 mod expired_redo;
 mod ownership;
+mod queue_sends;

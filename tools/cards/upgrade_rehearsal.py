@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 
+from offline_runtime import offline_cargo_env
 from upgrade_check import check_path, compare, connect, version
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,7 +18,9 @@ TAURI = Path("apps/desktop/src-tauri")
 OLD = {"039": "50274e461aff05950b443f51df5597e86531a952",
        "040": "c4a218082402b5c461ae9ff0086d0b310b0fd933",
        "041": "7a4fa977230eb08cd882f8af909b38db0fb1eb5c",
-       "042": "e5e124793c6a750511fe061a7caf55745b0b41d4"}
+       "042": "e5e124793c6a750511fe061a7caf55745b0b41d4",
+       "043": "abb8e56c25ecc635e955f901435749bf0e7b5420"}
+TARGET_SCHEMA = 44
 
 # 仅把这个测试追加到临时检出的旧代码中，原迁移、详情读取与库内视图均由对应版本提供。
 DRIVER = r'''
@@ -42,7 +45,10 @@ fn m1_open_paired_preimage() {
           EXISTS (SELECT 1 FROM ai_jobs WHERE id='used' AND input_tokens+output_tokens=1000) AND
           NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check)",[expected],|r|r.get(0)).unwrap();
         assert!(valid);
-        if expected=="042" {
+        if expected=="043" {
+            assert_eq!(c.query_row("SELECT count(*) FROM local_targets WHERE github_repository_id='42'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        }
+        if expected>="042" {
             assert_eq!(c.query_row("SELECT count(*) FROM local_receipts JOIN local_origins USING(source_id)",[],|r|r.get::<_,i64>(0)).unwrap(),1);
         }
     }
@@ -51,17 +57,7 @@ fn m1_open_paired_preimage() {
 
 
 def run_case(root, case, env):
-    # Cargo 离线模式下 ort-sys 不会自动复用已下载的静态库。
-    if sys.platform == "darwin" and not env.get("ORT_LIB_PATH"):
-        paths = set()
-        for output in (ROOT / TAURI / "target/debug/build").glob("ort-sys-*/output"):
-            for line in output.read_text().splitlines():
-                if line.startswith("cargo:rustc-link-search=native="):
-                    path = Path(line.split("native=", 1)[1])
-                    if (path / "libonnxruntime.a").is_file():
-                        paths.add(path)
-        if len(paths) == 1:
-            env["ORT_LIB_PATH"] = str(paths.pop())
+    env = offline_cargo_env(env, root / TAURI / "Cargo.toml")
     # 本轮导出器校验目录必须直属临时根。演练已独占该根，不能再套一层测试目录。
     command = ["tools/cards/run.sh", "rust-test", case]
     if root == ROOT:
@@ -86,14 +82,15 @@ def pair(folder, number, commit, target):
     before, upgraded, preserved = [folder/f"{number}-{kind}.db" for kind in ("before", "upgraded", "preserved")]
     hashes = [digest(p) for p in (before, upgraded, preserved)]
     check = compare(before, upgraded)
-    if not check["ok"] or check["before"] != int(number):
+    if not check["ok"] or check["before"] != int(number) or check["after"] != TARGET_SCHEMA:
         raise RuntimeError(f"配套快照不一致 {check}")
     old = folder / number
     old.mkdir()
     # 固定对象，不依赖当前工作树里的旧版文件，也不移动任何分支。
     with tempfile.TemporaryFile() as source:
         subprocess.run(["git", "archive", commit, "apps/desktop", "docs", "packages", "tools/cards/run.sh", "tools/dev-ui",
-                        *(["tools/mcp", "LICENSE"] if number == "042" else [])],
+                        *(["tools/mcp", "LICENSE"] if number >= "042" else []),
+                        *(["tools/cards/rust_scratch.py"] if number >= "043" else [])],
                        cwd=ROOT, stdout=source, check=True)
         source.seek(0)
         subprocess.run(["tar", "-xf", "-"], cwd=old, stdin=source, check=True)
@@ -115,10 +112,11 @@ def pair(folder, number, commit, target):
     with closing(connect(check_path(preserved))) as db:
         if db.execute("SELECT count(*) FROM local_captures JOIN local_origins ON id=source_id WHERE note='待还原'").fetchone() != (1,):
             raise RuntimeError("本机原文或出处未保全")
-        if (version(db) != 43 or db.execute("""SELECT
+        if (version(db) != TARGET_SCHEMA or db.execute("""SELECT
           (SELECT count(*) FROM inbox_items WHERE id='later' AND user_note='升级后新增'),
           (SELECT count(*) FROM annotations WHERE repo_id='acct:42' AND note_md='升级后修改'),
-          (SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='succeeded')""").fetchone() != (1,1,1020)):
+          (SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='succeeded'),
+          (SELECT sum(input_tokens+output_tokens) FROM ai_spend_requests WHERE account_id IS NULL AND settled_at IS NOT NULL)""").fetchone() != (1,1,1020,1000)):
             raise RuntimeError("升级后新增资料或账本未保全")
     if hashes != [digest(p) for p in (before,upgraded,preserved)]:
         raise RuntimeError("快照被修改")
@@ -145,6 +143,8 @@ def main():
         # APFS 写时复制仅为复用第三方编译缓存。旧程序仍在独立目录按旧源和测试驱动重新构建。
         if sys.platform == "darwin" and (ROOT/TAURI/"target").is_dir():
             subprocess.run(["cp","-cR",ROOT/TAURI/"target",target],check=True)
+        if tuple(OLD) != ("039","040","041","042","043"):
+            raise RuntimeError("缺少已发布的配套旧程序")
         for number,commit in OLD.items():
             pair(folder,number,commit,target)
 

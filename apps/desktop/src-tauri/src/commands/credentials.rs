@@ -1,6 +1,24 @@
 use crate::auth;
 use crate::commands::accounts::run_keychain_blocking;
+use crate::storage::local_clear::{Step, PROCESS};
 use serde::{Deserialize, Serialize};
+
+async fn with_store<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    run_keychain_blocking(move || PROCESS.with_credentials(job)).await
+}
+
+pub(super) fn clear_slot(step: Step) -> Result<(), String> {
+    let account = match step {
+        Step::OpenAi => ai_api_key_account("openai")?,
+        Step::Compatible => ai_api_key_account(OPENAI_COMPATIBLE)?,
+        Step::Anthropic => ai_api_key_account("anthropic")?,
+        Step::Embedding => embedding_keychain_account(),
+        _ => return Err("无法确认要清除的密钥。".into()),
+    };
+    auth::delete_secure_password(auth::credential_service(), &account)
+}
 
 const DEFAULT_OPENAI_EMBEDDING_BASE_URL: &str = "https://api.openai.com/v1";
 
@@ -12,7 +30,7 @@ fn keychain_account(namespace: &str, provider: &str) -> String {
     format!("{namespace}:{provider}")
 }
 
-fn embedding_keychain_account() -> String {
+pub(crate) fn embedding_keychain_account() -> String {
     keychain_account("embedding-api-key", OPENAI_COMPATIBLE)
 }
 
@@ -24,7 +42,7 @@ struct StoredEmbeddingApiCredential {
 
 #[tauri::command]
 pub(crate) async fn has_ai_api_key(provider: String) -> Result<bool, String> {
-    run_keychain_blocking(move || has_ai_api_key_blocking(&provider)).await
+    with_store(move || has_ai_api_key_blocking(&provider)).await
 }
 
 fn has_ai_api_key_blocking(provider: &str) -> Result<bool, String> {
@@ -41,7 +59,7 @@ fn has_ai_api_key_blocking(provider: &str) -> Result<bool, String> {
 
 #[tauri::command]
 pub(crate) async fn save_ai_api_key(provider: String, api_key: String) -> Result<(), String> {
-    run_keychain_blocking(move || {
+    with_store(move || {
         let account = ai_api_key_account(&provider)?;
         auth::save_secure_password(auth::credential_service(), &account, &api_key)
     })
@@ -53,10 +71,7 @@ pub(crate) async fn has_embedding_api_key(
     provider: String,
     base_url: Option<String>,
 ) -> Result<bool, String> {
-    run_keychain_blocking(move || {
-        Ok(read_embedding_api_key(&provider, base_url.as_deref())?.is_some())
-    })
-    .await
+    with_store(move || Ok(read_embedding_api_key(&provider, base_url.as_deref())?.is_some())).await
 }
 
 #[tauri::command]
@@ -65,10 +80,8 @@ pub(crate) async fn save_embedding_api_key(
     base_url: Option<String>,
     api_key: String,
 ) -> Result<(), String> {
-    run_keychain_blocking(move || {
-        save_embedding_api_key_blocking(&provider, base_url.as_deref(), &api_key)
-    })
-    .await
+    with_store(move || save_embedding_api_key_blocking(&provider, base_url.as_deref(), &api_key))
+        .await
 }
 
 fn save_embedding_api_key_blocking(
@@ -98,7 +111,7 @@ fn save_embedding_api_key_blocking(
 
 #[tauri::command]
 pub(crate) async fn clear_embedding_api_key() -> Result<(), String> {
-    run_keychain_blocking(|| {
+    with_store(|| {
         auth::delete_secure_password(auth::credential_service(), &embedding_keychain_account())
     })
     .await
@@ -156,7 +169,7 @@ fn clear_all_ai_api_keys() -> Result<(), String> {
     Ok(())
 }
 
-fn ai_api_key_account(provider: &str) -> Result<String, String> {
+pub(crate) fn ai_api_key_account(provider: &str) -> Result<String, String> {
     AI_KEY_PROVIDERS
         .iter()
         .find(|known| known.eq_ignore_ascii_case(provider.trim()))
@@ -166,7 +179,7 @@ fn ai_api_key_account(provider: &str) -> Result<String, String> {
 
 #[tauri::command]
 pub(crate) async fn clear_ai_api_key(provider: Option<String>) -> Result<(), String> {
-    run_keychain_blocking(move || {
+    with_store(move || {
         match provider
             .as_deref()
             .map(str::trim)

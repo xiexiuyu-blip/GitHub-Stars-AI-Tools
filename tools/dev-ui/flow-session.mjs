@@ -35,6 +35,16 @@ async function clearData(page) {
   await settle(page);
 }
 
+async function reopenCleanProcess(page) {
+  await page.getByRole('heading',{name:'本机数据已清空',exact:true}).waitFor();
+  assert.equal(await button(page,'开始设置').count(),0);
+  assert.deepEqual(await page.evaluate(() => window.__FSL_ACCEPTANCE__.clear.effects),
+    ['资料库','OpenAI 密钥','OpenAI 兼容服务密钥','Anthropic 密钥','检索服务密钥','本机设置','GitHub 令牌','清空进度记录']);
+  await page.evaluate(() => window.__FSL_ACCEPTANCE__.newProcess());
+  await page.reload();
+  await button(page, '先逛逛工作台').click();
+}
+
 async function waitForSingle(page) {
   await configure(page, { delayNext: 'copy_item_for_codex' });
   await install(page).press('Enter');
@@ -126,9 +136,11 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
     await find(page, saved);
     await configure(page, { failNext: 'clear_github_token' });
     await clearData(page);
-    await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
-    await button(page, '账号与同步').click();
-    await button(page, '断开连接').waitFor();
+    await page.getByRole('alert').filter({hasText:'GitHub 令牌'}).waitFor();
+    assert.equal(await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke('get_github_auth_state')).hasToken),true);
+    assert.equal(await button(page,'开始设置').count(),0);
+    await button(page,'只重试未完成的步骤').click();
+    await reopenCleanProcess(page);
     await nav(page, '找方案');
     await empty(page);
   });
@@ -138,7 +150,7 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
     await nav(page, '找方案');
     await question(page).fill('离线私有题目');
     await clearData(page);
-    await button(page, '先逛逛工作台').click();
+    await reopenCleanProcess(page);
     await nav(page, '找方案');
     await empty(page);
   });

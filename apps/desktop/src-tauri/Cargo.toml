@@ -35,7 +35,7 @@ tauri = { version = "2", features = [] }
 url = "2"
 tauri-plugin-process = "2.3.0"
 tauri-plugin-updater = "2.9.0"
-time = { version = "0.3.44", features = ["formatting"] }
+time = { version = "0.3.44", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["time"] }
 zvec-rust = "0.5.1"
 
@@ -62,4 +62,8 @@ zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rus
 # 原生 ACL 专项需要由 macOS 主线程运行窗口。只在显式指定 example 时执行。
 [[example]]
 name = "sync_acl"
+harness = false
+
+[[example]]
+name = "clear_flow"
 harness = false

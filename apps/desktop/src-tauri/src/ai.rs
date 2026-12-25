@@ -1,3 +1,6 @@
+#[cfg(test)]
+pub(crate) mod deadline_trace;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
@@ -685,7 +688,7 @@ pub(crate) fn connection_probe(config: &AiRequestConfig) -> Result<AiSummaryDocu
         timeout_secs: 15,
         max_attempts: 1,
         single_request: true,
-        bill_slow_failures: false,
+        bill_slow_failures: true,
     };
     let (reply, usage) = match validate_request_config(config)?.as_str() {
         "openai" => request_openai_measured(config, prompt, &options),
@@ -861,7 +864,7 @@ pub fn embed_text(
         &truncated_input,
         "",
         usage,
-    );
+    )?;
     let parsed = parsed.map_err(|error| format!("Embedding 响应解析失败：{error}"))?;
     let vector = parsed
         .data
@@ -1132,7 +1135,11 @@ fn request_openai_measured(
     options: &AiCallOptions,
 ) -> Result<(String, Option<(u64, u64)>), String> {
     // 旧功能不走队列，和队列共用每日额度：发请求前问一句，成功后记账（见 spend_guard.rs）。
+    #[cfg(test)]
+    deadline_trace::mark("input-ready");
     let _permit = crate::spend_guard::check_before_request(prompt)?;
+    #[cfg(test)]
+    deadline_trace::mark("reserved");
     let request = build_openai_chat_request_with(config, prompt, false, options.max_tokens);
     let response =
         execute_json_post_with(&request.endpoint, &request.headers, &request.body, options)?;
@@ -1155,7 +1162,7 @@ fn request_openai_measured(
                 prompt,
                 "",
                 None,
-            );
+            )?;
             return Err(format!("OpenAI 响应解析失败：{error}"));
         }
     };
@@ -1174,7 +1181,7 @@ fn request_openai_measured(
         prompt,
         content.as_deref().unwrap_or(""),
         usage,
-    );
+    )?;
     content
         .map(|text| (text, usage))
         .ok_or_else(|| "OpenAI 响应中没有摘要内容".to_owned())
@@ -1208,7 +1215,7 @@ fn request_openai_streaming(
                 prompt,
                 &content,
                 None,
-            );
+            )?;
             Ok(content)
         }
         Ok(_) => {
@@ -1218,7 +1225,7 @@ fn request_openai_streaming(
                 prompt,
                 "",
                 None,
-            );
+            )?;
             Err("OpenAI 流式响应中没有摘要内容".to_owned())
         }
         Err(stream_error) => {
@@ -1285,7 +1292,7 @@ fn request_anthropic_measured(
                 prompt,
                 "",
                 None,
-            );
+            )?;
             return Err(format!("Anthropic 响应解析失败：{error}"));
         }
     };
@@ -1306,7 +1313,7 @@ fn request_anthropic_measured(
         prompt,
         content.as_deref().unwrap_or(""),
         usage,
-    );
+    )?;
     content
         .map(|text| (text, usage))
         .ok_or_else(|| "Anthropic 响应中没有摘要内容".to_owned())
@@ -1340,7 +1347,7 @@ fn request_anthropic_streaming(
                 prompt,
                 &content,
                 None,
-            );
+            )?;
             Ok(content)
         }
         Ok(_) => {
@@ -1350,7 +1357,7 @@ fn request_anthropic_streaming(
                 prompt,
                 "",
                 None,
-            );
+            )?;
             Err("Anthropic 流式响应中没有摘要内容".to_owned())
         }
         Err(stream_error) => {
@@ -2300,6 +2307,7 @@ fn same_origin_redirect_policy(initial_url: &str) -> reqwest::redirect::Policy {
     let origin = reqwest::Url::parse(initial_url)
         .ok()
         .map(|url| url.origin());
+    let authorize = crate::spend_guard::redirect_gate();
     reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() > MAX_AI_SAME_ORIGIN_REDIRECTS {
             return attempt.error("AI 接口重定向次数过多");
@@ -2308,7 +2316,10 @@ fn same_origin_redirect_policy(initial_url: &str) -> reqwest::redirect::Policy {
             .as_ref()
             .is_some_and(|origin| *origin == attempt.url().origin())
         {
-            attempt.follow()
+            match authorize() {
+                Ok(()) => attempt.follow(),
+                Err(message) => attempt.error(message),
+            }
         } else {
             attempt.error("AI 接口只允许同源重定向")
         }
@@ -2337,6 +2348,8 @@ fn execute_json_post_with(
     body: &str,
     options: &AiCallOptions,
 ) -> Result<HttpResponse, String> {
+    #[cfg(test)]
+    deadline_trace::mark("client-start");
     let mut builder = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(options.timeout_secs));
@@ -2345,12 +2358,16 @@ fn execute_json_post_with(
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none());
     } else {
-        builder = builder.redirect(same_origin_redirect_policy(url));
+        builder = builder
+            .retry(reqwest::retry::never())
+            .redirect(same_origin_redirect_policy(url));
     }
     let client = builder
         .build()
         .map_err(|error| format!("AI 接口请求初始化失败：{error}"))?;
     // 至少发一次：次数写成 0 时不能变成「一个请求都没发、预留还留着」
+    #[cfg(test)]
+    deadline_trace::mark("client-ready");
     let max_attempts = options.max_attempts.max(1);
     // 等了很久才失败那一笔按最坏情形往上补的输出量：没给输出上限就是 0
     let output_cap = options.max_tokens.map_or(0, u64::from);
@@ -2365,6 +2382,11 @@ fn execute_json_post_with(
             request = request.header(*name, value);
         }
 
+        #[cfg(test)]
+        deadline_trace::mark("send-check");
+        crate::spend_guard::before_send()?;
+        #[cfg(test)]
+        deadline_trace::mark("send");
         let sent_at = Instant::now();
         let response = match request.body(body.to_owned()).send() {
             Ok(response) => response,
@@ -2398,12 +2420,16 @@ fn execute_json_post_with(
             }
         };
         let answered_after = sent_at.elapsed();
+        #[cfg(test)]
+        deadline_trace::mark("headers");
         let status = response.status();
         let body = match read_limited_response_text(response, MAX_AI_RESPONSE_BYTES) {
             Ok(text) => text,
             // 失败状态码的响应体读不出来（网关中途断开）：照样按状态码走重试 / 退回，别因为读不出错误详情就跳过
             Err(_) if !status.is_success() => String::new(),
             Err(error) => {
+                #[cfg(test)]
+                deadline_trace::mark("body-aborted");
                 // 成功的状态行已经收到了（服务商在生成），响应体却没读完（一直等到时限、被断开）：和等不到回应一样，
                 // 服务商多半已经写了不少（只有 `bill_slow_failures` 才单独记）
                 if options.bill_slow_failures {
@@ -2456,6 +2482,7 @@ where
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(AI_REQUEST_TIMEOUT_SECONDS.into()))
+        .retry(reqwest::retry::never())
         .redirect(same_origin_redirect_policy(url))
         .build()
         .map_err(|error| format!("AI 接口请求初始化失败：{error}"))?;
@@ -2464,6 +2491,7 @@ where
         request = request.header(*name, value);
     }
 
+    crate::spend_guard::before_send()?;
     let sent_at = Instant::now();
     let response = match request.body(body.to_owned()).send() {
         Ok(response) => response,
@@ -2598,6 +2626,7 @@ fn execute_json_get(url: &str, headers: &[(&str, String)]) -> Result<HttpRespons
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
         .timeout(Duration::from_secs(AI_CONNECT_TIMEOUT_SECONDS.into()))
+        .retry(reqwest::retry::never())
         .redirect(same_origin_redirect_policy(url))
         .build()
         .map_err(|error| format!("AI 模型列表请求初始化失败：{error}"))?;
@@ -2841,10 +2870,9 @@ fn estimate_tokens(value: &str) -> u64 {
 #[allow(dead_code)]
 mod card_chat {
     use super::{
-        build_endpoint, read_limited_response_text, same_origin_redirect_policy,
-        validate_request_config, AiRequestConfig, AI_CONNECT_TIMEOUT_SECONDS,
-        AI_REQUEST_TIMEOUT_SECONDS, DEFAULT_ANTHROPIC_BASE_URL, DEFAULT_OPENAI_BASE_URL,
-        MAX_AI_RESPONSE_BYTES,
+        build_endpoint, read_limited_response_text, validate_request_config, AiRequestConfig,
+        AI_CONNECT_TIMEOUT_SECONDS, AI_REQUEST_TIMEOUT_SECONDS, DEFAULT_ANTHROPIC_BASE_URL,
+        DEFAULT_OPENAI_BASE_URL, MAX_AI_RESPONSE_BYTES, MAX_AI_SAME_ORIGIN_REDIRECTS,
     };
     use serde_json::Value;
     use std::time::Duration;
@@ -2864,6 +2892,8 @@ mod card_chat {
         Timeout,
         Network,
         ContentTooLarge,
+        Budget,
+        Uncertain,
         Other,
     }
 
@@ -2878,14 +2908,15 @@ mod card_chat {
         system: &str,
         user: &str,
         max_output_tokens: u32,
+        before_send: &dyn Fn() -> Result<(), String>,
     ) -> Result<ChatReply, ChatError> {
         let provider = validate_request_config(config).map_err(|message| ChatError {
             kind: ChatErrorKind::Other,
             message: redact_api_key(&message, &config.api_key),
         })?;
         match provider.as_str() {
-            "openai" => post_openai(config, system, user, max_output_tokens),
-            "anthropic" => post_anthropic(config, system, user, max_output_tokens),
+            "openai" => post_openai(config, system, user, max_output_tokens, before_send),
+            "anthropic" => post_anthropic(config, system, user, max_output_tokens, before_send),
             _ => Err(ChatError {
                 kind: ChatErrorKind::Other,
                 message: "当前仅支持 OpenAI、OpenAI 兼容接口或 Anthropic AI 服务".to_owned(),
@@ -2956,6 +2987,12 @@ mod card_chat {
             .and_then(|usage| read_u64(usage, "completion_tokens"))
         {
             notes.push(format!("这次输出了 {tokens} token"));
+        }
+        if let Some(tokens) = value
+            .get("usage")
+            .and_then(|usage| read_u64(usage, "prompt_tokens"))
+        {
+            notes.push(format!("这次输入了 {tokens} token"));
         }
         if !notes.is_empty() {
             message.push('（');
@@ -3074,6 +3111,7 @@ mod card_chat {
         system: &str,
         user: &str,
         max_output_tokens: u32,
+        before_send: &dyn Fn() -> Result<(), String>,
     ) -> Result<ChatReply, ChatError> {
         let mut headers = vec![("Content-Type", "application/json".to_owned())];
         let api_key = config.api_key.trim();
@@ -3102,6 +3140,7 @@ mod card_chat {
             api_key,
             parse_openai_chat_reply,
             call_timeout_seconds(max_output_tokens),
+            before_send,
         )
     }
 
@@ -3110,6 +3149,7 @@ mod card_chat {
         system: &str,
         user: &str,
         max_output_tokens: u32,
+        before_send: &dyn Fn() -> Result<(), String>,
     ) -> Result<ChatReply, ChatError> {
         let headers = vec![
             ("x-api-key", config.api_key.trim().to_owned()),
@@ -3138,6 +3178,7 @@ mod card_chat {
             config.api_key.trim(),
             parse_anthropic_reply,
             call_timeout_seconds(max_output_tokens),
+            before_send,
         )
     }
 
@@ -3155,24 +3196,77 @@ mod card_chat {
         api_key: &str,
         parse: fn(&str) -> Result<ChatReply, ChatError>,
         timeout_seconds: u64,
+        before_send: &dyn Fn() -> Result<(), String>,
     ) -> Result<ChatReply, ChatError> {
         let client = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(u64::from(AI_CONNECT_TIMEOUT_SECONDS)))
             .timeout(Duration::from_secs(timeout_seconds))
-            .redirect(same_origin_redirect_policy(endpoint))
+            .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| ChatError {
                 kind: ChatErrorKind::Network,
                 message: "AI 接口请求初始化失败".to_owned(),
             })?;
-        let mut request = client.post(endpoint);
-        for (name, value) in headers {
-            request = request.header(*name, value);
-        }
-        let response = request
-            .body(body.to_owned())
-            .send()
-            .map_err(|error| map_transport_error(&error, api_key, timeout_seconds))?;
+        let bad_endpoint = || ChatError {
+            kind: ChatErrorKind::Network,
+            message: "AI 接口地址或同源重定向无效。".into(),
+        };
+        let mut url = reqwest::Url::parse(endpoint).map_err(|_| bad_endpoint())?;
+        let origin = url.origin();
+        let mut hops = 0;
+        let mut get = false;
+        let start = std::time::Instant::now();
+        let response = loop {
+            let remaining = Duration::from_secs(timeout_seconds)
+                .checked_sub(start.elapsed())
+                .filter(|t| !t.is_zero())
+                .ok_or_else(bad_endpoint)?;
+            let mut builder = if get {
+                client.get(url.clone())
+            } else {
+                client.post(url.clone()).body(body.to_owned())
+            };
+            for (name, value) in headers {
+                builder = builder.header(*name, value);
+            }
+            let request = builder
+                .timeout(remaining)
+                .build()
+                .map_err(|_| bad_endpoint())?;
+            // 这里是卡片 POST 的线性化点。闭包内仅控制锁 + SQLite 短事务，返回后才联网。
+            before_send().map_err(|message| ChatError {
+                kind: ChatErrorKind::Budget,
+                message,
+            })?;
+            let response = client.execute(request).map_err(|error| {
+                let mut e = map_transport_error(&error, api_key, timeout_seconds);
+                if !error.is_connect() && !error.is_builder() {
+                    e.kind = ChatErrorKind::Uncertain;
+                }
+                e
+            })?;
+            let status = response.status().as_u16();
+            if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+                break response;
+            }
+            let next = response
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| url.join(v).ok())
+                .ok_or_else(bad_endpoint)?;
+            if next.origin() != origin
+                || !next.username().is_empty()
+                || next.password().is_some()
+                || hops >= MAX_AI_SAME_ORIGIN_REDIRECTS
+            {
+                return Err(bad_endpoint());
+            }
+            get |= matches!(status, 301 | 302 | 303);
+            url = next;
+            hops += 1;
+        };
         let status = response.status();
         let retry_after = response
             .headers()
@@ -3184,7 +3278,7 @@ mod card_chat {
             Err(_) if !status.is_success() => String::new(),
             Err(message) => {
                 return Err(ChatError {
-                    kind: ChatErrorKind::Network,
+                    kind: ChatErrorKind::Uncertain,
                     message: redact_api_key(&message, api_key),
                 });
             }
@@ -3192,10 +3286,20 @@ mod card_chat {
         if !status.is_success() {
             let mut error =
                 classify_http_failure(status.as_u16(), &response_body, retry_after.as_deref());
+            if status.as_u16() == 408
+                || (status.is_server_error()
+                    && super::response_may_be_billed(Some(status.as_u16()), start.elapsed()))
+            {
+                error.kind = ChatErrorKind::Uncertain;
+            }
             error.message = redact_api_key(&error.message, api_key);
             return Err(error);
         }
         parse(&response_body).map_err(|mut error| {
+            // 已收到 2xx 但不能解析账单，不把它当成可免费重发的网络故障。
+            if !error.message.contains("结束原因 length") {
+                error.kind = ChatErrorKind::Uncertain;
+            }
             error.message = redact_api_key(&error.message, api_key);
             error
         })
@@ -3386,6 +3490,8 @@ pub use card_chat::{
 
 #[cfg(test)]
 mod tests {
+    mod deadline;
+    mod spend_scopes;
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -5079,7 +5185,8 @@ mod tests {
 
     // —— 旧功能的记账：走真的请求函数，打到本地假服务，看账本里留下什么 ——
 
-    const SPEND_BUDGET: &str = r#"{"dailyBudgetTokens":100000,"paused":false}"#;
+    const SPEND_BUDGET: &str =
+        r#"{"dailyBudgetTokens":100000,"onDemandDailyBudgetTokens":100000,"paused":false}"#;
     const SPEND_LATEST: &str = "SELECT status, input_tokens, output_tokens FROM ai_jobs WHERE target_id LIKE 'legacy-%' ORDER BY created_at DESC, rowid DESC LIMIT 1";
     const SPEND_REPLY: &str = r#"{"choices":[{"message":{"content":"好的"}}],"usage":{"prompt_tokens":700,"completion_tokens":50}}"#;
     const BUSY: (&str, &str) = ("503 Service Unavailable", r#"{"error":{"message":"busy"}}"#);
@@ -5369,7 +5476,7 @@ mod tests {
         );
         server.join().expect("假服务应正常结束");
         assert_eq!(
-            dir.row("SELECT status, input_tokens, output_tokens FROM ai_jobs WHERE prompt_version = 'solve-rerank' ORDER BY created_at DESC, rowid DESC LIMIT 1"),
+            dir.row("SELECT status, input_tokens, output_tokens FROM ai_spend_requests WHERE usage_scope = 'solve-rerank' ORDER BY reserved_at DESC, rowid DESC LIMIT 1"),
             ("succeeded".to_owned(), 700, 50)
         );
     }
@@ -5806,6 +5913,7 @@ mod tests {
             let handle = {
                 let requests = Arc::clone(&requests);
                 let stop = Arc::clone(&stop);
+                let origin = deadline_trace::clock();
                 thread::spawn(move || {
                     // 测试失败、没来得及叫停时，30 秒后自己也会退出
                     let deadline = Instant::now() + Duration::from_secs(30);
@@ -5824,6 +5932,7 @@ mod tests {
                                     continue;
                                 }
                                 requests.lock().expect("测试锁").push(request);
+                                deadline_trace::at(origin, "server-received");
                                 let reply = script[served.min(script.len() - 1)];
                                 served += 1;
                                 match reply {
@@ -5891,7 +6000,7 @@ mod tests {
         }
     }
 
-    const RERANK_LATEST: &str = "SELECT status, input_tokens, output_tokens FROM ai_jobs WHERE prompt_version = 'solve-rerank' ORDER BY created_at DESC, rowid DESC LIMIT 1";
+    const RERANK_LATEST: &str = "SELECT status, input_tokens, output_tokens FROM ai_spend_requests WHERE usage_scope = 'solve-rerank' ORDER BY reserved_at DESC, rowid DESC LIMIT 1";
     const OPENAI_EMPTY: &str = r#"{"choices":[{"message":{"content":""}}],"usage":{"prompt_tokens":700,"completion_tokens":50}}"#;
     const ANTHROPIC_OK: &str = r#"{"content":[{"type":"text","text":"好的"}],"usage":{"input_tokens":700,"output_tokens":50}}"#;
     const ERROR_BODY: &str = r#"{"error":{"message":"nope"}}"#;
@@ -6242,7 +6351,7 @@ mod tests {
     #[test]
     fn a_final_timeout_with_a_long_prompt_is_booked_at_the_worst_case() {
         let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(r#"{"dailyBudgetTokens":600000,"paused":false}"#);
+        dir.control(r#"{"onDemandDailyBudgetTokens":600000,"paused":false}"#);
         let _scope = dir.use_in_this_thread();
         let server = CountingServer::start(vec![Reply::Silent]);
         complete_solve_rerank_with(
@@ -6309,8 +6418,10 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
+        let _trace = deadline_trace::Session::start();
         let server = CountingServer::start(vec![Reply::SlowStall(750, r#"{"choices":["#)]);
         let started = Instant::now();
+        deadline_trace::mark("prepare");
         let error = complete_solve_rerank_with(
             &loopback_config(server.url.clone()),
             &prompt_of_1000_tokens(),
@@ -6318,7 +6429,9 @@ mod tests {
         )
         .expect_err("响应体一直读不完应超时");
         let waited = started.elapsed();
+        deadline_trace::mark("returned");
         assert_eq!(server.finish().len(), 1);
+        deadline_trace::mark("server-joined");
         // 机器很忙、响应头迟到时错误会是「等不到回应」那一种：两种都是超时，都按 1 万记
         assert!(
             error.contains("响应读取失败") || error.contains("请求超时"),
@@ -6528,7 +6641,9 @@ mod tests {
     #[test]
     fn embed_text_records_real_prompt_tokens_into_ledger() {
         let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(r#"{"dailyBudgetTokens":100000,"paused":false}"#);
+        dir.control(
+            r#"{"dailyBudgetTokens":100000,"onDemandDailyBudgetTokens":100000,"paused":false}"#,
+        );
         let _scope = dir.use_in_this_thread();
         let (url, request_handle) = spawn_http_server(
             "200 OK",

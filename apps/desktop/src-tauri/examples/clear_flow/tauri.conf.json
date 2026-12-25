@@ -1,0 +1,13 @@
+{
+  "productName": "FSL Clear Test",
+  "version": "0.0.0",
+  "identifier": "com.foxwork.fsl.sync-acl.dev",
+  "build": { "frontendDist": "../../../dist" },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["../../icons/icon.png"] }
+}

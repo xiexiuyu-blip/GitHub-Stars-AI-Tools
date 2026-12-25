@@ -63,33 +63,51 @@ pub(crate) fn append_claim_filter(
     }
 }
 
-/// 与认领在同一事务内记下本次授权来源。追加预留跟随原任务；下一次认领不能继承旧凭据。
+/// 只看这行当前授权和冻结成员。已过期单张能加入后续明确确认的新批次。
+pub(crate) fn claim_source<'a>(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    period: Option<&'a str>,
+    now: &str,
+) -> Result<(&'static str, &'a str), String> {
+    let single: bool = tx
+        .query_row(
+            "SELECT coalesce(spend_authorized_until >= ?2,0) FROM ai_jobs WHERE id=?1",
+            params![id, now],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if single {
+        return Ok(("single-redo", ""));
+    }
+    if let Some(batch) = period {
+        if in_batch(tx, id, batch)? {
+            return Ok(("full-scan", batch));
+        }
+    }
+    Ok(("background", ""))
+}
+
+/// 复用原有归属收据，不是第二本费用账；nonce/seq 防止旧认领或重复许可。
 pub(crate) fn bind_claim(
     tx: &rusqlite::Transaction<'_>,
     id: &str,
-    period: Option<&str>,
-) -> Result<(), String> {
-    // 空批次标记日额度或单行授权，避免读取旧控制文件后才获得写锁的任务改借全量。
-    let start = match period {
-        Some(start) if crate::spend_contract::limit(tx, start)?.is_none() => return Ok(()),
-        Some(start) if in_batch(tx, id, start)? => start,
-        _ => "",
-    };
-    let n = tx
-        .execute(
-            "INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
+    scope: &str,
+    batch: &str,
+) -> Result<String, String> {
+    tx.query_row(
+        "INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
         SELECT lower(hex(randomblob(16))),account_id,'summarize','succeeded','spend-claim:v1:'||id,
-               json_object('batch',?2,'attempt',attempts,'claimed',started_at,'repo',target_id)
-        FROM ai_jobs WHERE id=?1 AND status='running'
+          json_object('batch',?2,'attempt',attempts,'claimed',started_at,'repo',target_id,
+            'scope',?3,'nonce',lower(hex(randomblob(16))),'seq',0,'prior',0,'closed',0)
+        FROM ai_jobs WHERE id=?1 AND status='running' AND spend_scope=?3
         ON CONFLICT(idempotency_key) DO UPDATE SET payload_json=excluded.payload_json
-        WHERE jobs.account_id=excluded.account_id AND jobs.type='summarize'",
-            params![id, start],
-        )
-        .map_err(|e| format!("记录整理授权来源失败：{e}"))?;
-    if n != 1 {
-        return Err("无法确认本次整理的授权来源。".into());
-    }
-    Ok(())
+        WHERE jobs.account_id=excluded.account_id AND jobs.type='summarize'
+        RETURNING json_extract(payload_json,'$.nonce')",
+        params![id, batch, scope],
+        |r| r.get(0),
+    )
+    .map_err(|e| format!("记录整理授权来源失败：{e}"))
 }
 
 // 认领时间和尝试序号一起校验，避免重启重排或单张重做沿用旧授权。
@@ -108,6 +126,9 @@ pub(crate) fn running_grant(
     now: &str,
     expected: Option<&JobRecord>,
 ) -> Result<bool, String> {
+    if control.pause_all_paid_ai {
+        return Err(jobs::all_paid_paused_error().to_owned());
+    }
     if control.paused || jobs::spend_blocked_by_unsettled(conn)? {
         return Err("AI 额度：整理已暂停或存在未结算用量".into());
     }
@@ -117,14 +138,21 @@ pub(crate) fn running_grant(
         .map(|scan| scan.started_at.as_str())
         .unwrap_or_default();
     let sql = format!(
-        "SELECT coalesce(spend_authorized_until >= ?2,0),{},json_extract(funding.payload_json,'$.batch')
+        "SELECT coalesce(spend_authorized_until >= ?2,0),{},json_extract(funding.payload_json,'$.batch'),
+                json_extract(funding.payload_json,'$.scope'),json_extract(funding.payload_json,'$.nonce')
         FROM ai_jobs {FUNDING} WHERE ai_jobs.id=?1 AND ai_jobs.status='running' AND job_type='repo_card'
           AND (?4 IS NULL OR (ai_jobs.account_id=?4 AND target_id=?5 AND attempts=?6))
           AND (NOT {SCOPED} OR {active})",
         member("?3"),
         active = active()
     );
-    let (single, eligible, funded): (bool, bool, Option<String>) = conn
+    let (single, eligible, funded, scope, nonce): (
+        bool,
+        bool,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = conn
         .query_row(
             &sql,
             params![
@@ -135,9 +163,26 @@ pub(crate) fn running_grant(
                 expected.map(|j| &j.target_id),
                 expected.map(|j| j.attempts)
             ],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .map_err(|_| "AI 额度：任务、账号或收藏状态已变化")?;
+    if expected.is_some_and(|job| job.claim_nonce.as_deref() != nonce.as_deref()) {
+        return Err("AI 额度：任务已重新认领。".into());
+    }
+    if let Some(scope) = scope.as_deref() {
+        return match scope {
+            "background" => Ok(false),
+            "single-redo" if single => Ok(true),
+            "full-scan"
+                if eligible
+                    && funded.as_deref() == Some(start)
+                    && jobs::full_scan_open(conn, control, now) =>
+            {
+                Ok(true)
+            }
+            _ => Err("AI 额度：本次整理的独立授权已失效。".into()),
+        };
+    }
     if funded.as_deref() == Some("") {
         return Ok(single);
     }
@@ -158,53 +203,68 @@ pub(crate) fn running_grant(
 }
 
 pub(crate) fn before_request(path: &Path, job: &JobRecord) -> Result<(), String> {
-    if !job.id.starts_with("stars-card:v1:") && !job.target_id.contains(':') && job.reserved == 0 {
-        return Ok(());
-    }
-    let control = jobs::read_control(&jobs::queue_control_path(path));
-    let conn = open_db(path)?;
-    let now = jobs::now_db_time();
-    if running_grant(&conn, &job.id, &control, &now, Some(job))? {
-        return Ok(());
-    }
-    if control.daily_budget_tokens == 0
-        || jobs::daily_tokens_used(&conn, &control, &now)? as u64 > control.daily_budget_tokens
-    {
-        return Err("整理额度不足，已停止请求".into());
-    }
-    Ok(())
+    let _active = job.enter_library(path)?;
+    jobs::with_paid_control(&jobs::queue_control_path(path), |control| {
+        let conn = open_db(path)?;
+        let now = jobs::now_db_time();
+        if running_grant(&conn, &job.id, control, &now, Some(job))? {
+            return Ok(());
+        }
+        if control.daily_budget_tokens == 0
+            || jobs::daily_tokens_used(&conn, control, &now)? as u64 > control.daily_budget_tokens
+        {
+            return Err("整理额度不足，已停止请求".into());
+        }
+        Ok(())
+    })
 }
 
 /// 重试预留沿用原任务的入队时间和授权范围。找不到原行时保留用量，不给额外豁免。
 pub(crate) fn usage_sql(periods: usize, scan_only: bool) -> String {
-    let mut sql = String::from(
-        "WITH charges AS (
-        SELECT input_tokens+output_tokens AS tokens,
-          CASE WHEN status IN ('succeeded','skipped','failed','cancelled') THEN finished_at
-               WHEN status IN ('queued','running') AND input_tokens+output_tokens>0 THEN updated_at
-          END AS charged_at,
-          CASE WHEN id GLOB 'card-retry-reserve:*' THEN
-            substr(rtrim(id,'0123456789'),length('card-retry-reserve:')+1,
-                   length(rtrim(id,'0123456789'))-length('card-retry-reserve:')-1)
-            ELSE id END AS owner
-        FROM ai_jobs)
-        SELECT coalesce(sum(tokens),0) FROM charges
-        LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner ",
+    let mut sql = format!(
+        "WITH {}, charges AS (
+         SELECT id AS charge_id, spend_scope AS scope, input_tokens+output_tokens AS tokens,
+           min(reserved_tokens+coalesce(pending_cost.amount,0),input_tokens+output_tokens) AS held,
+           CASE WHEN status IN ('succeeded','skipped','failed','cancelled') THEN finished_at
+                ELSE updated_at END AS charged_at,
+           CASE WHEN id GLOB 'card-retry-reserve:*' THEN
+             substr(rtrim(id,'0123456789'),length('card-retry-reserve:')+1,
+                    length(rtrim(id,'0123456789'))-length('card-retry-reserve:')-1)
+             ELSE id END AS owner
+         FROM ai_jobs LEFT JOIN pending_cost ON pending_cost.owner=ai_jobs.id)",
+        jobs::estimates::PENDING_CTE
     );
-    sql.push_str(FUNDING);
-    sql.push_str(" WHERE charged_at>=?1");
-    if scan_only {
-        sql.push_str(&format!(" AND ai_jobs.id IS NOT NULL AND {} AND (funding.id IS NULL OR json_extract(funding.payload_json,'$.batch')=?1)", member("?1")));
+    // 批次含开始时刻，滚动日额不含恰好过期的实付；未结占额不受下界影响。
+    let in_window = if scan_only {
+        "charged_at>=?1"
     } else {
+        "charged_at>?1"
+    };
+    sql.push_str(&format!(
+        " SELECT coalesce(sum(CASE WHEN {in_window} THEN tokens ELSE held END),0)
+         FROM charges LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner "
+    ));
+    sql.push_str(FUNDING);
+    // 未结清的预留不因时钟跳变或跨日漏掉，但不能把过窗实付重新记一遍。
+    sql.push_str(&format!(" WHERE ({in_window} OR held>0)"));
+    if scan_only {
+        sql.push_str(&format!(
+            " AND ((scope='full-scan' AND (
+                 (charge_id NOT GLOB 'queue-cost:v1:*' AND json_extract(funding.payload_json,'$.batch')=?1)
+                 OR instr(charge_id,'queue-cost:v1:'||?1||'|')=1))
+               OR (scope='legacy' AND charge_id NOT GLOB 'queue-cost:v1:*'
+                   AND ai_jobs.id IS NOT NULL AND {} AND
+                   (funding.id IS NULL OR json_extract(funding.payload_json,'$.batch')=?1)))", member("?1")));
+    } else {
+        sql.push_str(" AND scope NOT IN ('full-scan','single-redo')");
         for i in 0..periods {
             let start = format!("?{}", 2 * i + 2);
             let end = 2 * i + 3;
             sql.push_str(&format!(
-                " AND NOT (ai_jobs.id IS NOT NULL AND ai_jobs.job_type='repo_card'
-                AND (CASE WHEN funding.id IS NOT NULL THEN json_extract(funding.payload_json,'$.batch')={start}
-                    ELSE charged_at BETWEEN {start} AND ?{end} AND {} END))",
-                member(&start)
-            ));
+                " AND NOT (scope='legacy' AND charge_id NOT GLOB 'queue-cost:v1:*'
+                  AND ai_jobs.id IS NOT NULL AND ai_jobs.job_type='repo_card'
+                  AND (CASE WHEN funding.id IS NOT NULL THEN json_extract(funding.payload_json,'$.batch')={start}
+                      ELSE charged_at BETWEEN {start} AND ?{end} AND {} END))", member(&start)));
         }
     }
     sql
@@ -254,6 +314,9 @@ pub(super) fn can_claim(
     ctl: &QueueControl,
     now: &str,
 ) -> Result<bool, String> {
+    if ctl.pause_all_paid_ai || ctl.paused {
+        return Ok(false);
+    }
     // 与 claim_next 一致，批次剩余额度不足时不能改用日额度。
     if let Some(scan) = ctl.full_scan.as_ref().filter(|_| ctl.full_scan_active(now)) {
         if !crate::spend_contract::fits(conn, &scan.started_at, jobs::CLAIM_RESERVE_TOKENS)? {

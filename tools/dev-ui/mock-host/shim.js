@@ -13,12 +13,118 @@
     { id: 'r3', fullName: 'coreyhaines31/marketingskills', description: 'Marketing skills for AI agents', language: 'JavaScript', htmlUrl: 'https://github.com/coreyhaines31/marketingskills', starsCount: 3100, readingLabel: '没看', oneLiner: '营销和增长方向的技能集合' },
   ];
 
+  function makeSpendFixture(storage, key) {
+    const defaults = {
+      providerConfigured: false, paused: false, pauseAllPaidAi: false, fullScanActive: false,
+      onDemandLimit: 0, onDemandUsed: 0, onDemandReserved: 0, onDemandPending: 0,
+      backgroundLimit: 0, backgroundUsed: 0, backgroundReserved: 0, backgroundPending: 0,
+      rerankUsed: 0, rerankReserved: 0, rerankPending: 0, oldRerank: 0,
+      fullScan24h: 0, fullScanReserved: 0, fullScanPending: 0,
+      singleRedo24h: 0, singleRedoReserved: 0, singleRedoPending: 0,
+      probe24h: 0, probeReserved: 0, probePending: 0, legacy24h: 0, legacyReserved: 0, legacyPending: 0,
+      queued: 1, running: 0, failed: 0, estimatedInput: 700, sentReranks: 0, sentProbes: 0,
+    };
+    const d = {...defaults};
+    const uncertain = 'AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 自动整理」检查设置。';
+    let loaded;
+    function read() {
+      try {
+        const raw = storage.getItem(key);
+        if (raw === loaded) return;
+        const saved = raw === null ? {} : JSON.parse(raw);
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error();
+        const next = {...defaults, ...saved};
+        if (Object.entries(defaults).some(([k, v]) => typeof next[k] !== typeof v ||
+          (typeof v === 'number' && (!Number.isSafeInteger(next[k]) || next[k] < 0))) ||
+          next.onDemandLimit > 2000000) throw new Error();
+        Object.assign(d, next);
+        loaded = raw;
+      } catch { throw new Error(uncertain); }
+    }
+    function snapshot() {
+      read();
+      const {providerConfigured, estimatedInput, sentReranks, sentProbes, oldRerank, ...s} = d;
+      const allowed = s.onDemandLimit >= 20000;
+      const rerankLimit = Math.min(300000, Math.floor(s.onDemandLimit / 2));
+      return {...s, rerankLimit,
+        onDemandRemaining: allowed ? Math.max(0, s.onDemandLimit - s.onDemandUsed - s.onDemandReserved - s.onDemandPending - oldRerank) : 0,
+        backgroundRemaining: Math.max(0, s.backgroundLimit - s.backgroundUsed - s.backgroundReserved - s.backgroundPending - oldRerank),
+        rerankRemaining: allowed ? Math.max(0, rerankLimit - s.rerankUsed - s.rerankReserved - s.rerankPending - oldRerank) : 0,
+        total24h: s.onDemandUsed + s.backgroundUsed + s.fullScan24h + s.singleRedo24h + s.probe24h + s.legacy24h};
+    }
+    function put(patch) {
+      read();
+      storage.setItem(key, JSON.stringify({...d, ...patch}));
+      return snapshot();
+    }
+    const refused = message => ({status:'refused', items:[], noneFit:false, note:null, message, tokens:0});
+    function rerank(answer) {
+      const s = snapshot(), need = Math.max(10000, d.estimatedInput + 4096);
+      if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 自动整理」点「恢复付费 AI 权限」。');
+      if (!d.providerConfigured) return refused('还未配置 AI 服务，本次按本地排序');
+      if (!s.onDemandLimit) return refused('AI 额度：按需 AI 额度当前为 0，本次未调用 AI，按本地结果展示。要开启请到「设置 → 自动整理」设置「按需 AI 额度」。');
+      if (s.onDemandLimit < 20000) return refused('AI 额度：旧按需额度不足 2 万 token，请到「设置 → 自动整理」重新确认按需额度。');
+      if (s.onDemandRemaining < need) return refused(`AI 额度：最近 24 小时按需已用 ${s.onDemandUsed + d.oldRerank}，已预留 ${s.onDemandReserved + s.onDemandPending}。本次需预留约 ${need}，会超过 ${s.onDemandLimit} token 的上限，暂未发送。请稍后再试，或到「设置 → 自动整理」调整按需额度。`);
+      if (s.rerankRemaining < need) return refused(`AI 额度：本次需预留约 ${need} token，超过精选剩余额度 ${s.rerankRemaining} token，按本地排序展示。`);
+      if (!answer) throw new Error('已授权的验收用例必须准备精选回包');
+      // 这是一次已收到回执的合成请求，7 是本例实付，不是发送前的预留。
+      put({sentReranks:d.sentReranks + 1, onDemandUsed:d.onDemandUsed + 7, rerankUsed:d.rerankUsed + 7});
+      return structuredClone(answer);
+    }
+    return {
+      get data() { read(); return d; }, seed:put, snapshot, rerank,
+      budget({tokens}) {
+        if (!Number.isSafeInteger(tokens) || tokens < 0 || tokens > 2000000 || (tokens > 0 && tokens < 20000))
+          throw new Error('无效的按需额度');
+        return put({onDemandLimit:tokens});
+      },
+      pause({paused}) {
+        if (typeof paused !== 'boolean') throw new Error('无效的停付状态');
+        return put({pauseAllPaidAi:paused});
+      },
+      probe() {
+        if (snapshot().pauseAllPaidAi) throw new Error('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。');
+        if (!d.providerConfigured) throw new Error('还未配置 AI 服务');
+        put({sentProbes:d.sentProbes + 1, probe24h:d.probe24h + 2});
+        return {model:'fixture',summaryZh:'OK',outputTokens:2};
+      },
+    };
+  }
+  const backupFile = 'auto-20261003-101717.sqlite3';
+  const pendingRestoreKey = 'fsl.mock.pendingRestore';
+  function restoreState() {
+    try {
+      const pending = sessionStorage.getItem(pendingRestoreKey);
+      return pending === null ? 'none' : pending === backupFile ? 'pending' : 'unknown';
+    } catch { return 'unknown'; }
+  }
+  function requestRestore({ fileName }) {
+    if (restoreState() !== 'none' || fileName !== backupFile) throw new Error('无法确认恢复状态，请先检查备份。');
+    sessionStorage.setItem(pendingRestoreKey, fileName);
+  }
+  function restartPending(args) {
+    const state = restoreState();
+    if (state === 'none') throw new Error('没有等待恢复的备份。');
+    if (state !== 'pending' || Object.keys(args).length) throw new Error('无法确认恢复状态，请先检查备份。');
+    // 只模拟本次提交；不重启浏览器、不删待办、不冒充新进程的完成结果。
+    return null;
+  }
+  var spend = makeSpendFixture(sessionStorage, 'fsl.mock-host.spend');
   var HANDLERS = {
-    get_app_settings: function () { return { general: { showWelcomeOnStartup: false } }; },
+    get_ai_spend_snapshot: () => spend.snapshot(),
+    set_ai_on_demand_budget: args => spend.budget(args),
+    set_all_paid_ai_paused: args => spend.pause(args),
+    test_ai_connection: () => spend.probe(),
+    solve_rerank_v2: () => spend.rerank({status:'ok',items:[],noneFit:true,note:null,message:null,tokens:7}),
+    get_app_settings: function () { return { general: { showWelcomeOnStartup: false }, ai: { enableAutoSummary: spend.data.backgroundLimit > 0, ...(spend.data.providerConfigured ? {provider:'openai', model:'fixture'} : {}) } }; },
     get_github_auth_state: function () { return { hasToken: true, user: USER }; },
-    get_backend_status: function () { return { backend: '本地服务已就绪', storage: '本地数据库已就绪', worker: '后台任务队列已就绪', provider: '假后端（界面验收用）' }; },
+    clear_local_database: function () {
+      if (restoreState() !== 'none') throw new Error('已有待完成的恢复，本次没有清空资料库。');
+      sessionStorage.setItem('fsl.mock-host.cleared', '1');
+    },
+    get_backend_status: function () { return { localClear:{phase:sessionStorage.getItem('fsl.mock-host.cleared') ? 'complete' : 'ready'}, backend: '本地服务已就绪', storage: '本地数据库已就绪', worker: '后台任务队列已就绪', provider: '假后端（界面验收用）' }; },
     get_app_identity: function () { return { productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.2.0', isDev: true }; },
-    has_ai_api_key: function () { return false; },
+    has_ai_api_key: function () { return spend.data.providerConfigured; },
     has_embedding_api_key: function () { return false; },
     get_health_summary: function () { return '假后端：495 个有效仓库，README 495，摘要 178。'; },
     get_today_actions: function () {
@@ -26,9 +132,17 @@
     },
     list_workspace_cards: function () { return { items: REPOS, totalCount: REPOS.length }; },
     get_local_api_status: function () { return { enabled: false, host: '127.0.0.1', port: 39217, listening: false, hasToken: false }; },
-    get_backup_status: function () { return { lastAutoAt: '2026-10-03T10:17:17Z', nextAutoAt: '2026-10-04T06:17:17Z', lastRestore: null }; },
+    get_backup_status: function () { return { lastAutoAt: '2026-10-03T10:17:17Z', nextAutoAt: '2026-10-04T06:17:17Z', lastRestore: null, restoreState:restoreState() }; },
+    request_restore_backup: requestRestore,
+    restart_for_pending_restore: restartPending,
     list_backups: function () {
-      return [{ fileName: 'auto-20261003-101717.sqlite3', kind: 'auto', createdAt: '2026-10-03T10:17:17Z', bytes: 13717504, repositoryCount: 495, schemaVersion: '029' }];
+      return [{ fileName: backupFile, kind: 'auto', createdAt: '2026-10-03T10:17:17Z', bytes: 13717504, repositoryCount: 495, schemaVersion: '029' }];
+    },
+    get_ai_automation: function () {
+      var s = spend.snapshot();
+      return {enabled:(s.backgroundLimit > 0 || s.fullScanActive) && !s.paused && !s.pauseAllPaidAi, dailyBudgetTokens:s.backgroundLimit, paused:s.paused, pauseReason:null,
+        tokens24h:s.total24h, budgetRemaining:s.backgroundRemaining, queued:s.queued, running:s.running, failed:s.failed,
+        providerConfigured:spend.data.providerConfigured, model:null, unlimited:s.fullScanActive, fullScan:null, lastFullScan:null, activeRepos:0, needsOrganizing:0};
     },
     list_ai_jobs: function () { return []; },
     list_ranking_board: function () { return []; },
@@ -262,7 +376,9 @@
   window.__TAURI_INTERNALS__ = {
     invoke: function (cmd, args) {
       calls.push(String(cmd));
-      if (REAL_URL && String(cmd).indexOf('plugin:') !== 0) {
+      // 模拟恢复只使用本会话的合成标记，绝不通过开发桥安排或重启宿主。
+      const mockRestore = ['list_backups','get_backup_status','request_restore_backup','restart_for_pending_restore'].includes(cmd);
+      if (!mockRestore && REAL_URL && String(cmd).indexOf('plugin:') !== 0) {
         return realInvoke(cmd, args).then(function (res) {
           return res.missing ? answer(cmd, args) : res.value;
         }, function (error) {

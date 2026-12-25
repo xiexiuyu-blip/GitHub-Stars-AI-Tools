@@ -47,12 +47,19 @@ fn seed_history(db: &Path, version: u32) {
             INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://example.invalid/tool');
             INSERT INTO capture_source_receipts VALUES ('acct','request','fixture-hash','post')"#).unwrap();
     }
-    if version >= 43 {
+    if version >= 42 {
         tx.execute_batch("INSERT INTO local_captures(id,title,body,source_url,platform,channel,note)
             VALUES ('l1','本机标题','不依赖账号的正文','https://example.invalid/local','web','paste','独立备注');
-            INSERT INTO local_targets VALUES ('t1','项目','https://example.invalid/tool','工具','42');
+            INSERT INTO local_targets(id,kind,url,label) VALUES ('t1','项目','https://example.invalid/tool','工具');
             INSERT INTO local_origins VALUES ('l1','t1'); INSERT INTO local_receipts VALUES ('req','fixture-hash','l1');
-            INSERT INTO local_project_urls VALUES ('l1','https://example.invalid/old')").unwrap();
+            ").unwrap();
+        if version >= 43 {
+            tx.execute_batch(
+                "UPDATE local_targets SET github_repository_id='42' WHERE id='t1';
+                INSERT INTO local_project_urls VALUES ('l1','https://example.invalid/old')",
+            )
+            .unwrap();
+        }
     }
     tx.commit().unwrap();
 }
@@ -173,8 +180,8 @@ fn exercise(version: u32) {
     compare(&db, &original, version, false, false);
 
     let migration = migrations::migrate_database(&db).unwrap();
-    assert_eq!(migration.applied.len(), (43 - version) as usize);
-    if version == 43 {
+    assert_eq!(migration.applied.len(), (44 - version) as usize);
+    if version == 44 {
         assert!(migration.backup_path.is_none());
     } else {
         compare(
@@ -185,7 +192,7 @@ fn exercise(version: u32) {
             false,
         );
     }
-    compare(&original, &db, version, version < 43, false);
+    compare(&original, &db, version, version < 44, false);
     // 保存真实的覆盖前状态：与被恢复的旧快照行数相同、笔记与费用数不同。
     Connection::open(&db)
         .unwrap()
@@ -196,10 +203,10 @@ fn exercise(version: u32) {
         .unwrap();
     let preserved = backup::create_backup(&db, &backups, BackupKind::Manual).unwrap();
     let preserved = backups.join(preserved.file_name);
-    compare(&db, &preserved, 43, false, false);
+    compare(&db, &preserved, 44, false, false);
     let control = jobs::queue_control_path(&db);
     jobs::set_daily_budget(&control, 9000).unwrap();
-    backup::request_restore(&dir, &backups, &old.file_name, 43).unwrap();
+    backup::request_restore(&dir, &backups, &old.file_name, 44).unwrap();
     let report = backup::apply_pending_restore(&dir, &backups, || {
         jobs::reset_spending_authorization(&control)?;
         backup::sync_authorization_file(&control)
@@ -210,21 +217,21 @@ fn exercise(version: u32) {
     compare(
         &preserved,
         &backups.join(report.pre_restore_file_name.unwrap()),
-        43,
+        44,
         false,
         false,
     );
     compare(&original, &db, version, false, true);
     assert_eq!(jobs::read_control(&control).daily_budget_tokens, 0);
     let replay = migrations::migrate_database(&db).unwrap();
-    assert_eq!(replay.applied.len(), (43 - version) as usize);
-    compare(&original, &db, version, version < 43, true);
+    assert_eq!(replay.applied.len(), (44 - version) as usize);
+    compare(&original, &db, version, version < 44, true);
     assert_eq!(
         strings(
             &Connection::open(&db).unwrap(),
             "SELECT max(version) FROM schema_migrations"
         ),
-        ["043"]
+        ["044"]
     );
     let again = migrations::migrate_database(&db).unwrap();
     assert!(again.applied.is_empty() && again.backup_path.is_none());
@@ -236,19 +243,23 @@ fn exercise(version: u32) {
 }
 
 #[test]
-fn win01_039_to_043() {
+fn win01_039_to_044() {
     exercise(39);
 }
 #[test]
-fn win01_040_to_043() {
+fn win01_040_to_044() {
     exercise(40);
 }
 #[test]
-fn win01_041_to_043() {
+fn win01_041_to_044() {
     exercise(41);
 }
 #[test]
-fn win01_043_to_043() {
+fn win01_042_to_044() {
+    exercise(42);
+}
+#[test]
+fn win01_043_to_044() {
     exercise(43);
 }
 

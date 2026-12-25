@@ -167,6 +167,8 @@ fn save_github_token_worker(
             None,
         ),
     );
+    // 验证和写入令牌前先进入活动世代，整个连接期间不允许清库。
+    let storage = AppStorage::from_app_handle(&app_handle)?;
     let user = auth::save_github_token(token)?;
     if timeout_guard.load(Ordering::SeqCst) {
         return Ok(user);
@@ -183,8 +185,6 @@ fn save_github_token_worker(
             None,
         ),
     );
-    let storage = AppStorage::from_app_handle(&app_handle)
-        .map_err(clear_github_token_after_account_cache_failure)?;
     storage
         .upsert_github_account(&user)
         .map_err(clear_github_token_after_account_cache_failure)?;
@@ -226,8 +226,8 @@ where
 #[tauri::command]
 pub(crate) async fn clear_github_token(app_handle: tauri::AppHandle) -> Result<(), String> {
     run_keychain_blocking(move || {
-        auth::clear_github_token()?;
         let storage = AppStorage::from_app_handle(&app_handle)?;
+        auth::clear_github_token()?;
         storage.mark_github_accounts_disconnected()
     })
     .await

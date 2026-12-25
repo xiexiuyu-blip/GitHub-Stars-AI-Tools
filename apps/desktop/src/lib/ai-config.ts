@@ -416,8 +416,8 @@ export function describeCurrentAiService(label: string, disabled: boolean): stri
   return `现在：${label}。换一个服务商后，要填它对应的密钥和模型名。`;
 }
 
-/** 「测试连接」会真的发一次请求，要说清会花一点点钱。 */
-export const AI_TEST_COST_NOTE = '会真实调用一次 AI，会产生很少的费用。';
+/** 测试按实际回执单列，不能据此开启额度或承诺费用。 */
+export const AI_TEST_COST_NOTE = '测试会向你设置的 AI 服务发送请求，可能产生费用。用量单独计入 24 小时总计。测试通过不会开启额度，暂停全部付费 AI 后无法测试。';
 
 /** 自动整理的开关和额度不在这一页：只指路，不再放一个会花钱的开关。 */
 export const AI_AUTO_ORGANIZE_POINTER = '要不要自动整理、每天最多花多少，在「设置 → 自动整理」里设';

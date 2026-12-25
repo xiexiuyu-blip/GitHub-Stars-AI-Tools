@@ -11,7 +11,7 @@ const { saveSolveDraft } = drafts;
 
 function Solve({ initialQuestion }: { initialQuestion?: string }) {
   const reading = useLibraryReading(0);
-  return <SolvePage reading={reading} drafts={drafts} initialQuestion={initialQuestion} />;
+  return <SolvePage reading={reading} drafts={drafts} initialQuestion={initialQuestion} providerConfigured />;
 }
 
 /** 整页渲染一次：确认新的格式列表、「交接单」叫法和复制按钮真的接在页面上。 */
@@ -89,9 +89,23 @@ describe('SolvePage：整页接线', () => {
   it('AI 精选开关旁写明费用、额度、独立于自动整理，以及关闭不能撤回已发请求', () => {
     const markup = renderPage();
     expect(markup).toContain('aria-describedby="solve-ai-cost"');
-    expect(markup).toContain('会花钱（每次约 4 千 token，独立于「自动整理」开关，受 AI 精选额度限制）');
-    expect(markup).toContain('具体费用以服务商账单为准');
-    expect(markup).toContain('关闭只影响后续精选，已发出的请求可能仍会计费');
+    expect(markup).toContain('默认关闭，先显示本地查找结果。开启后，AI 会按你的需求重新排列候选项目，使用按需额度。发送前会先预留额度，实际用量按回执记录，费用以服务商账单为准。关闭只影响后续查找。');
+    expect(markup).toContain('>AI 精选：关</button>');
+  });
+
+  it('切页返回已完成的精选不丢失缓存标记、人工顺序或草稿，也不要求重新开启精选', () => {
+    const result = found(['a']);
+    saveSolveDraft({ query: result.query, activeQuery: result.query, result, picked: ['c', 'a'],
+      manual: { direct: false, items: [{ id: 'c', fullName: 'fox/c' }, { id: 'a', fullName: 'fox/a' }] },
+      format: 'markdown', direct: false, rerankPhase: 'done',
+      rerank: { status: 'cached', items: [{ repoId: 'a', fit: 'best', reason: '此前已挑过' }], noneFit: false, note: null, message: null, tokens: 0 },
+    });
+    const html = renderPage();
+    expect(html).toContain('AI 已挑过 · 用的是上次的结果，没花 token');
+    expect(html).toContain('从交接单移除 fox/c');
+    expect(html).toContain('从交接单移除 fox/a');
+    expect(html).toContain('已选 2 个');
+    expect(html).toContain('>AI 精选：关</button>');
   });
 
   it('右边面板叫「交接单」，复制按钮叫「复制交接单给 AI 助手」，没有旧叫法', () => {

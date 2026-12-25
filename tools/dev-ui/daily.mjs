@@ -5,6 +5,7 @@ import { button } from './flow-helpers.mjs';
 import { calls } from './library-helpers.mjs';
 
 function prepare(name) {
+  window.__FSL_ACCEPTANCE__.spend.seed({providerConfigured:true,backgroundLimit:200000,paused:true,queued:1});
   const host = window.__TAURI_INTERNALS__, invoke = host.invoke;
   host.invoke = async (cmd,args) => {
     const data = await invoke(cmd,args);
@@ -30,7 +31,7 @@ export async function runDaily({run,nav,find,copyButton,output}) {
   await run('195-paused-budget',async p=>{
     await settings(p,'自动整理');
     await p.getByText(/待整理 123 个.*已排队待重写 42 个/).waitFor();
-    await p.getByText('后台队列',{exact:true}).locator('..').getByText('1 个',{exact:true}).waitFor();
+    await p.getByText('后台队列与 24 小时总计',{exact:true}).locator('..').getByText('排队 1 个',{exact:true}).waitFor();
     await p.getByText(/日常 · 已选，暂停中/).waitFor();
     assert.equal((await calls(p,'resume_ai_queue')).length,0);
     await p.screenshot({path:output+'/195.png'});
@@ -49,6 +50,7 @@ export async function runDaily({run,nav,find,copyButton,output}) {
     await p.getByText(/AI 设置可用/).filter({visible:true}).waitFor();await nav(p,'查看本次测试');
     await p.getByText('测试通过',{exact:true}).waitFor();await nav(p,'关闭');
     assert.equal((await calls(p,'test_ai_connection')).length,1);
+    assert.deepEqual(await p.evaluate(()=>{const d=window.__FSL_ACCEPTANCE__.spend.data;return [d.sentProbes,d.probe24h,d.onDemandLimit,d.paused];}),[1,2,0,true]);
   },opts);
   await run('198-profile-choice',async p=>{
     await settings(p,'外观与关于');const mode=p.getByLabel('复制给 AI 的介绍');

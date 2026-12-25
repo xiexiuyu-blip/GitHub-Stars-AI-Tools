@@ -454,6 +454,8 @@ pub struct SolveResult {
     pub hits: Vec<SolveHit>,
     /// 本地排名 9–16 的后备候选：界面默认不显示，只在 AI 精选从里面点了名时才拿出来。
     pub more_hits: Vec<SolveHit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cached_rerank: Option<crate::solve_rerank::RerankResult>,
     pub preselected: Vec<String>,
     pub full_match_count: i64,
     pub gap_intents: Vec<String>,
@@ -696,7 +698,14 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
             .count() as i64
     });
 
+    let ids = hits
+        .iter()
+        .chain(&more_hits)
+        .map(|h| h.id.clone())
+        .collect::<Vec<_>>();
+    let cached_rerank = crate::solve_rerank::cached_for(&connection, query, &ids);
     Ok(SolveResult {
+        cached_rerank,
         query: query.to_owned(),
         intents: main,
         extras: extra,
@@ -718,6 +727,7 @@ fn empty_result(query: &str) -> SolveResult {
         extras: Vec::new(),
         hits: Vec::new(),
         more_hits: Vec::new(),
+        cached_rerank: None,
         preselected: Vec::new(),
         full_match_count: 0,
         gap_intents: Vec::new(),
@@ -3488,6 +3498,7 @@ mod tests {
             extras: vec!["zz".to_owned()],
             hits: vec![hit.clone()],
             more_hits: vec![hit.clone()],
+            cached_rerank: None,
             preselected: vec!["r1".to_owned()],
             full_match_count: 0,
             gap_intents: vec!["小红书".to_owned()],

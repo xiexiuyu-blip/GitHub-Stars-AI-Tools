@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from offline_runtime import offline_cargo_env
+
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "apps/desktop/src-tauri/Cargo.toml"
@@ -13,7 +15,7 @@ MANIFEST = ROOT / "apps/desktop/src-tauri/Cargo.toml"
 
 def main():
     # Windows 不依赖 bash，也不把在其他系统上拼出的字符串当 Windows 文件系统实测。
-    required = {f"win01_{n:03}_to_043" for n in (39, 40, 41, 43)}
+    required = {f"win01_{n:03}_to_044" for n in range(39, 44)}
     required.update((
         "win01_busy_wal_restore_keeps_old_writes_and_retries",
         "win01_concurrent_backup_names_are_exclusive",
@@ -30,7 +32,7 @@ def main():
         required.add("win01_sidecar_names_preserve_native_filename_bytes")
 
     with tempfile.TemporaryDirectory(prefix="fsl-win01-") as temp:
-        env = dict(os.environ, TMPDIR=temp, TMP=temp, TEMP=temp, CARGO_NET_OFFLINE="true")
+        env = offline_cargo_env(dict(os.environ, TMPDIR=temp, TMP=temp, TEMP=temp), MANIFEST)
         command = ["cargo", "test", "--offline", "--locked", "--manifest-path", str(MANIFEST),
                    "--lib", "--", "--test-threads=4", "backup::tests::win01_",
                    "dev_guard::tests::win01_", "rankings_live::tests::win01_",

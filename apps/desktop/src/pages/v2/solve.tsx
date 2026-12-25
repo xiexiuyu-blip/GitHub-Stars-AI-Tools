@@ -22,7 +22,6 @@ import {
   packSizeText,
   pendingNote,
   previewDisplayText,
-  RERANK_TOGGLE_LABEL,
   rerankCandidateIds,
   rerankPicks,
   rerankStatusText,
@@ -33,6 +32,9 @@ import { readSolveResult } from '@/lib/solve-result';
 import { reconcileSelection, rememberSelection, type ManualSelection } from '@/lib/solve-selection';
 import { draftSelection, type SolveDraft, type SolveDraftStore, type SolveRerankPhase } from '@/lib/solve-draft';
 import { currentSolvePack, generateSolvePack, solvePackInput, type SolvePackState } from '@/lib/solve-pack-state';
+import { useSolveAiAccess } from '@/hooks/use-solve-ai-access';
+import { readSolveAiPreference, saveSolveAiPreference } from '@/lib/solve-ai';
+import { SolveAiControls } from '@/components/solve/solve-ai-controls';
 import { useCopy } from '@/hooks/use-copy';
 import { Button, Card, CardHeader, EmptyState, PageHeader, Spinner } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
@@ -46,26 +48,6 @@ import { SolveHitRow } from '@/components/solve/solve-hit-row';
 const ReadmeRenderer = lazy(() => import('@/components/readme-renderer').then((module) => ({ default: module.ReadmeRenderer })));
 
 const EXAMPLES = ['做小红书封面', '给公众号文章配图', '短视频加字幕', '做 PPT 和文档', '做电商详情页图片'];
-const AI_STORAGE_KEY = 'fsl.solve.ai';
-
-function readAiEnabled(): boolean {
-  try {
-    const raw = window.localStorage.getItem(AI_STORAGE_KEY);
-    if (raw == null) return true;
-    return raw !== '0' && raw !== 'false' && raw !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-function writeAiEnabled(on: boolean): void {
-  try {
-    window.localStorage.setItem(AI_STORAGE_KEY, on ? '1' : '0');
-  } catch {
-    // 写不进去就只在这一次里记住，下次再读默认开。
-  }
-}
-
 function failedRerank(): RerankResult {
   return {
     status: 'failed',
@@ -98,6 +80,7 @@ const PREVIEW_CLASS = 'm-0 min-h-[180px] flex-1 overflow-auto bg-background px-4
 export function SolvePage(props: {
   reading: LibraryReading;
   drafts: SolveDraftStore;
+  providerConfigured: boolean;
   initialQuestion?: string;
   /** 接收一次后由父页面清空带入问题；之后切回来才是恢复草稿。 */
   onInitialQuestionConsumed?: () => void;
@@ -119,7 +102,10 @@ export function SolvePage(props: {
   const manualRef = useRef(restoredSelection);
   const [picksEdited, setPicksEdited] = useState(restoredSelection !== null);
   const [selectionNotice, setSelectionNotice] = useState(draft?.selectionNotice ?? null);
-  const aiEnabledRef = useRef(readAiEnabled());
+  const [aiEnabled, setAiEnabled] = useState(() => readSolveAiPreference());
+  const aiEnabledRef = useRef(aiEnabled);
+  const [preferenceError, setPreferenceError] = useState<string | null>(null);
+  const { notice, checkAccess, resetAccess } = useSolveAiAccess(props.providerConfigured);
   const rerankUsefulRef = useRef(restored.phase === 'done' && (restored.rerank?.status === 'ok' || restored.rerank?.status === 'cached'));
   const [query, setQuery] = useState(props.initialQuestion || draft?.query || '');
   const [activeQuery, setActiveQuery] = useState(draft?.activeQuery ?? '');
@@ -130,7 +116,6 @@ export function SolvePage(props: {
   const result = !openingQuery && phase === 'ready' && query.trim() === activeQuery ? searchResult : null;
   const [picked, setPicked] = useState<string[]>(draft?.picked ?? []);
   const [direct, setDirect] = useState(draft?.direct ?? false);
-  const [aiEnabled, setAiEnabled] = useState(aiEnabledRef.current);
   const [rerank, setRerank] = useState<RerankResult | null>(restored.rerank);
   const [rerankPhase, setRerankPhase] = useState<SolveRerankPhase>(restored.phase);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
@@ -146,35 +131,41 @@ export function SolvePage(props: {
   const requestRerank = useCallback((ready: SolveResult, text: string, searchToken: number) => {
     if (!aiEnabledRef.current || ready.hits.length < 2) return;
     const token = ++rerankSeq.current;
-    rerankUsefulRef.current = false;
-    setRerank(null);
-    setRerankPhase('loading');
-    const queryText = ready.query.trim() ? ready.query : text;
-    void solveRerankV2({
-      query: queryText,
-      candidateIds: rerankCandidateIds(ready),
-    }).then((next) => {
-      if (searchToken !== searchSeq.current || token !== rerankSeq.current) return;
-      const parsed = readRerank(next);
-      rerankUsefulRef.current = parsed.status === 'ok' || parsed.status === 'cached';
-      // AI 从后备候选（本地 9–16 名）里点名的，拿出来放进列表
-      const extras = promotedHits(ready, parsed);
-      if (extras.length > 0) {
-        setResult((current) => (current && current.query === ready.query ? { ...current, hits: [...current.hits, ...extras] } : current));
-      }
-      setRerank(parsed);
-      setRerankPhase('done');
-      if (!manualRef.current) {
-        const picks = rerankPicks(parsed, [...ready.hits, ...extras]);
-        if (picks !== null) setPicked(picks);
-      }
-    }).catch(() => {
-      if (searchToken !== searchSeq.current || token !== rerankSeq.current) return;
+    const current = () => aiEnabledRef.current && searchToken === searchSeq.current && token === rerankSeq.current;
+    const apply = (next: RerankResult) => {
+        if (!current()) return;
+        const parsed = readRerank(next);
+        rerankUsefulRef.current = parsed.status === 'ok' || parsed.status === 'cached';
+        // AI 从后备候选（本地 9–16 名）里点名的，拿出来放进列表
+        const extras = promotedHits(ready, parsed);
+        if (extras.length > 0) {
+          setResult((current) => (current && current.query === ready.query ? { ...current, hits: [...current.hits, ...extras] } : current));
+        }
+        setRerank(parsed);
+        if (parsed.status === 'refused' || parsed.status === 'skipped') void checkAccess(current);
+        setRerankPhase('done');
+        if (!manualRef.current) {
+          const picks = rerankPicks(parsed, [...ready.hits, ...extras]);
+          if (picks !== null) setPicked(picks);
+        }
+    };
+    if (ready.cachedRerank?.status === 'cached') {
+      apply(ready.cachedRerank);
+      void checkAccess(current);
+      return;
+    }
+    void checkAccess(current, () => {
       rerankUsefulRef.current = false;
-      setRerank(failedRerank());
-      setRerankPhase('done');
+      setRerank(null);
+      setRerankPhase('loading');
+      void solveRerankV2({query:ready.query.trim() ? ready.query : text,candidateIds:rerankCandidateIds(ready)}).then(apply).catch(() => {
+        if (!current()) return;
+        rerankUsefulRef.current = false;
+        setRerank(failedRerank());
+        setRerankPhase('done');
+      });
     });
-  }, []);
+  }, [checkAccess]);
 
   const runSearch = useCallback((raw: string, manual: ManualSelection | null = null) => {
     const text = raw.trim();
@@ -186,7 +177,8 @@ export function SolvePage(props: {
     setCopiedKey(null);
     // 搜索中只保留本题输入和人工选择，旧结果不能再交接。
     saveSolveDraft(null);
-    rerankSeq.current += 1;
+    const aiAtSubmit = aiEnabledRef.current;
+    const submittedRerank = ++rerankSeq.current;
     manualRef.current = manual;
     if (!manual) setPicksEdited(false);
     setSelectionNotice(null);
@@ -208,13 +200,20 @@ export function SolvePage(props: {
       setDirect(direct);
       setSelectionNotice(notice);
       setPhase('ready');
-      requestRerank(result, text, seq);
+      if (aiAtSubmit && submittedRerank === rerankSeq.current) requestRerank(result, text, seq);
     }).catch((reason) => {
       if (seq !== searchSeq.current) return;
       setError(describeInvokeError(reason));
       setPhase('error');
     });
   }, [requestRerank, saveSolveDraft]);
+
+  // 即使是已保存的“开”，重开页面也只刷新提示，不对草稿或已有结果重新发精选。
+  useEffect(() => {
+    let live = true;
+    if (aiEnabledRef.current) void checkAccess(() => live && aiEnabledRef.current);
+    return () => { live = false; };
+  }, [checkAccess]);
 
   useEffect(() => {
     return () => {
@@ -280,7 +279,8 @@ export function SolvePage(props: {
   // 问题、工具、格式或本机能力变化时立即收起旧版，等当前版本就绪再允许复制。
   const pack = packView?.output ?? null;
   const hasResult = result !== null;
-  const rerankStatus = rerankStatusText({ phase: rerankPhase, result: rerank, enabled: aiEnabled });
+  const hasPriorRanking = rerankPhase === 'done' && (rerank?.status === 'cached' || rerank?.status === 'ok');
+  const rerankStatus = rerankStatusText({ phase: rerankPhase, result: rerank, enabled: aiEnabled || hasPriorRanking });
   const showNoneFit = Boolean(rerank && (rerank.status === 'ok' || rerank.status === 'cached') && rerank.noneFit);
   const canCopy = Boolean(pack?.content) && !packView?.error;
   const copied = copiedKey !== null && copiedKey === packInput?.key;
@@ -361,18 +361,24 @@ export function SolvePage(props: {
 
   function toggleAi() {
     const next = !aiEnabledRef.current;
-    aiEnabledRef.current = next;
-    setAiEnabled(next);
-    writeAiEnabled(next);
-    if (!next) {
-      rerankSeq.current += 1;
-      rerankUsefulRef.current = false;
-      setRerank(null);
-      setRerankPhase('idle');
-      return;
+    const saved = saveSolveAiPreference(next);
+    setPreferenceError(saved ? null : '精选偏好未保存；本次已关闭 AI 精选，下次打开请再确认。');
+    const on = saved && next;
+    aiEnabledRef.current = on;
+    setAiEnabled(on);
+    resetAccess();
+    if (!on) {
+      rerankSeq.current++;
+      // 关的是后续付费，不抹掉已经拿到的结果、勾选或缓存标志；在途旧回执不能改动界面。
+      if (!rerankUsefulRef.current) {
+        setRerank(null);
+        setRerankPhase('idle');
+      }
+    } else if (result && result.hits.length >= 2 && !rerankUsefulRef.current) {
+      requestRerank(result, result.query.trim() || activeQuery || query, searchSeq.current);
+    } else {
+      void checkAccess(() => aiEnabledRef.current);
     }
-    if (!result || result.hits.length < 2 || rerankUsefulRef.current) return;
-    requestRerank(result, result.query.trim() || activeQuery || query, searchSeq.current);
   }
 
   function retryPack() {
@@ -455,14 +461,8 @@ export function SolvePage(props: {
           {pickNote ? (
             <p className="m-0 shrink-0 border-b border-muted px-4 py-2 text-xs leading-5 text-on-surface-variant">{pickNote}</p>
           ) : null}
-          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-muted px-4 py-1.5">
-            {rerankStatus ? <span className="text-xs text-on-surface-variant">{rerankStatus}</span> : null}
-            <Button variant="text" size="sm" aria-pressed={aiEnabled} aria-describedby="solve-ai-cost" onClick={toggleAi}>{RERANK_TOGGLE_LABEL(aiEnabled)}</Button>
-            <p id="solve-ai-cost" className="m-0 w-full text-xs leading-5 text-on-surface-variant">
-              开启后会请 AI 帮你挑，会花钱（每次约 4 千 token，独立于「自动整理」开关，受 AI 精选额度限制）。具体费用以服务商账单为准。
-              关闭只影响后续精选，已发出的请求可能仍会计费。
-            </p>
-          </div>
+          <SolveAiControls enabled={aiEnabled} notice={notice} status={rerankStatus} retained={hasPriorRanking} preferenceError={preferenceError}
+            onToggle={toggleAi} onOpenAi={props.onOpenAiSettings} onOpenOrganize={props.onOpenToolbox} />
           {result ? <GapBanner result={result} onOpenDiscover={openDiscover} /> : null}
           {result ? <NoIntentBanner result={result} /> : null}
           {showNoneFit ? (

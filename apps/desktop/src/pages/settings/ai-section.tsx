@@ -783,11 +783,11 @@ function AiTestDialog(props: { state: AiTestDialogState; isTesting: boolean; onC
   const statusLabel = state.status === 'success' ? '测试通过' : state.status === 'error' ? '测试失败' : '测试中';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4 py-6 backdrop-blur-sm">
+    <div role="dialog" aria-modal="true" aria-labelledby="ai-probe-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4 py-6 backdrop-blur-sm">
       <div className="max-h-full w-full max-w-[560px] overflow-auto rounded-xl border border-card-border bg-surface p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h3 className="font-headline-md text-[20px] font-semibold text-on-surface">AI 连接测试</h3>
+            <h3 id="ai-probe-title" className="font-headline-md text-[20px] font-semibold text-on-surface">AI 连接测试</h3>
             <p className="font-body-md mt-1 text-sm text-on-surface-variant">
               {props.isTesting ? '正在发送一次简短请求，可能产生少量费用。' : state.status === 'success' ? '服务已回复，可查看本次用时和输出量。' : '未收到有效回复，请检查设置或重试。'}
             </p>

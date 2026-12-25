@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import GITHUB_SOURCE from '@/pages/settings/github-section.tsx?raw';
 import AI_SOURCE from '@/pages/settings/ai-section.tsx?raw';
 import APP_SOURCE from '@/App.tsx?raw';
+import TABS_SOURCE from './settings/index.tsx?raw';
 
 vi.mock('@/providers/workspace-provider', () => ({ useWorkspace: () => ({}) }));
 vi.mock('@/providers/settings-provider', () => ({ useAppSettings: () => ({ settingsError: null }) }));
@@ -24,6 +25,17 @@ describe('设置入口', () => {
     expect(selectedTab()).toBe('账号与同步');
     expect(selectedTab('ai')).toBe('AI 设置');
     expect(selectedTab('organize')).toBe('自动整理');
+  });
+
+  it('六个导航按钮依次保留可访问名，深链首入也归焦已选分类，普通首入不抢焦点', () => {
+    const html = renderToStaticMarkup(<SettingsPage initialTab="organize" />);
+    const nav = html.match(/<nav\b[\s\S]*?<\/nav>/)?.[0] ?? '';
+    expect(Array.from(nav.matchAll(/<button\b[^>]*aria-label="([^"]+)"/g), m => m[1])).toEqual([
+      '账号与同步', 'AI 设置', '自动整理', '备份与导出', '外部连接', '外观与关于',
+    ]);
+    expect(TABS_SOURCE).toContain("initialTab === 'github' ? activeTab : null");
+    expect(TABS_SOURCE).toContain("nav button[aria-current=\"page\"]");
+    expect(TABS_SOURCE).toContain('.focus({ preventScroll: true })');
   });
 
   it('App 将 AI 和自动整理入口接到单层设置页的对应页签', () => {

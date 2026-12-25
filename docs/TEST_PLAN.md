@@ -36,7 +36,8 @@ tools/cards/run.sh verify all
 
 | ID | 验证方法 | 通过条件 |
 |---|---|---|
-| COST-02 | 模型替身、旧偏好、费用账本和后台队列，见 COST-02.1–3 | 调整按需额度不启后台，默认不消费，取消与迟到回执可对账 |
+| DESK-01 | 隔离原生窗口、定时器开关及备份专用重启，见 DESK-01.1 和 DATA-01.6 | Mac 隐藏、唤回且显式退出；Windows 不驻留 |
+| COST-02 | 模型替身、旧偏好、费用账本和后台队列，见 COST-02.1–3 | 按需自定义接受 0 或 2 万至 200 万的整数；恢复全局权限不唤醒独立暂停，预留、待核对和实付可逐笔对账 |
 | UX-03 | 原位笔记、空库和混合候选，见 UX-03.1–3 | 不重做五态，不丢手改，不串仓，两个入口不重复入库 |
 | READ-01 | 固定翻译替身，见 READ-01.1–5 | 原文、锚点和代码保真，私密字段不发出，可续读、取消和复用缓存 |
 | FIND-03 | A 段验 FIND-03.1、.3–4 与 .2 的公开范围，B 段补齐双源和追问 | 搜索平台与宿主独立，硬条件可核实，偏好不误删。限流时可降级 |
@@ -61,7 +62,7 @@ tools/cards/run.sh verify all
 | CAP-01 | Rust `capture_inbox`、`repository_snapshot_tests`、`collision` 和原生 ACL | [已合入 #12](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/12)，CAP-01.1–4、SYNC-02.4。核对两次补同步零写入及换主后的出处。Draft #18 增验归档与撤销交叠分页、旧页迟到、切换和失败恢复，最终有序 ID 与 SQLite 一致 |
 | CAP-01.5 / UX-01 | `rust-test capture_inbox`、`web-test`、`ui-test --inbox-star`（164–170、177–186） | 无绑定先核实稳定 ID；分别记录真实回环 PUT 和浏览器 IPC。复验已入库、归档、账号重连、215 条窗口与详情返回。真机另验，不对真实账号做 Star |
 | CAP-01.5 试用小修 | `ui-test --trial-inbox`（188–192、194） | 从长列表第 18 条收藏，核对回执、结果分流和仓库定位。切换筛选后旧提示消失，仍可撤销归档和打开正确仓库。分别用窄窗和桌面验证撤销、导航及新版提示的真实点击与键盘操作。复验紧凑空预览和目标换主警示 |
-| FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库丢弃草稿，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
+| FLOW-01 | UI-02、05、原 06–08、14–18、[44–59](../tools/dev-ui/flow.mjs)、[60–83](../tools/dev-ui/flow-session.mjs)、[清空 275–287](../tools/dev-ui/clear-local.mjs)、`solve-{result,selection,draft,pack-state}.test.ts` 和 [Rust 渲染测试](../apps/desktop/src-tauri/src/packs/tests/flow.rs) | 改题即禁旧稿，抽屉晚到不覆盖。重查保留主次、全取消和明确的直接模式，失效说明原因。命令面板重开重置。换号或清库成功丢弃草稿，拒绝清空保留草稿和筛选，过期 401 不能断开新连接，单工具复制不能覆盖后来的操作。系统剪贴板和原生窗口另验 |
 | ARCH-01 | Rust `allowed_by`、`api.test.ts`、[接线与反例](../tools/cards/sync_contract_test.py)、`sync_contract_desktop_wire`、`sync-contract.test.ts`、131–136 和独立 `sync-native` | [同步域](SYNC_COMMANDS.md#access)核对注册、授权、生成清单、主窗口、请求、事件与兼容。按 API-01.3 原生验证允许、拒绝、参数错误和零触达 |
 | SYNC-02 | Rust `authoritative_star_scan`、[快照](../apps/desktop/src-tauri/src/repository_snapshot_tests.rs)、[通知与后处理](../apps/desktop/src-tauri/src/repository_snapshot_tests/effects.rs)、[历史资料](../apps/desktop/src-tauri/src/repository_snapshot_tests/history.rs)、`jobs`、`readme_follow` | [首段](plans/first-cycle.md#sync-02)跑 `tools/cards/run.sh rust-test repository_snapshot` 验 .1、.5–.7 的身份、双向改名、来源、备份、统计、回滚及重试。用 `tools/cards/run.sh rust-test repository_snapshot_tests::restore` [补验](../apps/desktop/src-tauri/src/repository_snapshot_tests/restore.rs)无原帖换主、跨次同步、重开、大小写和改名回导、互斥记录与整批回滚。另跑 `sync-native` 和 `verify all`。[第二段](plans/first-cycle.md#sync-02-followups)用 `tools/cards/run.sh rust-test durable_followups` 验 .2、.3 后端的退出恢复、争用、授权和逐项状态。`durable_followups::derived` 验补读后派生任务、重试预留与全量收尾。`durable_followups::fairness` 验连续熔断和零时间预算。[第三段](plans/first-cycle.md#sync-02-item)跑 `rust-test item_progress`、`web-test`、`web-build` 后 `ui-test --item-progress`、`sync-native` 和干净 `verify all`。覆盖分步恢复、过期操作、键盘和宽窄窗。.4 与 CAP-01 联验 |
 | DATA-01 | 双端备份恢复新增 DATA-01.6 待验。Rust `data_upgrade`、`backup`、`repository_snapshot_tests` | [已合入 #13](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/13)，DATA-01.2–3。核对 [整库和两种 v1 恢复范围](ARCHITECTURE.md#单账号恢复范围)及撤销授权。按已合入的 #19 另跑 `python3 -B tools/cards/upgrade_rehearsal.py` 验配对回退与保全，仅在含该工具的提交执行 |
@@ -188,7 +189,9 @@ v2.2.1 的 `ui-test --mac-trial` 补两条已有旅程：206 在同一面板重�
 
 **交接内容。** 用「剪辑视频。不要上传原片，保留时间轴。」分别验证「用工具」和「直接交给 AI 助手」两种模式。第 48 项核对前端发出的完整问题、模式、顺序和实际复制文本。`tools/cards/run.sh rust-test packs::tests::flow` 在临时 SQLite 运行真实渲染器。Markdown 正文和 JSON 的 `task.problem` 必须含第二句，`task.mode` 区分 `use_tools` 和 `direct`。AGENTS.md 按原有常驻规则和首句摘要验。Markdown 和 AGENTS.md 按工具全名与序号核对，JSON 逐项对照 `repoId`、`rank` 和 `role`。直接模式不列工具。
 
-**账号与复制。** 在合成账号 A 中分别只输入和提交后手选。断开、同 ID 重连、换 B、清空离线库、断开失败但清库成功后，既要验证直接进入找方案，也要验证先从详情追加。B 只能复制本次的题目和工具。挂起旧请求，完成当前操作后再放行，逐字比较剪贴板并核对写入次数。旧 README 和 Gist 的 401 以及旧断开回执应保留新连接和题目。当前连接的 401 应断开并清稿，普通网络失败保留。见[各编号](../tools/dev-ui/README.md)。
+**账号与复制。** 在合成账号 A 中分别只输入和提交后手选。断开、同 ID 重连、换 B、清空离线库并重新打开、清库后补清令牌并重新打开后，既要验证直接进入找方案，也要验证先从详情追加。B 只能复制本次的题目和工具。挂起旧请求，完成当前操作后再放行，逐字比较剪贴板并核对写入次数。旧 README 和 Gist 的 401 以及旧断开回执应保留新连接和题目。当前连接的 401 应断开并清稿，普通网络失败保留。见[各编号](../tools/dev-ui/README.md)。
+
+**清空本机数据。** 先运行 `tools/cards/run.sh web-build`，再跑 `tools/cards/run.sh ui-test --clear` 和 `python3 -B tools/cards/clear_native.py`。前者验两个平台的提示、键盘焦点、拒绝和续清，后者用隔离 Mac 宿主、模拟凭据和真实合成库验拒绝、成功、中断、新进程收集和再次启动。逐项判定见 [DATA-01.7](quality/cases.md)。
 
 **检索实验。** 从[现有样本](quality/embedding-golden.json)复制输入到临时库，另加精确名、同义表达、私有词、硬约束、无答案、已弃用六组对照。固定候选、模型版本及查询，先标正确项目和必须排除项，后跑排序。每次留存前 10 名 ID。每组报分子和分母，按查询计算前 5 命中比例、首个正确项倒数排名的均值、误自动勾选数。精确名首位全中，禁止项自动勾选与隐私命中均为零。语义方案在同一集合上对照关键词版，报告逐条退步原因。无改善先保留关键词路径。候选样本独立评估，禁止为提分改预期。缺模型时标未测，基础检索照验。
 

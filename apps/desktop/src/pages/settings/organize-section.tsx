@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, Spinner, useToast } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
@@ -12,7 +12,6 @@ import {
   DAILY_ORGANIZE_DURING_SCAN,
   DAILY_ORGANIZE_TITLE,
   dailyBudgetConfirmLead,
-  dailyBudgetMetric,
   formatMinute,
   formatTokens,
   FULL_SCAN_STARTED,
@@ -22,7 +21,6 @@ import {
   organizeCountsLine,
   parseDailyBudget,
   readmeCheckText,
-  recentUsageMetric,
   roundedEstimate,
   scanConfirmation,
   type AutomationStatus,
@@ -30,14 +28,20 @@ import {
 } from '@/lib/automation-view';
 import type { SpendPreview } from '@/lib/contracts';
 import { getAiAutomationWithRecent } from '@/lib/api';
+import { mergeSpendStatus } from '@/lib/ai-spend-view';
 import { cn } from '@/lib/utils';
-import { errorText, Metric, Section } from './shared';
+import { desktop, MAC_WINDOW_NOTE } from '@/lib/desktop-platform';
+import { useSpendSettings } from '@/hooks/use-spend-settings';
+import { GlobalPauseBar, OnDemandPanel, SpendingStatus, SpendMetrics } from './spend-controls';
+import { errorText, Section } from './shared';
 
 /** 「整理现有收藏」：按 fullScanPanel 的 kind 画。确认面板不调用命令，只有「确认开始」才开始。 */
 export function FullScanPanelView(props: {
   panel: FullScanPanel;
   confirming: boolean;
   confirmPreview?: SpendPreview | null;
+  globallyPaused?: boolean;
+  startDisabled?: boolean;
   startPrimary: boolean;
   starting: boolean;
   stopping: boolean;
@@ -66,8 +70,8 @@ export function FullScanPanelView(props: {
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="m-0 text-base font-semibold text-foreground">{panel.title}</h4>
             {panel.kind === 'running' ? (
-              <span className="hue-tile ml-auto inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-medium" style={{ '--h': panel.paused ? 4 : 148 } as CSSProperties}>
-                {panel.paused ? '已暂停' : '进行中'}
+              <span className="hue-tile ml-auto inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[11px] font-medium" style={{ '--h': props.globallyPaused || panel.paused ? 4 : 148 } as CSSProperties}>
+                {props.globallyPaused ? '已全局暂停' : panel.paused ? '已暂停' : '进行中'}
               </span>
             ) : null}
           </div>
@@ -108,7 +112,7 @@ export function FullScanPanelView(props: {
             );
           })() : (
             <div className="mt-3">
-              <Button variant={props.startPrimary ? 'primary' : 'default'} onClick={props.onAsk}>{panel.buttonLabel}</Button>
+              <Button variant={props.startPrimary ? 'primary' : 'default'} disabled={props.startDisabled} onClick={props.onAsk}>{panel.buttonLabel}</Button>
             </div>
           )}
         </>
@@ -129,12 +133,12 @@ export function FullScanPanelView(props: {
             />
           </div>
           <p className="mt-2.5 mb-0 text-sm leading-[1.6] text-foreground tabular-nums">
-            已整理 {Math.max(0, panel.done - panel.failed)} / {panel.total} 个{panel.failed > 0 ? `，失败 ${panel.failed} 个` : ''} · 已用约 {formatTokens(panel.tokensUsed)} token · 开始于 {formatMinute(panel.startedAt)}
+            已整理 {Math.max(0, panel.done - panel.failed)} / {panel.total} 个{panel.failed > 0 ? `，失败 ${panel.failed} 个` : ''} · 本轮计入停止线约 {formatTokens(panel.tokensUsed)} token（含预留） · 开始于 {formatMinute(panel.startedAt)}
           </p>
           <p className="mt-1 mb-0 text-xs leading-[1.6] text-subtle">
             最长到 {formatMinute(panel.until)} 自动结束；随时可以停止。
           </p>
-          {panel.paused ? (
+          {panel.paused && !props.globallyPaused ? (
             <p className="mt-1.5 mb-0 text-[13px] leading-[1.6] text-error">
               现在是暂停状态{panel.pausedReason ? `（${panel.pausedReason}）` : ''}，点上面的「继续整理」才会接着做。
             </p>
@@ -150,70 +154,110 @@ export function FullScanPanelView(props: {
 
 export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () => void }) {
   const toast = useToast();
-  const [automation, setAutomation] = useState<AutomationStatus | null>(null);
-  const [budgetInput, setBudgetInput] = useState('');
-  const [budgetLoaded, setBudgetLoaded] = useState(false);
+  const [details, setAutomation] = useState<AutomationStatus | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
   const [pendingBudget, setPendingBudget] = useState<number | null>(null);
   const [pendingFullScan, setPendingFullScan] = useState(false);
   const [pinnedPreview, setPinnedPreview] = useState<SpendPreview | null>(null);
   const [fullScanBusy, setFullScanBusy] = useState<'start' | 'stop' | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
-  const budgetTouched = useRef(false);
   const fullScanLock = useRef(false);
+  const [controlsBusy, setControlsBusy] = useState(false);
+  const statusRead = useRef(0);
+  const mounted = useRef(true);
+  const [spendActions, spend] = useSpendSettings();
+  const automation = useMemo(() => mergeSpendStatus(details, spend.snapshot), [details, spend.snapshot]);
+  const globallyPaused = spend.snapshot?.pauseAllPaidAi === true;
+  const budgetInput = budgetDraft ?? (spend.snapshot ? String(spend.snapshot.backgroundLimit) : '');
+  const budgetLoaded = automation !== null && spend.saving === null;
 
+  function lockControls() {
+    const fees = spendActions.getSnapshot();
+    if (fullScanLock.current || fees.saving || !fees.snapshot) return false;
+    fullScanLock.current = true;
+    setControlsBusy(true);
+    return true;
+  }
+  function unlockControls() {
+    fullScanLock.current = false;
+    if (mounted.current) setControlsBusy(false);
+  }
+
+  const lastReceipt = useRef<{ title: string; dismiss: () => void } | null>(null);
   function say(title: string) {
-    toast.show({ title });
+    if (!mounted.current) return;
+    if (lastReceipt.current?.title === title) lastReceipt.current.dismiss();
+    lastReceipt.current = { title, dismiss: toast.show({ title }) };
   }
 
-  function applyAutomation(next: AutomationStatus) {
+  async function applyAutomation(next: AutomationStatus) {
+    if (!mounted.current) return null;
+    statusRead.current++;
     setAutomation((previous) => ({ ...next, succeeded24h: previous?.succeeded24h ?? null }));
-    budgetTouched.current = false;
-    setBudgetInput(String(next.dailyBudgetTokens));
-    setBudgetLoaded(true);
+    setBudgetDraft(null);
+    return spendActions.refresh();
   }
 
-  function refreshAutomation() {
-    return getAiAutomationWithRecent().then((next) => {
-      setAutomation(next);
-      setBudgetLoaded(true);
-      setBudgetInput((value) => (budgetTouched.current ? value : String(next.dailyBudgetTokens)));
-    });
+  async function refreshAutomation() {
+    if (!mounted.current) return;
+    const ticket = ++statusRead.current;
+    try {
+      const next = await getAiAutomationWithRecent();
+      if (ticket === statusRead.current) setAutomation(next);
+    } catch (reason) {
+      if (ticket !== statusRead.current) return;
+      setAutomation(null);
+      throw reason;
+    }
+  }
+
+  function readSettings() {
+    void Promise.all([spendActions.refresh(), refreshAutomation()]).catch(reason => say(errorText(reason)));
   }
 
   useEffect(() => {
+    mounted.current = true;
     refreshAutomation().catch((reason: unknown) => say(errorText(reason)));
+    return () => { mounted.current = false; statusRead.current++; };
   }, []);
 
   useEffect(() => {
-    if (fullScanPanel(automation).kind !== 'ready') {
+    if (globallyPaused || fullScanPanel(automation).kind !== 'ready') {
       setPendingFullScan(false);
       setPinnedPreview(null);
     }
-  }, [automation]);
+  }, [automation, globallyPaused]);
 
   const scanning = automation?.unlimited === true;
   useEffect(() => {
     if (!scanning) return undefined;
     const timer = window.setInterval(() => {
       void refreshAutomation().catch(() => undefined);
+      void spendActions.refresh();
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [scanning]);
+  }, [scanning, spendActions]);
 
   function saveBudget(tokens: number) {
-    setPendingBudget(null);
+    if (!lockControls()) return;
     void invoke<AutomationStatus>('set_ai_automation', { dailyBudgetTokens: tokens })
-      .then((next) => {
-        applyAutomation(next);
-        say(next.dailyBudgetTokens === 0 ? '已关闭自动整理' : '已保存每天额度');
+      .then(async (next) => {
+        const receipt = await applyAutomation(next);
+        if (!receipt) return;
+        if (receipt.backgroundLimit !== tokens) throw new Error('未能确认每天额度已保存，请重新读取费用设置。');
+        setPendingBudget(null);
+        say(tokens === 0 ? '已关闭自动整理' : '已保存每天额度');
       })
-      .catch((reason: unknown) => say(errorText(reason)));
+      .catch((reason: unknown) => spendActions.invalidate(reason))
+      .finally(unlockControls);
   }
 
   function chooseBudget(tokens: number) {
+    if (fullScanLock.current) return;
+    spendActions.cancelBudget();
     setPendingFullScan(false);
     setPinnedPreview(null);
-    const current = automation?.dailyBudgetTokens ?? 0;
+    const current = spend.snapshot?.backgroundLimit;
     if (tokens === current) {
       setPendingBudget(null);
       return;
@@ -235,13 +279,14 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
   }
 
   function askFullScan() {
+    spendActions.cancelBudget();
     setPendingBudget(null);
     setPinnedPreview(scanPanel.kind === 'ready' ? (scanPanel.preview ?? null) : null);
     setPendingFullScan(true);
   }
 
   function startFullScan() {
-    if (fullScanLock.current) return;
+    if (!spend.snapshot || globallyPaused || fullScanLock.current) return;
     const preview = pinnedPreview ?? (scanPanel.kind === 'ready' ? (scanPanel.preview ?? null) : null);
     const confirmation = preview ? scanConfirmation(preview) : null;
     if (!confirmation) {
@@ -251,14 +296,14 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       void refreshAutomation().catch(() => undefined);
       return;
     }
-    fullScanLock.current = true;
+    if (!lockControls()) return;
     setFullScanBusy('start');
     void invoke<AutomationStatus>('start_full_scan', confirmation)
-      .then((next) => {
-        applyAutomation(next);
+      .then(async (next) => {
+        const receipt = await applyAutomation(next);
         setPendingFullScan(false);
         setPinnedPreview(null);
-        say(FULL_SCAN_STARTED);
+        if (receipt) say(FULL_SCAN_STARTED);
       })
       .catch((reason: unknown) => {
         say(errorText(reason));
@@ -267,47 +312,54 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
         void refreshAutomation().catch(() => undefined);
       })
       .finally(() => {
-        fullScanLock.current = false;
-        setFullScanBusy((current) => (current === 'start' ? null : current));
+        unlockControls();
+        if (mounted.current) setFullScanBusy((current) => (current === 'start' ? null : current));
       });
   }
 
   function stopFullScan() {
-    if (fullScanLock.current) return;
-    fullScanLock.current = true;
+    if (!lockControls()) return;
     setFullScanBusy('stop');
     void invoke<AutomationStatus>('stop_full_scan')
-      .then((next) => {
-        applyAutomation(next);
-        say(FULL_SCAN_STOPPED);
+      .then(async (next) => {
+        if (await applyAutomation(next)) say(FULL_SCAN_STOPPED);
       })
       .catch((reason: unknown) => say(errorText(reason)))
       .finally(() => {
-        fullScanLock.current = false;
-        setFullScanBusy((current) => (current === 'stop' ? null : current));
+        unlockControls();
+        if (mounted.current) setFullScanBusy((current) => (current === 'stop' ? null : current));
       });
   }
 
-  function pauseAutomation() {
-    void invoke('pause_ai_queue')
-      .then(refreshAutomation)
-      .then(() => say('已暂停'))
-      .catch((reason: unknown) => say(errorText(reason)));
+  function setOrdinaryPause(paused: boolean) {
+    if (!lockControls()) return;
+    const update = paused ? invoke('pause_ai_queue') : invoke('resume_ai_queue');
+    void update
+      .then(async () => {
+        if (!mounted.current) return;
+        const [, receipt] = await Promise.all([refreshAutomation(), spendActions.refresh()]);
+        if (!receipt) return;
+        if (receipt.paused !== paused) throw new Error('未能确认暂停状态，请重新读取费用设置。');
+        say(paused ? '已暂停' : '已继续');
+      })
+      .catch((reason: unknown) => spendActions.invalidate(reason))
+      .finally(unlockControls);
   }
+  function pauseAutomation() { setOrdinaryPause(true); }
+  function resumeAutomation() { if (spend.snapshot && !globallyPaused) setOrdinaryPause(false); }
 
-  function resumeAutomation() {
-    void invoke('resume_ai_queue')
-      .then(refreshAutomation)
-      .then(() => say('已继续'))
-      .catch((reason: unknown) => say(errorText(reason)));
+  async function setGlobalPause(paused: boolean) {
+    if (!fullScanLock.current && await spendActions.setPaused(paused)) {
+      say(paused ? '已暂停全部付费 AI' : '已恢复付费 AI 权限，各功能按下方已设额度运行');
+    }
   }
 
   const state = automationState(automation);
-  const current = automation?.dailyBudgetTokens ?? 0;
+  const current = spend.snapshot?.backgroundLimit;
   const scanPanel = fullScanPanel(automation);
   const countsLine = organizeCountsLine(automation);
   const readmeLine = readmeCheckText(automation?.lastReadmeCheck);
-  const confirmingFullScan = pendingFullScan && scanPanel.kind === 'ready';
+  const confirmingFullScan = !globallyPaused && pendingFullScan && scanPanel.kind === 'ready';
 
   return (
     <Section
@@ -315,19 +367,38 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       hue={222}
       title="自动整理"
       hint={AUTO_ORGANIZE_DEFINITION}
-      actions={
+      actions={automation && !globallyPaused && (
         <span className="hue-tile inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium" style={{ '--h': state.hue } as CSSProperties}>
           <span className="size-1.5 rounded-full" style={{ background: `hsl(${state.hue} 70% 45%)` }} />
           {state.label}
         </span>
-      }
+      )}
     >
+      <SpendingStatus snapshot={spend.snapshot} />
+      {spend.snapshot ? (
+        <>
+          <GlobalPauseBar paused={globallyPaused} busy={controlsBusy || spend.saving !== null} onChange={setGlobalPause} />
+          <OnDemandPanel state={spend} session={spendActions} say={say} locked={controlsBusy} onIntent={() => {
+            setPendingBudget(null);
+            setPendingFullScan(false);
+            setPinnedPreview(null);
+          }} />
+        </>
+      ) : !spend.error ? (
+        <p role="status" className="mb-3 flex items-center gap-2 text-sm text-on-surface-variant"><Spinner /> 正在读取费用设置</p>
+      ) : null}
+      {spend.error && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-error-container p-3 text-sm text-on-error-container">
+          <span>{spend.error}</span><Button size="sm" onClick={readSettings}>重新读取费用设置</Button>
+        </div>
+      )}
       <details className="mb-3 text-xs text-on-surface-variant">
         <summary className="cursor-pointer hover:text-foreground">查看详细说明</summary>
         <p className="mt-1.5 mb-0 leading-[1.6]">{AUTO_ORGANIZE_DETAIL}</p>
       </details>
+      {desktop.platform === 'macos' && <p className="mb-3 text-xs text-on-surface-variant">{MAC_WINDOW_NOTE}</p>}
 
-      {state.detail ? (
+      {!globallyPaused && state.detail ? (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <p className={cn('m-0 flex-1 text-[13px] leading-[1.6]', automation?.paused ? 'text-error' : 'text-on-surface-variant')}>
             {state.detail}
@@ -339,9 +410,9 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       ) : null}
       {countsLine ? <p className="mt-0 mb-3 text-[13px] leading-[1.6] text-on-surface-variant">{countsLine}</p> : null}
 
-      {automation?.paused ? (
+      {!globallyPaused && automation?.paused ? (
         <div className="mb-3">
-          <Button onClick={resumeAutomation}>继续整理</Button>
+          <Button disabled={controlsBusy || !spend.snapshot} onClick={resumeAutomation}>继续整理</Button>
         </div>
       ) : null}
 
@@ -349,7 +420,9 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
         panel={scanPanel}
         confirming={confirmingFullScan}
         confirmPreview={pinnedPreview}
-        startPrimary={pendingBudget === null}
+        globallyPaused={globallyPaused}
+        startDisabled={!budgetLoaded || controlsBusy || globallyPaused}
+        startPrimary={pendingBudget === null && spend.pendingBudget === null}
         starting={fullScanBusy === 'start'}
         stopping={fullScanBusy === 'stop'}
         onAsk={askFullScan}
@@ -364,7 +437,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
 
       <b className="mb-1 block text-[13px] font-medium text-foreground">{DAILY_ORGANIZE_TITLE}</b>
       <p className="mt-0 mb-2 text-xs leading-[1.6] text-on-surface-variant">{DAILY_ORGANIZE_DESCRIPTION}</p>
-      {automation?.unlimited === true ? (
+      {automation?.unlimited === true && automation.enabled ? (
         <p className="mt-0 mb-2 text-xs leading-[1.6] text-on-surface-variant">{DAILY_ORGANIZE_DURING_SCAN}</p>
       ) : null}
       <div className="grid grid-cols-2 gap-2 min-[1000px]:grid-cols-4">
@@ -375,7 +448,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
             <button
               key={preset.tokens}
               type="button"
-              disabled={!budgetLoaded}
+              disabled={!budgetLoaded || controlsBusy}
               aria-pressed={selected}
               onClick={() => chooseBudget(preset.tokens)}
               className={cn(
@@ -396,8 +469,8 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
             {dailyBudgetConfirmLead(pendingBudget)}（约 {formatTokens(pendingBudget)} token，具体花多少钱以你服务商的账单为准）。用到额度就停。随时可以暂停或关闭。
           </p>
           <div className="mt-3 flex gap-2">
-            <Button variant="primary" onClick={() => saveBudget(pendingBudget)}>确认开启</Button>
-            <Button onClick={() => setPendingBudget(null)}>取消</Button>
+            <Button variant="primary" disabled={controlsBusy} onClick={() => saveBudget(pendingBudget)}>确认开启</Button>
+            <Button disabled={controlsBusy} onClick={() => setPendingBudget(null)}>取消</Button>
           </div>
         </div>
       ) : null}
@@ -415,37 +488,21 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
                 step={1000}
                 inputMode="numeric"
                 value={budgetInput}
-                onChange={(event) => {
-                  budgetTouched.current = true;
-                  setBudgetInput(event.target.value);
-                }}
+                onChange={(event) => setBudgetDraft(event.target.value)}
               />
-              <Button disabled={!budgetLoaded} onClick={requestSaveCustom}>保存</Button>
+              <Button disabled={!budgetLoaded || controlsBusy} onClick={requestSaveCustom}>保存</Button>
               <span className="text-xs text-subtle">约 {approxRepos(Number(budgetInput) || 0)} 个工具 / 天</span>
             </div>
           ) : (
             <Button variant="text" onClick={() => setCustomOpen(true)}>自定义额度</Button>
           )}
         </div>
-        {automation && !automation.paused && automation.enabled ? (
-          <Button variant="text" onClick={pauseAutomation}>暂停</Button>
+        {!globallyPaused && automation && !automation.paused && automation.enabled ? (
+          <Button variant="text" disabled={controlsBusy} onClick={pauseAutomation}>暂停</Button>
         ) : null}
       </div>
 
-      {automation ? (
-        <div className="mt-4 grid grid-cols-3 gap-2.5 max-[699px]:grid-cols-1">
-          <Metric {...recentUsageMetric(automation)} />
-          <Metric {...dailyBudgetMetric(automation)} />
-          <Metric
-            label="后台队列"
-            value={`${automation.queued} 个`}
-            sub={`进行中 ${automation.running} · 失败 ${automation.failed}`}
-            title={automation.model ? `当前模型：${automation.model}` : undefined}
-          />
-        </div>
-      ) : (
-        <div className="mt-4 flex items-center gap-2 text-sm text-on-surface-variant"><Spinner /> 读取中</div>
-      )}
+      <SpendMetrics snapshot={spend.snapshot} model={automation?.model} />
     </Section>
   );
 }

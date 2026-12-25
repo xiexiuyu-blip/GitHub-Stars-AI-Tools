@@ -1,4 +1,5 @@
 import { ABOUT_ME } from './codex-prompts';
+import { readAiSpendSnapshot, type AiSpendSnapshot } from './ai-spend';
 import { desktop } from './desktop-platform';
 import { personalize } from './handoff-profile';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
@@ -275,6 +276,33 @@ export async function scanLocalCapabilities(): Promise<LocalCapabilityInput[]> {
   }
 }
 
+// 仅保存正在写盘的 Promise，不跨页面缓存授权。切页后先等上个写入结束，再读后端。
+let pendingSpendWrite: Promise<AiSpendSnapshot> | null = null;
+
+export async function getAiSpendSnapshot(): Promise<AiSpendSnapshot> {
+  if (pendingSpendWrite) await pendingSpendWrite.catch(() => undefined);
+  return readAiSpendSnapshot(await call('get_ai_spend_snapshot', {}));
+}
+
+function writeSpend(command: 'set_ai_on_demand_budget' | 'set_all_paid_ai_paused', args: Record<string, unknown>,
+  matches: (snapshot: AiSpendSnapshot) => boolean): Promise<AiSpendSnapshot> {
+  if (pendingSpendWrite) return Promise.reject(new Error('费用设置正在保存，请稍后再试。'));
+  const write = call<unknown>(command, args).then(readAiSpendSnapshot).then(next => {
+    if (!matches(next)) throw new Error('未能确认费用设置已保存，请重新读取后再试。');
+    return next;
+  }).finally(() => { pendingSpendWrite = null; });
+  pendingSpendWrite = write;
+  return write;
+}
+
+export function setAiOnDemandBudget(tokens: number): Promise<AiSpendSnapshot> {
+  return writeSpend('set_ai_on_demand_budget', { tokens }, next => next.onDemandLimit === tokens);
+}
+
+export function setAllPaidAiPaused(paused: boolean): Promise<AiSpendSnapshot> {
+  return writeSpend('set_all_paid_ai_paused', { paused }, next => next.pauseAllPaidAi === paused);
+}
+
 /** AI 自动整理现在的状态（预算、队列、有没有暂停）。只读，不花钱。 */
 export function getAiAutomation(): Promise<AutomationStatus> {
   return call<AutomationStatus>('get_ai_automation');
@@ -292,6 +320,12 @@ export function getAiQueueStatus(): Promise<AiQueueStatus> {
 export async function getAiAutomationWithRecent(): Promise<AutomationStatus> {
   const [status, queue] = await Promise.all([getAiAutomation(), getAiQueueStatus().catch(() => null)]);
   return withRecentDone(status, queue);
+}
+
+/** 今日和资料库可以在无法细分时显示既有状态，但不能猜测哪笔钱属于整理。 */
+export async function getAiAutomationForHint(): Promise<AutomationStatus> {
+  const [status, spend] = await Promise.all([getAiAutomationWithRecent(), getAiSpendSnapshot().catch(() => null)]);
+  return spend ? { ...status, tokens24h: spend.total24h, fullScan24h: spend.fullScan24h, pauseAllPaidAi: spend.pauseAllPaidAi } : status;
 }
 
 export function getGithubAuthState(): Promise<GitHubAuthState> {

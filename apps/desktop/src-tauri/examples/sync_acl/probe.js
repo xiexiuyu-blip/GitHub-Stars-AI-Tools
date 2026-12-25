@@ -31,6 +31,12 @@ window.addEventListener('DOMContentLoaded', async () => {
       }),
     });
     result.ready = (await invoke('get_backend_status')).backend;
+    const original = await invoke('get_ai_spend_snapshot');
+    const demand = await invoke('set_ai_on_demand_budget', {tokens:50000});
+    const pause = await invoke('set_all_paid_ai_paused', {paused:true});
+    const resume = await invoke('set_all_paid_ai_paused', {paused:false});
+    result.spendScope = [original.onDemandLimit,demand.onDemandLimit,pause.pauseAllPaidAi,resume.pauseAllPaidAi,resume.onDemandLimit,resume.backgroundLimit];
+    await invoke('set_ai_on_demand_budget', {tokens:0});
     const found = await invoke('search_repositories', {
       request: { accountId: '42', requestId: 'wire-search', query: 'fixture/demo' },
     });
@@ -46,6 +52,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,
       backup.bytes > 0 && backups.some(row => row.fileName === backup.fileName)];
     result.missingBackup = await rejection('request_restore_backup', { fileName: 'missing.sqlite3' });
+    result.noRestore = await rejection('restart_for_pending_restore', {});
     result.denied = await rejection('arch_sync_forbidden_probe', {});
     // 隔离 HOME 内只比较测试值，窗口回执只传布尔结果。
     const read = await invoke('get_local_api_search_token');

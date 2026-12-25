@@ -1,3 +1,5 @@
+import { LocalClearBoundary } from '@/providers/local-clear-boundary';
+import { ClearLocalDialog } from '@/pages/settings/clear-local-dialog';
 import { useCaptureDraft } from '@/hooks/use-capture-draft';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -12,7 +14,7 @@ import { useLibraryNavigation } from '@/hooks/use-library-navigation';
 import { WelcomeFlow } from '@/components/welcome-flow';
 import { WorkspaceProvider, useWorkspace } from '@/providers/workspace-provider';
 import { SettingsProvider, useAppSettings } from '@/providers/settings-provider';
-import { shouldFlushAiApiKey } from '@/lib/ai-config';
+import { getAiConfigMessage, shouldFlushAiApiKey } from '@/lib/ai-config';
 import type { SettingsTab } from '@/pages/settings';
 import type { AppPage } from '@/types';
 
@@ -29,6 +31,7 @@ function AppContent() {
   const trialNotice = useTrialNotice();
   const [currentPage, setCurrentPage] = useState<AppPage>('today');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('github');
+  const [clearVisit, setClearVisit] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
@@ -180,7 +183,6 @@ function AppContent() {
     workspace,
     aiSettings: settingsHook.settings.ai,
     flushAIKey: settingsHook.flushAIKey,
-    resetSettings: settingsHook.resetSettings,
     openSettings: () => setCurrentPage('settings'),
     openOrganize: handleOpenOrganize,
   });
@@ -269,6 +271,7 @@ function AppContent() {
             key={revision}
             drafts={drafts}
             reading={library.reading}
+            providerConfigured={getAiConfigMessage(settingsHook.settings.ai) === null}
             initialQuestion={solveQuestion}
             onInitialQuestionConsumed={() => setSolveQuestion('')}
             onOpenDiscover={(scenarioId) => { setDiscoverScenario(scenarioId ?? null); setCurrentPage('discover'); }}
@@ -279,7 +282,7 @@ function AppContent() {
       case 'discover':
         return <DiscoverPage account={inboxSession.accountId} key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
       case 'settings':
-        return <div className="contents" key={trialNotice?.visit}><SettingsPage initialTab={settingsTab} /></div>;
+        return <div className="contents" key={`${trialNotice?.visit}-${clearVisit}`}><SettingsPage initialTab={settingsTab} /></div>;
       default:
         return renderTodayPage();
     }
@@ -304,6 +307,11 @@ function AppContent() {
 
   return (
     <>
+      {workspace.clearDialogOpen && <ClearLocalDialog navigate={tab => {
+        setClearVisit(visit => visit + 1);
+        setSettingsTab(tab);
+        setCurrentPage('settings');
+      }} />}
       <AppLayout
         currentPage={currentPage}
         onNavigate={setCurrentPage}
@@ -392,7 +400,6 @@ function getFailedTaskRetry(options: {
   workspace: WorkspaceController;
   aiSettings: AiSettings;
   flushAIKey: (apiKey?: string) => Promise<void>;
-  resetSettings: () => Promise<void>;
   openSettings: () => void;
   openOrganize: () => void;
 }): { label: string; isRetrying: boolean; onRetry: () => void } | null {
@@ -406,13 +413,8 @@ function getFailedTaskRetry(options: {
     case 'clear-local-data':
       return {
         label: '重试清空本机数据',
-        isRetrying: options.workspace.isClearingLocalData,
-        onRetry: () => {
-          void (async () => {
-            await options.resetSettings();
-            await options.workspace.handleClearLocalData();
-          })().catch(() => undefined);
-        },
+        isRetrying: options.workspace.clearDialogOpen,
+        onRetry: () => options.workspace.setClearDialogOpen(true),
       };
     case 'sync-stars':
       return {
@@ -522,7 +524,8 @@ function getFailureRepositoryIds(failures: { repositoryId: string }[] | undefine
 
 export function App() {
   return (
-    <SettingsProvider>
+    <LocalClearBoundary>
+      <SettingsProvider>
         <TrialNoticeProvider>
           <WorkspaceProvider>
             <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
@@ -530,6 +533,7 @@ export function App() {
             </div>
           </WorkspaceProvider>
         </TrialNoticeProvider>
-    </SettingsProvider>
+      </SettingsProvider>
+    </LocalClearBoundary>
   );
 }

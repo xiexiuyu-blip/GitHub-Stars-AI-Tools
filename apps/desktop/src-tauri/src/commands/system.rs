@@ -18,6 +18,7 @@ pub(crate) struct BackendStatus {
     storage: &'static str,
     worker: &'static str,
     provider: &'static str,
+    local_clear: storage::local_clear::Status,
 }
 
 #[derive(Serialize)]
@@ -81,6 +82,7 @@ pub(crate) fn get_health_summary(app_handle: tauri::AppHandle) -> Result<String,
 #[tauri::command]
 pub(crate) fn get_backend_status() -> BackendStatus {
     BackendStatus {
+        local_clear: storage::local_clear::PROCESS.status(),
         backend: "本地服务已就绪",
         storage: "本地数据库已就绪",
         worker: "后台任务队列已就绪",

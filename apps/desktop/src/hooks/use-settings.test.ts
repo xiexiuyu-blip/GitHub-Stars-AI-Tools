@@ -243,3 +243,26 @@ describe('useSettings 并发持久化顺序保护', () => {
     await api.flushAIKey('sk-live-new');
   });
 });
+
+describe('清空后迟到的设置写入', () => {
+  it('已退役的页面取消保存计时和排队写入，不发送删除或补写请求', async () => {
+    vi.useFakeTimers();
+    try {
+      invokeMock.mockReset();
+      invokeMock.mockImplementation(async (command: string) => command === 'get_app_settings'
+        ? { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, provider: 'openai' } } : false);
+      const { render } = mountSettings();
+      render();
+      await vi.waitFor(() => expect(render().isLoading).toBe(false));
+      const settings = render();
+      invokeMock.mockClear();
+      const pending = settings.updateAIKeyDraft('fixture');
+      settings.stopSettingsWrites();
+      await pending;
+      await vi.runAllTimersAsync();
+      expect(invokeMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

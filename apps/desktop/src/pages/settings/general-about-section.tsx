@@ -8,8 +8,6 @@ import { TrialNoticePanel } from '@/components/trial-notice';
 import { Button, Kbd, useToast } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
 import {
-  CLEAR_LOCAL_DATA_DONE,
-  CLEAR_LOCAL_DATA_FAILED,
   CLEAR_LOCAL_DATA_WARNING,
   runStatusText,
   WELCOME_STARTUP_HINT,
@@ -18,7 +16,7 @@ import {
 import { getAiAutomationWithRecent } from '@/lib/api';
 import { COLOR_PRESETS, type ThemeSettings as ThemeSettingsValue } from '@/types-settings';
 import type { AppIdentity } from '@/types';
-import { desktop } from '@/lib/desktop-platform';
+import { desktop, MAC_WINDOW_NOTE } from '@/lib/desktop-platform';
 import { errorText, Section, ToggleSwitch, toErrorMessage } from './shared';
 
 type Job = { id: string; jobType: string; status: string; errorKind: string | null };
@@ -49,9 +47,6 @@ export function GeneralAboutSection({
 }) {
   const currentVersion = useTrialNotice()?.state.currentVersion;
   const toast = useToast();
-  const [isClearingAllLocalData, setIsClearingAllLocalData] = useState(false);
-  const [isClearDataConfirmOpen, setIsClearDataConfirmOpen] = useState(false);
-  const [localDataMessage, setLocalDataMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [appIdentity, setAppIdentity] = useState<AppIdentity | null>(null);
   const [appIdentityError, setAppIdentityError] = useState<string | null>(null);
   const [openingDirectory, setOpeningDirectory] = useState(false);
@@ -85,21 +80,6 @@ export function GeneralAboutSection({
       cancelled = true;
     };
   }, []);
-
-  async function handleClearAllLocalData() {
-    setIsClearingAllLocalData(true);
-    setLocalDataMessage(null);
-    try {
-      await settingsHook.resetSettings();
-      await workspace.handleClearLocalData();
-      setIsClearDataConfirmOpen(false);
-      setLocalDataMessage({ type: 'success', text: CLEAR_LOCAL_DATA_DONE });
-    } catch {
-      setLocalDataMessage({ type: 'error', text: CLEAR_LOCAL_DATA_FAILED });
-    } finally {
-      setIsClearingAllLocalData(false);
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -204,6 +184,7 @@ export function GeneralAboutSection({
             </li>
           ))}
         </ul>
+        {desktop.platform === 'macos' && <p className="mt-2 text-xs text-on-surface-variant">{MAC_WINDOW_NOTE}</p>}
       </Section>
 
       <section className="glass-panel rounded-xl p-6">
@@ -317,67 +298,19 @@ export function GeneralAboutSection({
             <p className="font-body-md mt-2 max-w-2xl text-sm leading-relaxed text-on-surface-variant">
               {CLEAR_LOCAL_DATA_WARNING}
             </p>
-            {localDataMessage && (
-              <p className={`mt-3 text-sm ${localDataMessage.type === 'success' ? 'text-success' : 'text-error'}`}>
-                {localDataMessage.text}
-              </p>
-            )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button onClick={onOpenBackup}>先去备份</Button>
             <button
               type="button"
-              onClick={() => {
-                setLocalDataMessage(null);
-                setIsClearDataConfirmOpen(true);
-              }}
-              disabled={isClearingAllLocalData || workspace.isClearingLocalData}
+              onClick={() => workspace.setClearDialogOpen(true)}
               className="inline-flex items-center justify-center gap-2 rounded-lg border border-error/30 bg-error px-4 py-2 text-sm font-semibold text-on-error transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Icon name="delete" size={17} />
-              {isClearingAllLocalData || workspace.isClearingLocalData ? '正在清空' : '清空本机数据'}
+              清空本机数据
             </button>
           </div>
         </div>
-        {isClearDataConfirmOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4 py-6 backdrop-blur-sm">
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="clear-local-data-title"
-              className="w-full max-w-md rounded-lg border border-error/25 bg-surface p-5 shadow-xl shadow-black/20"
-            >
-              <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-error/10">
-                  <Icon name="delete" size={20} className="text-error" />
-                </span>
-                <div className="min-w-0">
-                  <h4 id="clear-local-data-title" className="font-body-lg font-semibold text-on-surface">确认清空本机数据</h4>
-                  <p className="mt-2 text-sm leading-relaxed text-on-surface-variant">{CLEAR_LOCAL_DATA_WARNING}</p>
-                </div>
-              </div>
-              <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => setIsClearDataConfirmOpen(false)}
-                  disabled={isClearingAllLocalData || workspace.isClearingLocalData}
-                  className="inline-flex items-center justify-center rounded-lg border border-outline-variant/40 bg-surface-container-low px-4 py-2 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleClearAllLocalData()}
-                  disabled={isClearingAllLocalData || workspace.isClearingLocalData}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-error px-4 py-2 text-sm font-semibold text-on-error transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <Icon name="delete" size={17} />
-                  {isClearingAllLocalData || workspace.isClearingLocalData ? '正在清空' : '确认清空'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </section>
     </div>
   );

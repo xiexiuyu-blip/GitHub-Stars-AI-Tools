@@ -156,4 +156,8 @@ commands.allow = [
   "search_discover_github",
   "get_repo_community",
   "scan_local_capabilities",
+  "get_ai_spend_snapshot",
+  "set_ai_on_demand_budget",
+  "set_all_paid_ai_paused",
+  "restart_for_pending_restore",
 ]

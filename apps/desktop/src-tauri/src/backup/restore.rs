@@ -2,6 +2,7 @@
 //! 保存旧库并安装新内容：未占锁不动数据，也没有“关闭连接再改名”的窗口。
 use super::*;
 use std::io::ErrorKind;
+mod completion;
 
 #[cfg(test)]
 thread_local! {
@@ -17,7 +18,7 @@ pub(super) fn exists(path: &Path) -> Result<bool, String> {
 }
 
 // 单独的稳定锁文件：标记本身会被原子替换。退出时 OS 释放锁，不删除/重新创建锁的 inode。
-pub(super) fn lock(data: &Path) -> Result<fs::File, String> {
+pub(crate) fn lock(data: &Path) -> Result<fs::File, String> {
     let file = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -80,7 +81,8 @@ fn open_existing(path: &Path) -> Result<Connection, String> {
         .map_err(|e| format!("打开当前资料库失败：{e}"))
 }
 
-fn open_locked(path: &Path) -> Result<Connection, String> {
+pub(crate) fn open_locked(path: &Path) -> Result<Connection, String> {
+    crate::storage::check_library_files(path)?;
     let conn = open_existing(path)?;
     let err = |e| format!("当前资料库无法独占或收齐日志，已停止恢复：{e}");
     conn.busy_timeout(std::time::Duration::ZERO).map_err(err)?;
@@ -88,7 +90,7 @@ fn open_locked(path: &Path) -> Result<Connection, String> {
     conn.query_row("PRAGMA main.schema_version", [], |row| row.get::<_, i64>(0))
         .map_err(err)?;
     conn.execute_batch(
-        "PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=EXTRA; BEGIN EXCLUSIVE; COMMIT;",
+        "PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=EXTRA; PRAGMA journal_size_limit=0; BEGIN EXCLUSIVE; COMMIT;",
     )
     .map_err(err)?;
     let busy: i32 = conn
@@ -104,6 +106,45 @@ fn open_locked(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
+fn check_unlink_sidecars(db: &Path, allow_empty_journal: bool) -> Result<(), String> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let path = sidecar(db, suffix).ok_or("资料库路径无效")?;
+        match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => (),
+            Ok(m) if allow_empty_journal && suffix == "-journal" && m.is_file() && m.len() == 0 => {
+                ()
+            }
+            _ => return Err("SQLite 日志尚未收齐，已保留资料库。".into()),
+        }
+    }
+    Ok(())
+}
+
+// 物理层与 open_existing/open_locked 配对。调用者必须持该库独占切换凭证，不能另传路径。
+impl crate::storage::LibrarySwitch {
+    pub(crate) fn unlink_locked(&self, db: Connection) -> Result<(), String> {
+        // DELETE 模式在 EXCLUSIVE 连接中也会保留已提交的回滚日志。只让 SQLite
+        // 回收自己已截为零的 journal；不碰 WAL、SHM 或不明文件。无写入的末端
+        // EXCLUSIVE 事务持续到 unlink，切换日志策略期间也不释放读写排他。
+        check_unlink_sidecars(self.path(), true)?;
+        db.execute_batch(
+            "BEGIN EXCLUSIVE; PRAGMA locking_mode=NORMAL; PRAGMA main.journal_mode=PERSIST;",
+        )
+        .map_err(|e| format!("保留排他锁并收尾 SQLite 日志失败：{e}"))?;
+        snapshot::delete_journal(&db)?;
+        // win32 VFS 的 exclusive=1 句柄不共享删除权；关闭失败不能尝试删除。
+        #[cfg(windows)]
+        db.close()
+            .map_err(|(_, e)| format!("释放独占资料库失败：{e}"))?;
+        check_unlink_sidecars(self.path(), false)?;
+        fs::remove_file(self.path()).map_err(|e| format!("清空资料库失败，已保留原库：{e}"))?;
+        // POSIX 可带着 SQLite 排他锁做 unlink，避免先关闭再删除的窗口。
+        #[cfg(not(windows))]
+        drop(db);
+        Ok(())
+    }
+}
+
 fn stage(data: &Path, source_path: &Path, pending: &mut PendingRestore) -> Result<(), String> {
     let scratch = atomic_io::scratch(data)?;
     let image = scratch.path().join("new.partial");
@@ -117,6 +158,7 @@ fn stage(data: &Path, source_path: &Path, pending: &mut PendingRestore) -> Resul
     // 主库提交后、JSON 前断电也能辨认已安装的库。不是迁移，不改业务表；启动前删除。
     let mut conn = Connection::open_with_flags(&image, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|e| format!("打开恢复副本失败：{e}"))?;
+    clear_restored_job_authorizations(&mut conn)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let id: String = tx
         .query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))
@@ -156,13 +198,20 @@ fn check_hash(path: &Path, pending: &PendingRestore) -> Result<(), String> {
     Ok(())
 }
 
-fn switch(data: &Path, backups: &Path, pending: &mut PendingRestore) -> Result<Connection, String> {
+fn switch(
+    data: &Path,
+    backups: &Path,
+    pending: &mut PendingRestore,
+    gate: &mut crate::storage::LibrarySwitch,
+    revoke: impl FnOnce() -> Result<(), String>,
+) -> Result<Connection, String> {
     let db = data.join(DATABASE_FILE_NAME);
     let ready = ready_path(data);
     let view = view_name(pending.install_id.as_deref().ok_or("缺少恢复编号")?)?;
     let live = if exists(&db)? {
         let mut live = open_locked(&db)?;
-        if !installed(&live, &view)? {
+        let already_installed = installed(&live, &view)?;
+        if !already_installed {
             check_hash(&ready, pending)?;
             validate_backup_file(&ready, pending.app_max_schema_version)?;
             let source = Connection::open_with_flags(&ready, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -170,6 +219,7 @@ fn switch(data: &Path, backups: &Path, pending: &mut PendingRestore) -> Result<C
             if !installed(&source, &view)? {
                 return Err("恢复副本中没有本次回执".into());
             }
+            completion::reconcile_before_snapshot(&mut live)?;
             let pre = snapshot::publish(
                 &live,
                 backups,
@@ -179,7 +229,12 @@ fn switch(data: &Path, backups: &Path, pending: &mut PendingRestore) -> Result<C
             pending.pre_restore_file_name = Some(pre.file_name);
             write_json(&data.join(PENDING_RESTORE_FILE), pending)?;
             // 直到 copy_pages 提交都未释放 live 的排他锁。失败由 SQLite 回滚，不移动任何活动文件。
+            revoke()?;
+            gate.installing()?;
             snapshot::copy_pages(&source, &mut live)?;
+        } else {
+            gate.installing()?;
+            revoke()?;
         }
         #[cfg(unix)]
         if exists(&ready)? {
@@ -201,6 +256,8 @@ fn switch(data: &Path, backups: &Path, pending: &mut PendingRestore) -> Result<C
         check_hash(&ready, pending)?;
         validate_backup_file(&ready, pending.app_max_schema_version)?;
         // 原来没有主库，不先创建空库。若目标在此刻出现，原子发布必须失败，绝不覆盖它。
+        revoke()?;
+        gate.installing()?;
         atomic_io::publish_new(&ready, &db).map_err(|e| format!("发布新资料库失败：{e}"))?;
         sync_dir(data)?;
         open_locked(&db)?
@@ -232,17 +289,19 @@ pub(super) fn apply(
     }
     let mut pending: PendingRestore =
         read_json(&marker).map_err(|e| format!("待恢复标记读不出来，已停止启动：{e}"))?;
+    super::pending_restart::validate_marker(&pending)?;
+    if pending.phase != RestorePhase::Reporting && completion::reported(data, &pending)? {
+        return Err("本次恢复已有最终结果，已拒绝重放旧待办。".into());
+    }
     let db = data.join(DATABASE_FILE_NAME);
+    let mut gate = crate::storage::LibrarySwitch::begin(&db, true)?;
 
     if matches!(
         pending.phase,
         RestorePhase::Requested | RestorePhase::Prepared
     ) {
         recover_legacy_asides(data)?;
-        let source = located_backup(backups, &pending.file_name).and_then(|path| {
-            validate_backup_file(&path, pending.app_max_schema_version)?;
-            Ok(path)
-        });
+        let source = super::pending_restart::source(backups, &pending);
         match source {
             Ok(path) => {
                 pending.backup_created_at = created_at_for_named_file(&pending.file_name, &path);
@@ -273,23 +332,27 @@ pub(super) fn apply(
         }
     }
 
-    let live = if pending.phase == RestorePhase::Switching {
-        Some(switch(data, backups, &mut pending)?)
+    let mut reset = Some(reset);
+    let mut revoke = || match reset.take() {
+        Some(reset) => reset().map_err(|e| format!("恢复额度授权重置失败，已停止启动：{e}")),
+        None => Ok(()),
+    };
+    let mut live = if pending.phase == RestorePhase::Switching {
+        Some(switch(data, backups, &mut pending, &mut gate, &mut revoke)?)
     } else {
         None
     };
     if pending.phase == RestorePhase::ResetPending {
-        let mut live = match live {
+        let mut installed_db = match live.take() {
             Some(conn) => conn,
-            None => open_locked(&db)?,
+            None => {
+                gate.installing()?;
+                open_locked(&db)?
+            }
         };
-        clear_restored_job_authorizations(&mut live)?;
-        if let Some(id) = &pending.install_id {
-            live.execute_batch(&format!(
-                "BEGIN; DROP VIEW IF EXISTS main.{}; COMMIT;",
-                view_name(id)?
-            ))
-            .map_err(|e| format!("清理恢复回执失败：{e}"))?;
+        completion::installation(data, &installed_db, &pending)?;
+        clear_restored_job_authorizations(&mut installed_db)?;
+        if pending.install_id.is_some() {
             for tmp in [ready_path(data), restore_partial(data)] {
                 match fs::remove_file(tmp) {
                     Ok(()) => (),
@@ -298,12 +361,25 @@ pub(super) fn apply(
                 }
             }
         }
-        reset().map_err(|e| format!("恢复后额度授权重置失败，已停止启动：{e}"))?;
+        revoke()?;
         pending.phase = RestorePhase::Reporting;
         write_json(&marker, &pending)?;
+        live = Some(installed_db);
     }
 
+    let verified = if pending.report_error.is_none() {
+        let installed_db = match live {
+            Some(c) => c,
+            None => open_locked(&db)?,
+        };
+        let view = completion::installation(data, &installed_db, &pending)?;
+        completion::verify_image(&installed_db)?;
+        Some((installed_db, view))
+    } else {
+        None
+    };
     let report = RestoreReport {
+        requested_at: Some(pending.requested_at),
         ok: pending.report_error.is_none(),
         file_name: pending.file_name,
         backup_created_at: pending.backup_created_at,
@@ -311,7 +387,15 @@ pub(super) fn apply(
         error: pending.report_error,
     };
     write_json(&data.join(RESTORE_RESULT_FILE), &report)?;
+    // 先持久发布成功报告再删私有安装视图。中断后两者至少有一个可证明这次安装。
+    if let Some((db, Some(view))) = verified {
+        db.execute_batch(&format!("BEGIN; DROP VIEW main.{view}; COMMIT;"))
+            .map_err(|e| format!("清理恢复回执失败：{e}"))?;
+    }
     fs::remove_file(&marker).map_err(|e| format!("清除恢复标记失败：{e}"))?;
     sync_dir(data)?;
+    if report.ok {
+        gate.restored();
+    }
     Ok(Some(report))
 }

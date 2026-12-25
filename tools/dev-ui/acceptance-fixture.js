@@ -49,7 +49,105 @@ export function installFixture(testName, desktopPlatform = 'macos') {
     items,
   };
   window.__FSL_ACCEPTANCE__ = state;
-  localStorage.setItem('fsl.solve.ai', 'false');
+  // 新 context 不造精选偏好；刷新不覆盖用户已经显式设置的值。
+  function makeSpendFixture(storage, key) {
+    const defaults = {
+      providerConfigured: false, paused: false, pauseAllPaidAi: false, fullScanActive: false,
+      onDemandLimit: 0, onDemandUsed: 0, onDemandReserved: 0, onDemandPending: 0,
+      backgroundLimit: 0, backgroundUsed: 0, backgroundReserved: 0, backgroundPending: 0,
+      rerankUsed: 0, rerankReserved: 0, rerankPending: 0, oldRerank: 0,
+      fullScan24h: 0, fullScanReserved: 0, fullScanPending: 0,
+      singleRedo24h: 0, singleRedoReserved: 0, singleRedoPending: 0,
+      probe24h: 0, probeReserved: 0, probePending: 0, legacy24h: 0, legacyReserved: 0, legacyPending: 0,
+      queued: 1, running: 0, failed: 0, estimatedInput: 700, sentReranks: 0, sentProbes: 0,
+    };
+    const d = {...defaults};
+    const uncertain = 'AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 自动整理」检查设置。';
+    let loaded;
+    function read() {
+      try {
+        const raw = storage.getItem(key);
+        if (raw === loaded) return;
+        const saved = raw === null ? {} : JSON.parse(raw);
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error();
+        const next = {...defaults, ...saved};
+        if (Object.entries(defaults).some(([k, v]) => typeof next[k] !== typeof v ||
+          (typeof v === 'number' && (!Number.isSafeInteger(next[k]) || next[k] < 0))) ||
+          next.onDemandLimit > 2000000) throw new Error();
+        Object.assign(d, next);
+        loaded = raw;
+      } catch { throw new Error(uncertain); }
+    }
+    function snapshot() {
+      read();
+      const {providerConfigured, estimatedInput, sentReranks, sentProbes, oldRerank, ...s} = d;
+      const allowed = s.onDemandLimit >= 20000;
+      const rerankLimit = Math.min(300000, Math.floor(s.onDemandLimit / 2));
+      return {...s, rerankLimit,
+        onDemandRemaining: allowed ? Math.max(0, s.onDemandLimit - s.onDemandUsed - s.onDemandReserved - s.onDemandPending - oldRerank) : 0,
+        backgroundRemaining: Math.max(0, s.backgroundLimit - s.backgroundUsed - s.backgroundReserved - s.backgroundPending - oldRerank),
+        rerankRemaining: allowed ? Math.max(0, rerankLimit - s.rerankUsed - s.rerankReserved - s.rerankPending - oldRerank) : 0,
+        total24h: s.onDemandUsed + s.backgroundUsed + s.fullScan24h + s.singleRedo24h + s.probe24h + s.legacy24h};
+    }
+    function put(patch) {
+      read();
+      storage.setItem(key, JSON.stringify({...d, ...patch}));
+      return snapshot();
+    }
+    const refused = message => ({status:'refused', items:[], noneFit:false, note:null, message, tokens:0});
+    function rerank(answer) {
+      const s = snapshot(), need = Math.max(10000, d.estimatedInput + 4096);
+      if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 自动整理」点「恢复付费 AI 权限」。');
+      if (!d.providerConfigured) return refused('还未配置 AI 服务，本次按本地排序');
+      if (!s.onDemandLimit) return refused('AI 额度：按需 AI 额度当前为 0，本次未调用 AI，按本地结果展示。要开启请到「设置 → 自动整理」设置「按需 AI 额度」。');
+      if (s.onDemandLimit < 20000) return refused('AI 额度：旧按需额度不足 2 万 token，请到「设置 → 自动整理」重新确认按需额度。');
+      if (s.onDemandRemaining < need) return refused(`AI 额度：最近 24 小时按需已用 ${s.onDemandUsed + d.oldRerank}，已预留 ${s.onDemandReserved + s.onDemandPending}。本次需预留约 ${need}，会超过 ${s.onDemandLimit} token 的上限，暂未发送。请稍后再试，或到「设置 → 自动整理」调整按需额度。`);
+      if (s.rerankRemaining < need) return refused(`AI 额度：本次需预留约 ${need} token，超过精选剩余额度 ${s.rerankRemaining} token，按本地排序展示。`);
+      if (!answer) throw new Error('已授权的验收用例必须准备精选回包');
+      // 这是一次已收到回执的合成请求，7 是本例实付，不是发送前的预留。
+      put({sentReranks:d.sentReranks + 1, onDemandUsed:d.onDemandUsed + 7, rerankUsed:d.rerankUsed + 7});
+      return structuredClone(answer);
+    }
+    return {
+      get data() { read(); return d; }, seed:put, snapshot, rerank,
+      budget({tokens}) {
+        if (!Number.isSafeInteger(tokens) || tokens < 0 || tokens > 2000000 || (tokens > 0 && tokens < 20000))
+          throw new Error('无效的按需额度');
+        return put({onDemandLimit:tokens});
+      },
+      pause({paused}) {
+        if (typeof paused !== 'boolean') throw new Error('无效的停付状态');
+        return put({pauseAllPaidAi:paused});
+      },
+      probe() {
+        if (snapshot().pauseAllPaidAi) throw new Error('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。');
+        if (!d.providerConfigured) throw new Error('还未配置 AI 服务');
+        put({sentProbes:d.sentProbes + 1, probe24h:d.probe24h + 2});
+        return {model:'fixture',summaryZh:'OK',outputTokens:2};
+      },
+    };
+  }
+  const backupFile = 'manual-fixture.sqlite3';
+  const pendingRestoreKey = 'fsl.mock.pendingRestore';
+  function restoreState() {
+    try {
+      const pending = sessionStorage.getItem(pendingRestoreKey);
+      return pending === null ? 'none' : pending === backupFile ? 'pending' : 'unknown';
+    } catch { return 'unknown'; }
+  }
+  function requestRestore({ fileName }) {
+    if (restoreState() !== 'none' || fileName !== backupFile) throw new Error('无法确认恢复状态，请先检查备份。');
+    sessionStorage.setItem(pendingRestoreKey, fileName);
+  }
+  function restartPending(args) {
+    const state = restoreState();
+    if (state === 'none') throw new Error('没有等待恢复的备份。');
+    if (state !== 'pending' || Object.keys(args).length) throw new Error('无法确认恢复状态，请先检查备份。');
+    // 只模拟本次提交；不重启浏览器、不删待办、不冒充新进程的完成结果。
+    return null;
+  }
+  const spend = makeSpendFixture(sessionStorage, 'fsl.fixture.spend');
+  state.spend = spend;
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { state.clipboard = text; state.clipboardWrites.push(text); }, readText: async () => state.clipboard } });
   const tier = (item) => item.archived ? 'archived' : !item.pushedAt ? null : Date.now() - Date.parse(item.pushedAt) > 365 * 86400000 ? 'stale' : 'active';
   const counts = { total: 4, scenarios: { design: 4 }, reading: { unseen: 4, want: 0, tried: 0, in_use: 0, dropped: 0 }, cardState: { done: 3, pending: 1 }, forms: { app: 4 }, maintenance: { active: 1, slow: 0, stale: 1, archived: 1 } };
@@ -155,13 +253,50 @@ export function installFixture(testName, desktopPlatform = 'macos') {
     inInbox: false,
     fetchedAt: today,
   });
+  // 刷新只重载页面，模拟进程必须显式换代。记录与前端 IPC 分开，便于核对实际副作用。
+  const clearKey = 'fsl.fixture.local-clear';
+  const steps = ['OpenAI 密钥','OpenAI 兼容服务密钥','Anthropic 密钥','检索服务密钥','本机设置','GitHub 令牌','清空进度记录'];
+  const clear = JSON.parse(sessionStorage.getItem(clearKey) || '{"phase":"ready","effects":[]}');
+  state.clear = clear;
+  if (clear.phase !== 'ready' || clear.fresh) items.splice(0);
+  if (clear.fresh || clear.phase === 'complete') { auth.hasToken = false; auth.user = null; }
+  state.newProcess = () => {
+    if (clear.phase !== 'complete') throw new Error('模拟新进程必须等剩余清理结束');
+    sessionStorage.setItem(clearKey, JSON.stringify({...clear,phase:'ready',fresh:true}));
+  };
+  function clearDatabase() {
+    if (clear.phase === 'ready') {
+      if (restoreState() !== 'none') throw new Error('已有待完成的恢复，本次没有清空资料库。');
+      if (state.clearRefusal) throw new Error(state.clearRefusal);
+      items.splice(0);
+      clear.effects.push('资料库');
+    } else if (clear.phase !== 'pending') throw new Error('请勿重复清空');
+    const start = clear.effects.length-1;
+    for (const step of steps.slice(start)) {
+      if (state.failStep === step || (step==='GitHub 令牌' && state.failNext==='clear_github_token')) {
+        state.failStep = state.failNext = '';
+        break;
+      }
+      if (step === 'GitHub 令牌') { auth.hasToken = false; auth.user = null; }
+      clear.effects.push(step);
+    }
+    clear.phase = clear.effects.length === steps.length+1 ? 'complete' : 'pending';
+    sessionStorage.setItem(clearKey, JSON.stringify(clear));
+  }
+  function clearStatus() {
+    return {phase:clear.phase, completed:clear.effects.slice(1), remaining:steps.slice(clear.effects.length-1)};
+  }
   const handlers = {
-    get_app_settings: () => ({ general: { showWelcomeOnStartup: false }, sync: { enableAutoSync: autoSync }, ai: { enableAutoSummary: false }, theme: { mode: 'system' } }),
+    get_ai_spend_snapshot: () => spend.snapshot(),
+    set_ai_on_demand_budget: args => spend.budget(args),
+    set_all_paid_ai_paused: args => spend.pause(args),
+    test_ai_connection: () => spend.probe(),
+    get_app_settings: () => ({ general: { showWelcomeOnStartup: !!clear.fresh }, sync: { enableAutoSync: autoSync }, ai: { enableAutoSummary: spend.data.backgroundLimit > 0, ...(spend.data.providerConfigured ? {provider:'openai',model:'fixture'} : {}) }, theme: { mode: 'system' } }),
     get_github_auth_state: () => ({ ...auth }),
     clear_ai_api_key: () => null,
     clear_embedding_api_key: () => null,
     clear_app_settings: () => null,
-    clear_local_database: () => { items.splice(0); },
+    clear_local_database: clearDatabase,
     clear_github_token: () => { auth.user = null; auth.hasToken = false; },
     save_github_token: () => {
       if (state.reconnectSame) {
@@ -193,8 +328,8 @@ export function installFixture(testName, desktopPlatform = 'macos') {
       return { ...identity, status: 'available', release: { version: '2.2.2', tag: 'v2.2.2',
         date: '2026-12-20', summary: '隔离验收：已找到适用的 Windows x64 安装包。' } };
     },
-    get_backend_status: () => ({ backend: '隔离验收', storage: '测试夹具', worker: '未启动', provider: '无真实服务' }),
-    has_ai_api_key: () => false, has_embedding_api_key: () => false,
+    get_backend_status: () => ({ localClear:clearStatus(), backend: '隔离验收', storage: '测试夹具', worker: '未启动', provider: '无真实服务' }),
+    has_ai_api_key: () => spend.data.providerConfigured, has_embedding_api_key: () => false,
     list_repositories: () => ({ items: [], totalCount: 0, limit: 80, offset: 0 }),
     get_repository_filter_counts: () => ({ totalCount: 0, languageCounts: {}, tagCounts: {} }),
     // 对照 Rust，偏少看场景全部有效收藏，筛选栏的数字看当前结果。
@@ -368,10 +503,13 @@ export function installFixture(testName, desktopPlatform = 'macos') {
     },
     get_library_detail: ({ id }) => ({ ...(items.find((item) => item.id === id) ?? state.removed?.find((item) => item.id === id)), whatItIs: state.progress && state.readmeMissing ? '只有 GitHub 简介，没有 README：用于测试的项目' : syncTest ? `详情版本 ${state.readmeVersion} · ${id}` : '隔离验收：用于制作封面和海报。', capabilities: ['批量制作封面'], problemsSolved: ['制作封面'], useWhen: ['准备图文素材'], notFor: ['不支持视频剪辑'], howToTry: '打开演示，导入一张图片。', integratesWith: [], alternativesHint: [], inspirationForFox: null, risks: ['请先用测试素材试用'], license: 'MIT', maturity: null, zhFriendly: true, keywords: ['封面'], topics: ['design'], forksCount: 1, readmeExcerpt: null }),
     get_repository_detail: () => ({ readme: state.readmeMissing ? null : { rawMarkdown: `# 隔离项目说明\n\nREADME验收版本${state.readmeVersion}\n\n用于制作封面。`, sourcePath: 'README.md' } }),
-    get_ai_automation: () => ({ enabled: false, dailyBudgetTokens: 0, paused: false, pauseReason: null, tokens24h: 0, budgetRemaining: 0, queued: 1, running: 0, failed: 0, providerConfigured: !!state.progress, model: null, unlimited: false, fullScan: null, lastFullScan: null, activeRepos: 4, needsOrganizing: 1 }),
+    get_ai_automation: () => ({ enabled: (spend.data.backgroundLimit > 0 || spend.data.fullScanActive) && !spend.data.paused && !spend.data.pauseAllPaidAi, dailyBudgetTokens: spend.data.backgroundLimit, paused: spend.data.paused, pauseReason: null, tokens24h: spend.snapshot().total24h, budgetRemaining: spend.snapshot().backgroundRemaining, queued: spend.data.queued, running: spend.data.running, failed: spend.data.failed, providerConfigured: spend.data.providerConfigured || !!state.progress, model: spend.data.providerConfigured ? 'fixture' : null, unlimited: spend.data.fullScanActive, fullScan: null, lastFullScan: null, activeRepos: 4, needsOrganizing: 1 }),
     get_ai_queue_status: () => ({ succeeded24h: 0 }),
     get_local_api_status: () => ({ enabled: false, host: '127.0.0.1', port: 39217, listening: false, hasToken: false }),
-    get_backup_status: () => ({ lastAutoAt: null, nextAutoAt: null, lastRestore: null }),
+    list_backups: () => [{fileName:backupFile, kind:'manual', createdAt:'2026-10-03T12:00:00Z', bytes:4096, repositoryCount:1, schemaVersion:'044'}],
+    get_backup_status: () => ({ lastAutoAt:null, nextAutoAt:null, lastRestore:null, restoreState:restoreState() }),
+    request_restore_backup: requestRestore,
+    restart_for_pending_restore: restartPending,
     solve_v2: ({ query }) => {
       const hits = items.map((item) => ({ ...item, matched: ['封面'], missing: [], why: '可处理封面素材', score: 100, fullMatch: true }));
       const byId = new Map(hits.map((hit) => [hit.id, hit]));
@@ -383,7 +521,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
         gapIntents: [], suggestedScenarioId: 'design', suggestedScenarioCount: shown.length, pendingMatches: 0,
       };
     },
-    solve_rerank_v2: () => state.rerankOutput ?? ({ status: 'refused', items: [], noneFit: false, note: null, reason: 'AI 额度：验收未开启', usage: null }),
+    solve_rerank_v2: () => spend.rerank(state.rerankOutput),
     scan_local_capabilities: () => [],
     copy_item_for_codex: ({ repoId, problem }) => problem
       ? `工具 ${repoId} 任务：${problem.match(/^[^。！？\n]*[。！？]?/u)[0]}` : `工具 ${repoId}`,

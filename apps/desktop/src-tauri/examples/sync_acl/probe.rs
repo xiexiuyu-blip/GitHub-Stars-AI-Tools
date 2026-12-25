@@ -60,10 +60,12 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
                 true
             ])
         && result["missingBackup"] == "找不到这份备份"
+        && result["noRestore"] == "没有等待恢复的备份。"
         && notice_passed(result, version)
         && result["noticeInvalid"] == "更新检查参数无效。"
         && result["noticeExtra"] == "更新检查参数无效。"
         && result["localScopes"] == true
+        && result["spendScope"] == json!([0, 50000, true, false, 50000, 0])
         && result["star"] == BLOCKED
         && result["reconcile"] == BLOCKED
         && result["current"] == BLOCKED
@@ -108,6 +110,19 @@ fn observe(app: &tauri::App, path: std::path::PathBuf) {
         if !passed(&result, &status, hits, &version) {
             std::process::exit(2);
         }
+        #[cfg(target_os="macos")]
+        {
+            let handle=report.clone();
+            let path=path.clone();
+            std::thread::spawn(move||{
+                if let Err(error) = crate::lifecycle::cycles(&handle, &path) {
+                    eprintln!("原生生命周期失败：{error}");
+                    std::process::exit(2);
+                }
+                handle.exit(0);
+            });
+        }
+        #[cfg(not(target_os="macos"))]
         report.exit(0);
     });
 }
@@ -121,6 +136,7 @@ pub(super) fn start() {
     let context = tauri::generate_context!("examples/sync_acl/tauri.conf.json");
     assert_eq!(context.config().identifier, ID);
     let app = tauri::Builder::default()
+        .on_window_event(crate::desktop_lifecycle::window_event)
         .invoke_handler(tauri::generate_handler![
             commands::system::get_backend_status,
             commands::search::search_repositories,
@@ -130,7 +146,11 @@ pub(super) fn start() {
             commands::backup::create_backup_now,
             commands::backup::list_backups,
             commands::backup::request_restore_backup,
+            commands::backup::restart_for_pending_restore,
             commands::jobs::get_ai_automation,
+            commands::spend::get_ai_spend_snapshot,
+            commands::spend::set_ai_on_demand_budget,
+            commands::spend::set_all_paid_ai_paused,
             commands::jobs::start_full_scan,
             commands::jobs::stop_full_scan,
             macos_notice::macos_update_notice,
@@ -148,6 +168,8 @@ pub(super) fn start() {
         .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             assert!(dir.starts_with(&home) && dir.ends_with(ID) && !dir.exists());
+            AppStorage::claim_process(app.handle())?;
+            AppStorage::activate_process(app.handle())?;
             let storage = AppStorage::from_app_handle(app.handle())?;
             let db = rusqlite::Connection::open(storage.database_path())?;
             db.execute(
@@ -172,6 +194,7 @@ pub(super) fn start() {
                 tauri::WebviewUrl::App("index.html".into()),
             )
             .incognito(true)
+            .title("Fox Stars Lab · 隔离窗口验收")
             .visible(false)
             .initialization_script(include_str!("probe.js"))
             .build()?;
@@ -179,5 +202,5 @@ pub(super) fn start() {
         })
         .build(context)
         .expect("无法启动隔离窗口");
-    std::process::exit(app.run_return(|_, _| {}));
+    std::process::exit(app.run_return(crate::desktop_lifecycle::run_event));
 }
