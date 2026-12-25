@@ -36,6 +36,8 @@ function AppContent() {
   const [clearVisit, setClearVisit] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
+  const [visited,visit]=useState(false);
+  useEffect(()=>{if(currentPage==='discover')visit(true)},[currentPage]);
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
   const captureEditor = useCaptureDraft();
   const [fromPreview,markPreview] = useState(false);
@@ -284,7 +286,7 @@ function AppContent() {
           />
         );
       case 'discover':
-        return <DiscoverPage account={inboxSession.accountId} key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
+        return null;
       case 'settings':
         return <div className="contents" key={`${trialNotice?.visit}-${clearVisit}`}><SettingsPage initialTab={settingsTab} /></div>;
       default:
@@ -340,6 +342,12 @@ function AppContent() {
         notificationOpenSignal={0}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       >
+        {(currentPage==='discover'||visited)&&<div className="h-full min-h-0" hidden={currentPage!=='discover'}>
+         <Suspense fallback={<PageLoadingFallback />}>
+          <DiscoverPage account={inboxSession.accountId} active={currentPage==='discover'} key={revision+'-'+inboxSession.accountId}
+           initialScenarioId={discoverScenario} onOpenCapture={()=>setCurrentPage('capture')} onLibrary={library.search}/>
+         </Suspense>
+        </div>}
         {(currentPage === 'capture' || library.viewingInbox) && (
           <div className="h-full min-h-0" hidden={currentPage !== 'capture'}>
             <Suspense fallback={<PageLoadingFallback />}>

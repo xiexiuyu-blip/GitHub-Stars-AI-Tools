@@ -230,6 +230,10 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
                 .unwrap();
             json!(counts)
         }
+        "list_discovery_marks" => json!(crate::discover::ownership::marks(
+            &db,
+            serde_json::from_value(args["items"].clone()).unwrap()
+        )?),
         "reader_seed"
         | "set_library_reading"
         | "open_reading"

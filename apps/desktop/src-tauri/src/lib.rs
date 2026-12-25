@@ -326,6 +326,7 @@ pub fn run() {
             commands::public_search::search_public_projects,
             commands::public_search::verify_public_projects,
             commands::public_search::cancel_discovery,
+            commands::public_search::list_discovery_marks,
         ])
         .build(tauri::generate_context!());
     match built {

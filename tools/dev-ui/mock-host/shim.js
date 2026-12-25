@@ -268,6 +268,7 @@
     search_public_projects: function () { return {items:[],automatic:false,ticket:''}; },
     verify_public_projects: function () { return {items:[],ticket:''}; },
     cancel_discovery: function () { return null; },
+    list_discovery_marks: function () {return [];},
     get_solve_feedback: function (args) {
       if (!args.ids.length) throw new Error('请核对候选范围');
       return args.ids.map(function(id){return {id,readingGroup:READING[id]||'unseen',trialNote:trials[id]?.note,archived:false};});

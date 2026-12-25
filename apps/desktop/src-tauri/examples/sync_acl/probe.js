@@ -75,6 +75,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       String(await rejection('verify_public_projects',{request:{requestId:'',ticket:'',confirmed:false,older:false}})).includes('无效'),
       String(await rejection('cancel_discovery',{requestId:''})).includes('无效'),
     ];
+    result.discovery_marks=[
+      String(await rejection('list_discovery_marks',{items:[]})).includes('无效'),
+    ];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

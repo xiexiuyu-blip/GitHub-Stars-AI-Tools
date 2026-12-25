@@ -72,3 +72,16 @@ pub(crate) async fn verify_public_projects(
 pub(crate) fn cancel_discovery(request_id: String) -> Result<(), String> {
     search::cancel(request_id)
 }
+
+use crate::discover::ownership::{self, Key, Mark};
+#[tauri::command]
+pub(crate) fn list_discovery_marks(
+    app_handle: tauri::AppHandle,
+    items: Vec<Key>,
+) -> Result<Vec<Mark>, String> {
+    if items.is_empty() {
+        return Err(ownership::INVALID.into());
+    }
+    let s = crate::storage::AppStorage::from_app_handle(&app_handle)?;
+    ownership::marks(&crate::v2_ops::open_db(s.database_path())?, items)
+}

@@ -15,3 +15,4 @@
 #[tauri::command] async fn search_public_projects(app_handle: tauri::AppHandle, conditions: Option<Conditions>, request_id: String, confirmed: bool) -> Result<Results,String>
 #[tauri::command] async fn verify_public_projects(app_handle: tauri::AppHandle, request: Verify) -> Result<Results,String>
 #[tauri::command] fn cancel_discovery(request_id: String) -> Result<(),String>
+#[tauri::command] fn list_discovery_marks(app_handle: tauri::AppHandle, items: Vec<Key>) -> Result<Vec<Mark>,String>

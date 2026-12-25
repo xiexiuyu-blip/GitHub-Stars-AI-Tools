@@ -112,7 +112,7 @@ export function OnDemandPanel({ state, session, onIntent, say, locked = false }:
       }
     }}>
       <h4 id="on-demand-title" className="m-0 text-base font-semibold text-foreground">按需 AI 额度（按滚动 24 小时计）</h4>
-      <p className="mt-1 mb-3 text-[13px] leading-relaxed text-on-surface-variant">「找方案」的 AI 精选和中文阅读翻译共用这笔额度。只开启这里，不会启动后台自动整理。</p>
+      <p className="mt-1 mb-3 text-[13px] leading-relaxed text-on-surface-variant">「找方案」的 AI 精选、中文阅读翻译和「发现」的中文找工具共用这笔额度。只开启这里，不会启动后台自动整理。</p>
       {needsBudgetConfirmation(current) && <p role="status" className="mb-3 text-sm text-on-surface-variant">旧按需额度为 {formatReadableTokens(current)} token，低于 2 万 token。请重新选择并确认，或选「关闭」。确认前不会发送按需请求。</p>}
       <div className="grid grid-cols-1 gap-2 min-[520px]:grid-cols-2 min-[1000px]:grid-cols-4">
         {ON_DEMAND_PRESETS.map(({ tokens, title, hint }) => (

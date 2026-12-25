@@ -5,7 +5,7 @@ import { button, configure, copyPack, pendingRead, releaseRead, settle } from '.
 
 const GET = 'get_ai_spend_snapshot', SET = 'set_ai_on_demand_budget', PAUSE = 'set_all_paid_ai_paused';
 const TITLE = '按需 AI 额度（按滚动 24 小时计）';
-const INTRO = '「找方案」的 AI 精选和中文阅读翻译共用这笔额度。只开启这里，不会启动后台自动整理。';
+const INTRO = '「找方案」的 AI 精选、中文阅读翻译和「发现」的中文找工具共用这笔额度。只开启这里，不会启动后台自动整理。';
 const IDLE = '暂停后不再发送新的付费 AI 请求。已发出的请求仍可能产生费用，本地查找和已有内容照常可用。';
 const BANNER = '已停止发出任何新的付费 AI 请求（包括每天自动整理、整理现有收藏、找方案 AI 精选和连接测试）。已有的中文说明、本地缓存和查找照常可用。';
 const NOTE = "默认关闭，先显示本地查找结果。开启后，AI 会按你的需求重新排列候选项目，使用按需额度。发送前会先预留额度，实际用量按回执记录，费用以服务商账单为准。关闭只影响后续查找。";

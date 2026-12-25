@@ -76,7 +76,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     return ()=>{live=false}
   },[library,r.account,doc.fullName]);
   async function collect(){
-    try{await saveDiscovery(doc.fullName,href);setAdded(true);say('已放进收集箱')}
+    try{await saveDiscovery(doc.fullName,href);setAdded(true);window.dispatchEvent(new Event('discovery-marks'));say('已放进收集箱')}
     catch{say('没能放进收集箱，请重试。')}
   }
   async function save(){
@@ -91,7 +91,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
       if(request.current!==id)return;
       if(result.githubStarred&&result.githubRepositoryId===doc.repoId){
         if(result.status==='imported'&&result.repositoryId===r.account+':'+doc.repoId){
-          setLibrary(result.repositoryId);state('ready')
+          setLibrary(result.repositoryId);window.dispatchEvent(new Event('discovery-marks'));state('ready')
         }else state('pending')
       }else{state(repair?'pending':'ready');say(result.error||'收藏未完成，请重试。')}
     }catch(e){if(id===request.current){state(repair?'pending':'ready');say(String(e))}}

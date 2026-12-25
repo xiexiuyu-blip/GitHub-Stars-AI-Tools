@@ -192,3 +192,11 @@ fn public_search_main_window_only_once() {
         assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
     }
 }
+
+#[test]
+fn discovery_marks_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["list_discovery_marks"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}

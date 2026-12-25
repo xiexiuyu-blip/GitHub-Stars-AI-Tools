@@ -173,4 +173,5 @@ commands.allow = [
   "search_public_projects",
   "verify_public_projects",
   "cancel_discovery",
+  "list_discovery_marks",
 ]

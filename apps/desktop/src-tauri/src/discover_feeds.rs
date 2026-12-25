@@ -108,14 +108,7 @@ fn open_db(path: &Path) -> Result<Connection, String> {
 }
 
 fn latest_account_opt(connection: &Connection) -> Result<Option<String>, String> {
-    connection
-        .query_row(
-            "SELECT id FROM github_accounts ORDER BY updated_at DESC LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| format!("账号读取失败：{error}"))
+    crate::local_captures::delivery::connected(connection)
 }
 
 fn load_ownership(connection: &Connection) -> Result<(HashSet<String>, HashSet<String>), String> {
@@ -124,7 +117,10 @@ fn load_ownership(connection: &Connection) -> Result<(HashSet<String>, HashSet<S
             active_names(connection, &account_id)?,
             inbox_links(connection, &account_id)?,
         )),
-        None => Ok((HashSet::new(), HashSet::new())),
+        None => Ok((
+            HashSet::new(),
+            crate::discover::ownership::local_urls(connection)?,
+        )),
     }
 }
 

@@ -41,7 +41,7 @@ export function CoverImage(props: {
   }
 
   return (
-    <div ref={ref} className={cn('relative overflow-hidden', props.className)} style={{ background: coverGradient(props.seed) }}>
+    <div ref={ref} className={cn('relative overflow-hidden', props.className)} style={{ background: props.src==='@cover'?undefined:coverGradient(props.seed) }}>
       {props.letter !== false && !loaded ? (
         <span
           className="absolute inset-0 grid place-items-center text-[56px] leading-none font-bold select-none"

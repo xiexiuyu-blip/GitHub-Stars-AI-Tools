@@ -52,16 +52,16 @@ describe('发现页候选卡', () => {
     expect(text).not.toContain('帮我装好并试用');
   });
 
-  it('已经收藏的：写「你已经收藏了」，不写「Stars」，也不再给放进收集箱的按钮', () => {
+  it('已经收藏的：写「已在资料库」，不写「Stars」，也不再给放进收集箱的按钮', () => {
     const text = textOf(render('mine'));
-    expect(text).toContain('你已经收藏了');
+    expect(text).toContain('已在资料库');
     expect(text).not.toContain('Stars');
     expect(text).not.toContain('先放进收集箱');
   });
 
-  it('已在收集箱的：写「已在收集箱」', () => {
+  it('已在本机收集的：写「已在本机收集」', () => {
     const text = textOf(render('inbox'));
-    expect(text).toContain('已在收集箱');
+    expect(text).toContain('已在本机收集');
     expect(text).not.toContain('先放进收集箱');
   });
 

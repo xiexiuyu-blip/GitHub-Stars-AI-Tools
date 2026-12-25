@@ -30,7 +30,7 @@ export function useImage<T extends HTMLElement>(target?:Asset,repo?:string,legac
           if(!handle&&repo&&legacy){
             const doc=await openDocument({fullName:repo.split('#')[0],activeOnly:true});
             const original=previewPaths(doc.originalMarkdown).find(p=>resolveAssetUrl(p,doc.fullName)===legacy);
-            handle=match(doc,original??legacy);
+            handle=legacy==='@cover'?coverAsset(doc):match(doc,original??legacy);
           }
           if(!handle||cancelled)return;
           const encoded=await invoke<string>('load_reading_image',{...handle});

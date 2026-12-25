@@ -32,7 +32,7 @@ it('已选择和还待确认的额度不能混为一档；真实确认区与取�
   await session.refresh();
   const render = () => renderToStaticMarkup(<OnDemandPanel session={session} state={session.getSnapshot()} onIntent={() => {}} say={() => {}} />);
   expect(render()).toContain('按需 AI 额度（按滚动 24 小时计）');
-  expect(render()).toContain('「找方案」的 AI 精选和中文阅读翻译共用这笔额度。只开启这里，不会启动后台自动整理。');
+  expect(render()).toContain('「找方案」的 AI 精选、中文阅读翻译和「发现」的中文找工具共用这笔额度。只开启这里，不会启动后台自动整理。');
   expect(render()).toContain('自定义按需额度');
   expect(render()).not.toContain('>确认开启</button>');
   await session.chooseBudget(300_000);
