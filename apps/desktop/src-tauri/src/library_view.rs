@@ -14,6 +14,8 @@ use std::time::Duration;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+mod local_sources;
+use local_sources::{library_local_capture_sources, LocalLibraryCaptureSource};
 const CORE_SORT_MAX: i64 = 7;
 const NON_CORE_RANK: i64 = 99;
 const PICK_LIMIT: usize = 3;
@@ -342,6 +344,10 @@ pub struct LibraryDetail {
     pub retained_locally: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capture_sources: Vec<LibraryCaptureSource>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_capture_sources: Vec<LocalLibraryCaptureSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<crate::storage::trial::Snapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -513,7 +519,8 @@ pub fn list_library_view_at(
 }
 
 pub fn get_library_detail(path: &Path, id: &str) -> Result<LibraryDetail, String> {
-    let connection = open_read(path)?;
+    let db = open_read(path)?;
+    let connection = db.unchecked_transaction().map_err(|_| "打开只读详情失败")?;
     let sql = "
 SELECT r.id, r.full_name, r.html_url, r.description, r.language, r.stars_count,
        r.starred_at, r.pushed_at, d.one_liner_zh, d.card_json, a.read_status,
@@ -558,6 +565,18 @@ WHERE r.id = ?1
     else {
         return Err("找不到这个仓库".to_owned());
     };
+    let Some((visible, connected)) = crate::local_captures::delivery::visible(&connection)? else {
+        return Err("无法确认当前账号，请重新打开资料库。".into());
+    };
+    if visible != account {
+        return Err("账号已变化，请重新打开资料库。".into());
+    }
+    let trial = crate::storage::trial::snapshot(&connection, &account, id, connected)?;
+    let local_capture_sources = if connected {
+        library_local_capture_sources(&connection, &account, id, &raw.full_name)?
+    } else {
+        vec![]
+    };
     let scenario_ids = scenario_ids_for(&connection, &[raw.id.clone()])?;
     let topics = parse_string_list(topics_json);
     let mut item = into_item(raw, scenario_ids.get(id).cloned().unwrap_or_default());
@@ -595,6 +614,8 @@ WHERE r.id = ?1
         github_starred,
         retained_locally,
         capture_sources,
+        local_capture_sources,
+        trial,
     })
 }
 
@@ -3981,6 +4002,8 @@ mod tests {
         assert_eq!(object_keys(&page_json["items"][0]), object_keys(&item_json));
 
         let detail = LibraryDetail {
+            local_capture_sources: vec![],
+            trial: None,
             item,
             what_it_is: None,
             capabilities: vec!["生成封面".to_owned()],

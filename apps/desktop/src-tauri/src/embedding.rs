@@ -87,6 +87,8 @@ pub fn local_profile() -> EmbeddingProfile {
     }
 }
 
+pub(crate) const PUBLIC_TEXT_VERSION: &str = "public-repository-v2";
+
 pub fn remote_profile(config: &ai::EmbeddingRequestConfig) -> EmbeddingProfile {
     let endpoint = config
         .base_url
@@ -102,7 +104,7 @@ pub fn remote_profile(config: &ai::EmbeddingRequestConfig) -> EmbeddingProfile {
         max_length: 0,
         query_prefix: String::new(),
         passage_prefix: String::new(),
-        knowledge_text_version: "repository-knowledge-v1".to_owned(),
+        knowledge_text_version: PUBLIC_TEXT_VERSION.to_owned(),
     }
 }
 

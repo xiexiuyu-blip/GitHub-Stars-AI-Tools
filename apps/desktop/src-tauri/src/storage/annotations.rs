@@ -27,7 +27,7 @@ pub(super) fn list_tags(db: &Connection, account_id: &str) -> Result<Vec<TagItem
     )
 }
 
-fn upsert_tag(
+pub(super) fn upsert_tag(
     tx: &Transaction<'_>,
     account_id: &str,
     name: &str,
@@ -54,7 +54,7 @@ fn upsert_tag(
     .ok_or_else(|| MISSING_TAG.to_owned())
 }
 
-fn list_repository_tags(
+pub(super) fn list_repository_tags(
     db: &Connection,
     repository_id: &str,
     account_id: &str,

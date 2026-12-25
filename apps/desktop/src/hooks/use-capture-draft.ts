@@ -2,8 +2,11 @@ import { useRef, useState } from 'react';
 import { emptyDraft, type LocalDraft } from '@/lib/local-captures';
 import { describeInvokeError } from '@/lib/api';
 
+export type OriginRef = { id:string; kind:"local"|"inbox"; fromPreview?:boolean };
+
 // 跨页保留请求对应的草稿版本，旧回执只处理它自己的版本。
 export function useCaptureDraft() {
+  const [origin,inspect] = useState<OriginRef>();
   const [draft,setDraft] = useState(emptyDraft);
   const current = useRef(draft);
   const pending = useRef(new Set<string>());
@@ -38,6 +41,6 @@ export function useCaptureDraft() {
     change(failed[0]);
     setFailed(previous=>previous.slice(1));
   }
-  return {draft,change,begin,complete,fail,error,revision,recover,recoverable:failed.length};
+  return {origin,inspect,draft,change,begin,complete,fail,error,revision,recover,recoverable:failed.length};
 }
 export type CaptureEditor = ReturnType<typeof useCaptureDraft>;

@@ -2,3 +2,5 @@
 #[tauri::command] fn set_ai_on_demand_budget(app_handle: tauri::AppHandle, tokens: u64) -> Result<SpendSnapshot,String>
 #[tauri::command] fn set_all_paid_ai_paused(app_handle: tauri::AppHandle, paused: bool) -> Result<SpendSnapshot,String>
 #[tauri::command] fn restart_for_pending_restore(window: tauri::WebviewWindow) -> Result<(),String>
+#[tauri::command] fn save_trial_record(app_handle: tauri::AppHandle, request: TrialChange) -> Result<Snapshot,String>
+#[tauri::command] fn get_local_capture_record(app_handle: tauri::AppHandle, id: String) -> Result<Source,String>

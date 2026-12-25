@@ -160,4 +160,6 @@ commands.allow = [
   "set_ai_on_demand_budget",
   "set_all_paid_ai_paused",
   "restart_for_pending_restore",
+  "save_trial_record",
+  "get_local_capture_record",
 ]

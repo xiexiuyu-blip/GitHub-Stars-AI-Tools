@@ -309,6 +309,8 @@ pub fn run() {
             commands::spend::set_ai_on_demand_budget,
             commands::spend::set_all_paid_ai_paused,
             commands::backup::restart_for_pending_restore,
+            commands::library::save_trial_record,
+            local_captures::get_local_capture_record,
         ])
         .build(tauri::generate_context!());
     match built {

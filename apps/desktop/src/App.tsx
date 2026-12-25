@@ -250,7 +250,8 @@ function AppContent() {
         return (
           <V2LibraryPage
             accountId={workspace.authState.user ? String(workspace.authState.user.id) : null}
-            key={library.key}
+            onOpenLocal={id => { captureEditor.inspect({id,kind:'local'}); setCurrentPage('capture'); }}
+            key={library.key + String(workspace.authState.hasToken)}
             drafts={drafts}
             starsRevision={workspace.starsRevision}
             entry={library.entry}

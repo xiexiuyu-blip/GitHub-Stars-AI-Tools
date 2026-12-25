@@ -11,6 +11,9 @@ fn sample() -> (Lab, String) {
       ('acct:2','acct','fox','list','fox/list','公开词','https://github.com/fox/list','2026-01-02'),
       ('b:1','b','bob','private','bob/private','公开词另一账号','https://github.com/bob/private','2026-02-01');
       INSERT INTO annotations(repo_id,account_id,note_md,read_status) VALUES('acct:1','acct','仅笔记','in_use');
+      INSERT INTO tags(id,account_id,name) VALUES('trial','acct','仅私人标签');
+      INSERT INTO repo_tags(repo_id,tag_id) VALUES('acct:1','trial');
+      INSERT INTO local_captures VALUES('local','仅本机标题','仅本机原帖','','','其他','仅本机推荐',0,1);
       INSERT INTO repo_ai_documents(repo_id,summary_zh,one_liner_zh,model,prompt_version,source_hash,generated_at)
       VALUES('acct:1','公开摘要','一句话','fixture','1','h','2026-01-01');
       INSERT INTO repo_readmes(repo_id,raw_markdown,content_hash,source_path,fetched_at) VALUES('acct:1','仅正文','h','README.md','2026-01-01');
@@ -39,6 +42,10 @@ fn readonly_totals_and_order_only_reflect_current_account_public_text() {
     assert_eq!(page["items"][1]["id"], "acct:1");
     for term in [
         "仅笔记",
+        "仅私人标签",
+        "仅本机标题",
+        "仅本机原帖",
+        "仅本机推荐",
         "仅正文",
         "仅原文",
         "收集备注",
@@ -50,7 +57,15 @@ fn readonly_totals_and_order_only_reflect_current_account_public_text() {
         assert!(!page.to_string().contains(term));
     }
     let c = v2_ops::open_db(db).unwrap();
-    c.execute_batch("UPDATE annotations SET note_md='公开词 公开词';UPDATE capture_sources SET body='公开词';UPDATE repo_readmes SET raw_markdown='公开词'").unwrap();
+    for n in 3..26 {
+        c.execute("INSERT INTO repositories(id,account_id,owner,name,full_name,description,html_url,starred_at)
+        VALUES('acct:'||?1,'acct','org','test'||?1,'org/test'||?1,'截断词','https://github.com/org/test'||?1,'2026-02-01')",[n]).unwrap();
+    }
+    let first = find(db, &read, "截断词");
+    assert_eq!(first["items"].as_array().unwrap().len(), 20);
+    assert_eq!(first["totalCount"], 23);
+    c.execute_batch("UPDATE tags SET name='公开词'; UPDATE local_captures SET note='截断词',body='公开词';UPDATE annotations SET note_md='公开词 公开词';UPDATE capture_sources SET body='公开词';UPDATE repo_readmes SET raw_markdown='公开词'").unwrap();
+    assert_eq!(find(db, &read, "截断词"), first);
     assert_eq!(find(db, &read, "公开词"), page);
     c.execute_batch("UPDATE github_accounts SET connection_status='disconnected' WHERE id='acct'")
         .unwrap();

@@ -93,3 +93,4 @@ impl AppStorage {
         crate::repository_snapshot::commit_snapshot(self, "1001", rows).map(|_| ())
     }
 }
+mod trial;

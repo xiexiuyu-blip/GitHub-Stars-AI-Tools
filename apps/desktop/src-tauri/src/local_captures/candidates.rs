@@ -53,6 +53,7 @@ pub(super) fn target(link: capture::ExtractedLink) -> Target {
         url,
         label,
         origins: 0,
+        repository_id: None,
     }
 }
 pub(super) fn preview(c: &Connection, d: &Draft) -> Result<Vec<Target>, String> {

@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
 export const LOCAL_HELP = '不连账号也能在「收集」保存和查找。连接 GitHub 后可同步 Stars 到「资料库」，再用「找方案」。本机条目保留原归属。';
-export type Target = { id: string; label: string; kind: string; url: string; origins: number };
+export type Target = { repositoryId?:string; id: string; label: string; kind: string; url: string; origins: number };
 export type Original = {
   id: string; revision: number; title: string; body: string; sourceUrl: string;
   archived: boolean; platform: string; channel: string; note: string; targets: Target[]; projectUrls: string[];

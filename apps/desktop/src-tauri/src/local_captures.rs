@@ -43,6 +43,8 @@ pub(crate) struct Target {
     url: String,
     label: String,
     origins: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repository_id: Option<String>,
 }
 #[derive(Serialize)]
 pub(crate) struct Receipt {
@@ -140,4 +142,13 @@ pub(crate) async fn star_local_repository(
         )
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) fn get_local_capture_record(
+    app_handle: tauri::AppHandle,
+    id: String,
+) -> Result<Source, String> {
+    let storage = AppStorage::from_app_handle(&app_handle)?;
+    store::one(storage.database_path(), &id)
 }

@@ -159,6 +159,7 @@
     return DATA_PROMISE;
   }
   var GROUP_TO_STATUS = { unseen: 'unread', want: 'want_to_try', tried: 'tried', in_use: 'in_use', dropped: 'deprecated' };
+  var trials = Object.create(null);
   var READING = {}; // id -> group；没设过就是 unseen
   var PRESET_DONE = false;
   function presetReading(items) {
@@ -243,9 +244,15 @@
       return protoData().then(function (D) {
         var i = D.items.filter(function (x) { return x.id === (args && args.id); })[0];
         if (!i) throw new Error('找不到这个仓库');
-        return toDetail(i);
+        return Object.assign(toDetail(i), {trial:trials[i.id] || {repoId:i.id,accountId:String(USER.id),connected:true,note:'',tags:[]}});
       });
     },
+    save_trial_record: function (args) {
+      var req = args.request, before = req.original;
+      if (before.accountId !== String(USER.id)) throw new Error('账号已变化');
+      return trials[before.repoId] = Object.assign({},before,{note:req.note ?? before.note,tags:req.tags ?? before.tags});
+    },
+    get_local_capture_record: function () { throw new Error('本机原帖已归档或不存在。'); },
     set_library_reading: function (args) {
       return protoData().then(function () {
         (args.ids || []).forEach(function (id) { READING[id] = args.group; });

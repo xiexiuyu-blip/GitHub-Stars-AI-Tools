@@ -47,6 +47,13 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.missingItem = await rejection('get_library_item', { id: '42:absent' });
     const inbox = await invoke('list_inbox', { limit: 1, offset: 0 });
     result.inbox = [inbox.totalCount, inbox.items, inbox.counts.pending];
+    const {trial: original} = await invoke('get_library_detail', {id:'42:9'});
+    const saved = await invoke('save_trial_record', {request:{original, note:'wire',tags:['fixture']}});
+    const wrong = await rejection('save_trial_record', {request:{original:{...saved,accountId:'other'},note:'x'}});
+    const post = await invoke('get_local_capture_record', {id:'wire-local'});
+    const missing = await rejection('get_local_capture_record', {id:'absent'});
+    result.trial = [saved.note==='wire' && saved.tags[0]==='fixture',
+      String(wrong).includes('账号已变化'), post.body==='demo',String(missing).includes('归档或不存在')];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

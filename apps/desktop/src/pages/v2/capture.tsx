@@ -30,6 +30,7 @@ import {
   previewDecision,
 } from '@/lib/capture-view';
 import { PageHeader, useToast } from '@/components/kit';
+import { OriginReader } from '@/components/capture/origin-reader';
 import { InboxCard, PasteCard, PreviewCard } from '@/components/capture';
 
 const PREVIEW_DELAY_MS = 300;
@@ -328,7 +329,8 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
           onRetry={() => setPreviewRetry((value) => value + 1)}
         />
       </div>}
-      <LocalHistory editor={editor} list={list} busy={submitting} setBusy={setSubmitting}
+      {editor.origin && <OriginReader key={editor.origin.kind+editor.origin.id} target={editor.origin} close={() => editor.inspect(undefined)} />}
+      <LocalHistory onOpenRepository={onOpenRepository} editor={editor} list={list} busy={submitting} setBusy={setSubmitting}
         account={session.accountId} refreshAccount={() => void refreshSilently()}
         onEdit={() => { if (viewportRef.current) viewportRef.current.scrollTop=0; }} />
       {session.accountId && <InboxCard

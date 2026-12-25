@@ -113,8 +113,16 @@ export type LibraryCaptureSource = {
   createdAt: string;
 };
 
+export type TrialSnapshot = { accountId:string; repoId:string; connected:boolean; note:string; tags:string[] };
+export type LocalSource = {
+  captureId:string; originId:string; title:string; note:string; sourceUrl:string;
+  skillPath?:string; capturedAt?:string; matchBasis:'github_id'|'url_hint'; originalUrls:string[];
+};
+
 /** 命令 `get_library_detail({ id })` → LibraryDetail */
 export type LibraryDetail = LibraryItem & {
+  trial?: TrialSnapshot;
+  localCaptureSources?: LocalSource[];
   /** 理解卡的 what_it_is（先结论） */
   whatItIs: string | null;
   capabilities: string[];

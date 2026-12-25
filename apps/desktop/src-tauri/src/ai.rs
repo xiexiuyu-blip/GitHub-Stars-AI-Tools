@@ -803,6 +803,10 @@ fn build_api_key_state(provider: &str, base_url: Option<&str>, api_key: &str) ->
     "missing".to_owned()
 }
 
+pub(crate) fn embedding_body(model: &str, input: &str, dimensions: usize) -> serde_json::Value {
+    serde_json::json!({"model":model.trim(),"input":input,"encoding_format":"float","dimensions":dimensions})
+}
+
 pub fn embed_text(
     config: &EmbeddingRequestConfig,
     text: &str,
@@ -822,12 +826,7 @@ pub fn embed_text(
     let truncated_input = truncate_chars(normalized_text, 24_000);
     // 远程 Embedding 同样受每日 AI 额度硬闸门保护，避免零预算或暂停状态下触发外部计费。
     let _permit = crate::spend_guard::check_before_embedding_request(&truncated_input)?;
-    let mut body = serde_json::json!({
-        "model": config.model.trim(),
-        "input": truncated_input,
-        "encoding_format": "float"
-    });
-    body["dimensions"] = serde_json::json!(config.dimensions);
+    let body = embedding_body(&config.model, &truncated_input, config.dimensions);
     let endpoint = build_endpoint(
         config.base_url.as_deref(),
         DEFAULT_OPENAI_BASE_URL,

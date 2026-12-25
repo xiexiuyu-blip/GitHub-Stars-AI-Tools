@@ -49,7 +49,14 @@ impl AppStorage {
             });
         }
 
-        let rows = self.read(|db| read_search_rows(db, account_id))?;
+        let mut rows = self.read(|db| read_search_rows(db, account_id))?;
+        // 远端筛选不能通过候选数量或排序间接带出私人匹配。
+        if metadata.ai_enhanced {
+            for row in &mut rows {
+                row.note_markdown = None;
+                row.tag_names_json = "[]".into();
+            }
+        }
         let context_queries_used = context_queries
             .iter()
             .rev()

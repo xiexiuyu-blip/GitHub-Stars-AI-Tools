@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils';
 import { CommunityPanel, InstallPanel, PreviewPanel, ReadmePanel, SectionTitle, SoftCard } from './detail-panels';
 import { ProgressPanel } from './item-progress';
 import type { ItemProgressView } from '@/hooks/use-item-progress';
+import { LocalSources, TrialRecord } from './trial-record';
 import { ReadingSegmented } from './reading-segmented';
 
 type TabKey = 'overview' | 'install' | 'preview' | 'readme' | 'community';
@@ -40,6 +41,7 @@ type TabKey = 'overview' | 'install' | 'preview' | 'readme' | 'community';
 let lastTab: TabKey = 'overview';
 
 export function ItemDetail(props: {
+  onOpenLocal?: (id:string) => void;
   progress?: ItemProgressView;
   detail: LibraryDetail | null;
   loading?: boolean;
@@ -84,7 +86,7 @@ export function ItemDetail(props: {
     );
   }
   // key：换一个工具就重新开始（重新读项目说明；停在哪一页会记住）
-  return <DetailBody key={props.detail.id} {...props} detail={props.detail} />;
+  return <DetailBody key={JSON.stringify([props.detail.trial?.accountId, props.detail.trial?.connected, props.detail.id])} {...props} detail={props.detail} />;
 }
 
 function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryDetail }) {
@@ -164,6 +166,11 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
             <StarCount value={detail.starsCount} className="text-[13px]" />
             <LangDot language={detail.language} className="text-[13px]" />
             <span className="text-xs text-on-surface-variant">项目最近更新：{relativeDays(detail.pushedAt, now)}</span>
+            <span className={detail.license?.trim()
+              ? 'inline-flex h-6 max-w-full items-center gap-1 rounded-sm border border-border bg-surface-container-low px-2 text-xs font-medium text-on-surface-variant'
+              : 'inline-flex h-6 items-center gap-1 rounded-sm border border-dashed border-border bg-surface-container-low px-2 text-xs text-subtle'}>
+              <span className="truncate">{detail.license?.trim() || '许可未识别'}</span>
+            </span>
             <MaintenanceTag tier={maintenanceOf(detail.pushedAt, now, detail.archived)} showActive />
             <span className="text-xs text-on-surface-variant">收藏于 {monthDay(detail.starredAt, now)}</span>
           </div>
@@ -181,6 +188,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
 
           {props.progress ? <ProgressPanel view={props.progress} settings={props.onOpenToolbox} /> : null}
 
+          {detail.trial && <TrialRecord initial={detail.trial} />}
           {detail.hasCard ? (
             <div className="mt-4 rounded-lg bg-accent px-4 py-3.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-accent-foreground">
@@ -266,6 +274,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
           <div className="mt-4" role="tabpanel">
             {tab === 'overview' ? (
               <div className="flex flex-col gap-3">
+                <LocalSources detail={detail} open={props.onOpenLocal} />
                 {(() => {
                   const sources = detail.captureSources ?? [];
                   const captureNotes = sources

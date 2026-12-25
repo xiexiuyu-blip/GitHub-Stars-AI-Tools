@@ -1,6 +1,6 @@
 use crate::{
-    auth, commands, db, durable_followups, item_commands, macos_notice, spend_contract,
-    storage::AppStorage,
+    auth, commands, db, durable_followups, item_commands, local_captures, macos_notice,
+    spend_contract, storage::AppStorage,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,6 +51,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
             ])
         && result["library"] == json!([1, ["42:9"], []])
         && result["missingItem"] == "没有找到这个条目"
+        && result["trial"] == json!([true, true, true, true])
         && result["inbox"] == json!([0, [], 0])
         && result["backup"]
             == json!([
@@ -147,6 +148,9 @@ pub(super) fn start() {
             commands::backup::list_backups,
             commands::backup::request_restore_backup,
             commands::backup::restart_for_pending_restore,
+            commands::library::get_library_detail,
+            commands::library::save_trial_record,
+            local_captures::get_local_capture_record,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,
@@ -177,6 +181,7 @@ pub(super) fn start() {
                  VALUES('42','fixture','none','connected')",
                 [],
             )?;
+            db.execute("INSERT INTO local_captures VALUES('wire-local','fixture','demo','','','其他','',0,1)",[])?;
             let settings=commands::settings::app_settings_path(app.handle())?;
             assert!(settings.starts_with(&home));
             std::fs::create_dir_all(settings.parent().expect("隔离设置目录"))?;

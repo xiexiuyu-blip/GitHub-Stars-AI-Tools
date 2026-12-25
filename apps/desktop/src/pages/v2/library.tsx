@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 type LibraryPageProps = LibraryQueryProps & {
   drafts: SolveDraftStore;
   onReturn?: () => void;
+  onOpenLocal?: (id:string) => void;
   returnLabel?: string;
   onOpenSolve?: (query: string) => void;
   /** 去工具箱（开启 / 调整 AI 自动整理） */
@@ -272,7 +273,7 @@ export function LibraryPage(props: LibraryPageProps) {
         </Card>
         <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideDetail && 'hidden')}>
           {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
-          <ItemDetail
+          <ItemDetail onOpenLocal={props.onOpenLocal}
             detail={shownDetail}
             progress={progress}
             loading={detailLoading}
