@@ -253,17 +253,50 @@ export function installFixture(testName, desktopPlatform = 'macos') {
     inInbox: false,
     fetchedAt: today,
   });
+  // 刷新只重载页面，模拟进程必须显式换代。记录与前端 IPC 分开，便于核对实际副作用。
+  const clearKey = 'fsl.fixture.local-clear';
+  const steps = ['OpenAI 密钥','OpenAI 兼容服务密钥','Anthropic 密钥','检索服务密钥','本机设置','GitHub 令牌','清空进度记录'];
+  const clear = JSON.parse(sessionStorage.getItem(clearKey) || '{"phase":"ready","effects":[]}');
+  state.clear = clear;
+  if (clear.phase !== 'ready' || clear.fresh) items.splice(0);
+  if (clear.fresh || clear.phase === 'complete') { auth.hasToken = false; auth.user = null; }
+  state.newProcess = () => {
+    if (clear.phase !== 'complete') throw new Error('模拟新进程必须等剩余清理结束');
+    sessionStorage.setItem(clearKey, JSON.stringify({...clear,phase:'ready',fresh:true}));
+  };
+  function clearDatabase() {
+    if (clear.phase === 'ready') {
+      if (restoreState() !== 'none') throw new Error('已有待完成的恢复，本次没有清空资料库。');
+      if (state.clearRefusal) throw new Error(state.clearRefusal);
+      items.splice(0);
+      clear.effects.push('资料库');
+    } else if (clear.phase !== 'pending') throw new Error('请勿重复清空');
+    const start = clear.effects.length-1;
+    for (const step of steps.slice(start)) {
+      if (state.failStep === step || (step==='GitHub 令牌' && state.failNext==='clear_github_token')) {
+        state.failStep = state.failNext = '';
+        break;
+      }
+      if (step === 'GitHub 令牌') { auth.hasToken = false; auth.user = null; }
+      clear.effects.push(step);
+    }
+    clear.phase = clear.effects.length === steps.length+1 ? 'complete' : 'pending';
+    sessionStorage.setItem(clearKey, JSON.stringify(clear));
+  }
+  function clearStatus() {
+    return {phase:clear.phase, completed:clear.effects.slice(1), remaining:steps.slice(clear.effects.length-1)};
+  }
   const handlers = {
     get_ai_spend_snapshot: () => spend.snapshot(),
     set_ai_on_demand_budget: args => spend.budget(args),
     set_all_paid_ai_paused: args => spend.pause(args),
     test_ai_connection: () => spend.probe(),
-    get_app_settings: () => ({ general: { showWelcomeOnStartup: false }, sync: { enableAutoSync: autoSync }, ai: { enableAutoSummary: spend.data.backgroundLimit > 0, ...(spend.data.providerConfigured ? {provider:'openai',model:'fixture'} : {}) }, theme: { mode: 'system' } }),
+    get_app_settings: () => ({ general: { showWelcomeOnStartup: !!clear.fresh }, sync: { enableAutoSync: autoSync }, ai: { enableAutoSummary: spend.data.backgroundLimit > 0, ...(spend.data.providerConfigured ? {provider:'openai',model:'fixture'} : {}) }, theme: { mode: 'system' } }),
     get_github_auth_state: () => ({ ...auth }),
     clear_ai_api_key: () => null,
     clear_embedding_api_key: () => null,
     clear_app_settings: () => null,
-    clear_local_database: () => { items.splice(0); },
+    clear_local_database: clearDatabase,
     clear_github_token: () => { auth.user = null; auth.hasToken = false; },
     save_github_token: () => {
       if (state.reconnectSame) {
@@ -295,7 +328,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
       return { ...identity, status: 'available', release: { version: '2.2.2', tag: 'v2.2.2',
         date: '2026-12-20', summary: '隔离验收：已找到适用的 Windows x64 安装包。' } };
     },
-    get_backend_status: () => ({ backend: '隔离验收', storage: '测试夹具', worker: '未启动', provider: '无真实服务' }),
+    get_backend_status: () => ({ localClear:clearStatus(), backend: '隔离验收', storage: '测试夹具', worker: '未启动', provider: '无真实服务' }),
     has_ai_api_key: () => spend.data.providerConfigured, has_embedding_api_key: () => false,
     list_repositories: () => ({ items: [], totalCount: 0, limit: 80, offset: 0 }),
     get_repository_filter_counts: () => ({ totalCount: 0, languageCounts: {}, tagCounts: {} }),

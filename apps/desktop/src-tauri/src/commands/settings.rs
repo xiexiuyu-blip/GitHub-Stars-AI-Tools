@@ -1,4 +1,7 @@
-use crate::storage::AppStorage;
+use crate::storage::{
+    local_clear::{Step, PROCESS},
+    AppStorage,
+};
 use std::fs;
 use std::path::Path;
 use tauri::Manager;
@@ -27,6 +30,7 @@ pub(crate) fn save_app_settings(
     app_handle: tauri::AppHandle,
     settings: serde_json::Value,
 ) -> Result<(), String> {
+    let _storage = AppStorage::from_app_handle(&app_handle)?;
     let settings_path = app_settings_path(&app_handle)?;
     if let Some(parent) = settings_path.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("应用设置目录创建失败：{error}"))?;
@@ -40,16 +44,32 @@ pub(crate) fn save_app_settings(
 
 #[tauri::command]
 pub(crate) fn clear_app_settings(app_handle: tauri::AppHandle) -> Result<(), String> {
-    let settings_path = app_settings_path(&app_handle)?;
-    if settings_path.exists() {
-        fs::remove_file(settings_path).map_err(|error| format!("应用设置清理失败：{error}"))?;
+    let _storage = AppStorage::from_app_handle(&app_handle)?;
+    remove_settings(&app_settings_path(&app_handle)?)
+}
+
+fn remove_settings(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("应用设置清理失败：{e}")),
     }
-    Ok(())
 }
 
 #[tauri::command]
 pub(crate) fn clear_local_database(app_handle: tauri::AppHandle) -> Result<(), String> {
-    AppStorage::clear_local_database(&app_handle)
+    let db = AppStorage::database_path_from_app_handle(&app_handle)?;
+    let settings = app_settings_path(&app_handle)?;
+    let next = PROCESS.begin(|| AppStorage::clear_local_database(&app_handle))?;
+    // 历史同步命令返回只表示资料库已退役。页面从 get_backend_status 读取后续清理结果。
+    tauri::async_runtime::spawn_blocking(move || {
+        PROCESS.finish(&db, next, |step| match step {
+            Step::Settings => remove_settings(&settings),
+            Step::Github => crate::auth::clear_github_token(),
+            other => super::credentials::clear_slot(other),
+        });
+    });
+    Ok(())
 }
 
 pub(crate) fn app_settings_path(

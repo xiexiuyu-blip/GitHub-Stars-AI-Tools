@@ -6,7 +6,7 @@ const restart = 'restart_for_pending_restore';
 const submit = '立即重启并完成恢复';
 const waiting = '已安排恢复，重新启动后才会生效。现在新增或修改的内容可能被备份覆盖。';
 
-function restoreFixture() {
+export function restoreFixture() {
   const f = window.__FSL_ACCEPTANCE__;
   const host = window.__TAURI_INTERNALS__;
   const invoke = host.invoke;
@@ -23,7 +23,7 @@ function restoreFixture() {
   };
 }
 
-async function schedule(page, nav) {
+export async function schedule(page, nav) {
   await nav(page, '打开设置');
   await nav(page, '备份与导出');
   await button(page, '恢复到这一份…').click();
@@ -33,7 +33,7 @@ async function schedule(page, nav) {
   assert.equal(await page.getByText('备份已恢复', {exact:true}).count(), 0);
 }
 
-function timerFixture(name) {
+export function timerFixture(name) {
   const f = window.__FSL_ACCEPTANCE__;
   const host = window.__TAURI_INTERNALS__;
   const invoke = host.invoke;

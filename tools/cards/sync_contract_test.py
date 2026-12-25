@@ -277,6 +277,8 @@ class SyncWiring(unittest.TestCase):
         self.assertEqual(len(setup), 1, "恢复检查未在实际启动路径装配")
         self.assert_ordered(setup[0],
                             "AppStorage::claim_process(app.handle())?;",
+                            "ifstorage::local_clear::PROCESS.resume(",
+                            "AppStorage::database_path_from_app_handle(app.handle())?",
                             "letrestore_ready=apply_pending_restore_at_startup(app.handle())?;",
                             "if!restore_ready{returncommands::backup::show_failed_restore(app.handle());}",
                             "AppStorage::activate_process(app.handle())?;",

@@ -118,7 +118,11 @@
     solve_rerank_v2: () => spend.rerank({status:'ok',items:[],noneFit:true,note:null,message:null,tokens:7}),
     get_app_settings: function () { return { general: { showWelcomeOnStartup: false }, ai: { enableAutoSummary: spend.data.backgroundLimit > 0, ...(spend.data.providerConfigured ? {provider:'openai', model:'fixture'} : {}) } }; },
     get_github_auth_state: function () { return { hasToken: true, user: USER }; },
-    get_backend_status: function () { return { backend: '本地服务已就绪', storage: '本地数据库已就绪', worker: '后台任务队列已就绪', provider: '假后端（界面验收用）' }; },
+    clear_local_database: function () {
+      if (restoreState() !== 'none') throw new Error('已有待完成的恢复，本次没有清空资料库。');
+      sessionStorage.setItem('fsl.mock-host.cleared', '1');
+    },
+    get_backend_status: function () { return { localClear:{phase:sessionStorage.getItem('fsl.mock-host.cleared') ? 'complete' : 'ready'}, backend: '本地服务已就绪', storage: '本地数据库已就绪', worker: '后台任务队列已就绪', provider: '假后端（界面验收用）' }; },
     get_app_identity: function () { return { productName: 'Fox Stars Lab Dev', identifier: 'com.foxwork.fox-stars-lab.dev', version: '2.2.0', isDev: true }; },
     has_ai_api_key: function () { return spend.data.providerConfigured; },
     has_embedding_api_key: function () { return false; },

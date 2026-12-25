@@ -76,6 +76,13 @@ pub(crate) fn reconcile_interrupted_revocation(path: &Path) -> Result<(), String
 }
 
 pub(super) fn clear_after_revocation(path: &Path) -> Result<(), String> {
+    clear_with_record(path, super::local_clear::arm)
+}
+
+pub(super) fn clear_with_record(
+    path: &Path,
+    record: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     let data = path.parent().ok_or("资料库目录无效")?;
     let _file_lock = backup::lock_library_switch(data)?;
     if regular_file(&data.join(backup::PENDING_RESTORE_FILE))? {
@@ -86,21 +93,18 @@ pub(super) fn clear_after_revocation(path: &Path) -> Result<(), String> {
     let freeze = LibrarySwitch::begin(path, false);
     let (mut gate, db) = QueueControl::revoke_for_library(path, || {
         let gate = freeze?;
-        let mut db = locked_image(path)?;
-        if let Some(db) = &mut db {
-            ensure_idle(db)?;
-            ensure_disposable(db)?;
-            backup::clear_restored_job_authorizations(db)?;
-        }
+        let mut db = locked_image(path)?.ok_or("原资料库不在原处，已停止清空。")?;
+        ensure_idle(&db)?;
+        ensure_disposable(&db)?;
+        backup::clear_restored_job_authorizations(&mut db)?;
         crate::vector_index::remove_retired_index(data)?;
         Ok((gate, db))
     })?;
 
     // 撤权文件、行授权和回读均已完成；到这里之前的失败绝不会先删主库。
-    if let Some(db) = db {
-        if let Err(error) = gate.unlink_locked(db) {
-            return QueueControl::revoke_for_library(path, || Err(error));
-        }
+    // 切库凭证与恢复互斥一直持有到主库真正删除。只有原库消失才允许按记录继续清凭据。
+    if let Err(error) = record(path).and_then(|()| gate.unlink_locked(db)) {
+        return QueueControl::revoke_for_library(path, || Err(error));
     }
     gate.cleared();
     Ok(())

@@ -93,6 +93,11 @@ pub fn run() {
             enforce_dev_data_isolation(app.handle())?;
             // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
             AppStorage::claim_process(app.handle())?;
+            if storage::local_clear::PROCESS
+                .resume(&AppStorage::database_path_from_app_handle(app.handle())?)?
+            {
+                return Ok(());
+            }
             let restore_ready = apply_pending_restore_at_startup(app.handle())?;
             if dev_guard::is_dev_identifier(&app.config().identifier) {
                 if let Some(window) = app.get_webview_window("main") {

@@ -679,7 +679,7 @@ fn sync_file(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn sync_dir(path: &Path) -> Result<(), String> {
+pub(crate) fn sync_dir(path: &Path) -> Result<(), String> {
     fs::File::open(path)
         .and_then(|file| file.sync_all())
         .map_err(|error| format!("保存恢复目录失败：{error}"))
@@ -687,7 +687,7 @@ fn sync_dir(path: &Path) -> Result<(), String> {
 
 // Windows 不能在普通目录句柄上调用 FlushFileBuffers；发布由同卷、写穿的原子移动完成。
 #[cfg(windows)]
-fn sync_dir(_path: &Path) -> Result<(), String> {
+pub(crate) fn sync_dir(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
@@ -845,7 +845,7 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Stri
     sync_dir(dir)
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     let metadata = fs::symlink_metadata(path).map_err(|e| format!("读取失败：{e}"))?;
     if !metadata.file_type().is_file() || metadata.len() > 64 * 1024 {
         return Err("恢复记录不是有效的本机小文件。".into());

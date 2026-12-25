@@ -9,6 +9,7 @@ mod documents;
 mod embeddings;
 mod generation;
 mod library;
+pub(crate) mod local_clear;
 mod local_id;
 mod models;
 mod process_owner;

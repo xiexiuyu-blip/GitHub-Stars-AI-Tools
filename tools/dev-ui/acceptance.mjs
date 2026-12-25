@@ -25,13 +25,15 @@ import { runSyncChecks } from './sync.mjs';
 import { runNativeNotice } from './macos-notice-wire.mjs';
 import { runMacosNotice } from './macos-notice.mjs';
 import { runUpgrade } from './upgrade.mjs';
+import { runClearChecks } from './clear-local.mjs';
+import { runSessionChecks } from './flow-session.mjs';
 import { runSpendChecks } from './spend-controls.mjs';
 import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--spend]');
+if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -122,7 +124,10 @@ try {
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.some((call) => call.command === 'build_reference_pack_v2'));
   };
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
-  if (args[0] === '--spend') {
+  if (args[0] === '--clear') {
+    await runClearChecks({run,nav,find,copyButton,output});
+    await runSessionChecks({run:(name,...args) => /^(64|65)-flow-clear-/.test(name) && run(name,...args), nav,find,copyButton});
+  } else if (args[0] === '--spend') {
     await runSpendChecks({run,nav,find,copyButton,output});
     await runRestoreChecks({run,nav});
   }
@@ -439,6 +444,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   });
   await runSpendChecks({run,nav,find,copyButton,output});
   await runRestoreChecks({run,nav});
+  await runClearChecks({run,nav,find,copyButton,output});
   await runMacosNotice({run,nav,output});
   await runUpgrade({ run, nav, find, copyButton });
   await runSyncChecks({ run, nav });

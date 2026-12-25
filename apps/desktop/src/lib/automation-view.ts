@@ -864,8 +864,8 @@ export function autoSyncDescription(minutes: number): string {
 }
 
 /** 「清空本机数据」区块和确认框里的说明：列出现在真会丢的东西，说清 GitHub 上的收藏不受影响，提醒先备份。 */
-export const CLEAR_LOCAL_DATA_WARNING = '会清空这台电脑上的全部资料：你标的「想试 / 在用」、收集箱里的链接、已整理好的中文说明（重做要重新花钱）、GitHub 令牌和 AI 密钥。你在 GitHub 上的收藏不受影响。建议先到「设置 → 备份与导出」点「现在备份」。清空后应用回到刚安装的样子。';
-export const CLEAR_LOCAL_DATA_DONE = '本机数据已清空。重新连接 GitHub 后，点「同步我的收藏」就能重新开始。';
+export const CLEAR_LOCAL_DATA_WARNING = '将清除你在这台电脑上标的「想试 / 在用」、收集箱里的链接、已整理好的中文说明（重做要重新花钱）、GitHub 令牌、AI 密钥、检索服务密钥和本机设置。你在 GitHub 上的收藏不受影响。建议先到「设置 → 备份与导出」点「现在备份」。清空后，应用会回到刚安装的样子。';
+export const CLEAR_LOCAL_DATA_DONE = '重新打开后可以直接收集。重新连接 GitHub 后，点「同步我的收藏」就能重新开始。';
 export const CLEAR_LOCAL_DATA_FAILED = '没能清空。你在 GitHub 上的收藏不受影响。再点一次「清空本机数据」；还不行就重启应用，再不行把这条截图发给开发者。';
 
 /* ───────── 设置页：上传备份到 GitHub（私密 Gist） ───────── */

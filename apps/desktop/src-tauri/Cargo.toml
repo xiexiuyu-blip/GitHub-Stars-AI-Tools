@@ -63,3 +63,7 @@ zbus-secret-service-keyring-store = { version = "1.0.0", features = ["crypto-rus
 [[example]]
 name = "sync_acl"
 harness = false
+
+[[example]]
+name = "clear_flow"
+harness = false

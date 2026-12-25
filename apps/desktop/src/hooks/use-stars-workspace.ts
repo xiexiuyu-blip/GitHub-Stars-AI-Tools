@@ -104,7 +104,7 @@ export function useStarsWorkspace() {
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [isSavingToken, setIsSavingToken] = useState(false);
   const [isClearingToken, setIsClearingToken] = useState(false);
-  const [isClearingLocalData, setIsClearingLocalData] = useState(false);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [isSyncingStars, setIsSyncingStars] = useState(false);
   const [isFetchingReadmes, setIsFetchingReadmes] = useState(false);
   const [isExportingAnnotations, setIsExportingAnnotations] = useState(false);
@@ -562,75 +562,8 @@ export function useStarsWorkspace() {
     }
   }
 
-  async function handleClearLocalData() {
-    // 已确认清库，离线或令牌清理失败也不能让旧草稿留到下一次打开。
-    discardConnection();
-    const connection = connectionEpoch.current;
-    setIsClearingLocalData(true);
-    setError(null);
-    setAuthMessage(null);
-
-    try {
-      const failures: string[] = [];
-      let didClearToken = false;
-      let didClearDatabase = false;
-
-      try {
-        await invoke('clear_github_token');
-        didClearToken = true;
-      } catch (reason) {
-        failures.push(`GitHub 令牌没能清掉：${toErrorMessage(reason)}`);
-      }
-
-      try {
-        await invoke('clear_local_database');
-        didClearDatabase = true;
-      } catch (reason) {
-        failures.push(`本机资料没能清掉：${toErrorMessage(reason)}`);
-      }
-
-      if (connection !== connectionEpoch.current) return;
-      if (didClearToken) {
-        setAuthState(initialAuthState);
-      }
-      setToken('');
-      setSyncSummary(null);
-      setLastSyncedAt(null);
-      setReadmeSummary(null);
-      setGithubRecommendationResponse(null);
-      setGithubRecommendationError(null);
-      setLastGithubRecommendationRepositoryIds([]);
-
-      if (didClearDatabase) {
-        setRepositoryPage(emptyRepositoryPage);
-        setRepositoryLanguages([]);
-        setRepositoryFilterCounts(emptyRepositoryFilterCounts);
-        setRepositoryFilters(emptyRepositoryFilters);
-        setSelectedRepositoryId(null);
-        setTags([]);
-        setAnnotation(null);
-        setRepositoryDetail(null);
-        setNoteDraft('');
-        setReadingStatusDraft('unread');
-        setGistIdDraft('');
-        setRepositoryReadmeError(null);
-        setRepositoryAiError(null);
-      }
-
-      if (failures.length > 0) {
-        throw new Error(failures.join('；'));
-      }
-
-      setAuthMessage('本机资料已清空，应用已回到刚安装的样子。');
-      setTaskProgress(buildSucceededTaskProgress('clear-local-data', 'storage', '本机资料已清空。'));
-    } catch (reason) {
-      const message = toErrorMessage(reason);
-      setError(`本机资料没能清空。你在 GitHub 上的收藏不受影响。${message}`);
-      setTaskProgress(buildFailedTaskProgress('clear-local-data', 'storage', message));
-      throw reason;
-    } finally {
-      setIsClearingLocalData(false);
-    }
+  function recordClearRefusal(message: string) {
+    setTaskProgress(buildFailedTaskProgress('clear-local-data', 'storage', message));
   }
 
   async function handleSyncStars(options?: { throwOnError?: boolean }) {
@@ -1445,7 +1378,8 @@ export function useStarsWorkspace() {
     githubRecommendationError,
     githubRecommendationResponse,
     handleClearToken,
-    handleClearLocalData,
+    recordClearRefusal,
+    discardClearedSession: discardConnection,
     handleCreateTag,
     handleDeleteTag,
     handleExportAnnotations,
@@ -1466,7 +1400,8 @@ export function useStarsWorkspace() {
     handleToggleRepositoryTag,
     handleUpdateRecommendationCandidate,
     isClearingToken,
-    isClearingLocalData,
+    clearDialogOpen,
+    setClearDialogOpen,
     isExportingAnnotations,
     isExportingRepositoryLibrary,
     isFetchingReadmes,
