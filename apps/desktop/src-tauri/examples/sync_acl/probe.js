@@ -81,6 +81,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.channels=[
       String(await rejection('discovery_channels',{request:{op:'invalid'}})).includes('无效'),
     ];
+    result.localCheck=[
+      String(await rejection('check_local_search',{})).includes('本机服务未启动'),
+    ];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

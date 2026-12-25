@@ -26,6 +26,7 @@ struct Slot {
     // 首次成功启动时固定；旧窗口即使仅保存了路径也不能绑定到新库。
     process_epoch: Option<u64>,
     mode: Mode,
+    on_retire: Option<fn()>,
 }
 
 static REGISTRY: LazyLock<Mutex<HashMap<PathBuf, Slot>>> = LazyLock::new(Mutex::default);
@@ -84,6 +85,14 @@ impl DatabaseGeneration {
         })
     }
 
+    // 常驻维护线程在通知后重新核对世代；切库失败、旧库仍在线时继续等待。
+    pub(crate) fn on_retire(&self, wake: fn()) -> Result<(), String> {
+        let _usage = self.enter()?;
+        let mut slots = registry()?;
+        slots.get_mut(&self.path).ok_or(UNKNOWN)?.on_retire = Some(wake);
+        Ok(())
+    }
+
     pub(crate) fn enter(&self) -> Result<DatabaseUse, String> {
         let mut registry = registry()?;
         let slot = registry.get_mut(&self.path).ok_or(UNKNOWN)?;
@@ -115,6 +124,7 @@ impl Drop for DatabaseUse {
 pub(crate) struct LibrarySwitch {
     path: PathBuf,
     after: Mode,
+    retiring: bool,
 }
 
 impl LibrarySwitch {
@@ -133,7 +143,11 @@ impl LibrarySwitch {
         }
         let after = slot.mode;
         slot.mode = Mode::Switching;
-        Ok(Self { path, after })
+        Ok(Self {
+            path,
+            after,
+            retiring: false,
+        })
     }
 
     pub(crate) fn path(&self) -> &Path {
@@ -144,6 +158,7 @@ impl LibrarySwitch {
         let mut registry = registry()?;
         let slot = registry.get_mut(&self.path).ok_or(UNKNOWN)?;
         slot.epoch = slot.epoch.checked_add(1).ok_or(UNKNOWN)?;
+        self.retiring = true;
         self.after = Mode::Recovering;
         Ok(())
     }
@@ -153,6 +168,7 @@ impl LibrarySwitch {
     }
 
     pub(super) fn cleared(&mut self) {
+        self.retiring = true;
         self.after = Mode::Cleared;
     }
 }
@@ -162,6 +178,13 @@ impl Drop for LibrarySwitch {
         if let Ok(mut registry) = registry() {
             if let Some(slot) = registry.get_mut(&self.path) {
                 slot.mode = self.after;
+                if self.retiring {
+                    let notify = slot.on_retire.take();
+                    drop(registry);
+                    if let Some(wake) = notify {
+                        wake();
+                    }
+                }
             }
         }
     }

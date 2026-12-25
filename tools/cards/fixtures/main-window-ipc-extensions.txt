@@ -17,3 +17,4 @@
 #[tauri::command] fn cancel_discovery(request_id: String) -> Result<(),String>
 #[tauri::command] fn list_discovery_marks(app_handle: tauri::AppHandle, items: Vec<Key>) -> Result<Vec<Mark>,String>
 #[tauri::command] async fn discovery_channels(app_handle: tauri::AppHandle, request: Request) -> Result<Response,String>
+#[tauri::command] async fn check_local_search(app_handle: tauri::AppHandle) -> Result<(),String>

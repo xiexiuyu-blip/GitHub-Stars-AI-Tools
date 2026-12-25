@@ -175,4 +175,5 @@ commands.allow = [
   "cancel_discovery",
   "list_discovery_marks",
   "discovery_channels",
+  "check_local_search",
 ]

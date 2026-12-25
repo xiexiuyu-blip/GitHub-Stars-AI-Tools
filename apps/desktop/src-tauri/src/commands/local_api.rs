@@ -59,3 +59,16 @@ pub(crate) fn rotate_local_api_search_token(
     let storage = AppStorage::from_app_handle(&app_handle)?;
     local_api::rotate_search_token(storage.database_path())
 }
+
+/// 只在用户点击自检时验证自有监听器。切换世代后旧请求不能借用新库。
+#[tauri::command]
+pub(crate) async fn check_local_search(app_handle: tauri::AppHandle) -> Result<(), String> {
+    let path = AppStorage::database_path_from_app_handle(&app_handle)?;
+    let generation = crate::storage::DatabaseGeneration::capture(&path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = generation.enter()?;
+        local_api::check_search(&path)
+    })
+    .await
+    .map_err(|_| "暂时无法完成自检，请稍后重试。")?
+}

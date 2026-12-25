@@ -57,6 +57,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
         && result["publicSearch"] == json!([true, true, true, true])
         && result["discovery_marks"] == json!([true])
         && result["channels"] == json!([true])
+        && result["localCheck"] == json!([true])
         && result["feedback"] == json!([true, true])
         && result["trial"] == json!([true, true, true, true])
         && result["inbox"] == json!([0, [], 0])
@@ -170,6 +171,7 @@ pub(super) fn start() {
             commands::public_search::cancel_discovery,
             commands::public_search::list_discovery_marks,
             commands::discovery_channels::discovery_channels,
+            commands::local_api::check_local_search,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,

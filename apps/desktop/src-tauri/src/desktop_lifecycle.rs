@@ -50,6 +50,9 @@ pub(crate) fn reopen(app: &tauri::AppHandle) {
 }
 
 pub(crate) fn run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    if matches!(&event, tauri::RunEvent::Exit) {
+        crate::commands::embedding_maintenance::shutdown();
+    }
     #[cfg(target_os = "macos")]
     match event {
         tauri::RunEvent::ExitRequested { .. } => {

@@ -13,7 +13,7 @@ import type { AppSettings } from '@/types-settings';
 import { DEFAULT_SETTINGS } from '@/types-settings';
 
 const SETTINGS_NOT_READ = '设置没读出来，先用了默认设置。你的资料都还在。重启应用再试一次；还不行就把这条截图发给开发者。';
-const SETTINGS_NOT_SAVED = '设置没保存上。你的资料都还在。再改一次试试；还不行就重启应用，再不行把这条截图发给开发者。';
+const SETTINGS_NOT_SAVED = '设置未保存，仍使用之前的配置。';
 type AiKeySaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 type AppSettingsPatch = {
   theme?: Partial<AppSettings['theme']>;
