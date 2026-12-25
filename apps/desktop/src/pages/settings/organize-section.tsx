@@ -1,3 +1,4 @@
+import { formatReadableTokens } from '@/lib/ai-spend-view';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, Spinner, useToast } from '@/components/kit';
@@ -13,7 +14,7 @@ import {
   DAILY_ORGANIZE_TITLE,
   dailyBudgetConfirmLead,
   formatMinute,
-  formatTokens,
+
   FULL_SCAN_STARTED,
   FULL_SCAN_STOPPED,
   fullScanConfirmLines,
@@ -37,6 +38,7 @@ import { errorText, Section } from './shared';
 
 /** 「整理现有收藏」：按 fullScanPanel 的 kind 画。确认面板不调用命令，只有「确认开始」才开始。 */
 export function FullScanPanelView(props: {
+  onOpenAiSettings?: () => void;
   panel: FullScanPanel;
   confirming: boolean;
   confirmPreview?: SpendPreview | null;
@@ -61,7 +63,8 @@ export function FullScanPanelView(props: {
   }, [showingConfirmation]);
 
   return (
-    <div className="mb-4 rounded-lg border-2 border-primary bg-card p-4">
+    <div className={cn('mb-4 rounded-lg bg-card p-4', panel.kind === 'unavailable' || panel.kind === 'nothing'
+      ? 'border border-border' : 'border-2 border-primary')}>
       <div className="mb-3 flex items-start gap-3">
         <span className="hue-tile grid size-9 shrink-0 place-items-center rounded-[10px]" style={{ '--h': 148 } as CSSProperties}>
           <Icon name="autorenew" size={20} fill />
@@ -84,7 +87,10 @@ export function FullScanPanelView(props: {
       ) : null}
 
       {panel.kind === 'unavailable' ? (
-        <p className="m-0 text-sm leading-[1.7] text-on-surface-variant">{panel.reason}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="m-0 text-sm leading-[1.7] text-on-surface-variant">{panel.reason}</p>
+          {props.onOpenAiSettings && <Button size="sm" onClick={props.onOpenAiSettings}>去设置 AI</Button>}
+        </div>
       ) : null}
 
       {panel.kind === 'nothing' ? (
@@ -133,7 +139,7 @@ export function FullScanPanelView(props: {
             />
           </div>
           <p className="mt-2.5 mb-0 text-sm leading-[1.6] text-foreground tabular-nums">
-            已整理 {Math.max(0, panel.done - panel.failed)} / {panel.total} 个{panel.failed > 0 ? `，失败 ${panel.failed} 个` : ''} · 本轮计入停止线约 {formatTokens(panel.tokensUsed)} token（含预留） · 开始于 {formatMinute(panel.startedAt)}
+            已整理 {Math.max(0, panel.done - panel.failed)} / {panel.total} 个{panel.failed > 0 ? `，失败 ${panel.failed} 个` : ''} · 本轮计入停止线约 {formatReadableTokens(panel.tokensUsed)} token（含预留） · 开始于 {formatMinute(panel.startedAt)}
           </p>
           <p className="mt-1 mb-0 text-xs leading-[1.6] text-subtle">
             最长到 {formatMinute(panel.until)} 自动结束；随时可以停止。
@@ -398,7 +404,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       </details>
       {desktop.platform === 'macos' && <p className="mb-3 text-xs text-on-surface-variant">{MAC_WINDOW_NOTE}</p>}
 
-      {!globallyPaused && state.detail ? (
+      {!globallyPaused && state.detail && !(!automation?.providerConfigured && scanPanel.kind === 'unavailable') ? (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <p className={cn('m-0 flex-1 text-[13px] leading-[1.6]', automation?.paused ? 'text-error' : 'text-on-surface-variant')}>
             {state.detail}
@@ -418,6 +424,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
 
       <FullScanPanelView
         panel={scanPanel}
+        onOpenAiSettings={!globallyPaused && automation && !automation.providerConfigured ? onOpenAiSettings : undefined}
         confirming={confirmingFullScan}
         confirmPreview={pinnedPreview}
         globallyPaused={globallyPaused}
@@ -466,7 +473,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       {pendingBudget !== null ? (
         <div className="mt-3 rounded-lg border border-primary/40 bg-accent p-4 text-sm leading-[1.7] text-foreground">
           <p className="m-0">
-            {dailyBudgetConfirmLead(pendingBudget)}（约 {formatTokens(pendingBudget)} token，具体花多少钱以你服务商的账单为准）。用到额度就停。随时可以暂停或关闭。
+            {dailyBudgetConfirmLead(pendingBudget)}（约 {formatReadableTokens(pendingBudget)} token，具体花多少钱以你服务商的账单为准）。用到额度就停。随时可以暂停或关闭。
           </p>
           <div className="mt-3 flex gap-2">
             <Button variant="primary" disabled={controlsBusy} onClick={() => saveBudget(pendingBudget)}>确认开启</Button>

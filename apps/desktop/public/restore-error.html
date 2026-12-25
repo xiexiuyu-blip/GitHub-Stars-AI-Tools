@@ -3,8 +3,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>资料库恢复记录</title>
+<style>
+  :root { color-scheme:light dark; font-family:"PingFang SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; }
+  body { margin:0; padding:24px; color:#1F2329; background:#F2F3F5; }
+  main { margin:8vh auto; max-width:520px; padding:28px; border-radius:12px; line-height:1.7;
+         background:#FFFFFF; border:1px solid #E4E5E7; overflow-wrap:anywhere; }
+  h1 { font-size:20px; margin:0; color:#D83931; }
+  .hint { margin-bottom:0; color:#646A73; }
+  @media (prefers-color-scheme:dark) {
+    body { background:#161617; color:#EBEBEC; }
+    main { background:#1F1F21; border-color:#2E2E31; }
+    h1 { color:#F76964; }
+    .hint { color:#A6A7AB; }
+  }
+</style>
 <main>
   <h1>恢复未完成，请查看恢复记录。</h1>
   <p>为保护本机资料，本次没有启动工作队列。请完全退出应用，检查备份及资料库是否仍被占用，再重新打开。</p>
+  <p class="hint">应用数据文件夹名为 <code>com.foxwork.fox-stars-lab</code>。</p>
 </main>
 </html>

@@ -346,7 +346,7 @@ export async function runBatchTwo({run,nav,output},layout=false) {
       await button(p,'清空本机数据').click();
       await button(p,'确认清空').click();
       await p.getByRole('dialog',{name:'确认清空本机数据'}).getByText(/待核对用量/).waitFor();
-      await button(p,'查看自动整理').click();
+      await button(p,'查看额度与自动整理').click();
       await nav(p,'收集');
       assert.equal(await paste(p).inputValue(),body);
       assert.equal(await field(p,'备注').inputValue(),'保留推荐备注');

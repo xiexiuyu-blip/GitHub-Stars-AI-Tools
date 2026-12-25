@@ -73,6 +73,8 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (mode==='restore' || mode==='unknown') {
         const reason=mode==='restore'?'待完成的恢复':'待核对用量';
         await until(()=>document.querySelector('dialog [role=alert]')?.textContent.includes(reason),reason);
+        verify(!!button(mode==='restore'?'查看备份、恢复与导出':'查看额度与自动整理'),'清空拒绝后没有指向正确的设置');
+        verify(!document.body.innerText.includes('重试中'),'确认弹窗不应同时显示背景重试');
         verify(!button('开始设置') && (await invoke('get_github_auth_state')).hasToken,'拒绝后登录丢失');
         return await receipt({reason,connected:true});
       }

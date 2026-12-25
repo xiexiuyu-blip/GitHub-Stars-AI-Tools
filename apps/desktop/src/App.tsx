@@ -325,7 +325,8 @@ function AppContent() {
         onOpenToolbox={handleOpenOrganize}
         syncSummary={workspace.syncSummary}
         syncedAt={workspace.lastSyncedAt}
-        taskProgress={workspace.taskProgress}
+        taskProgress={workspace.clearDialogOpen && workspace.taskProgress?.taskId === 'clear-local-data'
+          ? null : workspace.taskProgress}
         onRetryTask={failedTaskRetry?.onRetry ?? null}
         retryTaskLabel={failedTaskRetry?.label ?? null}
         isRetryingTask={failedTaskRetry?.isRetrying ?? false}
@@ -418,7 +419,7 @@ function getFailedTaskRetry(options: {
     case 'clear-local-data':
       return {
         label: '重试清空本机数据',
-        isRetrying: options.workspace.clearDialogOpen,
+        isRetrying: false,
         onRetry: () => options.workspace.setClearDialogOpen(true),
       };
     case 'sync-stars':

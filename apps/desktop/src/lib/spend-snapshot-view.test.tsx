@@ -33,7 +33,7 @@ it('快照读不到，页首和分项都不猜零；坏字段不产生授权', (
   for (const label of ['付费 AI', '后台自动整理', '按需额度']) expect(summary).toContain(label + '：状态待确认');
   const metrics = renderToStaticMarkup(<SpendMetrics snapshot={null} />);
   expect(metrics.match(/状态待确认/g)).toHaveLength(3);
-  expect(metrics).not.toMatch(/未开启|已用 0|排队 0/);
+  expect(metrics).not.toMatch(/未开启|已用 0 token|排队 0/);
   for (const scope of ['onDemand', 'background', 'rerank', 'fullScan', 'singleRedo', 'probe', 'legacy']) {
     for (const key of [scope+'Reserved', scope+'Pending']) {
       for (const bad of [undefined, -1, 0.5]) expect(() => readAiSpendSnapshot({ ...spendSample(), [key]: bad })).toThrow();
@@ -52,15 +52,29 @@ it('停付、零额仍逐用途展示实付、在途与待核对；精选属于�
   });
   const view = renderToStaticMarkup(<SpendMetrics snapshot={data} />);
   for (const text of [
-    '已用 1000 · 预留 10000 · 上限 0 token · 待核对 12000 token',
-    '已用 7 · 预留 11 · 上限 0 token · 待核对 13 token',
-    '其中 AI 精选（已计入按需）：已用 1000 · 预留 10000 · 待核对 12000',
-    '整理现有收藏：预留 17 · 待核对 19 token', '单项重做：预留 23 · 待核对 29 token',
-    '连接测试：预留 37 · 待核对 41 token', '旧版记录：预留 43 · 待核对 47 token',
-    '24 小时全部 AI 已用约 1007 token',
+    '已用 1,000 token · 预留 1 万 token · 上限 0 token · 待核对 12,000 token',
+    '已用 7 token · 预留 11 token · 上限 0 token · 待核对 13 token',
+    '其中 AI 精选（已计入按需）：已用 1,000 token · 预留 1 万 token · 待核对 12,000 token',
+    '整理现有收藏：预留 17 token · 待核对 19 token', '单项重做：预留 23 token · 待核对 29 token',
+    '连接测试：预留 37 token · 待核对 41 token', '旧版记录：预留 43 token · 待核对 47 token',
+    '24 小时全部 AI 已用约 1,007 token',
   ]) expect(view).toContain(text);
 });
 
 it('仅 Mac 提示用完整句号区分关窗与完全退出', () => {
   expect(MAC_WINDOW_NOTE).toBe('在 Mac 上关闭窗口（⌘W）会退回程序坞，已确认开始的任务会在后台继续。要完全退出应用请按 ⌘Q。');
+});
+
+it('只有双零、无活跃授权且总停已解除时显示未暂停，明细中的未结算也要说明',()=>{
+  const status=(patch={})=>renderToStaticMarkup(<SpendingStatus snapshot={spendSample(patch)}/>);
+  expect(status()).toContain('总开关：未暂停');
+  for(const patch of [{backgroundLimit:1},{fullScanActive:true},{onDemandLimit:19999},{onDemandLimit:20001}]) {
+    expect(status(patch)).toContain('付费 AI：已允许');
+  }
+  expect(status({onDemandLimit:20001})).toContain('20,001 token');
+  expect(status({onDemandLimit:300000})).toContain('30 万 token');
+  for(const key of ['onDemand','background','rerank','probe','fullScan','singleRedo','legacy']){
+    const html=renderToStaticMarkup(<SpendMetrics snapshot={spendSample({[key+'Pending']:1})}/>);
+    expect(html).toContain('还没收到实际用量的请求会继续占用额度，不会重复计入已用。暂时不能清空资料库，可以先备份。');
+  }
 });

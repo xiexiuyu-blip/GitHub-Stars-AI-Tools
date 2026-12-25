@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/kit';
 import { type AiSpendSnapshot, needsBudgetConfirmation } from '@/lib/ai-spend';
-import { ON_DEMAND_PRESETS, onDemandConfirmation, parseOnDemandBudget, spendBreakdown, spendMetrics } from '@/lib/ai-spend-view';
+import { formatReadableTokens, hasPendingUsage, ON_DEMAND_PRESETS, onDemandConfirmation, parseOnDemandBudget, spendBreakdown, spendMetrics } from '@/lib/ai-spend-view';
 import type { SpendSettingsSession, SpendSettingsState } from '@/lib/spend-settings-state';
 import { cn } from '@/lib/utils';
 import { Metric } from './shared';
@@ -9,13 +9,15 @@ import { Metric } from './shared';
 export function SpendingStatus({ snapshot: s }: { snapshot: AiSpendSnapshot | null }) {
   const unknown = '状态待确认';
   const paid = !s ? unknown : s.pauseAllPaidAi ? '已暂停' : '已允许';
+  const bothOff = s && !s.pauseAllPaidAi && s.onDemandLimit === 0 && s.backgroundLimit === 0 &&
+    !s.fullScanActive && !needsBudgetConfirmation(s.onDemandLimit);
   const background = !s ? unknown : s.paused ? '已暂停' : s.backgroundLimit > 0 ? '已开启' : '未开启';
   const demand = !s || needsBudgetConfirmation(s.onDemandLimit) ? unknown :
-    s.onDemandLimit === 0 ? '未开启' : `${s.onDemandLimit} token`;
+    s.onDemandLimit === 0 ? '未开启' : `${formatReadableTokens(s.onDemandLimit)} token`;
   return (
     <div role="group" aria-label="付费 AI 授权状态" aria-live="polite"
       className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium text-foreground">
-      <span>付费 AI：{paid}</span><span>后台自动整理：{background}</span><span>按需额度：{demand}</span>
+      <span>{bothOff ? '总开关：未暂停' : '付费 AI：' + paid}</span><span>后台自动整理：{background}</span><span>按需额度：{demand}</span>
     </div>
   );
 }
@@ -111,7 +113,7 @@ export function OnDemandPanel({ state, session, onIntent, say, locked = false }:
     }}>
       <h4 id="on-demand-title" className="m-0 text-base font-semibold text-foreground">按需 AI 额度（按滚动 24 小时计）</h4>
       <p className="mt-1 mb-3 text-[13px] leading-relaxed text-on-surface-variant">「找方案」的 AI 精选用这笔额度。只开启这里，不会启动后台自动整理。</p>
-      {needsBudgetConfirmation(current) && <p role="status" className="mb-3 text-sm text-on-surface-variant">旧按需额度为 {current} token，低于 2 万 token。请重新选择并确认，或选「关闭」。确认前不会发送按需请求。</p>}
+      {needsBudgetConfirmation(current) && <p role="status" className="mb-3 text-sm text-on-surface-variant">旧按需额度为 {formatReadableTokens(current)} token，低于 2 万 token。请重新选择并确认，或选「关闭」。确认前不会发送按需请求。</p>}
       <div className="grid grid-cols-1 gap-2 min-[520px]:grid-cols-2 min-[1000px]:grid-cols-4">
         {ON_DEMAND_PRESETS.map(({ tokens, title, hint }) => (
           <button key={tokens} type="button" disabled={busy} aria-pressed={tokens === current}
@@ -143,7 +145,7 @@ export function OnDemandPanel({ state, session, onIntent, say, locked = false }:
             onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); chooseCustom(event.currentTarget); } }} />
           <Button disabled={busy} onClick={event => chooseCustom(event.currentTarget)}>保存</Button>
         </> : <Button variant="text" disabled={busy} onClick={() => { session.cancelBudget(); setCustomOpen(true); }}>自定义按需额度</Button>}
-        {!ON_DEMAND_PRESETS.some(preset => preset.tokens === current) && <span className="text-xs text-subtle">当前按需额度：{current} token</span>}
+        {!ON_DEMAND_PRESETS.some(preset => preset.tokens === current) && <span className="text-xs text-subtle">当前按需额度：{formatReadableTokens(current)} token</span>}
         {problem && <p role="alert" id="on-demand-error" className="m-0 w-full text-sm text-error">{problem}</p>}
       </div>
     </section>
@@ -163,6 +165,8 @@ export function SpendMetrics({ snapshot, model }: { snapshot: AiSpendSnapshot | 
       <Metric {...onDemand} />
       <Metric {...background} />
       <Metric {...queue} title={model ? `当前模型：${model}` : undefined} />
+      <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">预留是发出请求前暂时占用的额度。
+        {hasPendingUsage(snapshot) && '还没收到实际用量的请求会继续占用额度，不会重复计入已用。暂时不能清空资料库，可以先备份。'}</p>
       {detail && <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">{detail}</p>}
       {breakdown.length > 0 && <ul aria-label="各用途费用明细" className="m-0 list-none space-y-1 p-0 text-xs leading-relaxed text-on-surface-variant min-[700px]:col-span-3">
         {breakdown.map(line => <li key={line}>{line}</li>)}

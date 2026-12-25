@@ -1,3 +1,4 @@
+import { spendSample } from '@/test/spend-snapshot';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement, ReactNode } from 'react';
 
@@ -183,4 +184,25 @@ describe('命令面板搜索请求', () => {
     page.props.open = true; page.render();
     expect(page.options()).toHaveLength(0);
   });
+});
+
+it.each([
+  ['global','已解除后台整理暂停。「暂停全部付费 AI」仍开启，暂时不会发送付费请求。'],
+  ['normal','自动整理已继续'],
+  ['unread','暂时无法确认整理状态，请到「设置 → 额度与自动整理」查看。'],
+  ['still-paused','暂时无法确认整理状态，请到「设置 → 额度与自动整理」查看。'],
+  ['failed','写入失败'],
+])('继续自动整理按实际回执显示 %s',async(mode,message)=>{
+  invokeMock.mockImplementation(async (cmd:string)=>{
+    if(cmd==='resume_ai_queue' && mode==='failed')throw '写入失败';
+    if(cmd==='get_ai_spend_snapshot' && mode==='unread')throw '读取失败';
+    return spendSample({pauseAllPaidAi:mode==='global',paused:mode==='still-paused'});
+  });
+  const page=mount();
+  page.query('>继续自动整理');
+  page.key('Enter'); page.key('Enter');
+  await vi.advanceTimersByTimeAsync(0);
+  page.render();
+  expect(page.find(node=>node.props.role==='status').props.children).toBe(message);
+  expect(invokeMock.mock.calls.map(([cmd])=>cmd)).toEqual(mode==='failed'?['resume_ai_queue']:['resume_ai_queue','get_ai_spend_snapshot']);
 });

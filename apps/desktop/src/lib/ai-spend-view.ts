@@ -1,5 +1,5 @@
 import { type AiSpendSnapshot, MAX_ON_DEMAND_BUDGET, needsBudgetConfirmation } from './ai-spend';
-import { type AutomationStatus, formatTokens } from './automation-view';
+import { type AutomationStatus } from './automation-view';
 
 export const ON_DEMAND_PRESETS = [
   { tokens: 0, title: '关闭', hint: '关闭按需付费 AI，本地查找和已有缓存照常用' },
@@ -20,7 +20,17 @@ export function parseOnDemandBudget(raw: string): number | string {
 }
 
 // 常用的「万」刻度便于阅读，自定义确认绝不四舍五入用户将授权的整数。
-function exactTokens(n: number) { return n % 1000 === 0 ? formatTokens(n) : String(n); }
+export function formatReadableTokens(n: number): string {
+  if (n >= 10_000 && n % 10_000 === 0) return `${n / 10_000} 万`;
+  return Math.trunc(n).toLocaleString('en-US');
+}
+const exactTokens = formatReadableTokens;
+const amount = (n: number) => exactTokens(n) + ' token';
+
+export function hasPendingUsage(s: AiSpendSnapshot) {
+  return s.onDemandPending > 0 || s.backgroundPending > 0 || s.rerankPending > 0 ||
+    extraScopes.some(([, key]) => s[`${key}Pending`] > 0);
+}
 
 export function onDemandConfirmation(tokens: number): string {
   const cap = Math.min(300_000, Math.floor(tokens / 2));
@@ -39,13 +49,13 @@ export function mergeSpendStatus(details: AutomationStatus | null, s: AiSpendSna
 }
 
 function bucket(used: number, reserved: number, pending: number, limit: number) {
-  return `已用 ${used} · 预留 ${reserved} · 上限 ${limit} token` + (pending ? ` · 待核对 ${pending} token` : '');
+  return `已用 ${amount(used)} · 预留 ${amount(reserved)} · 上限 ${amount(limit)}` + (pending ? ` · 待核对 ${amount(pending)}` : '');
 }
 
 export function dailyBudgetMetric(s: AiSpendSnapshot) {
   return {
     label: '每天自动整理额度',
-    value: s.pauseAllPaidAi ? '已全局暂停' : s.backgroundLimit === 0 ? '未开启' : `还剩 ${s.backgroundRemaining} token`,
+    value: s.pauseAllPaidAi ? '已全局暂停' : s.backgroundLimit === 0 ? '未开启' : `还剩 ${amount(s.backgroundRemaining)}`,
     sub: (s.paused ? '已暂停 · ' : '') + bucket(s.backgroundUsed, s.backgroundReserved, s.backgroundPending, s.backgroundLimit),
   };
 }
@@ -55,18 +65,18 @@ const extraScopes = [
 ] as const;
 
 export function spendMetrics(s: AiSpendSnapshot) {
-  const parts = extraScopes.flatMap(([name, key]) => s[`${key}24h`] ? [`${name} ${s[`${key}24h`]}`] : []);
+  const parts = extraScopes.flatMap(([name, key]) => s[`${key}24h`] ? [`${name} ${amount(s[`${key}24h`])}`] : []);
   return {
     onDemand: {
       label: '按需额度（24 小时）',
       value: s.pauseAllPaidAi ? '已全局暂停' : needsBudgetConfirmation(s.onDemandLimit) ? '状态待确认' :
-        s.onDemandLimit === 0 ? '未开启' : `还剩 ${s.onDemandRemaining} token`,
+        s.onDemandLimit === 0 ? '未开启' : `还剩 ${amount(s.onDemandRemaining)}`,
       sub: bucket(s.onDemandUsed, s.onDemandReserved, s.onDemandPending, s.onDemandLimit),
     },
     background: dailyBudgetMetric(s),
     queue: {
       label: '后台队列与 24 小时总计', value: `排队 ${s.queued} 个`,
-      sub: `进行中 ${s.running} · 失败 ${s.failed} · 24 小时全部 AI 已用约 ${s.total24h} token`,
+      sub: `进行中 ${s.running} · 失败 ${s.failed} · 24 小时全部 AI 已用约 ${amount(s.total24h)}`,
     },
     detail: parts.length ? `含${parts.join(' · ')}` : '',
   };
@@ -75,11 +85,11 @@ export function spendMetrics(s: AiSpendSnapshot) {
 export function spendBreakdown(s: AiSpendSnapshot): string[] {
   const details: string[] = [];
   if (s.rerankLimit || s.rerankUsed || s.rerankReserved || s.rerankPending) {
-    details.push(`其中 AI 精选（已计入按需）：已用 ${s.rerankUsed} · 预留 ${s.rerankReserved} · 待核对 ${s.rerankPending} · 上限 ${s.rerankLimit} · 还剩 ${s.rerankRemaining} token`);
+    details.push(`其中 AI 精选（已计入按需）：已用 ${amount(s.rerankUsed)} · 预留 ${amount(s.rerankReserved)} · 待核对 ${amount(s.rerankPending)} · 上限 ${amount(s.rerankLimit)} · 还剩 ${amount(s.rerankRemaining)}`);
   }
   for (const [name, key] of extraScopes) {
     const reserved = s[`${key}Reserved`], pending = s[`${key}Pending`];
-    if (reserved || pending) details.push(`${name}：预留 ${reserved} · 待核对 ${pending} token`);
+    if (reserved || pending) details.push(`${name}：预留 ${amount(reserved)} · 待核对 ${amount(pending)}`);
   }
   return details;
 }

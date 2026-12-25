@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { downloadDir, join } from '@tauri-apps/api/path';
+import { getAiSpendSnapshot } from '@/lib/api';
 import { exportSavedText } from '@/lib/automation-view';
 
 type Hit = { kind: string; id: string; title: string; subtitle: string };
@@ -28,6 +29,7 @@ export function CommandPalette(props: {
   const [selected, setSelected] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const resuming = useRef(false);
   const listId = useId();
   const isCommand = query.startsWith('>');
   const isQuestion = query.startsWith('?');
@@ -105,8 +107,17 @@ export function CommandPalette(props: {
       return;
     }
     if (text.startsWith('继续')) {
-      await invoke('resume_ai_queue');
-      setMessage('自动整理已继续');
+      if (resuming.current) return;
+      resuming.current = true;
+      try {
+        await invoke('resume_ai_queue');
+        const status = await getAiSpendSnapshot().catch(() => null);
+        setMessage(!status || status.paused ? '暂时无法确认整理状态，请到「设置 → 额度与自动整理」查看。'
+          : status.pauseAllPaidAi ? '已解除后台整理暂停。「暂停全部付费 AI」仍开启，暂时不会发送付费请求。'
+          : '自动整理已继续');
+      } finally {
+        resuming.current = false;
+      }
       return;
     }
     setMessage('可用命令：同步我的收藏、导出成文档、暂停自动整理、继续自动整理、重试失败的整理（受每天额度限制）');

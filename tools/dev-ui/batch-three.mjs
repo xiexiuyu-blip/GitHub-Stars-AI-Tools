@@ -34,6 +34,7 @@ export async function runBatchThree(ctx, layoutOnly = false) {
     },{desktopPlatform});
   }
   if (!layoutOnly) await runDailyThree(ctx);
+  if (!layoutOnly) await resumeAndRestore(ctx);
   let id=324;
   for (const [w,h] of [[720,560],[1280,820]]) for (const scale of [1,1.25,1.5]) {
     const viewport={width:Math.round(w/scale),height:Math.round(h/scale)};
@@ -70,6 +71,62 @@ export async function runBatchThree(ctx, layoutOnly = false) {
         assert.equal(await tab.getAttribute('aria-current'),'page');
       }
       await p.screenshot({path:join(output,name+'.png')});
+      const messages=[];
+      p.on('request',req=>messages.push(req.url()));
+      await p.goto(new URL('/restore-error.html',p.url()).href);
+      await p.locator('p.hint').waitFor();
+      assert.equal(await p.locator('p.hint').innerText(),'应用数据文件夹名为 com.foxwork.fox-stars-lab。');
+      assert.equal(await p.getByRole('heading',{name:'恢复未完成，请查看恢复记录。',exact:true}).count(),1);
+      assert.equal(await p.locator('script,link,img').count(),0);
+      assert.equal(messages.length,1);
+      for(const colorScheme of ['light','dark']) {
+        await p.emulateMedia({colorScheme});
+        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await p.screenshot({path:join(output,name+'-restore-'+colorScheme+'.png'),fullPage:true});
+      }
     },{desktopPlatform:'windows',viewport,deviceScaleFactor:scale});
+  }
+}
+
+function resumeHost() {
+  const api=window.__TAURI_INTERNALS__,raw=api.invoke;
+  window.transactions=[];
+  api.invoke=async (cmd,args)=>{
+    if(!window.resumeCase) return raw(cmd,args);
+    if(cmd==='resume_ai_queue') {
+      window.transactions.push(cmd);
+      if(window.resumeCase==='write')throw '写入失败';
+      return null;
+    }
+    if(cmd==='get_ai_spend_snapshot') {
+      window.transactions.push(cmd);
+      if(window.resumeCase==='read')throw '读取失败';
+      return {...await raw(cmd,args),pauseAllPaidAi:window.resumeCase==='global',paused:false};
+    }
+    if(/paused|budget|set_ai_|rerank/.test(cmd))window.transactions.push(cmd);
+    return raw(cmd,args);
+  };
+}
+async function resumeAndRestore({run,output}){
+  for(const [i,desktopPlatform] of ['macos','windows'].entries()) {
+    const name=(335+i)+'-resume-'+desktopPlatform;
+    await run(name,async p=>{
+      await p.keyboard.press(i?'Control+k':'Meta+k');
+      const dialog=p.getByRole('dialog',{name:'搜索与快捷操作',exact:true});
+      const input=dialog.getByRole('combobox');
+      for(const [mode,text] of [
+        ['global','已解除后台整理暂停。「暂停全部付费 AI」仍开启，暂时不会发送付费请求。'],
+        ['read','暂时无法确认整理状态，请到「设置 → 额度与自动整理」查看。'],
+        ['normal','自动整理已继续'],
+        ['write','写入失败'],
+      ]) {
+        await input.fill('>继续自动整理');
+        await p.evaluate(mode=>{window.transactions=[];window.resumeCase=mode;},mode);
+        await input.press('Enter');
+        await dialog.getByText(text,{exact:true}).waitFor();
+        assert.deepEqual(await p.evaluate(()=>window.transactions),mode==='write'?['resume_ai_queue']:['resume_ai_queue','get_ai_spend_snapshot']);
+        if(mode==='global')await p.screenshot({path:join(output,name+'.png')});
+      }
+    },{prepare:resumeHost,desktopPlatform});
   }
 }

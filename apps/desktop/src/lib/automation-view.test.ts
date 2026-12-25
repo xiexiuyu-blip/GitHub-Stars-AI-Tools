@@ -692,8 +692,8 @@ describe('organizeCountsLine', () => {
   });
   it('暂停时显示剩余量与原额度，不把暂停等同于关闭', () => {
     const metric = dailyBudgetMetric(spendSample({ paused: true, backgroundLimit: 100_000, backgroundUsed: 30_000, backgroundReserved: 10_000, backgroundRemaining: 60_000 }));
-    expect(metric.value).toBe('还剩 60000 token');
-    expect(metric.sub).toBe('已暂停 · 已用 30000 · 预留 10000 · 上限 100000 token');
+    expect(metric.value).toBe('还剩 6 万 token');
+    expect(metric.sub).toBe('已暂停 · 已用 3 万 token · 预留 1 万 token · 上限 10 万 token');
   });
   it('三个分项齐全时给出最新 / 待更新 / 缺失数量，旧格式有值才解释升级', () => {
     expect(organizeCountsLine(status({ activeRepos: 500, needsOrganizingMissing: 39, needsOrganizingOutdated: 461 }))).toBe(
@@ -934,21 +934,21 @@ describe('dailyBudgetMetric', () => {
     const daily = spendSample({ backgroundLimit: 100_000, backgroundUsed: 40_000, backgroundRemaining: 60_000 });
     for (const extra of [0, 40_000, 2_000_000]) {
       expect(dailyBudgetMetric({ ...daily, fullScan24h: extra, total24h: extra + 40_000 })).toEqual({
-        label: '每天自动整理额度', value: '还剩 60000 token', sub: '已用 40000 · 预留 0 · 上限 100000 token',
+        label: '每天自动整理额度', value: '还剩 6 万 token', sub: '已用 4 万 token · 预留 0 token · 上限 10 万 token',
       });
     }
-    expect(dailyBudgetMetric({ ...daily, backgroundUsed: 0, total24h: 2_000_000 }).sub).toBe('已用 0 · 预留 0 · 上限 100000 token');
+    expect(dailyBudgetMetric({ ...daily, backgroundUsed: 0, total24h: 2_000_000 }).sub).toBe('已用 0 token · 预留 0 token · 上限 10 万 token');
   });
 
   it('单独授权的整理不启用日常桶；后台零额保留历史，开启后余额可为零', () => {
     expect(dailyBudgetMetric(spendSample({ fullScan24h: 1000, total24h: 1000 }))).toEqual({
-      label: '每天自动整理额度', value: '未开启', sub: '已用 0 · 预留 0 · 上限 0 token',
+      label: '每天自动整理额度', value: '未开启', sub: '已用 0 token · 预留 0 token · 上限 0 token',
     });
     expect(dailyBudgetMetric(spendSample({ backgroundUsed: 15 }))).toEqual({
-      label: '每天自动整理额度', value: '未开启', sub: '已用 15 · 预留 0 · 上限 0 token',
+      label: '每天自动整理额度', value: '未开启', sub: '已用 15 token · 预留 0 token · 上限 0 token',
     });
     expect(dailyBudgetMetric(spendSample({ backgroundLimit: 100_000, backgroundUsed: 100_000 }))).toEqual({
-      label: '每天自动整理额度', value: '还剩 0 token', sub: '已用 100000 · 预留 0 · 上限 100000 token',
+      label: '每天自动整理额度', value: '还剩 0 token', sub: '已用 10 万 token · 预留 0 token · 上限 10 万 token',
     });
   });
 
