@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 fn configured(provider: &str, base: &str, model: &str) -> AiRequestConfig {
     AiRequestConfig {
         provider: provider.into(),
-        api_key: "fixture".into(),
+        api_key: "fixture-model".into(),
         base_url: Some(base.into()),
         model: model.into(),
     }
@@ -94,10 +94,10 @@ fn strict_model_matrix_uses_actual_builders_and_exact_loopback_payloads() {
                     if anthropic {
                         assert!(
                             lower.contains("anthropic-version: 2023-06-01")
-                                && lower.contains("x-api-key: fixture")
+                                && lower.contains("x-api-key: fixture-model")
                         );
                     } else {
-                        assert!(lower.contains("authorization: bearer fixture"));
+                        assert!(lower.contains("authorization: bearer fixture-model"));
                     }
                     assert_eq!(request_json_body(&received), expected);
                 }

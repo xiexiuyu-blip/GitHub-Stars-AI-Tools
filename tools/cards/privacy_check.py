@@ -30,7 +30,7 @@ AUTH_HEADER = re.compile(
     rf'''\bAuthorization["']?[ \t]*:[ \t]*["']?(?P<scheme>{AUTH_SCHEME})[ \t]+'''
     r'''(?P<value>[A-Za-z0-9._~+/-]+={0,2})(?![A-Za-z0-9._~+/=-])''', re.I
 )
-CONCATENATED_LABEL = re.compile(r"""\?\s*[\w.]+\s*\+\s*(["'])[^"'\\]*$""")
+CONCATENATED_LABEL = re.compile(r"""\?\s*[\w.]+(?:\(\w+\))?\s*\+\s*(["'])[^"'\\]*$""")
 CODE_BINDING = re.compile(r"\b(?:let(?:\s+mut)?|const|var)\s*$")
 FIELD_REFERENCE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 URL_USERNAME = re.compile(r"\b[a-z][a-z0-9+.-]*://[^/@:\s\"']+@(?:[\w-]+\.)+[A-Za-z]{2,}", re.I)
@@ -56,7 +56,7 @@ def placeholder(value):
     return value.startswith(("$", r"\$", "<", "{", "**"))
 
 
-def assigned_literals(line):
+def assigned_literals(line, *, test_source=False):
     for match in ASSIGNMENT.finditer(line):
         if match["key_end"] and match["separator"] == ":":
             # 三元表达式拼接的字符串在此结束；冒号属于条件分支，而不是配置键。
@@ -68,6 +68,11 @@ def assigned_literals(line):
                 and CODE_BINDING.search(line[:match.start()])):
             continue
         value = match["quoted"] or match["bare"]
+        # 测试中常用单字母表示「已填」以及无后缀的 fixture。仅识别 API Key
+        # 字段的完整占位值，不能豁免整行、通用密码、Authorization 或其他文件。
+        if (test_source and match["quoted"] in {"k", "fixture"}
+                and re.match(r"""["']?api[_-]?key\b""", match[0], re.I)):
+            continue
         if match["authorization"]:
             value = AUTH_VALUE_PREFIX.sub("", value.strip(), count=1)
             if not value:
@@ -85,11 +90,13 @@ def rules(path, line):
     if not ATTRIBUTION.match(line) and path not in {"LICENSE", "NOTICE"}:
         if any(not example_domain(m[0].rsplit("@", 1)[1]) for m in EMAIL.finditer(URL_USERNAME.sub("", line))):
             yield "non-example-email"
+    test_source = path.endswith((".test.ts", ".test.tsx")) or (
+        path.endswith(".rs") and "tests" in Path(path).parts)
     if (PRIVATE_KEY.search(line) or any(not placeholder(m[0]) for m in KEY_FORMAT.finditer(line))
             or any(not placeholder(m["value"]) and
                    (m["scheme"].lower() != "bearer" or len(m["value"].rstrip("=")) >= 8)
                    for m in AUTH_HEADER.finditer(line))
-            or any(not placeholder(v) for v in assigned_literals(line))
+            or any(not placeholder(v) for v in assigned_literals(line, test_source=test_source))
             or any(not example_domain(m[1]) for m in CREDENTIAL_URL.finditer(line))):
         yield "credential-literal"
     if LOCAL_HOST.search(line) or any(

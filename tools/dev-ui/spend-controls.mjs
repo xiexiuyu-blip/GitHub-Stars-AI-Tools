@@ -223,7 +223,7 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
       assert.deepEqual(await argsFor(p,SET),expected);
       assert.equal((await state(p)).backgroundLimit,100000);
       assert.equal((await state(p)).paused,true);
-      await summary(p,'已允许','已暂停',n ? readable(n)+' token' : '未开启');
+      await summary(p,'已允许','已暂停',n ? `${readable(n)} token` : '未开启');
       await unchangedQueues(p);
       if (n === 300000) await shot(p,'255-spend-independent-budgets');
     }

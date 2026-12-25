@@ -150,9 +150,9 @@ describe('getAiConfigMessage：人已经在「AI 设置」这一页里', () => {
     };
     expect(getAiConfigMessage(custom, onPage)).toBe('请先在上面的「高级」里填写请求地址。');
     const ready = { ...DEFAULT_SETTINGS.ai, provider: 'openai' as const, baseUrl: 'https://api.openai.com/v1' };
-    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'k' }, onPage)).toBe('请先在上面填写模型名。');
+    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'fixture-model' }, onPage)).toBe('请先在上面填写模型名。');
     expect(getAiConfigMessage({ ...ready, model: 'gpt-x', apiKey: '' }, onPage)).toBe('请先在上面填写密钥。');
-    for (const ai of [custom, { ...ready, model: '', apiKey: 'k' }, { ...ready, model: 'gpt-x', apiKey: '' }]) {
+    for (const ai of [custom, { ...ready, model: '', apiKey: 'fixture-model' }, { ...ready, model: 'gpt-x', apiKey: '' }]) {
       expect(getAiConfigMessage(ai, onPage), JSON.stringify(ai)).not.toContain('设置 → AI 接口与模型');
     }
   });
@@ -201,7 +201,7 @@ describe('getAiConfigMessage：几种没填完整的情况都说人话', () => {
 
   it('没填模型名、没填密钥：说「模型名」「密钥」，不说「模型 ID」「API Key」', () => {
     const ready = { ...DEFAULT_SETTINGS.ai, provider: 'openai' as const, baseUrl: 'https://api.openai.com/v1' };
-    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'k' })).toBe('请先在「设置 → AI 接口与模型」里填写模型名。');
+    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'fixture-model' })).toBe('请先在「设置 → AI 接口与模型」里填写模型名。');
     expect(getAiConfigMessage({ ...ready, model: 'gpt-x', apiKey: '' })).toBe('请先在「设置 → AI 接口与模型」里填写密钥。');
     expect(getAiConfigMessage({ ...ready, model: 'gpt-x', apiKey: 'k' })).toBeNull();
   });
