@@ -90,7 +90,29 @@ pub(crate) fn post(
     note: &str,
     receipt: Option<(&str, &str)>,
 ) -> Result<SavedSource, String> {
-    let id = digest(format!("api2:{identity}").as_bytes());
+    // 原编号已在同一写事务中核过回执。归档记录保留原 ID 和全部关联，
+    // 后续同源请求只更新最新的活动副本。前缀只含十六进制摘要。
+    let base = digest(format!("api2:{identity}").as_bytes());
+    let current = c
+        .query_row(
+            "SELECT id,archived FROM local_captures WHERE id=?1 OR id GLOB ?2
+         ORDER BY archived ASC, rowid DESC LIMIT 1",
+            params![base, format!("{base}-*")],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+        )
+        .optional()
+        .map_err(failure)?;
+    let (id, created) = match current {
+        None => (base, true),
+        Some((id, false)) => (id, false),
+        Some((_, true)) => (
+            c.query_row("SELECT ?1||'-'||lower(hex(randomblob(16)))", [base], |r| {
+                r.get(0)
+            })
+            .map_err(failure)?,
+            true,
+        ),
+    };
     let draft = Draft {
         body: input.text.clone(),
         source_url: input.source_url.clone().unwrap_or_default(),
@@ -98,11 +120,15 @@ pub(crate) fn post(
         title: input.title.clone(),
         ..Draft::default()
     };
-    let created = insert(c, &id, &draft, platform)?;
-    if !created {
+    let written = if created {
+        insert(c, &id, &draft, platform)?
+    } else {
         c.execute("UPDATE local_captures SET body=CASE WHEN ?2='' THEN body ELSE ?2 END,
             note=CASE WHEN ?3='' THEN note ELSE ?3 END,revision=revision+1 WHERE id=?1 AND archived=0",
-            params![id,input.text,note]).map_err(failure)?;
+            params![id,input.text,note]).map_err(failure)? == 1
+    };
+    if !written {
+        return Err("未保存正文，请重新投递。".into());
     }
     let post = capture::source_url_link(&draft.source_url);
     let links = input

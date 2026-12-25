@@ -163,3 +163,89 @@ fn b2_legacy_connected_keeps_the_original_skill_paths_with_repo_level_counts() {
         assert!(view.to_string().contains(url));
     }
 }
+
+#[test]
+fn b2_archive_repost_new_request_is_visible_and_atomic() {
+    for setup in [
+        "UPDATE github_accounts SET connection_status='disconnected'",
+        "DELETE FROM github_accounts",
+    ] {
+        let (path, _, key) = capture_db("archived");
+        let db = v2_ops::open_db(&path).unwrap();
+        db.execute_batch(setup).unwrap();
+        let link = "https://example.org/review-post?s=20";
+        let payload = |name: &str| json!({"schemaVersion":2,"requestId":format!("review-{name}"),"text":format!("正文{name}"),"title":name,"urls":[format!("https://github.com/sample/project/tree/main/skills/{name}")],"sourceUrl":link,"sourceContext":format!("笔记{name}")});
+        let a = payload("A");
+        let mut b = payload("B");
+        b.as_object_mut().unwrap().remove("requestId");
+        b["idempotencyKey"] = json!("review-B");
+        assert_eq!(
+            send(&path, &ensure_search_token(&path).unwrap(), a.clone()).0,
+            403
+        );
+        let deliver = |req: &Value| {
+            let (status, r) = send(&path, &key, req.clone());
+            assert_eq!(status, 200, "{r}");
+            r
+        };
+        let first = deliver(&a);
+        assert_eq!(first["created"], true);
+        assert_eq!(
+            db.execute(
+                "UPDATE local_captures SET archived=1,revision=revision+1 WHERE archived=0",
+                []
+            )
+            .unwrap(),
+            1
+        );
+        let replay = |req: &Value, original: &Value| {
+            let r = deliver(req);
+            assert_eq!(r["duplicateSubmission"], true);
+            assert_eq!(r["sourceId"], original["sourceId"]);
+            let mut changed = req.clone();
+            changed["text"] = json!("冲突");
+            assert_eq!(send(&path, &key, changed).0, 409);
+        };
+        replay(&a, &first);
+        let counts = |c: &Connection| {
+            [
+                "local_captures",
+                "local_targets",
+                "local_origins",
+                "local_receipts",
+                "inbox_items",
+                "capture_sources",
+            ]
+            .map(|t| count(c, t))
+        };
+        db.execute_batch("CREATE TRIGGER fail_receipt BEFORE INSERT ON local_receipts BEGIN SELECT RAISE(ABORT,'stop'); END;").unwrap();
+        assert!(send(&path, &key, b.clone()).0 >= 400);
+        assert_eq!(counts(&db), [1, 1, 1, 1, 0, 0]);
+        db.execute_batch("DROP TRIGGER fail_receipt").unwrap();
+        let second = deliver(&b);
+        replay(&b, &second);
+        replay(&a, &first);
+        println!(
+            "archive-repost created={} duplicate={} sameId={} counts={:?}",
+            second["created"],
+            second["duplicateSubmission"],
+            first["sourceId"] == second["sourceId"],
+            counts(&db)
+        );
+        assert_eq!(second["created"], true);
+        assert_eq!(second["duplicateSubmission"], false);
+        assert_ne!(first["sourceId"], second["sourceId"]);
+        db.execute_batch("INSERT INTO github_accounts(id,login,token_ref,updated_at) VALUES('next','next','none','2099')").unwrap();
+        replay(&a, &first);
+        replay(&b, &second);
+        drop(db);
+        let db = v2_ops::open_db(&path).unwrap();
+        assert_eq!(counts(&db), [2, 2, 2, 2, 0, 0]);
+        for (name, archived, receipt) in [("A", true, first), ("B", false, second)] {
+            let id = receipt["sourceId"].as_str().unwrap();
+            assert!(db.query_row("SELECT s.title=?2 AND s.body='正文'||?2 AND s.note='笔记'||?2 AND s.archived=?3 AND s.source_url=?4 AND t.url='https://github.com/sample/project/tree/main/skills/'||?2 AND s.revision=1+?3
+                FROM local_captures s JOIN local_receipts r ON r.source_id=s.id JOIN local_origins o ON o.source_id=s.id JOIN local_targets t ON t.id=o.target_id WHERE s.id=?1",
+                rusqlite::params![id,name,archived,link],|r|r.get::<_,bool>(0)).unwrap());
+        }
+    }
+}
