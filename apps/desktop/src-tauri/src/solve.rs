@@ -327,6 +327,41 @@ impl TextBlocks {
     }
 }
 
+// 任务句仍走意图和补充词分词。明确列出的词典词加项目名或未知词则逐项核对。
+fn explicit_keywords(query: &str, terms: &[String]) -> bool {
+    let known = |s: &String| search_lexicon::registered(s);
+    if terms.is_empty() || !terms.iter().any(known) {
+        return false;
+    }
+    if terms.iter().all(known) {
+        return true;
+    }
+    let phrases = search_lexicon::phrases(query);
+    phrases.len() > 1
+        && phrases.len() == terms.len()
+        && phrases.iter().all(|s| {
+            !is_stop(s)
+                && !(s.chars().count() == 1 && GLUE_CHARS.contains(s.as_str()))
+                && ![
+                    "我想",
+                    "帮我",
+                    "我需要",
+                    "怎么",
+                    "请",
+                    "如何",
+                    "有没有",
+                    "能否",
+                    "需要",
+                    "想要",
+                    "我要",
+                    "找个",
+                ]
+                .iter()
+                .any(|w| s.starts_with(w))
+                && !s.contains(['，', '。', '？', '！', '、', ',', '?', '!'])
+        })
+}
+
 pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
     if query.trim().is_empty() {
         return Err("先写一句你想做的事".to_owned());
@@ -344,7 +379,7 @@ pub fn solve_query(db_path: &Path, query: &str) -> Result<SolveResult, String> {
         .map(|s| search_lexicon::fold(&s))
         .collect::<Vec<_>>();
     let separated = query.split_whitespace().count() > 1;
-    let literal = !keywords.is_empty() && keywords.iter().all(|s| search_lexicon::registered(s));
+    let literal = explicit_keywords(query, &keywords);
     let (main, extra) = if literal {
         (keywords, vec![])
     } else {
@@ -2287,7 +2322,13 @@ mod tests {
                 },
             );
         });
-        let result = run(&db, "封面 zz");
+        // 间隔的项目名是硬条件。自然语言里的补充词仍按原来的 0.3 权重计分。
+        let exact = run(&db, "封面 zz");
+        assert_eq!(exact.intents, ["封面", "zz"]);
+        assert!(exact.extras.is_empty());
+        assert_eq!(exact.full_match_count, 1);
+        assert_eq!(exact.preselected, ["one"]);
+        let result = run(&db, "我想做封面 zz");
         assert_eq!(result.intents, vec!["封面".to_owned()]);
         assert_eq!(result.extras, vec!["zz".to_owned()]);
         let weight = (1.0_f64 + 1.0 / 2.0).ln();
@@ -3671,7 +3712,10 @@ mod tests {
                 },
             );
         });
-        let result = run(&db, "封面 zzqqonly");
+        let exact = run(&db, "封面 zzqqonly");
+        assert_eq!(exact.intents, ["封面", "zzqqonly"]);
+        assert!(exact.hits.is_empty() && exact.preselected.is_empty());
+        let result = run(&db, "我想做封面 zzqqonly");
         assert_eq!(result.intents, vec!["封面".to_owned()]);
         assert_eq!(result.extras, vec!["zzqqonly".to_owned()]);
         assert_eq!(

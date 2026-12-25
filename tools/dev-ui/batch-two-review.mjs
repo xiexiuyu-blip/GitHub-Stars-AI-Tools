@@ -1,3 +1,4 @@
+import { question, submit } from './flow-helpers.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { startBackend } from './local-rework.mjs';
@@ -64,4 +65,46 @@ export async function runBatchTwoReview({run,nav,output}) {
       },{backend,prepare});
     }
   } finally {await close()}
+}
+
+// 同库核对候选与真实交接请求，账号和选中状态都走应用本身。
+export async function runQueryReview({run,nav,output}) {
+  const {backend,close}=startBackend();
+  try{
+    await backend('start',{guest:false});
+    await backend('seed_b2');
+    await run('321-query-groups-and-handoff',async p=>{
+      const evidence=[];
+      for(const [query,expected] of [
+        ...['抠图','rembg','remove background','抠图 rembg','rembg 抠图','抠图 remove background','rembg remove background','抠图 抠图'].map(q=>[q,'1234']),
+        ['抠图 whisper',''],['抠图 paint','1'],['抠图 unknownxyz',''],['语音转文字 other','5'],
+        ['抠图 不存在的工具',''],['语音转文字 whisper','5'],['whisper','5'],['字幕 抠图','']
+      ]){
+        const library=await backend('list_library_view',{filters:{keyword:query,sort:'relevance',cardState:'all',limit:20}});
+        const quick=await backend('search_command_palette',{query});
+        const solve=await backend('solve_v2',{query});
+        const ids=Array.from(expected,n=>'1:'+n);
+        for(const rows of [library.items,quick,solve.hits]) assert.deepEqual(rows.map(h=>h.id).sort(),ids,query);
+        assert.equal(solve.fullMatchCount,ids.length,query);
+        assert(solve.hits.every(h=>h.fullMatch && !h.missing.length && h.why));
+        assert.deepEqual([...solve.preselected].sort(),ids.filter(id=>!['1:2','1:3'].includes(id)));
+        evidence.push({query,ids,reasons:solve.hits.map(h=>h.matchReason||h.why),selected:solve.preselected});
+      }
+      await nav(p,'找方案');
+      for(const [query,ids] of [['抠图 rembg',['1:1','1:4']],['抠图 paint',['1:1']]]){
+        await question(p).fill(query);
+        await submit(p);
+        await p.waitForFunction(({query,ids})=>{
+          const latest=window.b2.findLast(c=>c.cmd==='solve_v2');
+          const pack=window.b2.findLast(c=>c.cmd==='build_reference_pack_v2');
+          return latest?.args.query===query && window.b2.indexOf(pack)>window.b2.indexOf(latest)
+            && pack.args.request.items.map(i=>i.repoId).sort().join(',')===ids.join(',');
+        },{query,ids});
+        assert.equal(await p.getByRole('button',{name:/^从交接单移除 demo\//}).count(),ids.length);
+        await p.screenshot({path:join(output,'321-'+ids.length+'.png')});
+      }
+      assert(!await p.evaluate(()=>window.b2.some(c=>c.cmd==='solve_rerank_v2')));
+      return evidence;
+    },{backend,prepare});
+  }finally{await close()}
 }

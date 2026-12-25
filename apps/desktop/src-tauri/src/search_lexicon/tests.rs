@@ -353,3 +353,76 @@ fn b2_acceptance_lex25_original_four_docs_three_entries() {
         assert_eq!(ids, ["A", "B", "C"]);
     }
 }
+
+#[test]
+fn b2_literal_combinations_keep_the_other_conditions() {
+    let (path, c) = lab();
+    for (id, name, desc) in [
+        ("1", "paint", "Remove Background"),
+        ("2", "crop", "rembg"),
+        ("3", "old", "Remove Background"),
+        ("4", "new", "抠图"),
+        ("5", "other", "whisper"),
+    ] {
+        insert(&c, id, &format!("demo/{name}"), desc, "[]", desc, 1);
+    }
+    let mut bad = vec![];
+    for (q, expected) in [
+        ("抠图", "1234"),
+        ("rembg", "1234"),
+        ("remove background", "1234"),
+        ("抠图 rembg", "1234"),
+        ("rembg 抠图", "1234"),
+        ("抠图 remove background", "1234"),
+        ("rembg remove background", "1234"),
+        ("抠图 抠图", "1234"),
+        ("抠图 whisper", ""),
+        ("抠图 paint", "1"),
+        ("抠图 unknownxyz", ""),
+        ("语音转文字 other", "5"),
+        ("抠图 不存在的工具", ""),
+        ("语音转文字 whisper", "5"),
+        ("whisper", "5"),
+        ("字幕 抠图", ""),
+        ("paint 抠图", "1"),
+        ("抠图 抠图 rembg remove background paint", "1"),
+        ("paint rembg whisper", ""),
+    ] {
+        let s = solve_query(&path, q).unwrap();
+        let mut ids = [
+            list_library_view(&path, &filters(q))
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            palette_search(&path, q)
+                .unwrap()
+                .into_iter()
+                .map(|i| i.id)
+                .collect(),
+            s.hits.iter().map(|i| i.id.clone()).collect(),
+        ];
+        for entry in &mut ids {
+            entry.sort()
+        }
+        if ids.iter().any(|items| items.concat() != expected)
+            || s.hits
+                .iter()
+                .any(|h| !h.full_match || h.why.is_empty() || !h.missing.is_empty())
+            || s.preselected.len() != expected.len().min(3)
+        {
+            bad.push((q, ids, s.preselected));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+    let single = solve_query(&path, "抠图").unwrap();
+    let both = solve_query(&path, "抠图 rembg").unwrap();
+    assert_eq!(single.intents, both.intents);
+    for (a, b) in single.hits.iter().zip(&both.hits) {
+        assert_eq!((&a.id, a.score), (&b.id, b.score));
+    }
+    let natural = solve_query(&path, "我想抠图，还要给视频加字幕").unwrap();
+    assert!(!natural.hits.is_empty() && natural.hits.iter().all(|h| !h.full_match));
+    assert!(natural.preselected.is_empty());
+}

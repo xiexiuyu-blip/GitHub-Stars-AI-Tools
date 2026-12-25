@@ -27,6 +27,7 @@ struct Dictionary {
 }
 #[derive(Default)]
 struct Index {
+    cluster: HashMap<String, usize>,
     words: HashMap<String, Vec<&'static str>>,
     display: HashMap<String, &'static str>,
     strict: HashSet<String>,
@@ -83,6 +84,7 @@ fn build() -> Result<Index, String> {
                 .collect();
             variants.sort_by_key(|v| v.is_ascii() == word.is_ascii());
             variants.truncate(LIMIT);
+            index.cluster.insert(word.clone(), ids.len());
             index.words.insert(word.clone(), variants);
         }
     }
@@ -194,14 +196,26 @@ pub(crate) fn expand_query_groups(terms: &[String]) -> Result<Vec<Group>, String
 pub(crate) fn phrases(query: &str) -> Vec<String> {
     let words: Vec<_> = query.split_whitespace().take(12).collect();
     let mut groups = Vec::new();
+    let mut seen = HashSet::new();
+    let mut clusters = HashSet::new();
     let mut pos = 0;
     while pos < words.len() && groups.len() < 4 {
         let length = (2..=3.min(words.len() - pos))
             .rev()
             .find(|len| registered(&fold(&words[pos..pos + len].join(" "))))
             .unwrap_or(1);
-        groups.push(words[pos..pos + length].join(" "));
+        let phrase = words[pos..pos + length].join(" ");
         pos += length;
+        let term = fold(&phrase);
+        // 在四个条件的上限之前合并同一词典组；旧单向补词不能反过来合并两个意图。
+        if let Some(id) = index().ok().and_then(|i| i.cluster.get(&term)) {
+            if !clusters.insert(*id) {
+                continue;
+            }
+        } else if !seen.insert(term) {
+            continue;
+        }
+        groups.push(phrase);
     }
     groups
 }

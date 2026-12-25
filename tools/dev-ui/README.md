@@ -61,8 +61,9 @@ tools/cards/run.sh ui-test
 | [298–302](batch-two.mjs) | 三入口离线查找、实际许可、试用反馈和手选、全不合适、拒绝清空后的账号及草稿 |
 | [304](batch-two.mjs) | 未连接时保留两篇原帖，连接后明确收藏，进资料库核对两条出处并分别返回原文 |
 | [305–320](batch-two-review.mjs) | 16 组原帖位置、别名、跟踪参数、手改与清空，双预览和保存读回 |
+| [321](batch-two-review.mjs) | 16 组真实三入口检索、完全匹配、默认勾选和交接 |
 
-`tools/cards/run.sh ui-test --b2` 只跑 288–320。每条使用新的临时迁移库，通过子进程调用收集、试用与本机查询。`--windows-layout` 追加两种尺寸和三档缩放下的六个区域，Windows 仅模拟浏览器平台。
+`tools/cards/run.sh ui-test --b2` 只跑 288–321。每条使用新的临时迁移库，通过子进程调用收集、试用与本机查询。`--windows-layout` 追加两种尺寸和三档缩放下的六个区域，Windows 仅模拟浏览器平台。
 
 `tools/cards/run.sh ui-test --clear` 一起跑 64、65 和 275–287。用同一份构建在 Mac 运行 `python3 -B tools/cards/clear_native.py`，在隔离宿主中核对实际拒绝、库与授权状态、关窗唤回、中断续清及重新启动后的免登录收集。
 
