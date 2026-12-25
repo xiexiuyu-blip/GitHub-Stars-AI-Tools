@@ -37,6 +37,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const regenerateCard = useRegenerate(props.onOpenToolbox);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [editingSearch, setEditingSearch] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRootRef = useRef<HTMLDivElement>(null);
   const belowFilter = useMaxWidth(1099);
@@ -175,7 +176,12 @@ export function LibraryPage(props: LibraryPageProps) {
             id="library-search"
             type="text"
             value={keywordDraft}
-            onChange={(event) => editKeyword(event.target.value)}
+            data-palette-enabled={!editingSearch}
+            onBlur={() => setEditingSearch(false)}
+            onChange={(event) => {
+              setEditingSearch(true);
+              editKeyword(event.target.value);
+            }}
             placeholder="搜工具、说明、关键词"
             aria-label="搜索资料库"
             autoComplete="off"

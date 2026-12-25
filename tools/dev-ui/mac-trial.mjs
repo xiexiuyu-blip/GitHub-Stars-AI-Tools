@@ -74,7 +74,7 @@ export async function runMacTrial({run,nav,find,copyButton,output}){
  await run('207-migrate-disabled',async p=>{
    await nav(p,'打开设置');await nav(p,'外观与关于');await button(p,'检查新版').waitFor();
    assert.equal(await checks(p),0);await p.evaluate(()=>window.__FSL_ACCEPTANCE__.empty=true);
-   await nav(p,'检查新版');await p.getByText(/近期未找到本机可用的安装包/).waitFor();
+   await nav(p,'检查新版');await p.getByText('近期发布中未找到本机可用的安装包，可点「查看全部发布」查看。',{exact:true}).waitFor();
    assert.equal(await checks(p),1);assert.equal(await button(p,'前往下载').count(),0);
    await p.evaluate(()=>window.__FSL_ACCEPTANCE__.unsupported=true);
    await nav(p,'检查新版');await settle(p);

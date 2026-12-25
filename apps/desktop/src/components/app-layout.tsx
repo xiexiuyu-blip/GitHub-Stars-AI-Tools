@@ -49,8 +49,10 @@ export function AppLayout(props: AppLayoutProps) {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.keyCode === 229 || (event.target instanceof Element &&
-          event.target.closest('textarea,input,select,[contenteditable=true],[aria-modal=true]'))) return;
+      if (event.keyCode === 229 || document.querySelector('[aria-modal=true]')) return;
+      // 搜索框接回焦点后可以继续查找，正在编辑的词和其他输入区保留给用户。
+      if (event.target instanceof Element &&
+          event.target.closest('textarea,input:not([data-palette-enabled=true]),select,[contenteditable=true]')) return;
       if (!event.defaultPrevented && matchesPaletteShortcut(event)) {
         event.preventDefault();
         props.onOpenCommandPalette();
