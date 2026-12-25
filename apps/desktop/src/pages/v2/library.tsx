@@ -219,7 +219,21 @@ export function LibraryPage(props: LibraryPageProps) {
         ) : null}
         {props.onReturn && <Button variant="default" onClick={props.onReturn}>{props.returnLabel && <span aria-hidden="true">← </span>}{props.returnLabel ?? '返回原列表'}</Button>}
         <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
-        {filtersActive ? <Button variant="text" onClick={clearAll}>清除筛选</Button> : null}
+        <label className="flex shrink-0 items-center gap-1 text-xs text-on-surface-variant">
+          排序
+          <select className="h-8 rounded-md border border-input bg-card px-2 text-foreground" aria-label="排序"
+            value={ui.sort} onChange={event=>{
+              const value = event.currentTarget.value;
+              if (value === 'auto' || value === 'stars' || value === 'starred' || value === 'updated')
+                setUi(prev=>({...prev,sort:value}));
+            }}>
+            <option value="auto">{ui.keyword.trim() ? '相关度' : '自动（最新收藏）'}</option>
+            <option value="starred">最新收藏</option>
+            <option value="stars">星标最多</option>
+            <option value="updated">最近更新</option>
+          </select>
+        </label>
+        {filtersActive ? <Button variant="text" onClick={clearAll}>清空筛选</Button> : null}
         <span className="ml-auto text-xs font-medium text-on-surface-variant">{isRelevanceSort(ui) ? '按相关度排序 · ' : null}{resultCount == null ? '…' : resultCount} 个</span>
       </div>
       {missingTarget && !selectedId && <p role="status" className="text-sm text-on-surface-variant">这个项目已不在资料库中，请重新搜索。</p>}

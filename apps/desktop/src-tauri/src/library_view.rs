@@ -1205,7 +1205,12 @@ fn query_items(connection: &Connection, filters: &Normalized) -> Result<Vec<Libr
         .into_iter()
         .map(|raw| {
             let id = raw.id.clone();
-            into_item(raw, scenarios.get(&id).cloned().unwrap_or_default())
+            let mut item = into_item(raw, scenarios.get(&id).cloned().unwrap_or_default());
+            // 显式排序只沿用本次实际命中的扩展词，无需重新打分或调整位置。
+            if let Some(reason) = filters.proofs.get(&id).and_then(|p| p.reason.as_ref()) {
+                item.match_reasons.push(reason.clone());
+            }
+            item
         })
         .collect())
 }

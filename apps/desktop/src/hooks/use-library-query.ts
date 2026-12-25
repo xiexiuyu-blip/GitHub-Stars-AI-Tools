@@ -264,6 +264,7 @@ export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObje
   };
 }
 
+// 键使用用户选择的排序。空词时 auto 和 starred 的本次请求相同，重输关键词后不同。
 function uiKey(account: string | null, state: LibraryUiState): string {
   return JSON.stringify([account, state.scenario, state.reading, state.form, state.maintenance,
     state.cardState, state.keyword, state.sort]);

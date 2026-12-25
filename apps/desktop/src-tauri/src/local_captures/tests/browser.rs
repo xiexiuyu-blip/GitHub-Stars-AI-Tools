@@ -38,6 +38,17 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
             tx.commit().unwrap();
             json!({"status":"imported","githubStarred":true})
         }
+        "seed_sort" => {
+            db.execute_batch("BEGIN;
+            WITH RECURSIVE s(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM s WHERE n<83)
+            INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,description,topics_json,stars_count,starred_at,pushed_at)
+              SELECT '1:'||n,'1','demo','sort-'||n,'demo/sort-'||n,'https://github.com/demo/sort-'||n,
+                CASE WHEN n=1 THEN '抠图' ELSE 'Remove Background' END,'[]',
+                CASE WHEN n=3 THEN 10000 ELSE n END, date('2025-01-01','+'||n||' days'),
+                CASE WHEN n=4 THEN '2026-01-01' ELSE '2024-02-01' END FROM s;
+            COMMIT;").unwrap();
+            Value::Null
+        }
         "seed_b2" => {
             for (n, name, line, status) in [
                 (1, "paint", "Remove Background", "in_use"),

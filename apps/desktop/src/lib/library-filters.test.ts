@@ -42,7 +42,7 @@ describe('资料库筛选状态', () => {
       maintenance: null,
       cardState: 'all',
       keyword: '',
-      sort: 'starred',
+      sort: 'auto',
     });
   });
 
@@ -88,9 +88,17 @@ describe('资料库筛选状态', () => {
   });
 
   it('有关键词且仍是默认的收藏时间排序时，改发相关度', () => {
-    const ranked = toFilters(state({ keyword: '封面', sort: 'starred' }), 0, 80);
+    const ranked = toFilters(state({ keyword: '封面', sort: 'auto' }), 0, 80);
     expect(ranked.keyword).toBe('封面');
     expect(ranked.sort).toBe('relevance');
+    for (const sort of ['starred','stars','updated'] as const) {
+      for(const keyword of ['封面','','抠图']) {
+        const fixed=state({keyword,sort});
+        expect(toFilters(fixed,0,80).sort).toBe(sort);
+        expect(isRelevanceSort(fixed)).toBe(false);
+        expect(clearFilters(fixed).sort).toBe('auto');
+      }
+    }
 
     const blank = toFilters(state({ keyword: '   ', sort: 'starred' }), 0, 80);
     expect(blank.keyword).toBeUndefined();
@@ -132,7 +140,7 @@ describe('资料库筛选状态', () => {
     expect(toggleForm(picked, 'cli').form).toBe('cli');
   });
 
-  it('清除筛选后整理状态回到全部，排序保留', () => {
+  it('清空筛选后整理状态回到全部，排序回到自动', () => {
     const cleared = clearFilters(state({
       scenario: 'ec',
       reading: 'want',
@@ -148,13 +156,13 @@ describe('资料库筛选状态', () => {
       maintenance: null,
       cardState: 'all',
       keyword: '',
-      sort: 'updated',
+      sort: 'auto',
     });
   });
 
-  it('有场景、状态、类型、关键词或非默认整理状态时才显示清除筛选', () => {
+  it('有场景、状态、类型、关键词或非默认整理状态时才显示清空筛选', () => {
     expect(hasActiveFilters(state())).toBe(false);
-    expect(hasActiveFilters(state({ sort: 'stars' }))).toBe(false);
+    expect(hasActiveFilters(state({ sort: 'stars' }))).toBe(true);
     expect(hasActiveFilters(state({ keyword: '   ' }))).toBe(false);
     expect(hasActiveFilters(state({ keyword: 'a' }))).toBe(true);
     expect(hasActiveFilters(state({ scenario: 'ec' }))).toBe(true);
@@ -173,7 +181,7 @@ describe('资料库筛选状态', () => {
       keyword: '小红书',
       scenario: 'ec',
       cardState: 'all',
-      sort: 'starred',
+      sort: 'auto',
     });
   });
 });
@@ -485,7 +493,7 @@ describe('维护状态筛选', () => {
     const cleared = clearFilters(state({ maintenance: 'active', scenario: 'xhs', sort: 'stars' }));
     expect(cleared.maintenance).toBeNull();
     expect(cleared.scenario).toBeNull();
-    expect(cleared.sort).toBe('stars');
+    expect(cleared.sort).toBe('auto');
 
     expect(hasActiveFilters(state({ maintenance: 'stale' }))).toBe(true);
     expect(hasActiveFilters(state())).toBe(false);
