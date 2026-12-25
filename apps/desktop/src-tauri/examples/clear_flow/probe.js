@@ -61,7 +61,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     } else {
       await click('打开设置');
       if (mode==='restore') {
-        await click('备份与导出');
+        await click('备份、恢复与导出');
         await click('恢复到这一份…');
         await click('继续恢复');
         await click('稍后重启');

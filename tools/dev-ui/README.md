@@ -166,3 +166,7 @@ python3 tools/dev-ui/mock-host/serve.py 38413
 ### 历史夹具
 
 [review_dump.rs](review-harness/review_dump.rs) 记录旧版桥接、资料导出和流水线检查，未接入日常构建。旧做法会另建同级项目、复制编译缓存并手动改注册，不用于当前验收。开发和自动化只使用隔离合成库。现行入口见[测试计划](../../docs/TEST_PLAN.md)和 [run.sh](../cards/run.sh)。原生权限用 `tools/cards/run.sh sync-native` 单验。
+
+### B3 · `--b3`
+
+322–323 验今日和资料库 U、编辑及输入法。324–329 验完整设置和弹层键盘矩阵。

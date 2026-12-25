@@ -29,7 +29,7 @@ export function FilterPanel(props: {
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto py-2">
-      <GroupTitle>场景</GroupTitle>
+      <GroupTitle title="按项目说明和关键词自动归类，仅供参考">场景</GroupTitle>
       {props.scenarioStatus === 'loading' ? <Hint>正在读取…</Hint> : null}
       {props.scenarioStatus === 'error' ? (
         <div className="flex items-center gap-2 px-4 py-1.5">
@@ -92,8 +92,8 @@ export function FilterPanel(props: {
   );
 }
 
-function GroupTitle(props: { children: string }) {
-  return <div className="px-4 pt-3 pb-1 text-xs text-on-surface-variant">{props.children}</div>;
+function GroupTitle(props: { children: string; title?:string }) {
+  return <div title={props.title} className="px-4 pt-3 pb-1 text-xs text-on-surface-variant">{props.children}</div>;
 }
 
 function Hint(props: { children: string }) {

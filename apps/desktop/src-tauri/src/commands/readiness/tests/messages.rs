@@ -10,7 +10,7 @@ fn item_text(item: &RuntimeReadinessCheckItem) -> (&str, &str, Option<&str>, Opt
     )
 }
 
-/// 开发口吻和旧叫法：「运行检查」的任何一项都不该再出现。
+/// 开发口吻和旧叫法：「运行诊断」的任何一项都不该再出现。
 const READINESS_JARGON: [&str; 15] = [
     "Token",
     "Stars",
@@ -45,7 +45,7 @@ fn readiness_storage_texts_are_plain() {
         item_text(&ready),
         ("passed", "能正常读取，资料库里有 497 个收藏。", None, None)
     );
-    let fix = "先到「设置 → 自动整理与备份」看看有没有可以恢复的备份。没有的话，到「设置 → 通用」点「清空本机数据」后重新打开应用（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。还是不行，请检查应用的数据文件夹能不能读写。";
+    let fix = "先到「设置 → 备份、恢复与导出」看看有没有可以恢复的备份。没有的话，到「设置 → 外观与关于」点「清空本机数据」后重新打开应用（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。还是不行，请检查应用的数据文件夹能不能读写。";
     let unreadable = readiness_storage_unreadable("disk I/O error".to_owned());
     assert_eq!(
         item_text(&unreadable),
@@ -90,7 +90,7 @@ fn readiness_settings_texts_are_plain() {
             "failed",
             "找不到保存设置的文件夹。",
             Some("原因：找不到应用数据目录"),
-            Some("请检查应用的数据文件夹有没有读写权限，再重新打开应用；还不行，到「设置 → 通用」点「清空本机数据」后重新打开（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。")
+            Some("请检查应用的数据文件夹有没有读写权限，再重新打开应用；还不行，到「设置 → 外观与关于」点「清空本机数据」后重新打开（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。")
         )
     );
     let no_parent = readiness_settings_dir_unavailable(None);
@@ -152,7 +152,7 @@ fn readiness_github_texts_are_plain() {
             "failed",
             "GitHub 令牌不能用。",
             Some("原因：GitHub 返回 401：Bad credentials"),
-            Some("到「设置 → GitHub」重新生成一个令牌，粘贴进去再连接。")
+            Some("到「设置 → GitHub 账号与同步」重新生成一个令牌，粘贴进去再连接。")
         )
     );
     let missing = readiness_github_missing("请先连接 GitHub 账号".to_owned());
@@ -162,7 +162,7 @@ fn readiness_github_texts_are_plain() {
             "failed",
             "还没有连接 GitHub 账号。",
             Some("原因：请先连接 GitHub 账号"),
-            Some("到「设置 → GitHub」粘贴令牌，连接 GitHub 账号。")
+            Some("到「设置 → GitHub 账号与同步」粘贴令牌，连接 GitHub 账号。")
         )
     );
     let read = readiness_stars_ready(100);
@@ -192,7 +192,7 @@ fn readiness_github_texts_are_plain() {
             "skipped",
             "GitHub 令牌不能用，这一项没法检查。",
             None,
-            Some("先到「设置 → GitHub」换一个能用的令牌，再点「开始检查」。")
+            Some("先到「设置 → GitHub 账号与同步」换一个能用的令牌，再点「开始检查」。")
         )
     );
     let skipped_account = readiness_stars_skipped_account();
@@ -202,7 +202,7 @@ fn readiness_github_texts_are_plain() {
             "skipped",
             "还没有连接 GitHub 账号，这一项没法检查。",
             None,
-            Some("先到「设置 → GitHub」连接账号，再点「开始检查」。")
+            Some("先到「设置 → GitHub 账号与同步」连接账号，再点「开始检查」。")
         )
     );
     for item in [
@@ -237,7 +237,7 @@ fn readiness_readme_texts_are_plain() {
             "skipped",
             "GitHub 还没有连接好，这一项没法检查。",
             None,
-            Some("先到「设置 → GitHub」连接好账号，再点「开始检查」。")
+            Some("先到「设置 → GitHub 账号与同步」连接好账号，再点「开始检查」。")
         )
     );
     let unreadable = readiness_readme_library_unreadable("no such table".to_owned());
@@ -247,7 +247,7 @@ fn readiness_readme_texts_are_plain() {
             "failed",
             "读不到资料库里的收藏。",
             Some("原因：no such table"),
-            Some("点顶栏的「同步」重新同步一次；还不行，到「设置 → 通用」点「清空本机数据」后重新连接 GitHub（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。")
+            Some("点顶栏的「同步」重新同步一次；还不行，到「设置 → 外观与关于」点「清空本机数据」后重新连接 GitHub（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。")
         )
     );
     let empty = readiness_readme_library_empty();
@@ -307,7 +307,7 @@ fn readiness_ai_texts_are_plain() {
             "skipped",
             "AI 还没有设置，这一项没法检查。",
             None,
-            Some("到「设置 → AI 设置」选一个服务商，填好密钥和模型名，再点「测试连接」。")
+            Some("到「设置 → AI 接口与模型」选一个服务商，填好密钥和模型名，再点「测试连接」。")
         )
     );
     let ready = readiness_ai_ready("deepseek-chat");
@@ -327,7 +327,7 @@ fn readiness_ai_texts_are_plain() {
             "failed",
             "AI 服务没连上。",
             Some("原因：请求超时"),
-            Some("请检查「设置 → AI 设置」里的服务商、模型名和密钥有没有填对，账户里还有没有余额，网络（或代理）是否正常，然后再点「开始检查」。")
+            Some("请检查「设置 → AI 接口与模型」里的服务商、模型名和密钥有没有填对，账户里还有没有余额，网络（或代理）是否正常，然后再点「开始检查」。")
         )
     );
     let unreadable = readiness_ai_config_unreadable("还没有保存密钥".to_owned());
@@ -337,7 +337,7 @@ fn readiness_ai_texts_are_plain() {
             "failed",
             "没能读到 AI 设置。",
             Some("原因：还没有保存密钥"),
-            Some("到「设置 → AI 设置」重新保存一次；如果用的是本机上的 AI 服务，请确认它的请求地址能打开。")
+            Some("到「设置 → AI 接口与模型」重新保存一次；如果用的是本机上的 AI 服务，请确认它的请求地址能打开。")
         )
     );
     for item in [&off, &ready, &failed, &unreadable] {

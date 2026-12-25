@@ -26,7 +26,7 @@ export async function runMacTrial({run,nav,find,copyButton,output}){
  const checks=p=>p.evaluate(()=>window.__FSL_ACCEPTANCE__.calls.filter(c=>c.command==='macos_update_notice'&&c.args.mode==='check').length);
  const opened=p=>p.evaluate(()=>window.__FSL_ACCEPTANCE__.calls.filter(c=>c.command==='open_external_url').map(c=>c.args.url));
  await run('203-mcp-setup',async p=>{
-   await nav(p,'打开设置');await nav(p,'外部连接');
+   await nav(p,'打开设置');await nav(p,'MCP 与外部助手');
    await p.getByText(/请先复制上方的只读检索口令/).waitFor();
    assert.ok(await button(p,'复制只读配置').isDisabled());
    await p.evaluate(()=>window.__FSL_ACCEPTANCE__.ready=true);await nav(p,'重新检测');await nav(p,'复制只读配置');
@@ -54,7 +54,7 @@ export async function runMacTrial({run,nav,find,copyButton,output}){
    await find(p);
    const prefs=()=>p.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.startsWith('fsl.trial-notice.')));
    const before=await prefs();
-   const close=button(prompt,'本次关闭新版提醒');
+   const close=button(prompt,'关闭本次提示');
    await close.waitFor({timeout:3000});
    await close.click();
    await prompt.waitFor({state:'hidden'});

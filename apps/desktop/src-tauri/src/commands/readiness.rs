@@ -46,7 +46,7 @@ pub(crate) async fn check_runtime_readiness(
     app_handle: tauri::AppHandle,
     request: RuntimeReadinessCheckRequest,
 ) -> Result<RuntimeReadinessCheckResult, String> {
-    run_background_task("运行检查", move || {
+    run_background_task("运行诊断", move || {
         check_runtime_readiness_worker(app_handle, request)
     })
     .await
@@ -99,7 +99,7 @@ fn check_runtime_readiness_worker(
         _ => readiness_readme_skipped_github(),
     };
 
-    // 整个「运行检查」只在这里调用一次 AI（连接测试，包在 `spend_guard::probe` 里：不看额度，用量照样记账）。
+    // 整个「运行诊断」只在这里调用一次 AI（连接测试，包在 `spend_guard::probe` 里：不看额度，用量照样记账）。
     // 以前还有「相似推荐」「标签网络」两次探测，对应的功能在新界面里没有入口，每点一次检查就白花一次 token，已经去掉。
     let ai = if request
         .ai_config
@@ -208,11 +208,11 @@ fn check_runtime_readme(
     }
 }
 
-// ───────────── 「运行检查」里每一项的话（卡 37） ─────────────
+// ───────────── 「运行诊断」里每一项的话（卡 37） ─────────────
 // 写给不懂技术的人：先说结论，再说怎么办；服务商或系统返回的原话放进 detail（「原因：…」）。
 // 每一项在界面上的名字在前端 `RUNTIME_CHECK_TITLES`（`lib/automation-view.ts`）。
 // 下面都是纯函数（拿不到应用句柄、不联网、不碰钥匙串），测试逐字断言。
-const READINESS_STORAGE_FIX: &str = "先到「设置 → 自动整理与备份」看看有没有可以恢复的备份。没有的话，到「设置 → 通用」点「清空本机数据」后重新打开应用（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。还是不行，请检查应用的数据文件夹能不能读写。";
+const READINESS_STORAGE_FIX: &str = "先到「设置 → 备份、恢复与导出」看看有没有可以恢复的备份。没有的话，到「设置 → 外观与关于」点「清空本机数据」后重新打开应用（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。还是不行，请检查应用的数据文件夹能不能读写。";
 
 fn readiness_reason(error: String) -> Option<String> {
     Some(format!("原因：{error}"))
@@ -256,7 +256,7 @@ fn readiness_settings_dir_unavailable(error: Option<String>) -> RuntimeReadiness
         Some(error) => runtime_check_failed_with_action(
             "找不到保存设置的文件夹。".to_owned(),
             readiness_reason(error),
-            "请检查应用的数据文件夹有没有读写权限，再重新打开应用；还不行，到「设置 → 通用」点「清空本机数据」后重新打开（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。",
+            "请检查应用的数据文件夹有没有读写权限，再重新打开应用；还不行，到「设置 → 外观与关于」点「清空本机数据」后重新打开（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。",
         ),
         None => runtime_check_failed_with_action(
             "找不到保存设置的文件夹。".to_owned(),
@@ -299,7 +299,7 @@ fn readiness_github_rejected(error: String) -> RuntimeReadinessCheckItem {
     runtime_check_failed_with_action(
         "GitHub 令牌不能用。".to_owned(),
         readiness_reason(error),
-        "到「设置 → GitHub」重新生成一个令牌，粘贴进去再连接。",
+        "到「设置 → GitHub 账号与同步」重新生成一个令牌，粘贴进去再连接。",
     )
 }
 
@@ -307,7 +307,7 @@ fn readiness_github_missing(error: String) -> RuntimeReadinessCheckItem {
     runtime_check_failed_with_action(
         "还没有连接 GitHub 账号。".to_owned(),
         readiness_reason(error),
-        "到「设置 → GitHub」粘贴令牌，连接 GitHub 账号。",
+        "到「设置 → GitHub 账号与同步」粘贴令牌，连接 GitHub 账号。",
     )
 }
 
@@ -330,7 +330,7 @@ fn readiness_stars_skipped_token() -> RuntimeReadinessCheckItem {
     runtime_check_skipped_with_action(
         "GitHub 令牌不能用，这一项没法检查。".to_owned(),
         None,
-        "先到「设置 → GitHub」换一个能用的令牌，再点「开始检查」。",
+        "先到「设置 → GitHub 账号与同步」换一个能用的令牌，再点「开始检查」。",
     )
 }
 
@@ -338,7 +338,7 @@ fn readiness_stars_skipped_account() -> RuntimeReadinessCheckItem {
     runtime_check_skipped_with_action(
         "还没有连接 GitHub 账号，这一项没法检查。".to_owned(),
         None,
-        "先到「设置 → GitHub」连接账号，再点「开始检查」。",
+        "先到「设置 → GitHub 账号与同步」连接账号，再点「开始检查」。",
     )
 }
 
@@ -355,7 +355,7 @@ fn readiness_readme_skipped_github() -> RuntimeReadinessCheckItem {
     runtime_check_skipped_with_action(
         "GitHub 还没有连接好，这一项没法检查。".to_owned(),
         None,
-        "先到「设置 → GitHub」连接好账号，再点「开始检查」。",
+        "先到「设置 → GitHub 账号与同步」连接好账号，再点「开始检查」。",
     )
 }
 
@@ -363,7 +363,7 @@ fn readiness_readme_library_unreadable(error: String) -> RuntimeReadinessCheckIt
     runtime_check_failed_with_action(
         "读不到资料库里的收藏。".to_owned(),
         readiness_reason(error),
-        "点顶栏的「同步」重新同步一次；还不行，到「设置 → 通用」点「清空本机数据」后重新连接 GitHub（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。",
+        "点顶栏的「同步」重新同步一次；还不行，到「设置 → 外观与关于」点「清空本机数据」后重新连接 GitHub（会清空这台电脑上的资料，GitHub 上的收藏不受影响）。",
     )
 }
 
@@ -400,7 +400,7 @@ fn readiness_ai_off() -> RuntimeReadinessCheckItem {
     runtime_check_skipped_with_action(
         "AI 还没有设置，这一项没法检查。".to_owned(),
         None,
-        "到「设置 → AI 设置」选一个服务商，填好密钥和模型名，再点「测试连接」。",
+        "到「设置 → AI 接口与模型」选一个服务商，填好密钥和模型名，再点「测试连接」。",
     )
 }
 
@@ -412,7 +412,7 @@ fn readiness_ai_failed(error: String) -> RuntimeReadinessCheckItem {
     runtime_check_failed_with_action(
         "AI 服务没连上。".to_owned(),
         readiness_reason(error),
-        "请检查「设置 → AI 设置」里的服务商、模型名和密钥有没有填对，账户里还有没有余额，网络（或代理）是否正常，然后再点「开始检查」。",
+        "请检查「设置 → AI 接口与模型」里的服务商、模型名和密钥有没有填对，账户里还有没有余额，网络（或代理）是否正常，然后再点「开始检查」。",
     )
 }
 
@@ -420,7 +420,7 @@ fn readiness_ai_config_unreadable(error: String) -> RuntimeReadinessCheckItem {
     runtime_check_failed_with_action(
         "没能读到 AI 设置。".to_owned(),
         readiness_reason(error),
-        "到「设置 → AI 设置」重新保存一次；如果用的是本机上的 AI 服务，请确认它的请求地址能打开。",
+        "到「设置 → AI 接口与模型」重新保存一次；如果用的是本机上的 AI 服务，请确认它的请求地址能打开。",
     )
 }
 

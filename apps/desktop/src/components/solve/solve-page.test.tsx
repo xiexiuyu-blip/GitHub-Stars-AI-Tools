@@ -113,7 +113,7 @@ describe('SolvePage：整页接线', () => {
     expect(markup).toContain('找方案');
     expect(markup).toContain('>交接单</h3>');
     expect(markup).toContain('复制交接单给 AI 助手');
-    expect(markup).toContain('再整理成给 AI 助手的交接单');
+    expect(markup).toContain('按手头需求从资料库挑出合适工具，一键生成发给 AI 助手的交接单。');
     expect(markup).not.toContain('参考包');
     expect(markup).not.toContain('没有合适的？直接交给 AI 助手');
     expect(markup).not.toContain('都不合适？直接交给 AI 助手');

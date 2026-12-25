@@ -496,7 +496,10 @@ fn error_body(message: &str) -> String {
 pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
     let control = read_control(database_path);
     if control["enabled"].as_bool() != Some(true) {
-        return (403, error_body("本地 API 默认关闭"));
+        return (
+            403,
+            error_body("本地 API 默认关闭。可在「设置 → MCP 与外部助手」开启。"),
+        );
     }
     let request = match parse_request(raw) {
         Ok(request) => request,

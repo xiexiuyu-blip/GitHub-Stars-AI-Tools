@@ -324,7 +324,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
     <section ref={viewportRef} className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5">
       <PageHeader
         title="收集"
-        subtitle={local.sourceId ? undefined : session.accountId ? "默认保存在本机。也可以单独选择下方的账号收集箱。" : LOCAL_HELP}
+        subtitle={local.sourceId ? undefined : session.accountId ? "粘贴链接或整段推荐帖，自动提取项目并留住出处（默认存本机，也可存入下方账号收集箱）。" : LOCAL_HELP}
       />
       <LocalCapture preview={localPreview} open={openExisting} editor={editor} busy={submitting} setBusy={setSubmitting}
         onSaved={() => list.origins()}>

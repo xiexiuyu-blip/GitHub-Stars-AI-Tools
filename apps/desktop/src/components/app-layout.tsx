@@ -49,6 +49,8 @@ export function AppLayout(props: AppLayoutProps) {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      if (event.keyCode === 229 || (event.target instanceof Element &&
+          event.target.closest('textarea,input,select,[contenteditable=true],[aria-modal=true]'))) return;
       if (!event.defaultPrevented && matchesPaletteShortcut(event)) {
         event.preventDefault();
         props.onOpenCommandPalette();
@@ -78,8 +80,19 @@ export function AppLayout(props: AppLayoutProps) {
       setIsNotificationOpen(false);
     }
 
+    function closeTop(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector('[aria-modal=true]')) return;
+      event.preventDefault();
+      topbarActionsRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded=true]')?.focus();
+      setIsQuickActionsOpen(false);
+      setIsNotificationOpen(false);
+    }
     document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', closeTop);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', closeTop);
+    };
   }, [isQuickActionsOpen, isNotificationOpen]);
 
   const syncText = props.isSyncing
@@ -292,7 +305,7 @@ function TopbarQuickActionsMenu(props: {
   const needsGitHub = !props.hasGitHubUser;
 
   return (
-    <div className="fixed right-3 top-[46px] z-50 w-[calc(100vw-1.5rem)] max-w-[360px] rounded-lg border border-border bg-card p-2 shadow-lg sm:right-4">
+    <div className="fixed right-3 top-[46px] max-h-[calc(100dvh-58px)] overflow-y-auto z-50 w-[calc(100vw-1.5rem)] max-w-[360px] rounded-lg border border-border bg-card p-2 shadow-lg sm:right-4">
       <div className="px-2 pb-2 pt-1">
         <p className="font-body-md text-sm font-semibold text-on-surface">快速操作</p>
         <p className="mt-0.5 text-xs text-on-surface-variant">常用维护与整理入口。</p>
@@ -308,8 +321,8 @@ function TopbarQuickActionsMenu(props: {
         />
         <QuickActionMenuItem
           icon="auto_awesome"
-          label="自动整理与额度"
-          description="查看整理进度、每天额度与费用说明。"
+          label="额度与自动整理"
+          description="管理按需 AI 额度、后台整理开关与单次补齐。"
           disabled={false}
           loading={false}
           onClick={props.onOpenToolbox}
@@ -364,7 +377,7 @@ function TopbarNotificationPanel(props: {
   const hasContent = props.syncSummary || props.taskProgress || props.statusMessage || props.errorMessage;
 
   return (
-    <div className="fixed right-3 top-[46px] z-50 w-[calc(100vw-1.5rem)] max-w-sm rounded-lg border border-border bg-card p-3 shadow-lg sm:right-4">
+    <div className="fixed right-3 top-[46px] max-h-[calc(100dvh-58px)] overflow-y-auto z-50 w-[calc(100vw-1.5rem)] max-w-sm rounded-lg border border-border bg-card p-3 shadow-lg sm:right-4">
       <div className="mb-2 flex items-center justify-between gap-3">
         <p className="font-body-md text-sm font-semibold text-on-surface">通知和任务</p>
       </div>

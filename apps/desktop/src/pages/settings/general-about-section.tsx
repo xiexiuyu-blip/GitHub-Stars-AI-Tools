@@ -31,7 +31,7 @@ const SHORTCUT_ITEMS: Array<{ keys: string[]; label: string }> = [
   { keys: ['/'], label: '在「资料库」聚焦搜索框' },
   { keys: ['J / K', '↑ / ↓'], label: '在「今日」和「资料库」列表上下切换项目' },
   { keys: ['T'], label: '把当前项目标为「想试」' },
-  { keys: ['U'], label: '把当前项目设为「在用」' },
+  { keys: ['U'], label: '标记为在用' },
   { keys: ['X'], label: '把当前项目标为「不要了」' },
   { keys: ['C'], label: '复制当前项目交接给 AI 助手' },
 ];

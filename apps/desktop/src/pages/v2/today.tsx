@@ -353,6 +353,7 @@ export function TodayPage(props: TodayPageProps) {
           <div className="flex shrink-0 flex-wrap gap-2.5 border-t border-muted px-4 py-2.5 text-xs text-on-surface-variant">
             <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
             <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
+            <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
             <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
             <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
           </div>

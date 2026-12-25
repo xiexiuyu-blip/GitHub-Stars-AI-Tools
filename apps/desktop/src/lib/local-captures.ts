@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
-export const LOCAL_HELP = '不连账号也能在「收集」保存和查找。连接 GitHub 后可同步 Stars 到「资料库」，再用「找方案」。本机条目保留原归属。';
+export const LOCAL_HELP = '不连账号也能在「收集」粘贴链接或推荐帖，提取项目并留住出处。连接 GitHub 后还能同步收藏到「资料库」。';
 export type Target = import('./contracts').CaptureMatch & { blockedReason?:string; repositoryId?:string; id: string; label: string; kind: string; url: string; origins: number };
 export type Original = {
   id: string; revision: number; title: string; body: string; sourceUrl: string;

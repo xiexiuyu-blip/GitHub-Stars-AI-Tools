@@ -447,7 +447,8 @@ pub fn request_regenerate(
     let (provider_configured, _) = provider_from_settings(settings);
     if !provider_configured {
         return Err(
-            "还没配置 AI 服务，先到「设置 → AI 设置」里选好服务商和模型、保存密钥。".to_owned(),
+            "还没配置 AI 服务，先到「设置 → AI 接口与模型」里选好服务商和模型、保存密钥。"
+                .to_owned(),
         );
     }
     if jobs::read_control(&jobs::queue_control_path(db_path)).paused {
@@ -717,7 +718,8 @@ pub fn confirm_scan(
     let (provider_configured, _) = provider_from_settings(settings);
     if !provider_configured {
         return Err(
-            "还没配置 AI 服务，先到「设置 → AI 设置」里选好服务商和模型、保存密钥。".to_owned(),
+            "还没配置 AI 服务，先到「设置 → AI 接口与模型」里选好服务商和模型、保存密钥。"
+                .to_owned(),
         );
     }
     let control_path = jobs::queue_control_path(db_path);
@@ -2403,7 +2405,7 @@ mod tests {
             request_regenerate(db.path(), &json!({}), "r1", true).expect_err("没配置应拒绝");
         assert_eq!(
             error,
-            "还没配置 AI 服务，先到「设置 → AI 设置」里选好服务商和模型、保存密钥。"
+            "还没配置 AI 服务，先到「设置 → AI 接口与模型」里选好服务商和模型、保存密钥。"
         );
         let conn = db.open();
         assert_eq!(card_pair(&conn, "r1"), before_card);
@@ -3158,7 +3160,7 @@ mod tests {
         );
         assert_eq!(
             start_full_scan(db.path(), &json!({}), true).expect_err("没配置 AI 服务应拒绝"),
-            "还没配置 AI 服务，先到「设置 → AI 设置」里选好服务商和模型、保存密钥。"
+            "还没配置 AI 服务，先到「设置 → AI 接口与模型」里选好服务商和模型、保存密钥。"
         );
         // 确认并配置 AI，但库里没有要整理的：也没有开始一次性全部整理。
         assert_eq!(

@@ -127,7 +127,7 @@ export function CommandPalette(props: {
         role="dialog"
         aria-modal="true"
         aria-label="搜索与快捷操作"
-        className="w-[560px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface p-4 shadow-xl"
+        className="max-h-[calc(100dvh-7rem)] overflow-y-auto w-[560px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface p-4 shadow-xl"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;

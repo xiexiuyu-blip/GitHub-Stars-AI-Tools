@@ -62,7 +62,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
       queued: 1, running: 0, failed: 0, estimatedInput: 700, sentReranks: 0, sentProbes: 0,
     };
     const d = {...defaults};
-    const uncertain = 'AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 自动整理」检查设置。';
+    const uncertain = 'AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 额度与自动整理」检查设置。';
     let loaded;
     function read() {
       try {
@@ -97,11 +97,11 @@ export function installFixture(testName, desktopPlatform = 'macos') {
     const refused = message => ({status:'refused', items:[], noneFit:false, note:null, message, tokens:0});
     function rerank(answer) {
       const s = snapshot(), need = Math.max(10000, d.estimatedInput + 4096);
-      if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 自动整理」点「恢复付费 AI 权限」。');
+      if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 额度与自动整理」点「恢复付费 AI 权限」。');
       if (!d.providerConfigured) return refused('还未配置 AI 服务，本次按本地排序');
-      if (!s.onDemandLimit) return refused('AI 额度：按需 AI 额度当前为 0，本次未调用 AI，按本地结果展示。要开启请到「设置 → 自动整理」设置「按需 AI 额度」。');
-      if (s.onDemandLimit < 20000) return refused('AI 额度：旧按需额度不足 2 万 token，请到「设置 → 自动整理」重新确认按需额度。');
-      if (s.onDemandRemaining < need) return refused(`AI 额度：最近 24 小时按需已用 ${s.onDemandUsed + d.oldRerank}，已预留 ${s.onDemandReserved + s.onDemandPending}。本次需预留约 ${need}，会超过 ${s.onDemandLimit} token 的上限，暂未发送。请稍后再试，或到「设置 → 自动整理」调整按需额度。`);
+      if (!s.onDemandLimit) return refused('AI 额度：按需 AI 额度当前为 0，本次未调用 AI，按本地结果展示。要开启请到「设置 → 额度与自动整理」设置「按需 AI 额度」。');
+      if (s.onDemandLimit < 20000) return refused('AI 额度：旧按需额度不足 2 万 token，请到「设置 → 额度与自动整理」重新确认按需额度。');
+      if (s.onDemandRemaining < need) return refused(`AI 额度：最近 24 小时按需已用 ${s.onDemandUsed + d.oldRerank}，已预留 ${s.onDemandReserved + s.onDemandPending}。本次需预留约 ${need}，会超过 ${s.onDemandLimit} token 的上限，暂未发送。请稍后再试，或到「设置 → 额度与自动整理」调整按需额度。`);
       if (s.rerankRemaining < need) return refused(`AI 额度：本次需预留约 ${need} token，超过精选剩余额度 ${s.rerankRemaining} token，按本地排序展示。`);
       if (!answer) throw new Error('已授权的验收用例必须准备精选回包');
       // 这是一次已收到回执的合成请求，7 是本例实付，不是发送前的预留。
@@ -120,7 +120,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
         return put({pauseAllPaidAi:paused});
       },
       probe() {
-        if (snapshot().pauseAllPaidAi) throw new Error('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。');
+        if (snapshot().pauseAllPaidAi) throw new Error('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 额度与自动整理」恢复付费 AI 权限后再测试。');
         if (!d.providerConfigured) throw new Error('还未配置 AI 服务');
         put({sentProbes:d.sentProbes + 1, probe24h:d.probe24h + 2});
         return {model:'fixture',summaryZh:'OK',outputTokens:2};

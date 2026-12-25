@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { button, settle } from './flow-helpers.mjs';
 
 const sizes = [{ width: 720, height: 560 }, { width: 1280, height: 820 }];
-const labels = ['账号与同步', 'AI 设置', '自动整理', '备份与导出', '外部连接', '外观与关于'];
+const labels = ['GitHub 账号与同步', 'AI 接口与模型', '额度与自动整理', '备份、恢复与导出', 'MCP 与外部助手', '外观与关于'];
 const box = locator => locator.evaluate(el => {
   const { x, y, right, bottom, width, height } = el.getBoundingClientRect();
   return { x, y, width, height, hit: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight &&
@@ -56,7 +56,7 @@ export async function dailyViewport({ run, nav, output }) {
       await action.waitFor(); await settle(p);
       const position = await box(action);
       await photo(p, output, 'backup-'+width);
-      assert.equal(await button(p,'备份与导出').getAttribute('aria-current'), 'page');
+      assert.equal(await button(p,'备份、恢复与导出').getAttribute('aria-current'), 'page');
       assert.ok(position.hit, '跳转后应直接看见本机备份入口：'+JSON.stringify(position));
       assert.ok(await p.evaluate(() => document.querySelector('.settings-page')?.contains(document.activeElement)),
         '卸载原按钮后焦点必须留在新设置页');

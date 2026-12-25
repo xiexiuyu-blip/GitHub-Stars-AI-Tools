@@ -122,7 +122,7 @@ export async function runBatchTwo({run,nav,output},layout=false) {
         await journey(name,async p=>{
           const shot=(target,part)=>picture(p,target,output,name+'-'+part);
           assert.deepEqual(await p.evaluate(()=>[navigator.platform,devicePixelRatio]),['Win32',scale]);
-          const notice=button(p,'本次关闭新版提醒');
+          const notice=button(p,'关闭本次提示');
           if(await notice.isVisible()) await notice.click();
           await search(p,nav);
           await shot(row(p,1),'library');

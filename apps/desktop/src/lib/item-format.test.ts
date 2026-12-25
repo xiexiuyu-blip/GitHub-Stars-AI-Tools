@@ -507,8 +507,8 @@ describe('成熟度的新写法', () => {
 
 describe('项目说明（README）的写法', () => {
   it('依据项目说明：只有简介和读过项目说明是两句，读过的那句带（README）', () => {
-    expect(readmeBasisLabel('只有 GitHub 简介，没有 README：一个短介绍')).toBe('只依据 GitHub 简介，没读到项目说明，别当真');
-    expect(readmeBasisLabel('  只有 GitHub 简介，没有 README：贴着开头')).toBe('只依据 GitHub 简介，没读到项目说明，别当真');
+    expect(readmeBasisLabel('只有 GitHub 简介，没有 README：一个短介绍')).toBe('仅依据 GitHub 简短介绍生成（未读到项目说明）');
+    expect(readmeBasisLabel('  只有 GitHub 简介，没有 README：贴着开头')).toBe('仅依据 GitHub 简短介绍生成（未读到项目说明）');
     expect(readmeBasisLabel('这是读过项目说明后写的中文说明')).toBe('依据项目说明（README）');
     expect(readmeBasisLabel('')).toBe('依据项目说明（README）');
     expect(readmeBasisLabel(null)).toBe('依据项目说明（README）');
@@ -622,7 +622,7 @@ describe('重新整理这一张：确认文案', () => {
 
   it('失败提示：暂停和没配置 AI 才有「去自动整理」，正在整理中没有', () => {
     expect(regenerateFailureNote('自动整理现在是暂停的，先到「自动整理」里恢复，再重新整理这一张。').actionLabel).toBe('去自动整理');
-    expect(regenerateFailureNote('还没配置 AI 服务，先到「设置 → AI 设置」里选好服务商和模型、保存密钥。').actionLabel).toBe('去自动整理');
+    expect(regenerateFailureNote('还没配置 AI 服务，先到「设置 → AI 接口与模型」里选好服务商和模型、保存密钥。').actionLabel).toBe('去自动整理');
     expect(regenerateFailureNote('这一张正在整理中，等它结束再试。').actionLabel).toBeNull();
   });
 });
@@ -655,7 +655,7 @@ describe('项目说明还没下载时：怎么试 / 预览 / 项目说明三处�
   it('预览页：还没下载 → 「还没下载项目说明，暂时看不到截图。」；已经下载、里面没有图 → 保留原来那句', () => {
     expect(noScreenshotsNote(false)).toEqual({
       title: '还没下载项目说明，暂时看不到截图。',
-      description: '点顶栏的「同步」，或到「设置 → 账号与同步」点「下载项目说明」，就会补上。',
+      description: '点顶栏的「同步」，或到「设置 → GitHub 账号与同步」点「下载项目说明」，就会补上。',
     });
     expect(noScreenshotsNote(true)).toEqual({
       title: '项目说明里没有截图',
@@ -663,10 +663,10 @@ describe('项目说明还没下载时：怎么试 / 预览 / 项目说明三处�
     });
   });
 
-  it('项目说明页和怎么试页：指到真实存在的入口，不再指「设置 → 自动整理与备份」，也没有半截句', () => {
+  it('项目说明页和怎么试页：指到真实存在的入口，不再指「设置 → 备份、恢复与导出」，也没有半截句', () => {
     expect(README_NOT_DOWNLOADED_TITLE).toBe('还没下载这个工具的项目说明。');
-    expect(README_DOWNLOAD_HOW).toBe('点顶栏的「同步」，或到「设置 → 账号与同步」点「下载项目说明」，就会补上。');
-    expect(INSTALL_NEEDS_README).toBe('还没下载这个工具的项目说明，所以找不到安装命令。点顶栏的「同步」，或到「设置 → 账号与同步」点「下载项目说明」，就会补上。');
+    expect(README_DOWNLOAD_HOW).toBe('点顶栏的「同步」，或到「设置 → GitHub 账号与同步」点「下载项目说明」，就会补上。');
+    expect(INSTALL_NEEDS_README).toBe('还没下载这个工具的项目说明，所以找不到安装命令。点顶栏的「同步」，或到「设置 → GitHub 账号与同步」点「下载项目说明」，就会补上。');
     for (const text of [README_NOT_DOWNLOADED_TITLE, README_DOWNLOAD_HOW, INSTALL_NEEDS_README, noScreenshotsNote(false).description]) {
       expect(text).not.toContain('自动整理与备份');
       expect(text).not.toContain('自动下载');

@@ -145,8 +145,8 @@ export function getEmbeddingConfigMessage(embedding: EmbeddingSettings): string 
 }
 
 /**
- * AI 还没设置完整时说什么。别处（GitHub 页的运行检查、欢迎引导、各个按钮的悬停提示）读到它，要指路到「设置 → AI 设置」；
- * 人已经在「设置 → AI 设置」这一页里时（`onAiSettingsPage`），再说「去设置 → AI 设置」就是在叫他去他正在的地方：
+ * AI 还没设置完整时说什么。别处（GitHub 页的运行诊断、欢迎引导、各个按钮的悬停提示）读到它，要指路到「设置 → AI 接口与模型」；
+ * 人已经在「设置 → AI 接口与模型」这一页里时（`onAiSettingsPage`），再说「去设置 → AI 接口与模型」就是在叫他去他正在的地方：
  * 这时改成指这一页上面的输入框（提示显示在页面最下面的「测试连接」旁边，要填的都在它上面）。
  */
 export function getAiConfigMessage(ai: AISettings, options: { onAiSettingsPage?: boolean } = {}): string | null {
@@ -154,12 +154,12 @@ export function getAiConfigMessage(ai: AISettings, options: { onAiSettingsPage?:
   if (ai.provider === 'none') {
     return here
       ? '还没设置 AI。先在上面选一个服务商，填好密钥和模型名，再点「测试连接」。'
-      : '还没设置 AI。去「设置 → AI 设置」，选一个服务商（比如 DeepSeek、通义、OpenAI），填上它给你的密钥和模型名，再点「测试连接」。';
+      : '还没设置 AI。去「设置 → AI 接口与模型」，选一个服务商（比如 DeepSeek、通义、OpenAI），填好密钥和模型名，再点「测试连接」。';
   }
 
   const baseUrl = ai.baseUrl.trim();
   if (ai.provider === 'openai-compatible' && !baseUrl) {
-    return here ? '请先在上面的「高级」里填写请求地址。' : '请先到「设置 → AI 设置 → 高级」里填写请求地址。';
+    return here ? '请先在上面的「高级」里填写请求地址。' : '请先到「设置 → AI 接口与模型 → 高级」里填写请求地址。';
   }
 
   if (baseUrl && !isAllowedAiBaseUrl(baseUrl)) {
@@ -167,11 +167,11 @@ export function getAiConfigMessage(ai: AISettings, options: { onAiSettingsPage?:
   }
 
   if (!ai.model.trim()) {
-    return here ? '请先在上面填写模型名。' : '请先在「设置 → AI 设置」里填写模型名。';
+    return here ? '请先在上面填写模型名。' : '请先在「设置 → AI 接口与模型」里填写模型名。';
   }
 
   if (!hasUsableAiApiKey(ai.apiKey) && !canUseAiWithoutApiKey(ai, baseUrl)) {
-    return here ? '请先在上面填写密钥。' : '请先在「设置 → AI 设置」里填写密钥。';
+    return here ? '请先在上面填写密钥。' : '请先在「设置 → AI 接口与模型」里填写密钥。';
   }
 
   return null;
@@ -255,7 +255,7 @@ function normalizeHostname(hostname: string) {
   return hostname.trim().toLowerCase().replace(/^\[/u, '').replace(/\]$/u, '');
 }
 
-/* ───────── 设置 → AI 设置：服务商卡片和相关文案 ───────── */
+/* ───────── 设置 → AI 接口与模型：服务商卡片和相关文案 ───────── */
 
 export type AIProviderPreset = AISettings['providerPreset'];
 
@@ -420,7 +420,7 @@ export function describeCurrentAiService(label: string, disabled: boolean): stri
 export const AI_TEST_COST_NOTE = '测试会向你设置的 AI 服务发送请求，可能产生费用。用量单独计入 24 小时总计。测试通过不会开启额度，暂停全部付费 AI 后无法测试。';
 
 /** 自动整理的开关和额度不在这一页：只指路，不再放一个会花钱的开关。 */
-export const AI_AUTO_ORGANIZE_POINTER = '要不要自动整理、每天最多花多少，在「设置 → 自动整理」里设';
+export const AI_AUTO_ORGANIZE_POINTER = '按需 AI 额度、每天自动整理与单次补齐，都在「设置 → 额度与自动整理」里管理';
 
 /** 请求地址下面的帮助：协议名只在「高级」里出现。 */
 export function aiBaseUrlHelp(provider: AISettings['provider']): string {
@@ -440,8 +440,8 @@ export function aiKeyHelpText(input: { hasSavedKey: boolean; provider: AISetting
 
 export const KEYCHAIN_PERMISSION_HELP = {
   macos: '没能读写钥匙串。请在弹出的授权框里点「允许」，或到「钥匙串访问」里检查 Fox Stars Lab 的权限。',
-  windows: '没能读写 Windows 凭据管理器。请确认能打开「凭据管理器」，再回到 AI 设置重新填写密钥。',
-  other: '没能读写系统安全存储。请解锁后重试，或回到 AI 设置重新填写密钥。',
+  windows: '没能读写 Windows 凭据管理器。请确认能打开「凭据管理器」，再回到「AI 接口与模型」重新填写密钥。',
+  other: '没能读写系统安全存储。请解锁后重试，或回到「AI 接口与模型」重新填写密钥。',
 }[desktop.platform];
 
 export function keychainFailureText(action: 'read' | 'save'): string {

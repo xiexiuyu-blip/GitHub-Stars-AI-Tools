@@ -39,7 +39,6 @@ export function LibraryPage(props: LibraryPageProps) {
   const [filterOpen, setFilterOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRootRef = useRef<HTMLDivElement>(null);
-  const changeReadingRef = useRef<(id: string, group: ReadingGroup) => void>(() => {});
   const belowFilter = useMaxWidth(1099);
   const narrow = useMaxWidth(899);
   const layout = narrow ? 'narrow' : belowFilter ? 'medium' : 'wide';
@@ -68,9 +67,9 @@ export function LibraryPage(props: LibraryPageProps) {
   }, [filterOpen]);
 
   useEffect(() => {
-    // use-list-keys 只处理 J/K、T、X、C。`/` 和 U 在这里补上。
+    // use-list-keys 处理 J/K、T、U、X、C。`/` 在这里补上。
     function onKeyDown(event: KeyboardEvent) {
-      if (event.isComposing) return;
+      if (event.isComposing || event.keyCode===229 || event.repeat || event.defaultPrevented || document.querySelector('[aria-modal=true]')) return;
       const element = event.target instanceof Element ? event.target : null;
       const typing = shouldIgnoreKey({
         tagName: element?.tagName,
@@ -85,11 +84,6 @@ export function LibraryPage(props: LibraryPageProps) {
         searchRef.current?.focus();
         return;
       }
-      if (event.key.toLowerCase() !== 'u' || typing) return;
-      const id = selectedIdRef.current;
-      if (!id) return;
-      event.preventDefault();
-      changeReadingRef.current(id, 'in_use');
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -131,7 +125,6 @@ export function LibraryPage(props: LibraryPageProps) {
     }
   }
 
-  changeReadingRef.current = (id, group) => { void changeReading(id, group); };
 
   function addCurrentToSolve(target: LibraryDetail) {
     const { mode } = props.drafts.addDetailToSolveDraft(target);
@@ -156,7 +149,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const totalText = counts && typeof counts.total === 'number' && Number.isFinite(counts.total)
     ? String(counts.total)
     : '…';
-  const subtitle = `你收藏的 ${totalText} 个工具，按你能拿它做什么来找。整理好的有中文说明，其余先显示 GitHub 上的原文。`;
+  const subtitle = `已同步的 ${totalText} 个收藏工具，支持按场景、状态、类型与维护活跃度筛选。`;
   const filtersActive = hasActiveFilters(ui);
   // 提示说的是整个资料库还有多少没整理；已经按场景 / 关键词筛窄了，数字对不上，就不提示
   const narrowedDown = Boolean(ui.scenario || ui.reading || ui.form || ui.maintenance || ui.keyword.trim());
@@ -174,7 +167,6 @@ export function LibraryPage(props: LibraryPageProps) {
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} />}
       <PageHeader title="资料库" subtitle={subtitle} />
-      <p className="-mt-1 text-xs text-on-surface-variant">场景是自动猜的，可能不准</p>
       <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-3">
         <div className="relative w-full min-[900px]:min-w-[240px] min-[900px]:flex-1">
           <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant" />
@@ -266,7 +258,7 @@ export function LibraryPage(props: LibraryPageProps) {
             <span className="inline-flex items-center gap-1"><Kbd>/</Kbd> 搜索</span>
             <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
             <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
-            <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 在用</span>
+            <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
             <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
             <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
           </div>

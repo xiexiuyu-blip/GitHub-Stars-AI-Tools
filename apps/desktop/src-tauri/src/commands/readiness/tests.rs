@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn runtime_check_items_use_stable_status_values() {
-    // 卡 37：夹具里的句子换成现在「运行检查」里用的大白话；断言一条没少
+    // 卡 37：夹具里的句子换成现在「运行诊断」里用的大白话；断言一条没少
     let passed = runtime_check_passed("能正常读取，资料库里有 3 个收藏。".to_owned(), None);
     let failed = runtime_check_failed(
         "AI 服务没连上。".to_owned(),
@@ -17,12 +17,12 @@ fn runtime_check_items_use_stable_status_values() {
     let failed_with_action = runtime_check_failed_with_action(
         "GitHub 令牌不能用。".to_owned(),
         Some("原因：令牌无效或权限不足".to_owned()),
-        "到「设置 → GitHub」重新生成一个令牌，粘贴进去再连接。",
+        "到「设置 → GitHub 账号与同步」重新生成一个令牌，粘贴进去再连接。",
     );
     let skipped_with_action = runtime_check_skipped_with_action(
         "AI 还没有设置，这一项没法检查。".to_owned(),
         Some("还没有选服务商。".to_owned()),
-        "到「设置 → AI 设置」选一个服务商，填好密钥和模型名，再点「测试连接」。",
+        "到「设置 → AI 接口与模型」选一个服务商，填好密钥和模型名，再点「测试连接」。",
     );
 
     assert_eq!(passed.status, "passed");
@@ -38,16 +38,16 @@ fn runtime_check_items_use_stable_status_values() {
     assert_eq!(failed_with_action.status, "failed");
     assert_eq!(
         failed_with_action.action.as_deref(),
-        Some("到「设置 → GitHub」重新生成一个令牌，粘贴进去再连接。")
+        Some("到「设置 → GitHub 账号与同步」重新生成一个令牌，粘贴进去再连接。")
     );
     assert_eq!(skipped_with_action.status, "skipped");
     assert_eq!(
         skipped_with_action.action.as_deref(),
-        Some("到「设置 → AI 设置」选一个服务商，填好密钥和模型名，再点「测试连接」。")
+        Some("到「设置 → AI 接口与模型」选一个服务商，填好密钥和模型名，再点「测试连接」。")
     );
 }
 
-// ───────────── 卡 37：「运行检查」每一项的大白话 ─────────────
+// ───────────── 卡 37：「运行诊断」每一项的大白话 ─────────────
 
 #[test]
 fn the_settings_folder_check_really_writes_and_cleans_up() {
@@ -133,7 +133,7 @@ fn the_readiness_result_keeps_the_eight_keys_the_settings_page_reads() {
 
 #[test]
 fn the_readiness_check_calls_the_ai_exactly_once() {
-    // 「运行检查」只许有一次 AI 探测（连接测试）。读本文件的源码确认：检查函数里没有「相似推荐」「标签网络」那两次调用，
+    // 「运行诊断」只许有一次 AI 探测（连接测试）。读本文件的源码确认：检查函数里没有「相似推荐」「标签网络」那两次调用，
     // 文件里也没有它们的检查函数。需要拼出来的名字都用 concat! 切开，免得这条测试自己把自己写进被检查的文字里。
     let source = include_str!("../readiness.rs");
     let start = source

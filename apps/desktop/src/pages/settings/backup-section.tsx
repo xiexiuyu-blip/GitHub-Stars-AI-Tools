@@ -135,7 +135,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
           ))}
         </ul>
         {backups.length > 6 ? (
-          <p className="mt-2 mb-0 text-xs text-subtle">只显示最近 6 份，更早的在「外观与关于 → 数据文件夹」的 backups 目录里。</p>
+          <p className="mt-2 mb-0 text-xs text-subtle">只显示最近 6 份，更早的备份在「外观与关于 → 本机数据目录」下的 backups 文件夹里。</p>
         ) : null}
       </Section>
 

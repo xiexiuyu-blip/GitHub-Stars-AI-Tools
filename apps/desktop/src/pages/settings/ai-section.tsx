@@ -351,7 +351,7 @@ export function AISettings({
     <>
       <section className="glass-panel rounded-lg p-6">
         <div className="mb-4">
-          <h3 className="font-headline-md text-[20px] font-semibold text-on-surface">AI 设置</h3>
+          <h3 className="font-headline-md text-[20px] font-semibold text-on-surface">AI 接口与模型</h3>
         </div>
         <div className="space-y-6">
           <div className="space-y-4">
@@ -464,11 +464,11 @@ export function AISettings({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-card-border py-4">
             <div className="min-w-0 flex-1">
-              <h4 className="font-body-lg font-medium text-on-surface">自动整理与每天额度</h4>
+              <h4 className="font-body-lg font-medium text-on-surface">额度与自动整理</h4>
               <p className="font-body-md mt-1 text-on-surface-variant">{AI_AUTO_ORGANIZE_POINTER}。</p>
             </div>
             {onOpenOrganize ? (
-              <Button size="sm" onClick={onOpenOrganize}>去设置自动整理</Button>
+              <Button size="sm" onClick={onOpenOrganize}>去设置额度与整理</Button>
             ) : null}
           </div>
 

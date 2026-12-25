@@ -433,7 +433,7 @@ export function SolvePage(props: {
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       <PageHeader
         title="找方案"
-        subtitle="说一句你想做的事，从你收藏的里面挑出能用的，再整理成给 AI 助手的交接单。"
+        subtitle="按手头需求从资料库挑出合适工具，一键生成发给 AI 助手的交接单。"
       />
       <Card className="flex shrink-0 flex-col gap-3 p-4">
         <form className="flex gap-2" onSubmit={onSubmit}>

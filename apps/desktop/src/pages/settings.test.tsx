@@ -22,16 +22,16 @@ function selectedTab(initialTab?: SettingsTab) {
 
 describe('设置入口', () => {
   it('普通入口默认账号与同步；AI 与自动整理入口直接选中对应页签', () => {
-    expect(selectedTab()).toBe('账号与同步');
-    expect(selectedTab('ai')).toBe('AI 设置');
-    expect(selectedTab('organize')).toBe('自动整理');
+    expect(selectedTab()).toBe('GitHub 账号与同步');
+    expect(selectedTab('ai')).toBe('AI 接口与模型');
+    expect(selectedTab('organize')).toBe('额度与自动整理');
   });
 
   it('六个导航按钮依次保留可访问名，深链首入也归焦已选分类，普通首入不抢焦点', () => {
     const html = renderToStaticMarkup(<SettingsPage initialTab="organize" />);
     const nav = html.match(/<nav\b[\s\S]*?<\/nav>/)?.[0] ?? '';
     expect(Array.from(nav.matchAll(/<button\b[^>]*aria-label="([^"]+)"/g), m => m[1])).toEqual([
-      '账号与同步', 'AI 设置', '自动整理', '备份与导出', '外部连接', '外观与关于',
+      'GitHub 账号与同步', 'AI 接口与模型', '额度与自动整理', '备份、恢复与导出', 'MCP 与外部助手', '外观与关于',
     ]);
     expect(TABS_SOURCE).toContain("initialTab === 'github' ? activeTab : null");
     expect(TABS_SOURCE).toContain("nav button[aria-current=\"page\"]");
@@ -51,7 +51,7 @@ describe('设置入口', () => {
   });
 });
 
-describe('设置页运行检查源码', () => {
+describe('设置页运行诊断源码', () => {
   it('不再读取已停止检查的运行结果字段，也不留旧版「下载项目说明并整理（会花钱）」', () => {
     expect(GITHUB_SOURCE).not.toContain('RUNTIME_CHECK_TITLES.tagNetwork');
     expect(GITHUB_SOURCE).not.toContain('props.runtimeCheck.tagNetwork');
@@ -62,7 +62,7 @@ describe('设置页运行检查源码', () => {
     expect(GITHUB_SOURCE).not.toContain('下载项目说明并整理（会花钱）');
   });
 
-  it('保留六项运行检查行，且重试间隔显示为秒而不是毫秒', () => {
+  it('保留六项运行诊断行，且重试间隔显示为秒而不是毫秒', () => {
     for (const key of ['storage', 'settings', 'github', 'stars', 'readme', 'ai']) {
       expect(GITHUB_SOURCE).toContain(`RUNTIME_CHECK_TITLES.${key}`);
     }

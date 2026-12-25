@@ -35,7 +35,7 @@ export function mcpSetupView(
   };
 }
 
-export function ConnectSection() {
+export function ConnectSection({connected}: {connected?: boolean} = {}) {
   const toast = useToast();
   const [setup, setSetup] = useState<McpSetup | null>(null);
   const [api, setApi] = useState<ApiStatus | null>(null);
@@ -132,7 +132,7 @@ export function ConnectSection() {
         icon="extension"
         hue={210}
         title="AI 助手只读接入（MCP）"
-        hint="仅接入外部助手时需要 Node.js。平时使用无需安装。"
+        hint={(connected ? "外部助手可以查当前已连接账号的资料库。只存在本机收集箱的内容、试用笔记和个人标签不在检索范围内。" : "还没连接 GitHub，暂时查不到资料库。") + "仅接入外部助手时需要 Node.js。平时使用无需安装。"}
       >
         <p className="mb-2 text-sm" role="status">{hint}</p>
         <div className="flex flex-wrap items-center gap-2">

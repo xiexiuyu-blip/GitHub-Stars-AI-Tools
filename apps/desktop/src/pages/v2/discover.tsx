@@ -338,7 +338,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
   return (
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-hidden px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageHeader title="发现" subtitle="看热门趋势、自由搜索 GitHub 新项目，或按场景补缺还没收藏的好工具。" />
+        <PageHeader title="发现" subtitle="浏览 GitHub 热门趋势、按关键词搜索公开新项目，或按薄弱场景补齐收藏。" />
         <Segmented ariaLabel="发现模式" options={MODE_OPTIONS} value={mode} onChange={setMode} />
       </div>
 

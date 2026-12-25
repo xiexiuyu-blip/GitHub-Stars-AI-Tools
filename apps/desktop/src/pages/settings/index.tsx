@@ -12,11 +12,11 @@ import { GeneralAboutSection } from './general-about-section';
 export type SettingsTab = 'github' | 'ai' | 'organize' | 'backup' | 'connect' | 'general';
 
 const TABS: Array<{ key: SettingsTab; icon: string; label: string }> = [
-  { key: 'github', icon: 'code', label: '账号与同步' },
-  { key: 'ai', icon: 'smart_toy', label: 'AI 设置' },
-  { key: 'organize', icon: 'auto_awesome', label: '自动整理' },
-  { key: 'backup', icon: 'backup', label: '备份与导出' },
-  { key: 'connect', icon: 'hub', label: '外部连接' },
+  { key: 'github', icon: 'code', label: 'GitHub 账号与同步' },
+  { key: 'ai', icon: 'smart_toy', label: 'AI 接口与模型' },
+  { key: 'organize', icon: 'auto_awesome', label: '额度与自动整理' },
+  { key: 'backup', icon: 'backup', label: '备份、恢复与导出' },
+  { key: 'connect', icon: 'hub', label: 'MCP 与外部助手' },
   { key: 'general', icon: 'tune', label: '外观与关于' },
 ];
 
@@ -51,7 +51,7 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
 
       <div className="mx-auto grid w-full max-w-6xl min-w-0 flex-1 gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start">
         <nav
-          className="grid grid-cols-3 gap-1 rounded-xl border border-card-border bg-surface-container-lowest p-1.5 sm:grid-cols-6 lg:sticky lg:top-0 lg:grid-cols-1"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-card-border bg-surface-container-lowest p-1.5 sm:grid-cols-3 lg:sticky lg:top-0 lg:grid-cols-1"
           aria-label="设置分类"
         >
           {TABS.map((tab) => (
@@ -69,7 +69,7 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
               }`}
             >
               <Icon name={tab.icon} size={18} className="shrink-0" />
-              <span className="font-body-md truncate text-xs font-medium lg:text-sm">{tab.label}</span>
+              <span className="font-body-md min-w-0 break-words text-xs font-medium lg:text-sm">{tab.label}</span>
             </button>
           ))}
         </nav>
@@ -98,7 +98,7 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
             <OrganizeSection onOpenAiSettings={() => setActiveTab('ai')} />
           )}
           {activeTab === 'backup' && <BackupSection workspace={workspace} />}
-          {activeTab === 'connect' && <ConnectSection />}
+          {activeTab === 'connect' && <ConnectSection connected={Boolean(workspace.authState.hasToken && workspace.authState.user)} />}
           {activeTab === 'general' && (
             <GeneralAboutSection
               settingsHook={settingsHook}

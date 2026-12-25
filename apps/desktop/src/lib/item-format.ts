@@ -277,9 +277,9 @@ export type ReadmeLoad =
 
 /**
  * 还没下载项目说明时，怎么补上。两个入口都核对过：顶栏的「同步」会把还没有项目说明的收藏下载下来
- * （后端同步里的项目说明跟进，没有缓存的排在最前面）；「设置 → GitHub」里有「下载项目说明」按钮。
+ * （后端同步里的项目说明跟进，没有缓存的排在最前面）；「设置 → GitHub 账号与同步」里有「下载项目说明」按钮。
  */
-export const README_DOWNLOAD_HOW = '点顶栏的「同步」，或到「设置 → 账号与同步」点「下载项目说明」，就会补上。';
+export const README_DOWNLOAD_HOW = '点顶栏的「同步」，或到「设置 → GitHub 账号与同步」点「下载项目说明」，就会补上。';
 
 /** 项目说明页：还没下载。 */
 export const README_NOT_DOWNLOADED_TITLE = '还没下载这个工具的项目说明。';
@@ -316,10 +316,10 @@ export function noScreenshotsNote(downloaded: boolean): { title: string; descrip
 
 /**
  * 场景「偏少」的标签字和悬停说明。资料库左栏和发现页共用，只在这里定义一次。
- * 规则是「收藏数在 14 个及以下」（后端 `count <= thin_threshold`），所以写「14 个以内」，不写「少于 14 个」（刚好 14 个也算偏少）。
+ * 规则是「收藏数在 14 个及以下」（后端 `count <= thin_threshold`），所以写「已收藏不超过 14 个」，不写「少于 14 个」（刚好 14 个也算偏少）。
  */
 export const THIN_TAG = '偏少';
-export const THIN_TAG_HINT = '14 个以内';
+export const THIN_TAG_HINT = '已收藏不超过 14 个';
 
 const README_ONLY_PREFIX = '只有 GitHub 简介，没有 README：';
 const README_BASIS = '依据项目说明（README）';
@@ -327,7 +327,7 @@ const README_BASIS = '依据项目说明（README）';
 /** 中文说明旁边那句依据。前缀是后端写在说明开头的，这里只判断、不改原文。 */
 export function readmeBasisLabel(text: string | null | undefined): string {
   const trimmed = text?.trim() ?? '';
-  if (trimmed.startsWith(README_ONLY_PREFIX)) return '只依据 GitHub 简介，没读到项目说明，别当真';
+  if (trimmed.startsWith(README_ONLY_PREFIX)) return '仅依据 GitHub 简短介绍生成（未读到项目说明）';
   return README_BASIS;
 }
 

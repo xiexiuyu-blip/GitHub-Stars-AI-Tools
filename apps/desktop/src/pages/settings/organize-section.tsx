@@ -365,7 +365,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
     <Section
       icon="auto_awesome"
       hue={222}
-      title="自动整理"
+      title="额度与自动整理"
       hint={AUTO_ORGANIZE_DEFINITION}
       actions={automation && !globallyPaused && (
         <span className="hue-tile inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium" style={{ '--h': state.hue } as CSSProperties}>

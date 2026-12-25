@@ -2,7 +2,7 @@ import type { SpendPreview } from './contracts';
 import { desktop } from './desktop-platform';
 /**
  * 「自动整理与备份」「设置」「顶栏」「今日 / 资料库横幅」里用到的纯函数：额度档位、一次性全部整理、状态文案、
- * 同步结果、备份时间、运行检查各行、数字和日期格式。不碰网络、不碰界面，方便单测。
+ * 同步结果、备份时间、运行诊断各行、数字和日期格式。不碰网络、不碰界面，方便单测。
  */
 
 export type PauseReason = { kind: string; message: string; at: string };
@@ -112,8 +112,8 @@ export const BUDGET_PRESETS: ReadonlyArray<{ tokens: number; title: string; hint
   { tokens: 600_000, title: '多整理些', hint: '每 24 小时最多约 100 个，新收藏很多时用' },
 ];
 
-export const AUTO_ORGANIZE_DEFINITION = '后台自动给新收藏或说明有更新的项目写中文说明，不重复整理。';
-export const AUTO_ORGANIZE_DETAIL = '自动整理：应用在后台给「新收藏」和「项目说明（README）有实质更新的收藏」写（或重写）中文说明——它能做什么、适合解决什么、怎么试。没变化的不会重复整理，也不会重复花钱。整理好的会出现在「今日」和「资料库」里。用的是你自己配置的 AI 服务，具体花多少钱以服务商的账单为准。';
+export const AUTO_ORGANIZE_DEFINITION = '集中管理按需 AI 额度、现有收藏单次补齐与新收藏每天自动整理。';
+export const AUTO_ORGANIZE_DETAIL = '按需额度用于你主动开启的 AI 精选。每天自动整理会为新收藏或项目说明有明显变化的收藏生成中文说明。整理现有收藏和单项重做需要你另行确认。实际费用以服务商账单为准。';
 export const DAILY_ORGANIZE_TITLE = '每天自动整理（按滚动 24 小时计额度）';
 export const DAILY_ORGANIZE_DESCRIPTION = '开启后，每次同步到新收藏、或某个收藏的项目说明（README）有实质更新，应用会在后台自动整理它。「每天额度」按最近 24 小时滚动累计，不在零点重置；用完后，随着较早用量移出这个窗口，额度逐步恢复。手动「现在整理」另行确认费用。';
 export const DAILY_ORGANIZE_DURING_SCAN = '整理正在进行，这一轮不受每天额度限制；整理完才按下面的额度。';
@@ -269,7 +269,7 @@ export function lastFullScanText(last: LastFullScan | null | undefined): string 
     return `上次整理现有收藏：${when} 因为花费远超预计，已自动停下（已整理 ${ok} / ${total} 个${failedNote}，用了约 ${used} token）。要继续可以再点一次「现在整理」。`;
   }
   if (last.reason === 'failures') {
-    return `上次整理现有收藏：${when} 因为失败太多，已自动停下（已整理 ${ok} / ${total} 个${failedNote}，用了约 ${used} token）。先到「设置 → AI 设置」检查模型，再重试。`;
+    return `上次整理现有收藏：${when} 因为失败太多，已自动停下（已整理 ${ok} / ${total} 个${failedNote}，用了约 ${used} token）。先到「设置 → AI 接口与模型」检查模型，再重试。`;
   }
   return null;
 }
@@ -328,7 +328,7 @@ export type FullScanPanel = { title: string; description: string | null } & (
       pausedReason: string | null;
     });
 
-const FULL_SCAN_UNAVAILABLE = '先到「设置 → AI 设置」里选好服务商和模型、保存密钥，才能整理。';
+const FULL_SCAN_UNAVAILABLE = '先到「设置 → AI 接口与模型」里选好服务商和模型、保存密钥，才能整理。';
 
 /**
  * 「一次性全部整理」面板该画哪一种。顺序不能换：
@@ -396,7 +396,7 @@ export type AutomationState = {
 export function automationState(status: AutomationStatus | null): AutomationState {
   if (!status) return { label: '读取中', hue: 220, detail: '' };
   if (!status.providerConfigured) {
-    return { label: '还没配置 AI 服务', hue: 36, detail: '先到「设置 → AI 设置」里选好服务商和模型，并保存密钥。' };
+    return { label: '还没配置 AI 服务', hue: 36, detail: '先到「设置 → AI 接口与模型」里选好服务商和模型，并保存密钥。' };
   }
   if (status.paused) {
     return { label: '已暂停', hue: 4, detail: status.pauseReason?.message ?? '整理被暂停了，点「继续整理」才会接着做。' };
@@ -497,7 +497,7 @@ export function automationHint(status: AutomationStatus | null, pending: number)
       hue: 36,
       icon: 'schedule',
       title: '每天自动整理的额度用完了',
-      detail: `还有 ${pending} 个没整理，过一阵额度恢复会自动接着做；想现在就整理，到「设置 → 自动整理」点「现在整理」。`,
+      detail: `还有 ${pending} 个没整理，过一阵额度恢复会自动接着做；想现在就整理，到「设置 → 额度与自动整理」点「现在整理」。`,
       actionLabel: '去整理',
     };
   }
@@ -529,7 +529,7 @@ export function itemPendingNote(status: AutomationStatus | null): { text: string
   }
   if (!status.enabled) return { text: `自动整理还没开启，所以这里还没有说明。${original}`, actionLabel: '开启自动整理' };
   if (status.budgetRemaining <= 0) {
-    return { text: `每天自动整理的额度用完了，过一阵会接着整理；也可以到「设置 → 自动整理」点「现在整理」。${original}`, actionLabel: '去整理' };
+    return { text: `每天自动整理的额度用完了，过一阵会接着整理；也可以到「设置 → 额度与自动整理」点「现在整理」。${original}`, actionLabel: '去整理' };
   }
   if (status.queued + status.running > 0) return { text: `已经在整理队列里了，整理好会自动出现在这里。${original}`, actionLabel: null };
   return { text: `整理好之后，这里会出现中文说明、能做什么、怎么试。${original}`, actionLabel: null };
@@ -552,7 +552,7 @@ export function regenerateNote(status: AutomationStatus | null): RegenerateNote 
   }
   if (!status.enabled) return { title: queued, sub: '自动整理还没开启，开启后才会重新整理（这部分不开启就不收费）', actionLabel: '去开启' };
   if (status.budgetRemaining <= 0) {
-    return { title: queued, sub: '每天自动整理的额度用完了，过一阵会接着整理，也可以到「设置 → 自动整理」点「现在整理」', actionLabel: null };
+    return { title: queued, sub: '每天自动整理的额度用完了，过一阵会接着整理，也可以到「设置 → 额度与自动整理」点「现在整理」', actionLabel: null };
   }
   return { title: queued, sub: '会在后台重新整理，好了会自动更新', actionLabel: null };
 }
@@ -727,7 +727,7 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/* ───────── 设置页：运行检查 ───────── */
+/* ───────── 设置页：运行诊断 ───────── */
 
 export type ReadinessInput = {
   connected: boolean;
@@ -759,7 +759,7 @@ export type ReadinessRow = {
 };
 
 /**
- * 「运行检查」上面那四行清单：每行都读真实数据（资料库里有几个收藏、AI 设置的是哪个模型），不写死「连接后执行同步」这种和现状不符的话。
+ * 「运行诊断」上面那四行清单：每行都读真实数据（资料库里有几个收藏、AI 设置的是哪个模型），不写死「连接后执行同步」这种和现状不符的话。
  * 标签网络那一行已经去掉：那个功能的页面在新导航里没有了，点了只花钱、看不到结果。
  */
 export function buildReadinessRows(input: ReadinessInput): ReadinessRow[] {
@@ -807,10 +807,10 @@ export function buildReadinessRows(input: ReadinessInput): ReadinessRow[] {
     },
     {
       key: 'ai',
-      title: 'AI 设置',
+      title: 'AI 接口与模型',
       done: aiReady,
       detail: aiReady
-        ? `AI 已设置：${model}${cards > 0 ? `；已写好 ${cards} 个中文说明` : ''}${cardsNeedTopUp ? '。给还没有说明的收藏写中文说明会花钱，受「设置 → 自动整理」里的每天额度限制' : ''}`
+        ? `AI 已设置：${model}${cards > 0 ? `；已写好 ${cards} 个中文说明` : ''}${cardsNeedTopUp ? '。给还没有说明的收藏写中文说明会花钱，受「设置 → 额度与自动整理」里的每天额度限制' : ''}`
         : input.aiConfigMessage ?? '还没设置 AI',
       actionLabel: aiReady ? (cardsNeedTopUp ? '去自动整理' : null) : '去设置 AI',
       action: aiReady ? (cardsNeedTopUp ? 'openOrganize' : null) : 'openAiSettings',
@@ -820,11 +820,11 @@ export function buildReadinessRows(input: ReadinessInput): ReadinessRow[] {
   ];
 }
 
-/** 「运行检查」下面那一行小字。检查只会真的调用一次 AI（后台 check_runtime_readiness 里的连接测试），要说清会花一点钱。 */
+/** 「运行诊断」下面那一行小字。检查只会真的调用一次 AI（后台 check_runtime_readiness 里的连接测试），要说清会花一点钱。 */
 export const RUNTIME_CHECK_COST_NOTE = '如果已经设置了 AI，检查时会真实调用一次 AI，会产生很少的费用。';
 
 /**
- * 「运行检查」检查结果里每一项的名字。
+ * 「运行诊断」检查结果里每一项的名字。
  * 后台只检查前六项，其中「AI 服务」是整个检查里唯一会调用 AI 的一项。
  */
 export const RUNTIME_CHECK_TITLES = {
@@ -864,14 +864,14 @@ export function autoSyncDescription(minutes: number): string {
 }
 
 /** 「清空本机数据」区块和确认框里的说明：列出现在真会丢的东西，说清 GitHub 上的收藏不受影响，提醒先备份。 */
-export const CLEAR_LOCAL_DATA_WARNING = '将清除你在这台电脑上标的「想试 / 在用」、收集箱里的链接、已整理好的中文说明（重做要重新花钱）、GitHub 令牌、AI 密钥、检索服务密钥和本机设置。你在 GitHub 上的收藏不受影响。建议先到「设置 → 备份与导出」点「现在备份」。清空后，应用会回到刚安装的样子。';
+export const CLEAR_LOCAL_DATA_WARNING = '将清除你在这台电脑上标的「想试 / 在用」、收集箱里的链接、已整理好的中文说明（重做要重新花钱）、GitHub 令牌、AI 密钥、检索服务密钥和本机设置。你在 GitHub 上的收藏不受影响。建议先到「设置 → 备份、恢复与导出」点「现在备份」。清空后，应用会回到刚安装的样子。';
 export const CLEAR_LOCAL_DATA_DONE = '重新打开后可以直接收集。重新连接 GitHub 后，点「同步我的收藏」就能重新开始。';
 export const CLEAR_LOCAL_DATA_FAILED = '没能清空。你在 GitHub 上的收藏不受影响。再点一次「清空本机数据」；还不行就重启应用，再不行把这条截图发给开发者。';
 
 /* ───────── 设置页：上传备份到 GitHub（私密 Gist） ───────── */
 
 export const GIST_SECTION_TITLE = '上传备份到 GitHub（私密 Gist）';
-export const GIST_NEEDS_SCOPE = '请先连接 GitHub 账号。上传备份用的 GitHub 令牌要勾选「gist」这一项：到 GitHub 的 Settings → Developer settings → Personal access tokens 生成或修改，再回到「账号与同步」重新粘贴。';
+export const GIST_NEEDS_SCOPE = '请先连接 GitHub 账号。上传备份用的 GitHub 令牌要勾选「gist」这一项：到 GitHub 的 Settings → Developer settings → Personal access tokens 生成或修改，再回到「GitHub 账号与同步」重新粘贴。';
 export const GIST_BACKUP_MARKS = {
   title: '备份我的标记',
   body: '把你标的「想试 / 在用 / 不要了」、标签和笔记上传到你 GitHub 账号下的一个私密 Gist（别人看不到）。',
@@ -914,9 +914,9 @@ export const WELCOME_COPY = {
   tokenPlaceholder: '粘贴 GitHub 令牌',
   syncTitle: '同步我的收藏',
   syncIntro: '首次同步可能需要几分钟，请耐心等待',
-  syncBody: '连接已完成，接下来把你在 GitHub 上收藏的项目同步到这台电脑，并下载每个工具的项目说明（README）。项目说明是 AI 写中文说明时要读的资料；要不要让 AI 写、每天最多花多少，之后到「设置 → 自动整理」里设（默认不开）。',
+  syncBody: '连接已完成，接下来把你在 GitHub 上收藏的项目同步到这台电脑，并下载每个工具的项目说明（README）。项目说明是 AI 写中文说明时要读的资料；要不要让 AI 写、每天最多花多少，之后到「设置 → 额度与自动整理」里设（默认不开）。',
   syncing: '收藏已同步，正在下载项目说明…',
-  syncPartial: '收藏已同步，但项目说明没有全部下载完。你的资料都还在。进入后可以到「设置 → 账号与同步」再点「下载项目说明」。',
+  syncPartial: '收藏已同步，但项目说明没有全部下载完。你的资料都还在。进入后可以到「设置 → GitHub 账号与同步」再点「下载项目说明」。',
   completeTitle: '一切就绪',
   completeIntro: '你的收藏已经同步完成，现在可以开始用了',
   tips: [

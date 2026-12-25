@@ -412,7 +412,7 @@ function RuntimeReadinessPanel(props: {
     <section className="glass-panel rounded-xl p-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="font-headline-md text-[20px] font-semibold text-on-surface">运行检查</h3>
+          <h3 className="font-headline-md text-[20px] font-semibold text-on-surface">运行诊断</h3>
           <p className="font-body-md mt-1 text-sm text-on-surface-variant">
             看看 GitHub 连接、同步、AI 是不是都正常。
           </p>

@@ -112,10 +112,10 @@ async function actionable(p, target) {
 
 export async function runSpendChecks({run, nav, find, copyButton, output}) {
   const shot = (p, name) => p.screenshot({path:join(output, name + '.png')});
-  const settings = async (p, tab = '自动整理') => {
+  const settings = async (p, tab = '额度与自动整理') => {
     await nav(p, '打开设置');
     await nav(p, tab);
-    if (tab === '自动整理') await visible(p, TITLE);
+    if (tab === '额度与自动整理') await visible(p, TITLE);
   };
   await run('244-spend-first-use-off', async p => {
     assert.equal(await p.evaluate(() => window.__FSL_ACCEPTANCE__.initialPreference), null);
@@ -361,12 +361,12 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
     probe24h:3,probeReserved:37,probePending:41,legacy24h:19,legacyReserved:43,legacyPending:47,queued:2,running:1,failed:3}));
 
   await run('261-spend-stop-blocks-probe', async p => {
-    await settings(p,'AI 设置'); await visible(p,PROBE);
+    await settings(p,'AI 接口与模型'); await visible(p,PROBE);
     const test = button(p,'测试连接');
     await test.waitFor();
     if (await test.isEnabled()) {
       await test.click();
-      await p.getByRole('dialog',{name:'AI 连接测试',exact:true}).getByText('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。',{exact:true}).waitFor();
+      await p.getByRole('dialog',{name:'AI 连接测试',exact:true}).getByText('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 额度与自动整理」恢复付费 AI 权限后再测试。',{exact:true}).waitFor();
     }
     const s = await state(p);
     assert.deepEqual([s.probes,s.probe24h,s.total24h,s.onDemandLimit,s.backgroundLimit],[0,0,0,0,0]);
@@ -375,18 +375,18 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
 
   await run('262-spend-old-snapshot-after-save', async p => {
     await nav(p,'打开设置');
-    await nav(p,'AI 设置');
-    await configure(p,{delayNext:GET}); await nav(p,'自动整理');
+    await nav(p,'AI 接口与模型');
+    await configure(p,{delayNext:GET}); await nav(p,'额度与自动整理');
     await pendingRead(p);
-    await nav(p,'AI 设置'); await nav(p,'自动整理');
+    await nav(p,'AI 接口与模型'); await nav(p,'额度与自动整理');
     await visible(p,TITLE); await tier(p,100000).click(); await confirmation(p,100000);
     await confirm(p).click(); await visible(p,SAVED); await checkAmount(p,100000);
     await releaseRead(p); await checkAmount(p,100000);
     assert.deepEqual(await argsFor(p,SET),[{tokens:100000}]);
     // 重开设置时全局已停、普通暂停未开。旧实现恢复后必须离开再回来才出现「暂停」。
     await button(p,'暂停全部付费 AI').click(); await visible(p,BANNER);
-    await reopen(p); await nav(p,'打开设置'); await nav(p,'AI 设置');
-    await configure(p,{delayNext:'get_ai_automation'}); await nav(p,'自动整理'); await pendingRead(p);
+    await reopen(p); await nav(p,'打开设置'); await nav(p,'AI 接口与模型');
+    await configure(p,{delayNext:'get_ai_automation'}); await nav(p,'额度与自动整理'); await pendingRead(p);
     await summary(p,'已暂停','已开启','100000 token');
     assert.equal(await button(p,'暂停').isVisible(),false);
     await button(p,'恢复付费 AI 权限').click();

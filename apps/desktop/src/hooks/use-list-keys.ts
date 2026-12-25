@@ -36,7 +36,7 @@ type ListKeyOptions = {
   currentId: string | null;
   enabled?: boolean;
   onMove: (id: string) => void;
-  onStatus: (group: 'want' | 'dropped') => void;
+  onStatus: (group: 'want' | 'dropped' | 'in_use') => void;
   onCopy: () => void;
 };
 
@@ -49,7 +49,7 @@ export function useListKeys(options: ListKeyOptions) {
     if (options.enabled === false) return undefined;
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.isComposing) return;
+      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || document.querySelector('[aria-modal=true]')) return;
       const current = optionsRef.current;
       const element = event.target instanceof Element ? event.target : null;
       if (shouldIgnoreKey({
@@ -71,7 +71,10 @@ export function useListKeys(options: ListKeyOptions) {
         return;
       }
       if (!current.currentId) return;
-      if (key === 't') {
+      if (key === 'u' && !event.repeat) {
+        event.preventDefault();
+        current.onStatus('in_use');
+      } else if (key === 't') {
         event.preventDefault();
         current.onStatus('want');
       } else if (key === 'x') {

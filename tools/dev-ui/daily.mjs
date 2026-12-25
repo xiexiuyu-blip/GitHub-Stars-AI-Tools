@@ -29,7 +29,7 @@ export async function runDaily({run,nav,find,copyButton,output}) {
   const settings=async(p,tab)=>{await nav(p,'打开设置');if(tab)await nav(p,tab);};
   const opts={prepare,viewport:{width:720,height:560}};
   await run('195-paused-budget',async p=>{
-    await settings(p,'自动整理');
+    await settings(p,'额度与自动整理');
     await p.getByText(/待整理 123 个.*已排队待重写 42 个/).waitFor();
     await p.getByText('后台队列与 24 小时总计',{exact:true}).locator('..').getByText('排队 1 个',{exact:true}).waitFor();
     await p.getByText(/日常 · 已选，暂停中/).waitFor();
@@ -44,7 +44,7 @@ export async function runDaily({run,nav,find,copyButton,output}) {
     assert.deepEqual(cmds.filter(c=>/generate_ai|resume_ai|enqueue|set_ai_automation|start_full_scan/.test(c)),[]);
   },opts);
   await run('197-probe-background',async p=>{
-    await settings(p,'AI 设置');await nav(p,'测试连接');
+    await settings(p,'AI 接口与模型');await nav(p,'测试连接');
     const bg=button(p,'后台运行');await bg.waitFor();assert.equal(await bg.evaluate(b=>getComputedStyle(b).whiteSpace),'nowrap');
     await bg.click();await p.waitForFunction(()=>!!window.finishProbe);await p.evaluate(()=>window.finishProbe());
     await p.getByText(/AI 设置可用/).filter({visible:true}).waitFor();await nav(p,'查看本次测试');

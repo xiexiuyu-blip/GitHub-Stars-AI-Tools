@@ -284,10 +284,10 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
     await run(`${id}-flow-stale-credential-${gist ? 'gist' : same ? 'same-id' : 'switch'}`, async (page) => {
       await button(page, '打开设置').click();
       await configure(page, { delayFailure: gist ? 'export_annotation_gist' : 'fetch_repository_readmes' });
-      if (gist) await button(page, '备份与导出').click();
+      if (gist) await button(page, '备份、恢复与导出').click();
       await button(page, gist ? '备份我的标记' : '下载项目说明').click();
       await pendingRead(page);
-      if (gist) await button(page, '账号与同步').click();
+      if (gist) await button(page, 'GitHub 账号与同步').click();
       await button(page, '断开连接').click();
       await connect(page, same);
       await nav(page, '找方案');

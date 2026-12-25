@@ -62,7 +62,7 @@ export async function runClearChecks({run,nav,output}) {
       await page.setViewportSize(sizes[1-i]);
       await keyboardFocus(jump);
       await page.keyboard.press('Enter');
-      const tab = button(page,pending?'备份与导出':'自动整理');
+      const tab = button(page,pending?'备份、恢复与导出':'额度与自动整理');
       await page.waitForFunction(() => document.querySelector('nav[aria-label="设置分类"] button[aria-current="page"]')===document.activeElement);
       assert.equal(await tab.getAttribute('aria-current'),'page');
       if(pending) await button(page,'立即重启并完成恢复').waitFor();
