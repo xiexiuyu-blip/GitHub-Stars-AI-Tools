@@ -11,7 +11,7 @@ async function openExact(page, remove = false) {
     items.unshift({ ...items[0], id: 'fixture:0', fullName: 'fixture/cover-extra', oneLiner: '近似项目' });
   });
   await page.keyboard.press('Meta+k');
-  await page.getByRole('combobox').fill('cover');
+  await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('cover');
   const choice = page.getByRole('option', { name: /fixture\/cover(?!-)/ });
   await choice.waitFor();
   if (remove) await page.evaluate(() => {
@@ -86,7 +86,7 @@ export async function runTargetChecks({ run, nav }) {
     await settle(page);
     const before = await position();
     await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('paged-160');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('paged-160');
     await page.getByRole('option', { name: /fixture\/paged-160/ }).click();
     await heading(page, 'paged-160');
     await page.evaluate(() => {
@@ -157,7 +157,7 @@ export async function runTargetChecks({ run, nav }) {
     await selected.click();
     await heading(page, 'paged-120');
     await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('paged-160');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('paged-160');
     await page.getByRole('option', { name: /fixture\/paged-160/ }).click();
     await heading(page, 'paged-160');
     await button(page, '返回原列表').click();

@@ -94,10 +94,14 @@ async function search(p,nav) {
 async function palette(p,platform) {
   await p.keyboard.press(platform==='windows'?'Control+k':'Meta+k');
   await quick(p).fill('抠图');
-  const options=p.getByRole('option');
-  await options.filter({hasText:/匹配英文：remove background/i}).first().waitFor();
-  assert.equal(await options.count(),4);
-  assert.match(await options.first().innerText(),/demo\/new/);
+  const dialog=p.getByRole('dialog',{name:'搜索与快捷操作',exact:true});
+  const results=dialog.getByRole('listbox',{name:'工具搜索结果',exact:true});
+  const options=results.getByRole('option');
+  await results.getByRole('option',{name:/demo\/new\b/}).waitFor();
+  const texts=await options.allInnerTexts();
+  assert.equal(texts.length,4);
+  assert.ok(texts.some(text=>/匹配英文：remove background/i.test(text)));
+  assert.match(texts[0],/demo\/new/);
 }
 async function solve(p,nav) {
   await nav(p,'找方案');

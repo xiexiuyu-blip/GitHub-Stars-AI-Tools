@@ -280,7 +280,7 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
     await manual(page);
     await checkPack(page, [archived, cover]);
     await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('?制作封面');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('?制作封面');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.filter((c) => c.command === 'solve_v2').length === 2);
     await checkPack(page, [cover, legacy]);

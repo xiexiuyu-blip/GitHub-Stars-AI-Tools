@@ -274,12 +274,12 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await run('13-palette-keyboard-and-focus', async (page) => {
     const opener = page.getByRole('button', { name: '打开命令面板', exact: true });
     await opener.focus(); await page.keyboard.press('Meta+k');
-    const input = page.getByRole('combobox');
+    const input = page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true });
     await input.fill('fixture/');
-    await page.getByRole('option').first().waitFor();
+    await page.getByRole('listbox', { name: '工具搜索结果', exact: true }).getByRole('option', { name: /fixture\/cover(?!-)/ }).waitFor();
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowUp');
-    assert.match(await page.getByRole('option', { selected: true }).innerText(), /fixture\/cover/);
+    assert.match(await page.getByRole('listbox', { name: '工具搜索结果', exact: true }).getByRole('option', { selected: true }).innerText(), /fixture\/cover/);
     await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('button', { name: '关闭', exact: true }).evaluate((element) => element === document.activeElement), true);
     await page.keyboard.press('Tab');
@@ -287,7 +287,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.keyboard.press('Escape');
     assert.equal(await opener.evaluate((element) => element === document.activeElement), true);
     await page.keyboard.press('Meta+k'); await input.fill('fixture/');
-    await page.getByRole('option').first().waitFor();
+    await page.getByRole('listbox', { name: '工具搜索结果', exact: true }).getByRole('option', { name: /fixture\/cover(?!-)/ }).waitFor();
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('input[aria-label="搜索资料库"]')?.value === 'fixture/legacy');
   });
@@ -315,7 +315,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await run('16-palette-stale-response', async (page) => {
     await page.evaluate(() => { window.__FSL_ACCEPTANCE__.delaySearches = true; });
     await page.keyboard.press('Meta+k');
-    const input = page.getByRole('combobox');
+    const input = page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true });
     await input.fill('cover');
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.pendingSearches.length === 1);
     await input.fill('legacy');
@@ -329,10 +329,10 @@ async function runBaseline({ run, nav, find, copyButton }) {
   });
   await run('17-explicit-same-question-is-new-task', async (page) => {
     await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('?制作封面'); await page.keyboard.press('Enter');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('?制作封面'); await page.keyboard.press('Enter');
     await page.getByRole('button', { name: '加入交接单 fixture/archived', exact: true }).click();
     await nav(page, '今日'); await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('?制作封面'); await page.keyboard.press('Enter');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('?制作封面'); await page.keyboard.press('Enter');
     await page.getByRole('button', { name: '加入交接单 fixture/archived', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__FSL_ACCEPTANCE__.calls.filter((call) => call.command === 'solve_v2').length), 2);
   });
