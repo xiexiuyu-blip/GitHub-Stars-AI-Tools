@@ -9,3 +9,5 @@
 #[tauri::command] async fn load_reading_image(app_handle: tauri::AppHandle, document_id: String, revision: String, index: usize) -> Result<String,String>
 #[tauri::command] async fn star_reading_project(app_handle: tauri::AppHandle, document_id: String, revision: String, account_id: String, confirmed: bool, repair: bool) -> Result<StarInboxRepositoryResult,String>
 #[tauri::command] async fn clear_reading_cache(app_handle: tauri::AppHandle, confirmed: bool) -> Result<(),String>
+#[tauri::command] async fn read_segments(app_handle: tauri::AppHandle, request: ReadRequest) -> Result<Vec<Reply>,String>
+#[tauri::command] fn cancel_reading(request_id: String) -> Result<bool,String>

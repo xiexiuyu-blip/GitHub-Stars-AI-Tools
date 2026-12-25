@@ -14,7 +14,7 @@ use std::{
 
 const ERROR: &str = "读取或保存阅读缓存失败，请重试。";
 pub const SEGMENTATION: &str = "markdown-text-v1";
-pub const PROMPT: &str = "read-slot-v1";
+use super::prompts::TRANSLATE_PROMPT_VERSION as PROMPT;
 // 同一来源有序核实，慢的旧请求不能覆盖已转私有的新结论。网络期间不占数据库写锁。
 static LANES: [Mutex<()>; 32] = [const { Mutex::new(()) }; 32];
 
@@ -41,6 +41,28 @@ pub fn load(
     api: Option<&dyn PublicApi>,
     epoch: u64,
 ) -> Result<Arc<Document>, String> {
+    load_inner(path, r, api, epoch, None)
+}
+pub(crate) fn recheck(
+    path: &Path,
+    api: &dyn PublicApi,
+    doc: &Arc<Document>,
+) -> Result<Arc<Document>, String> {
+    load_inner(
+        path,
+        &doc.source.reference(),
+        Some(api),
+        doc.generation,
+        Some(doc),
+    )
+}
+fn load_inner(
+    path: &Path,
+    r: &SourceRef,
+    api: Option<&dyn PublicApi>,
+    epoch: u64,
+    prior: Option<&Arc<Document>>,
+) -> Result<Arc<Document>, String> {
     r.validate()?;
     let lane = r
         .full_name
@@ -61,7 +83,12 @@ pub fn load(
         return Err(EXPIRED.into());
     }
     let data = match verified {
-        Ok(s) => s,
+        Ok(s) => {
+            if let Some(doc) = prior.filter(|d| d.source.revision == s.revision) {
+                return Ok(doc.clone());
+            }
+            s
+        }
         Err(Failure::Offline) => {
             return source::register(
                 path,
@@ -142,4 +169,4 @@ pub(crate) fn clear(path: &Path, confirmed: bool) -> Result<(), String> {
     tx.commit().map_err(|_| ERROR.into())
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -2,7 +2,9 @@ use super::capture_inbox::{local, StarInboxRepositoryResult};
 use crate::{
     reading::{
         media,
-        source::{self, Document, SourceRef, EXPIRED},
+        network::Github,
+        scheduler::{self, ReadRequest, ReadingView as Document, Reply},
+        source::{self, SourceRef, EXPIRED},
     },
     storage::AppStorage,
 };
@@ -23,7 +25,10 @@ pub(crate) async fn open_reading(
     source_ref: SourceRef,
 ) -> Result<Document, String> {
     work(app_handle, move |s| {
-        Ok((*source::open(s.database_path(), &source_ref)?).clone())
+        scheduler::view(
+            s.database_path(),
+            source::open(s.database_path(), &source_ref)?.as_ref(),
+        )
     })
     .await
 }
@@ -80,4 +85,30 @@ pub(crate) async fn clear_reading_cache(
         crate::reading::cache::clear(s.database_path(), confirmed)
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) async fn read_segments(
+    app_handle: tauri::AppHandle,
+    request: ReadRequest,
+) -> Result<Vec<Reply>, String> {
+    request.validate()?;
+    let handle = app_handle.clone();
+    work(app_handle, move |s| {
+        let model = crate::load_card_ai_config(&handle)?;
+        scheduler::read(
+            s.database_path(),
+            request,
+            &Github::current(s.database_path())?,
+            &model,
+        )
+    })
+    .await
+}
+#[tauri::command]
+pub(crate) fn cancel_reading(request_id: String) -> Result<bool, String> {
+    if request_id.is_empty() || request_id.len() > 128 {
+        return Err("无效的阅读请求。".into());
+    }
+    Ok(scheduler::cancel(request_id))
 }

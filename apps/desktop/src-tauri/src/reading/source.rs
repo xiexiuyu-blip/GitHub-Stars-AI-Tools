@@ -58,6 +58,8 @@ pub(crate) struct Document {
     pub owner: Option<String>,
     #[serde(skip)]
     pub database: std::path::PathBuf,
+    #[serde(skip)]
+    pub layout: super::segments::Layout,
 }
 pub(crate) fn valid_name(name: &str) -> bool {
     let Some((owner, repo)) = name.split_once('/') else {
@@ -263,6 +265,7 @@ pub(crate) fn register(
     let doc = Arc::new(Document {
         document_id,
         database: path.to_owned(),
+        layout: super::segments::parse(&source),
         owner,
         generation,
         images,

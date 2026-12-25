@@ -1,5 +1,6 @@
 #[cfg(test)]
 pub(crate) mod deadline_trace;
+pub(crate) mod on_demand;
 mod parameters;
 pub(crate) use parameters::credential_scope;
 
@@ -27,7 +28,6 @@ const ANTHROPIC_RECOMMENDATION_MAX_TOKENS: u16 = 1000;
 const ANTHROPIC_SEARCH_PLAN_MAX_TOKENS: u16 = 800;
 const ANTHROPIC_SEARCH_ANSWER_MAX_TOKENS: u16 = 1200;
 const ANTHROPIC_EXPLANATION_MAX_TOKENS: u16 = 1000;
-const ANTHROPIC_TRANSLATION_MAX_TOKENS: u16 = 6000;
 /// 服务商因为「max_tokens 比这个模型允许的输出上限还大」拒绝了请求（HTTP 400 / 422）时，错误信息里的固定说法。
 /// 理解卡流水线靠它认出「该把输出额度降一档重试」（`card_pipeline::complete_with_room`）；
 /// 错误文案不回显响应体（可能带密钥），所以只能在看得到响应体的这里认。
@@ -470,42 +470,6 @@ pub fn summarize_readme_streaming(
         prompt_version: PROMPT_VERSION.to_owned(),
         input_tokens: estimate_tokens(&prompt),
         output_tokens: estimate_tokens(&content),
-    })
-}
-
-/// 将 README 的说明文字翻译为中文，同时保留 Markdown 与技术内容。
-pub fn translate_readme(
-    config: &AiRequestConfig,
-    repository_full_name: &str,
-    readme_markdown: &str,
-) -> Result<AiReadmeTranslation, String> {
-    let provider = validate_request_config(config)?;
-    let prompt = build_readme_translation_prompt(repository_full_name, readme_markdown);
-    let content = match provider.as_str() {
-        "openai" => request_openai(config, &prompt)?,
-        "anthropic" => request_anthropic(config, &prompt, ANTHROPIC_TRANSLATION_MAX_TOKENS)?,
-        _ => return Err("当前仅支持 OpenAI、OpenAI 兼容接口或 Anthropic AI 服务".to_owned()),
-    };
-    let markdown_zh = content
-        .trim()
-        .strip_prefix("```markdown")
-        .and_then(|value| value.strip_suffix("```"))
-        .unwrap_or(content.trim())
-        .trim()
-        .to_owned();
-    if markdown_zh.is_empty() {
-        return Err("AI 未返回可用的 README 中文翻译".to_owned());
-    }
-
-    let source_char_count = readme_markdown.chars().count();
-    Ok(AiReadmeTranslation {
-        markdown_zh,
-        model: config.model.trim().to_owned(),
-        input_tokens: estimate_tokens(&prompt),
-        output_tokens: estimate_tokens(&content),
-        source_char_count,
-        translated_char_count: source_char_count.min(MAX_README_CHARS),
-        is_truncated: source_char_count > MAX_README_CHARS,
     })
 }
 
@@ -1711,6 +1675,8 @@ fn plain_answer_indicates_no_match(lower_answer: &str) -> bool {
     .any(|phrase| lower_answer.contains(phrase))
 }
 
+// 历史提示词仅作反例。正式翻译只走 reading，不能把旧截断回执作为完整缓存。
+#[cfg(test)]
 fn build_readme_translation_prompt(repository_full_name: &str, readme_markdown: &str) -> String {
     let readme_excerpt = readme_markdown
         .chars()
@@ -2298,6 +2264,16 @@ fn execute_json_post_with(
     body: &str,
     options: &AiCallOptions,
 ) -> Result<HttpResponse, String> {
+    execute_gated_post(url, headers, body, options, &|| Ok(()))
+}
+
+fn execute_gated_post(
+    url: &str,
+    headers: &[(&str, String)],
+    body: &str,
+    options: &AiCallOptions,
+    live: &dyn Fn() -> Result<(), String>,
+) -> Result<HttpResponse, String> {
     #[cfg(test)]
     deadline_trace::mark("client-start");
     let mut builder = reqwest::blocking::Client::builder()
@@ -2334,6 +2310,7 @@ fn execute_json_post_with(
 
         #[cfg(test)]
         deadline_trace::mark("send-check");
+        live()?;
         crate::spend_guard::before_send()?;
         #[cfg(test)]
         deadline_trace::mark("send");

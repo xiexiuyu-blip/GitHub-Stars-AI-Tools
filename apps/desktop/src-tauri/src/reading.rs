@@ -29,3 +29,9 @@ pub(crate) fn invalidate() {
     GENERATION.fetch_add(1, Ordering::SeqCst);
     source::reset();
 }
+
+pub(crate) mod prompts;
+pub(crate) mod protect;
+pub(crate) mod segments;
+
+pub(crate) mod scheduler;

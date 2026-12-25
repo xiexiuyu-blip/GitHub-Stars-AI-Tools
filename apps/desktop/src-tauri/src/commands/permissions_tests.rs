@@ -171,3 +171,11 @@ fn clear_reading_main_window_only_once() {
         assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
     }
 }
+
+#[test]
+fn translate_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["read_segments", "cancel_reading"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}

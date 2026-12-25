@@ -167,4 +167,6 @@ commands.allow = [
   "load_reading_image",
   "star_reading_project",
   "clear_reading_cache",
+  "read_segments",
+  "cancel_reading",
 ]

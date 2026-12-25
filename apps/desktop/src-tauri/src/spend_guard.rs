@@ -156,6 +156,7 @@ enum Policy {
     Probe,
     Embedding,
     SolveRerank,
+    Demand(Demand, u32),
 }
 
 impl Policy {
@@ -165,6 +166,7 @@ impl Policy {
             Policy::Probe => "probe",
             Policy::Embedding => EMBEDDING_TAG,
             Policy::SolveRerank => SOLVE_RERANK_TAG,
+            Policy::Demand(Demand::Read, _) => "read",
         }
     }
 }
@@ -212,6 +214,18 @@ pub(crate) fn check_before_embedding_request(input: &str) -> Result<SpendPermit,
     begin_with_policy(database_in_use().as_deref(), input, Policy::Embedding)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Demand {
+    Read,
+}
+pub(crate) fn on_demand(prompt: &str, purpose: Demand, cap: u32) -> Result<SpendPermit, String> {
+    if cap == 0 || probing() || reranking() || PERMIT_DEPTH.with(Cell::get) != 0 {
+        return Err(policy::UNCERTAIN.into());
+    }
+    let db = database_in_use().ok_or(policy::UNCERTAIN)?;
+    begin_with_policy(Some(&db), prompt, Policy::Demand(purpose, cap))
+}
+
 fn begin(database: Option<&Path>, prompt: &str) -> Result<SpendPermit, String> {
     let policy = if probing() {
         Policy::Probe
@@ -256,7 +270,11 @@ fn begin_with_policy(
         ));
     };
     let input = estimate_tokens(prompt);
-    let estimated = if policy == Policy::SolveRerank {
+    let estimated = if let Policy::Demand(_, cap) = policy {
+        input
+            .saturating_add(u64::from(cap))
+            .max(jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE as u64)
+    } else if policy == Policy::SolveRerank {
         input
             .saturating_add(4096)
             .max(jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE as u64)
@@ -424,7 +442,7 @@ fn record_checked(
     let input = i.saturating_add(earlier);
     MAYBE_BILLED.with(|v| v.set(false));
     let now = jobs::now_db_time();
-    if matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read") {
         return ledger::finish(database, &r.id, &now, input, o, true, real.is_none());
     }
     let pending = if real.is_some() {
@@ -456,7 +474,7 @@ pub(crate) fn before_send() -> Result<(), String> {
         };
     };
     let result = before_send_for(&r, EXTRA_TOKENS.with(Cell::get));
-    if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+    if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read") {
         release_unbilled();
     }
     result
@@ -474,7 +492,7 @@ pub(crate) fn redirect_gate() -> impl Fn() -> Result<(), String> + Send + Sync +
 fn before_send_for(r: &Reservation, earlier: u64) -> Result<(), String> {
     let _active = r.generation.enter()?;
     let now = jobs::now_db_time();
-    if matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read") {
         return ledger::send(&r.database, &r.id, &now);
     }
     jobs::with_paid_control(&jobs::queue_control_path(&r.database), |ctl| {
@@ -590,7 +608,10 @@ fn reserve_with(
     estimated: u64,
     policy: Policy,
 ) -> Result<String, String> {
-    if matches!(policy, Policy::SolveRerank | Policy::Probe) {
+    if matches!(
+        policy,
+        Policy::SolveRerank | Policy::Probe | Policy::Demand(..)
+    ) {
         return ledger::reserve(database_path, now, policy.tag(), estimated);
     }
     jobs::with_paid_control(&jobs::queue_control_path(database_path), |control| {
@@ -646,7 +667,7 @@ fn cancel_reservation(
     unknown_if_sent: bool,
 ) -> Result<(), String> {
     let _active = reservation.generation.enter()?;
-    if matches!(reservation.tag, SOLVE_RERANK_TAG | "probe") {
+    if matches!(reservation.tag, SOLVE_RERANK_TAG | "probe" | "read") {
         return ledger::finish(
             &reservation.database,
             &reservation.id,

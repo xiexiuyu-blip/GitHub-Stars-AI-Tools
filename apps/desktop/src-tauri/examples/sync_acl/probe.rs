@@ -53,6 +53,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
         && result["missingItem"] == "没有找到这个条目"
         && result["reading"] == json!([true, true, true])
         && result["clearReading"] == json!([true])
+        && result["translate"] == json!([true, true])
         && result["feedback"] == json!([true, true])
         && result["trial"] == json!([true, true, true, true])
         && result["inbox"] == json!([0, [], 0])
@@ -158,6 +159,8 @@ pub(super) fn start() {
             commands::reading::load_reading_image,
             commands::reading::star_reading_project,
             commands::reading::clear_reading_cache,
+            commands::reading::read_segments,
+            commands::reading::cancel_reading,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,
