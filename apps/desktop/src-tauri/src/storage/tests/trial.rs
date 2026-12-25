@@ -214,3 +214,145 @@ fn b2_trial_private_fields_stay_out_of_card_handoff_and_local_post_stays_out_of_
         assert!(!content.contains("POST_SENTINEL") && !content.contains("RECOMMEND_SENTINEL"));
     }
 }
+
+#[test]
+fn b2_private_edits_keep_the_public_embedding_reusable_with_020_triggers() {
+    use crate::commands::ai_config::{embedding_storage_model, embedding_storage_version};
+    let (_dir, s, c) = fixture();
+    let cfg = crate::ai::EmbeddingRequestConfig {
+        enabled: true,
+        provider: "openai-compatible".into(),
+        download_source: None,
+        api_key: String::new(),
+        base_url: Some("https://example.invalid".into()),
+        model: "fixture".into(),
+        dimensions: 2,
+        min_score: 0.0,
+        max_results: 8,
+    };
+    let version = embedding_storage_version(&cfg);
+    assert_eq!(version, "public-repository-v2");
+    assert_ne!(
+        version,
+        crate::embedding::local_profile().knowledge_text_version
+    );
+    let model = embedding_storage_model(&cfg);
+    let candidate = || {
+        s.list_vector_index_candidates("42", &model, 2, &version)
+            .unwrap()
+            .into_iter()
+            .find(|x| x.repo_id == "42:1")
+            .unwrap()
+    };
+    let write = |v: &str, hash: String| {
+        s.replace_repository_embeddings(
+            "42",
+            &model,
+            2,
+            v,
+            &[crate::storage::StoredRepositoryEmbedding {
+                account_id: "42".into(),
+                repo_id: "42:1".into(),
+                source_hash: hash,
+                model: model.clone(),
+                vector: vec![1.0, 0.0],
+            }],
+        )
+        .unwrap();
+    };
+    write("repository-knowledge-v1", "old".into());
+    let before = candidate();
+    assert!(before.existing_source_hash.is_none());
+    write(&version, before.source_hash.clone());
+    c.execute("DELETE FROM embedding_dirty_queue", []).unwrap();
+    let original = get_library_detail(s.database_path(), "42:1")
+        .unwrap()
+        .trial
+        .unwrap();
+    s.save_trial_record(&TrialChange {
+        original,
+        note: Some("NOTE_SENTINEL".into()),
+        tags: Some(vec!["TAG_SENTINEL".into()]),
+    })
+    .unwrap();
+    let queued: i64 = c
+        .query_row(
+            "SELECT count(*) FROM embedding_dirty_queue WHERE repo_id='42:1' AND account_id='42'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(queued, 1);
+    let after = candidate();
+    assert_eq!(after.knowledge_text, before.knowledge_text);
+    assert_eq!(after.source_hash, before.source_hash);
+    assert_eq!(
+        after.existing_source_hash.as_ref(),
+        Some(&after.source_hash)
+    );
+    assert_eq!(
+        s.list_stored_repository_embeddings("42", &model, 2, &version)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(s
+        .list_stored_repository_embeddings("42", &model, 2, "repository-knowledge-v1")
+        .unwrap()
+        .is_empty());
+    let tag = s.list_tags("42").unwrap().remove(0);
+    s.update_tag("42", &tag.id, "私人改名", None).unwrap();
+    assert_eq!(
+        candidate().existing_source_hash.as_ref(),
+        Some(&before.source_hash)
+    );
+    s.set_repository_tags("42:1", "42", &[]).unwrap();
+    s.set_repository_tags("42:1", "42", &[tag.id.clone()])
+        .unwrap();
+    assert_eq!(
+        candidate().existing_source_hash.as_ref(),
+        Some(&before.source_hash)
+    );
+    let exported = s.export_annotation_snapshot("42").unwrap();
+    s.import_annotation_snapshot("42", &exported).unwrap();
+    assert_eq!(
+        candidate().existing_source_hash.as_ref(),
+        Some(&before.source_hash)
+    );
+    s.delete_tag("42", &tag.id).unwrap();
+    assert_eq!(
+        candidate().existing_source_hash.as_ref(),
+        Some(&before.source_hash)
+    );
+    let original = get_library_detail(s.database_path(), "42:1")
+        .unwrap()
+        .trial
+        .unwrap();
+    c.execute_batch("CREATE TRIGGER interrupt_reuse BEFORE INSERT ON repo_embeddings BEGIN SELECT RAISE(ABORT,'stop'); END;").unwrap();
+    assert!(s
+        .save_trial_record(&TrialChange {
+            original: original.clone(),
+            note: Some("rollback".into()),
+            tags: Some(vec!["rollback".into()])
+        })
+        .is_err());
+    assert_eq!(
+        get_library_detail(s.database_path(), "42:1")
+            .unwrap()
+            .trial
+            .unwrap(),
+        original
+    );
+    assert_eq!(
+        candidate().existing_source_hash.as_ref(),
+        Some(&before.source_hash)
+    );
+    c.execute_batch("DROP TRIGGER interrupt_reuse").unwrap();
+    c.execute(
+        "UPDATE repositories SET description='New public description' WHERE id='42:1'",
+        [],
+    )
+    .unwrap();
+    assert!(candidate().existing_source_hash.is_none());
+    assert_ne!(candidate().source_hash, before.source_hash);
+}

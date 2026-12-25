@@ -94,3 +94,60 @@ impl StarRemote for ReusedName {
         panic!("不得收藏其他项目")
     }
 }
+
+#[test]
+fn b2_acceptance_guest_pair_explicit_star_sync_read_both_posts() {
+    let db = TestDb::new();
+    let c = db.connection();
+    c.execute("DELETE FROM github_accounts", []).unwrap();
+    let guest = crate::local_captures::pair_for_acceptance(&db.path, "fox/canonical", true);
+    let count = |table: &str| db.query::<i64>(&format!("SELECT COUNT(*) FROM {table}"));
+    assert_eq!(
+        [
+            count("github_accounts"),
+            count("inbox_items"),
+            count("annotations"),
+            count("ai_jobs")
+        ],
+        [0; 4]
+    );
+    migrations::insert_test_account(&db.path);
+    assert_eq!(count("inbox_items"), 0);
+    let remote = MockGitHub::default();
+    let target: String = db.query("SELECT id FROM local_targets");
+    let item = local::bind(&db.path, "acct", &target, &remote).unwrap();
+    assert_eq!(db.run(&item, &remote).status, ImportStatus::Imported);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    assert_eq!(db.query::<String>("SELECT user_note FROM inbox_items"), "");
+    let before = c
+        .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    let read = || library_view::get_library_detail(&db.path, REPO_ID).unwrap();
+    let detail = read();
+    assert_eq!(detail.local_capture_sources.len(), 2);
+    assert_eq!(read(), detail);
+    let posts = crate::local_captures::pair_for_acceptance(&db.path, "fox/canonical", false);
+    for (n, post) in detail.local_capture_sources.iter().enumerate() {
+        assert_eq!(post.match_basis, "github_id");
+        assert_eq!(post.capture_id, posts[n]["id"]);
+        assert_eq!(post.original_urls, [CANONICAL_URL]);
+        assert_eq!(post.source_url, guest[n]["sourceUrl"]);
+        assert_eq!(post.note, guest[n]["note"]);
+        assert_eq!(posts[n]["body"], guest[n]["body"]);
+    }
+    let page = library_view::list_library_view(
+        &db.path,
+        &library_view::LibraryFilters {
+            card_state: Some("all".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(page.total_count, 1);
+    let after = c
+        .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    eprintln!("GUEST local=2 account=0 annotation=0 jobs=0 CONNECT no_migration=1 EXPLICIT_STAR mock_put=1 IMPORT=1 READ posts=2 old_urls=2 writes=0");
+}

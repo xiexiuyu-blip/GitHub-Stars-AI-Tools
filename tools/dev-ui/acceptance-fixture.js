@@ -521,6 +521,11 @@ export function installFixture(testName, desktopPlatform = 'macos') {
         gapIntents: [], suggestedScenarioId: 'design', suggestedScenarioCount: shown.length, pendingMatches: 0,
       };
     },
+    get_solve_feedback: ({ ids }) => {
+      if (!ids.length || ids.length > 32) throw new Error('请核对候选范围');
+      return items.filter(item => ids.includes(item.id)).map(({ id, readingGroup, archived }) =>
+        ({ id, readingGroup, archived, trialNote: null }));
+    },
     solve_rerank_v2: () => spend.rerank(state.rerankOutput),
     scan_local_capabilities: () => [],
     copy_item_for_codex: ({ repoId, problem }) => problem

@@ -176,7 +176,7 @@ impl AppStorage {
         color: Option<&str>,
     ) -> Result<TagItem, String> {
         let name = normalize_required_text(name, "标签名称不能为空")?;
-        self.write(|tx| {
+        self.write(|tx| with_private_tag_edit(tx,account_id,None,Some(tag_id),|| {
             tx.execute(
                 "UPDATE tags SET name = ?3, color = ?4, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                  WHERE id = ?1 AND account_id = ?2",
@@ -188,17 +188,19 @@ impl AppStorage {
                 params![tag_id, account_id],
                 tag_item,
             ).optional().at("回读更新后的标签")?.ok_or_else(|| MISSING_TAG.to_owned())
-        })
+        }))
     }
 
     pub fn delete_tag(&self, account_id: &str, tag_id: &str) -> Result<(), String> {
         self.write(|tx| {
-            tx.execute(
-                "DELETE FROM tags WHERE id = ?1 AND account_id = ?2",
-                params![tag_id, account_id],
-            )
-            .at("删除标签")?;
-            Ok(())
+            with_private_tag_edit(tx, account_id, None, Some(tag_id), || {
+                tx.execute(
+                    "DELETE FROM tags WHERE id = ?1 AND account_id = ?2",
+                    params![tag_id, account_id],
+                )
+                .at("删除标签")?;
+                Ok(())
+            })
         })
     }
 
@@ -243,20 +245,22 @@ impl AppStorage {
         tag_ids: &[String],
     ) -> Result<RepositoryAnnotationView, String> {
         self.write(|tx| {
-            ensure_annotation_owner(tx, repository_id, account_id)?;
-            tx.execute("DELETE FROM repo_tags WHERE repo_id = ?1", [repository_id])
-                .at("清除仓库原标签")?;
-            let mut link = tx
-                .prepare(
-                    "INSERT OR IGNORE INTO repo_tags (repo_id, tag_id)
+            with_private_tag_edit(tx, account_id, Some(repository_id), None, || {
+                ensure_annotation_owner(tx, repository_id, account_id)?;
+                tx.execute("DELETE FROM repo_tags WHERE repo_id = ?1", [repository_id])
+                    .at("清除仓库原标签")?;
+                let mut link = tx
+                    .prepare(
+                        "INSERT OR IGNORE INTO repo_tags (repo_id, tag_id)
                  SELECT ?1, id FROM tags WHERE account_id = ?2 AND id = ?3",
-                )
-                .at("准备设置仓库标签")?;
-            for tag_id in tag_ids {
-                link.execute(params![repository_id, account_id, tag_id])
-                    .at("关联仓库标签")?;
-            }
-            ensure_and_read_annotation(tx, repository_id, account_id)
+                    )
+                    .at("准备设置仓库标签")?;
+                for tag_id in tag_ids {
+                    link.execute(params![repository_id, account_id, tag_id])
+                        .at("关联仓库标签")?;
+                }
+                ensure_and_read_annotation(tx, repository_id, account_id)
+            })
         })
     }
 
@@ -300,7 +304,9 @@ impl AppStorage {
                 let tag = upsert_tag(tx, account_id, &name, assignment.color.as_deref())?;
                 for id in matched {
                     ensure_repository_annotation(tx, id, account_id)?;
-                    link.execute(params![id, tag.id]).at("关联 AI 标签")?;
+                    with_private_tag_edit(tx, account_id, Some(id), None, || {
+                        link.execute(params![id, tag.id]).at("关联 AI 标签")
+                    })?;
                     // 计数是批次中不同的关联，不是 SQLite 新插入的行数。
                     linked_count += 1;
                 }

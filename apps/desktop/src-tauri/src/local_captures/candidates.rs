@@ -87,7 +87,9 @@ pub(super) fn preview(c: &Connection, d: &Draft) -> Result<Vec<Target>, String> 
                     account.as_deref(),
                     &link,
                     &fingerprint,
-                    d.source_id.as_deref(),
+                    d.source_id
+                        .as_deref()
+                        .map(crate::capture_match::Editing::Local),
                 )
                 .map(|m| {
                     if m.match_state == "blocked" && t.blocked_reason.is_none() {

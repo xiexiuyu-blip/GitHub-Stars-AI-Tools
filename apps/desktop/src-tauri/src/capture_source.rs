@@ -444,7 +444,13 @@ pub fn collect_candidates(
     let mut linked = 0;
     let post = crate::capture_match::origin(&source.normalized_url, &source.body);
     for link in matching {
-        let m = crate::capture_match::classify(&tx, Some(&account), &link, &post, Some(id))?;
+        let m = crate::capture_match::classify(
+            &tx,
+            Some(&account),
+            &link,
+            &post,
+            Some(crate::capture_match::Editing::Account(id)),
+        )?;
         if m.match_state == "blocked" {
             return Err("项目身份有冲突，请核对当前地址".into());
         }
@@ -589,7 +595,7 @@ fn source_view(
                         Some(account),
                         &link,
                         &post,
-                        Some(id),
+                        Some(crate::capture_match::Editing::Account(id)),
                     )?;
                     CapturePreviewRow::from_link(link, status, m)
                 },

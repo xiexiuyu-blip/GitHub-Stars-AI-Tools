@@ -212,19 +212,21 @@ fn annotate(
         ON CONFLICT(repo_id) DO UPDATE SET note_md=excluded.note_md,read_status=excluded.read_status,
         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE annotations.account_id=excluded.account_id",
         params![id,account,note,status])?;
-    tx.execute("DELETE FROM repo_tags WHERE repo_id=?1", [id])
-        .map_err(|e| e.to_string())?;
-    let mut seen = HashSet::new();
-    for name in names {
-        let name = normalize_required_text(name, "标签名称不能为空")?;
-        if seen.insert(name.clone()) {
-            write(
-                tx,
-                "INSERT INTO repo_tags(repo_id,tag_id)
+    crate::storage::with_private_tag_edit(tx, account, Some(id), None, || {
+        tx.execute("DELETE FROM repo_tags WHERE repo_id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        let mut seen = HashSet::new();
+        for name in names {
+            let name = normalize_required_text(name, "标签名称不能为空")?;
+            if seen.insert(name.clone()) {
+                write(
+                    tx,
+                    "INSERT INTO repo_tags(repo_id,tag_id)
               SELECT ?1,id FROM tags WHERE account_id=?2 AND name=?3",
-                params![id, account, name],
-            )?;
+                    params![id, account, name],
+                )?;
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }

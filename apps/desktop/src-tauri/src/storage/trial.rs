@@ -140,7 +140,9 @@ impl AppStorage {
                 .map_err(|_| "保存结论失败")?;
             }
             if let Some(names) = change.tags.as_ref().filter(|v| **v != now.tags) {
-                update_tags(tx, account, id, names)?;
+                with_private_tag_edit(tx, account, Some(id), None, || {
+                    update_tags(tx, account, id, names)
+                })?;
             }
             load()
         })

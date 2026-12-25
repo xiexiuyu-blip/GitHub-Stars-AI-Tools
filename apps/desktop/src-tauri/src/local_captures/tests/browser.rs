@@ -3,10 +3,41 @@ use super::*;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 
+fn connect_fixture(path: &Path) {
+    migrations::insert_test_account(path);
+    // 与浏览器合成登录态使用同一个 ID，按真实命令校验预览归属。
+    v2_ops::open_db(path)
+        .unwrap()
+        .execute("UPDATE github_accounts SET id='1' WHERE id='acct'", [])
+        .unwrap();
+}
+
 fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
     let input = || serde_json::from_value::<Draft>(args["request"].clone()).unwrap();
     let db = v2_ops::open_db(path)?;
     let value = match cmd {
+        "guest_pair" => {
+            assert!(delivery::visible(&db)?.is_none());
+            pair_for_acceptance(path, "demo/paint", true);
+            connect_fixture(path);
+            Value::Null
+        }
+        "star_local_repository" => {
+            // 模拟已核实的远端回执；另有用 MockGitHub 贯通 bind 和导入的测试。
+            assert_eq!(args["accountId"], "1");
+            assert_eq!(args["repair"], false);
+            assert_eq!(delivery::connected(&db)?.as_deref(), Some("1"));
+            handle(path, "seed_b2", Value::Null)?;
+            let tx = db.unchecked_transaction().unwrap();
+            confirm_project(
+                &tx,
+                args["targetId"].as_str().unwrap(),
+                "https://github.com/demo/paint",
+                "1",
+            )?;
+            tx.commit().unwrap();
+            json!({"status":"imported","githubStarred":true})
+        }
         "seed_b2" => {
             for (n, name, line, status) in [
                 (1, "paint", "Remove Background", "in_use"),
@@ -160,12 +191,7 @@ fn local_browser_session() {
             let dir = lab();
             if !args["guest"].as_bool().unwrap() {
                 let path = dir.0.join("test.db");
-                migrations::insert_test_account(&path);
-                // 与浏览器合成登录态使用同一个 ID，按真实命令校验预览归属。
-                v2_ops::open_db(&path)
-                    .unwrap()
-                    .execute("UPDATE github_accounts SET id='1' WHERE id='acct'", [])
-                    .unwrap();
+                connect_fixture(&path);
             }
             db = Some(dir);
             Ok(Value::Null)

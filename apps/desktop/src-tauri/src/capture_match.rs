@@ -63,23 +63,24 @@ fn resolve(
     c: &Connection,
     account: Option<&str>,
     name: &str,
+    on_saved_post: bool,
 ) -> Result<(Option<String>, Option<String>, bool), String> {
     let mut q = c
         .prepare_cached(
             "SELECT id,github_repository_id FROM repositories WHERE account_id=?1
- AND sync_status='active' AND (full_name=?2 COLLATE NOCASE OR id IN
-  (SELECT repo_id FROM repository_renames WHERE account_id=?1 AND old_name=?2)) LIMIT 2",
+ AND sync_status='active' AND (full_name=?2 COLLATE NOCASE OR (NOT ?3 AND id IN
+  (SELECT repo_id FROM repository_renames WHERE account_id=?1 AND old_name=?2))) LIMIT 2",
         )
         .map_err(read_error)?;
     let rows = q
-        .query_map(params![account, name], |r| {
+        .query_map(params![account, name, on_saved_post], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
         })
         .map_err(read_error)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(read_error)?;
     let disputed=c.query_row("SELECT EXISTS(SELECT 1 FROM repository_renames WHERE account_id=?1 AND old_name=?2 AND repo_id IS NOT ?3)",params![account,name,rows.first().map(|r|&r.0)],|r|r.get::<_,bool>(0)).map_err(read_error)?;
-    if disputed || rows.len() > 1 {
+    if (disputed && !on_saved_post) || rows.len() > 1 {
         return Ok((None, None, true));
     }
     Ok(match rows.into_iter().next() {
@@ -88,12 +89,18 @@ fn resolve(
     })
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Editing<'a> {
+    Local(&'a str),
+    Account(&'a str),
+}
+
 pub(crate) fn classify(
     c: &Connection,
     account: Option<&str>,
     link: &ExtractedLink,
     post: &str,
-    source: Option<&str>,
+    editing: Option<Editing<'_>>,
 ) -> Result<Match, String> {
     if link.blocked_reason.is_some() {
         return Ok(Match {
@@ -109,24 +116,40 @@ pub(crate) fn classify(
     } else {
         String::new()
     };
+    // 已存原帖单独确认新链接时，只能使用当前唯一的原名项目。
+    // 旧名没有现主时由 041 写待核对记录，不把它直接归入改名后的仓库。
+    let on_saved_post = matches!(editing, Some(Editing::Account(_)));
     let (repo, gid, ambiguous) = if !name.is_empty() {
-        resolve(c, account, &name)?
+        resolve(c, account, &name, on_saved_post)?
     } else {
         (None, None, false)
     };
     let mut result = Match::default();
     let mut same = false;
     let mut conflict = ambiguous;
-    let mut local = c
-        .prepare_cached(
-            "SELECT s.id,s.source_url,s.body,t.github_repository_id FROM local_targets t
+    let current = c.prepare_cached(
+        "SELECT s.id,s.source_url,s.body,t.github_repository_id FROM local_targets t
    JOIN local_origins o ON t.id=o.target_id JOIN local_captures s ON s.id=o.source_id
    WHERE (t.id=?1 OR (?2 AND t.github_repository_id=?3)) AND s.archived=0 ORDER BY s.rowid DESC",
+    );
+    // 042 升级演练在写入旧格式原帖时还没有数字身份列，只能按原目标比对。
+    let legacy = current.is_err()
+        && c.query_row(
+            "SELECT max(version)='042' FROM schema_migrations",
+            [],
+            |r| r.get::<_, bool>(0),
         )
         .map_err(read_error)?;
-    let mut rows = local
-        .query(params![t.id, project, gid])
-        .map_err(read_error)?;
+    let mut local = if legacy {
+        c.prepare_cached("SELECT s.id,s.source_url,s.body,NULL FROM local_origins o
+          JOIN local_captures s ON s.id=o.source_id WHERE o.target_id=?1 AND s.archived=0 ORDER BY s.rowid DESC")
+    } else { current }.map_err(read_error)?;
+    let mut rows = if legacy {
+        local.query([&t.id])
+    } else {
+        local.query(params![t.id, project, gid])
+    }
+    .map_err(read_error)?;
     while let Some(row) = rows.next().map_err(read_error)? {
         let known: Option<String> = row.get(3).map_err(read_error)?;
         if known.is_some() && gid.is_some() && known != gid {
@@ -136,7 +159,10 @@ pub(crate) fn classify(
         let id: String = row.get(0).map_err(read_error)?;
         let url: String = row.get(1).map_err(read_error)?;
         let body: String = row.get(2).map_err(read_error)?;
-        same = source.map_or_else(|| origin(&url, &body) == post, |s| s == id);
+        same = match editing {
+            Some(Editing::Local(s)) => s == id,
+            _ => origin(&url, &body) == post,
+        };
         if same || result.local_id.is_none() {
             result.local_id = Some(id);
         }
@@ -181,24 +207,27 @@ pub(crate) fn classify(
                     continue;
                 }
             }
+            let id: String = r.get(0).map_err(read_error)?;
             if r.get::<_, bool>(5).map_err(read_error)?
                 || (bound.is_some() && repo.is_some() && bound != repo)
             {
-                conflict = true;
+                // 别的原帖已绑定的旧主或待核对行，不能改变本帖的归属。
+                if !matches!(editing, Some(Editing::Account(s)) if s != id) {
+                    conflict = true;
+                }
                 continue;
             }
             verified_skill |= skill && bound.is_some() && bound == repo;
-            let id: String = r.get(0).map_err(read_error)?;
             let source_url: String = r.get(1).map_err(read_error)?;
             let body: String = r.get(2).map_err(read_error)?;
             let batch: Option<String> = r.get(6).map_err(read_error)?;
-            let matched = source.map_or_else(
-                || {
+            let matched = match editing {
+                Some(Editing::Account(s)) => s == id,
+                _ => {
                     origin(&source_url, &body) == post
                         || batch.as_deref() == Some(&batch_id(a, post))
-                },
-                |s| s == id,
-            );
+                }
+            };
             if matched || result.inbox_id.is_none() {
                 result.inbox_id = Some(id);
             }

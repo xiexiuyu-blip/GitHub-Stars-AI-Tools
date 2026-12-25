@@ -7,7 +7,7 @@ import { button, configure, question, submit, settle } from './flow-helpers.mjs'
 function prepare() {
   const api=window.__TAURI_INTERNALS__, raw=api.invoke;
   const real=new Set(['get_library_detail','list_library_view','solve_v2','get_solve_feedback','search_command_palette',
-    'get_local_capture_record','preview_capture','get_capture_source','save_local_capture','list_inbox',
+    'get_local_capture_record','star_local_repository','preview_capture','get_capture_source','save_local_capture','list_inbox',
     'preview_local_capture','list_local_captures','save_capture_source','commit_capture_batch','save_trial_record']);
   window.b2=[];
   api.invoke=async (cmd,args={})=>{
@@ -367,6 +367,36 @@ export async function runBatchTwo({run,nav,output},layout=false) {
       assert(await check(local(p),'ocr').isChecked());
       await noWrite(p);
     },{desktopPlatform:'windows',viewport:{width:720,height:560}});
+    await backend('start',{guest:true});
+    await backend('guest_pair');
+    await run('304-two-guest-posts-after-star',async p=>{
+      await nav(p,'收集');
+      const open=p.getByRole('button',{name:'查看资料库详情',exact:true});
+      await button(p,'在 GitHub 收藏').first().waitFor();
+      assert.equal(await open.count(),0);
+      await noWrite(p);
+      await button(p,'在 GitHub 收藏').first().click();
+      await open.first().waitFor();
+      assert.equal(await open.count(),2);
+      for(const n of [2,1]){
+        await open.first().click();
+        await trial(p).waitFor();
+        await p.getByText('本机收集记录',{exact:true}).waitFor();
+        const record=p.getByText('本机收集记录',{exact:true}).locator('..').getByText('第'+n+'条本机备注',{exact:true}).locator('..');
+        await record.getByText('https://example.org/recommend/'+n,{exact:true}).waitFor();
+        assert.equal(await p.getByRole('button',{name:'查看原帖',exact:true}).count(),2);
+        if(n===2) await picture(p,record,output,'304-origins');
+        await button(record,'查看原帖').click();
+        const dialog=p.getByRole('dialog',{name:'本机收集记录'});
+        await dialog.getByText('分享第'+n+'篇正文',{exact:false}).waitFor();
+        await dialog.getByText('第'+n+'条本机备注',{exact:true}).waitFor();
+        if(n===1) await picture(p,dialog,output,'304-original');
+        await button(dialog,'返回收集箱').click();
+      }
+      assert.equal((await calls(p,'star_local_repository')).length,1);
+      assert.equal((await calls(p,'get_local_capture_record')).length,2);
+      assert.deepEqual(await backend('counts'),[2,0,0,2]);
+    },{backend,prepare,viewport:{width:720,height:560}});
   } finally {
     await close();
   }

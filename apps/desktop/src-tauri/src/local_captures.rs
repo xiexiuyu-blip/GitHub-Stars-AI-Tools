@@ -12,7 +12,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::{check_restored, seed_for_restore, seed_project};
+pub(crate) use tests::{check_restored, pair_for_acceptance, seed_for_restore, seed_project};
 
 fn failure(_: rusqlite::Error) -> String {
     "本机收集箱读写失败，请检查可用空间后重试。".into()

@@ -71,6 +71,8 @@ impl Lab {
         for (id, login) in [("1001", "alice"), ("2002", "bob")] {
             migrations::insert_named_test_account(path, id, login);
         }
+        // 两个初始账号的时间戳相同。显式选择本轮同步账号，不能依赖 SQL 返回顺序。
+        db.sql("UPDATE github_accounts SET updated_at='2001-01-01' WHERE id='1001'");
         db
     }
 
@@ -125,7 +127,19 @@ INSERT INTO capture_source_links(source_id,target_url) VALUES ('post','https://g
             .map(|r| (r.id.as_str(), r.full_name.as_str()))
             .collect();
         actual.sort();
-        assert_eq!(page.total_count, expected.len() as i64 + 1 + retained);
+        // 原有的全库守恒断言与新增加的当前账号可见范围分别检查。
+        let active: i64 = self
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM repositories WHERE sync_status='active'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(active, expected.len() as i64 + 1 + retained);
+        assert_eq!(page.total_count, expected.len() as i64 + retained);
+        assert!(page.items.iter().all(|r| r.id != "2002:2"));
+        assert!(library_view::get_library_detail(path, "2002:2").is_err());
         assert_eq!(actual, expected);
         let old = library_view::get_library_detail(path, OLD).unwrap();
         assert_eq!(old.item.description.as_deref(), Some("project-2"));

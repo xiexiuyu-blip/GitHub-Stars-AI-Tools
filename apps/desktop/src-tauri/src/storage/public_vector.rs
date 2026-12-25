@@ -36,3 +36,51 @@ pub(super) fn candidate(row: VectorIndexCandidateRow) -> Result<VectorIndexCandi
         existing_source_hash: row.existing_source_hash,
     })
 }
+
+// 019 会在增删个人标签时删除所有版本的向量。只在纯标签写入的同一事务里
+// 保留受影响的公开版本，既不复活旧索引，也不影响本机失效和 020 待处理队列。
+pub(crate) fn with_private_tag_edit<T>(
+    tx: &rusqlite::Transaction<'_>,
+    account: &str,
+    repository: Option<&str>,
+    tag: Option<&str>,
+    edit: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let version = crate::embedding::PUBLIC_TEXT_VERSION;
+    let mut query = tx
+        .prepare_cached(
+            "SELECT e.repo_id,e.source_hash,e.model,e.dimensions,e.vector_json,e.generated_at
+         FROM repo_embeddings e JOIN repositories r ON r.id=e.repo_id
+         WHERE r.account_id=?1 AND e.source_kind='repository_knowledge' AND e.model_version=?4
+           AND e.repo_id IN (SELECT ?2 UNION ALL SELECT repo_id FROM repo_tags WHERE tag_id=?3)",
+        )
+        .at("核对公开检索索引")?;
+    let saved = query
+        .query_map(params![account, repository, tag, version], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })
+        .at("核对公开检索索引")?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .at("读取公开检索索引")?;
+    let result = edit()?;
+    if !saved.is_empty() {
+        let mut restore=tx.prepare_cached(
+            "INSERT INTO repo_embeddings(repo_id,source_kind,source_hash,model,model_version,dimensions,vector_json,generated_at)
+             VALUES(?1,'repository_knowledge',?2,?3,?4,?5,?6,?7)
+             ON CONFLICT(repo_id,source_kind,model,model_version) DO NOTHING"
+        ).at("准备保留公开检索索引")?;
+        for (id, hash, model, dims, vector, time) in saved {
+            restore
+                .execute(params![id, hash, model, version, dims, vector, time])
+                .at("保留公开检索索引")?;
+        }
+    }
+    Ok(result)
+}

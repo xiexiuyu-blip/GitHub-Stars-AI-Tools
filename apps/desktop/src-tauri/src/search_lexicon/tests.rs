@@ -298,3 +298,58 @@ fn lexicon_trial_is_local_and_not_an_auto_pick_when_dropped() {
         .unwrap();
     assert!(solve_query(&path, "字幕").unwrap().preselected.is_empty());
 }
+
+#[test]
+fn b2_acceptance_lex25_original_four_docs_three_entries() {
+    let (path, c) = lab();
+    let data: Value =
+        serde_json::from_str(include_str!("fixtures/search_lexicon_cases.json")).unwrap();
+    let row = &data["cases"][24];
+    assert_eq!(row["id"], "LEX-25");
+    for doc in row["docs"].as_array().unwrap() {
+        insert(
+            &c,
+            doc["id"].as_str().unwrap(),
+            doc["full_name"].as_str().unwrap(),
+            doc["description"].as_str().unwrap(),
+            &doc["topics"].to_string(),
+            doc["one_liner_zh"].as_str().unwrap(),
+            1,
+        );
+    }
+    let q = row["query"].as_str().unwrap();
+    let mut f = filters(q);
+    f.limit = Some(2);
+    let first = list_library_view(&path, &f).unwrap();
+    assert_eq!((first.total_count, first.items.len()), (3, 2));
+    f.offset = Some(2);
+    f.selected_id = Some(first.items[0].id.clone());
+    let last = list_library_view(&path, &f).unwrap();
+    assert_eq!(last.items.len(), 1);
+    assert_eq!(last.retained_id.as_deref(), Some("A"));
+    let results: [Vec<String>; 3] = [
+        first
+            .items
+            .into_iter()
+            .chain(last.items)
+            .map(|v| v.id)
+            .collect(),
+        palette_search(&path, q)
+            .unwrap()
+            .into_iter()
+            .map(|v| v.id)
+            .collect(),
+        solve_query(&path, q)
+            .unwrap()
+            .hits
+            .into_iter()
+            .map(|v| v.id)
+            .collect(),
+    ];
+    eprintln!("LEX-25 library/palette/solve {results:?}");
+    for mut ids in results {
+        assert_eq!(ids[0], "A");
+        ids.sort();
+        assert_eq!(ids, ["A", "B", "C"]);
+    }
+}

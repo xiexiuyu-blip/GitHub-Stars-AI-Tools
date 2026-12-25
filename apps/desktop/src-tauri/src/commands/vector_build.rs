@@ -76,20 +76,36 @@ pub(crate) async fn rebuild_vector_index(
     .await
 }
 
+fn confirm_rebuild(provider: &str, confirmed: bool) -> Result<(), String> {
+    if !provider
+        .trim()
+        .eq_ignore_ascii_case(embedding::LOCAL_PROVIDER_ID)
+        && !confirmed
+    {
+        return Err("远端检索输入已更新。重建可能产生费用，请确认后再开始。".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn b2_remote_index_never_upgrades_on_an_implicit_request() {
+    let old: RebuildVectorIndexRequest =
+        serde_json::from_value(serde_json::json!({"accountId":"42"})).unwrap();
+    assert!(!old.confirm_remote);
+    assert!(confirm_rebuild("openai-compatible", old.confirm_remote).is_err());
+    assert!(confirm_rebuild(embedding::LOCAL_PROVIDER_ID, old.confirm_remote).is_ok());
+    let explicit: RebuildVectorIndexRequest =
+        serde_json::from_value(serde_json::json!({"accountId":"42","confirmRemote":true})).unwrap();
+    assert!(confirm_rebuild("openai-compatible", explicit.confirm_remote).is_ok());
+}
+
 pub(crate) fn rebuild_vector_index_worker(
     app_handle: tauri::AppHandle,
     request: RebuildVectorIndexRequest,
 ) -> Result<VectorIndexBuildSummary, String> {
     let config = hydrate_embedding_request_config(&app_handle, request.embedding_config)?
         .ok_or_else(|| "请先在设置中启用并配置向量检索".to_owned())?;
-    if !config
-        .provider
-        .trim()
-        .eq_ignore_ascii_case(embedding::LOCAL_PROVIDER_ID)
-        && !request.confirm_remote
-    {
-        return Err("远端检索输入已更新。重建可能产生费用，请确认后再开始。".into());
-    }
+    confirm_rebuild(&config.provider, request.confirm_remote)?;
     let cache_dir = app_handle
         .path()
         .app_cache_dir()
