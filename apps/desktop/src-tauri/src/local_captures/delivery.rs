@@ -197,3 +197,50 @@ pub(crate) fn legacy(
     result.skipped = links.len() - result.created;
     Ok((owner, Some(result)))
 }
+
+/// 旧客户端按项目计数。把同仓的多个目录作为原帖候选保留，不把它们变成额外收藏。
+pub(crate) fn keep_skill_paths(
+    c: &Transaction<'_>,
+    id: &str,
+    source: &CaptureSource<'_>,
+    root: &capture::ExtractedLink,
+    links: &[capture::ExtractedLink],
+) -> Result<(), String> {
+    if root.kind != "github_repo" {
+        return Ok(());
+    }
+    let paths = links
+        .iter()
+        .filter(|l| {
+            l.kind == "github_skill"
+                && l.blocked_reason.is_none()
+                && l.owner
+                    .as_deref()
+                    .zip(root.owner.as_deref())
+                    .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+                && l.name
+                    .as_deref()
+                    .zip(root.name.as_deref())
+                    .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+        })
+        .map(|l| l.url.as_str())
+        .collect::<Vec<_>>();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let body = source
+        .original_text
+        .filter(|t| t.len() <= capture::SOURCE_TEXT_LIMIT_BYTES)
+        .unwrap_or_default();
+    c.execute(
+        "INSERT INTO capture_sources(source_id,platform,body,supplied_urls) VALUES(?1,?2,?3,?4)",
+        params![
+            id,
+            source.platform,
+            body,
+            serde_json::to_string(&paths).map_err(|_| "无法保存 Skill 目录")?
+        ],
+    )
+    .map_err(failure)?;
+    Ok(())
+}

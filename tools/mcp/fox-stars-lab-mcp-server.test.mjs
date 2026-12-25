@@ -31,6 +31,9 @@ async function createFixture(t, searchScope, mode) {
           readingLabel: '在用',
           oneLiner: '本机向量示例',
           noteMd: '模拟私密备注',
+          tags: ['私人标签哨兵'],
+          trialNote: '试用结论哨兵',
+          localCaptureSources: [{ body: '原帖哨兵', note: '推荐备注哨兵' }],
           rawMarkdown: '模拟正文',
           sourcePath: '仅本机路径',
           matchedFields: ['fullName'],
@@ -85,7 +88,7 @@ test('只读 MCP 使用检索权限并返回当前接口的卡片字段', async 
   assert.equal(result.items[0].readStatus, '在用');
   assert.equal(result.items[0].oneLinerZh, '本机向量示例');
   assert.equal(result.items[0].noteMd, undefined);
-  assert.doesNotMatch(JSON.stringify(result), /模拟私密备注|模拟正文|仅本机路径/);
+  assert.doesNotMatch(JSON.stringify(result), /模拟私密备注|模拟正文|仅本机路径|哨兵|localCaptureSources|trialNote/);
   assert.deepEqual(api.requests.filter((request) => request[1] === '/v1/search'), [
     ['GET', '/v1/search', 'vector', 'Bearer ' + fixtureToken],
   ]);
@@ -100,7 +103,7 @@ test('只读 MCP 等待本机接口声明检索权限', async (t) => {
 
 test('只读 MCP 将查询回显与命中分开，私密词和不存在词都没有结果', async (t) => {
   const api = await createFixture(t, 'search:read');
-  const terms = ['模拟私密备注', '模拟正文', '仅本机路径', '不存在'];
+  const terms = ['模拟私密备注', '模拟正文', '仅本机路径', '私人标签哨兵', '试用结论哨兵', '原帖哨兵', '推荐备注哨兵', '不存在'];
   const replies = await callPrototype(api.origin, terms.map((query) => ({
     method: 'tools/call', params: { name: 'fox_stars_search', arguments: { query } },
   })));

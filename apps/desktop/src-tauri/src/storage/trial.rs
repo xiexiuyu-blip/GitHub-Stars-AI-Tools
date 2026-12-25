@@ -109,27 +109,41 @@ fn update_tags(
 
 impl AppStorage {
     pub(crate) fn save_trial_record(&self, change: &TrialChange) -> Result<Snapshot, String> {
-        self.write(|tx|{
-        let before=&change.original;
-        let id=&before.repo_id;
-        let account=&before.account_id;
-        if delivery::visible(tx)?!=Some((account.clone(),before.connected)){return Err("账号已变化，请重新打开项目".into());}
-        let load=||snapshot(tx,account,id,before.connected)?.ok_or_else(||"项目已变化，请重新打开".to_owned());
-        let now=load()?;
-        if change.note.is_some() && before.note!=now.note || change.tags.is_some() && before.tags!=now.tags {
-            return Err("试用记录已经更新，请重新打开项目核对".into())
-        }
-        if let Some(note)=change.note.as_ref().filter(|v|**v!=now.note){
-            if note.chars().count()>2000{return Err("试用结论最多 2000 个字，请精简后再保存".into());}
-            tx.execute("INSERT INTO annotations(repo_id,account_id,note_md) VALUES(?1,?2,?3)
-              ON CONFLICT(repo_id) DO UPDATE SET note_md=excluded.note_md,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-              WHERE annotations.account_id=excluded.account_id",params![id,account,note]).map_err(|_|"保存结论失败")?;
-        }
-        if let Some(names)=change.tags.as_ref().filter(|v|**v!=now.tags){
-            update_tags(tx,account,id,names)?;
-        }
-        load()
-    })
+        self.write(|tx| {
+            let before = &change.original;
+            let id = &before.repo_id;
+            let account = &before.account_id;
+            if delivery::visible(tx)? != Some((account.clone(), before.connected)) {
+                return Err("账号已变化，请重新打开项目".into());
+            }
+            let load = || {
+                snapshot(tx, account, id, before.connected)?
+                    .ok_or_else(|| "项目已变化，请重新打开".to_owned())
+            };
+            let now = load()?;
+            if (change.note.is_some() && before.note != now.note)
+                || (change.tags.is_some() && before.tags != now.tags)
+            {
+                return Err("试用记录已经更新，请重新打开项目核对".into());
+            }
+            if let Some(note) = change.note.as_ref().filter(|v| **v != now.note) {
+                if note.chars().count() > 2000 {
+                    return Err("试用结论最多 2000 个字，请精简后再保存".into());
+                }
+                tx.execute(
+                    "INSERT INTO annotations(repo_id,account_id,note_md) VALUES(?1,?2,?3)
+                     ON CONFLICT(repo_id) DO UPDATE SET note_md=excluded.note_md,
+                       updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE annotations.account_id=excluded.account_id",
+                    params![id, account, note],
+                )
+                .map_err(|_| "保存结论失败")?;
+            }
+            if let Some(names) = change.tags.as_ref().filter(|v| **v != now.tags) {
+                update_tags(tx, account, id, names)?;
+            }
+            load()
+        })
     }
 }
 
@@ -175,9 +189,6 @@ pub(crate) fn feedback(c: &Connection, ids: &[String]) -> Result<Vec<Feedback>, 
 }
 impl AppStorage {
     pub(crate) fn solve_feedback(&self, ids: &[String]) -> Result<Vec<Feedback>, String> {
-        self.read(|c| {
-            let tx = c.unchecked_transaction().map_err(|_| "无法核对收藏")?;
-            feedback(&tx, ids)
-        })
+        self.read(|tx| feedback(tx, ids))
     }
 }

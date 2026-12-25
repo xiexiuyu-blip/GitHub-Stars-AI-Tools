@@ -155,6 +155,7 @@ fn lexicon_golden_real_three_entries() {
                 .and_then(|r| r.match_reasons.first())
                 .cloned(),
             solve.hits.first().and_then(|r| r.match_reason.clone()),
+            quick.first().map(|r| r.subtitle.clone()),
         ];
         let explained = case["expect_explanation_prefix"]
             .as_str()

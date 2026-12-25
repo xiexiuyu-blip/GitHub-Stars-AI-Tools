@@ -250,12 +250,19 @@ impl JobHandler for RepoCardHandler {
         })?;
         let fingerprint = config_fingerprint(&config);
         let proven = self.is_proven(&fingerprint);
+        // 只读本次认领的额度来源，不根据后台余额或界面状态推断全量确认。
+        let refresh_prompt = job.claim_nonce.is_some() && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ai_jobs WHERE id=?1 AND account_id=?2 AND target_id=?3
+             AND status='running' AND spend_scope IN ('full-scan','single-redo'))",
+            params![job.id, job.account_id, repo_id],|row|row.get::<_,bool>(0)
+        ).map_err(|_|JobFailure::Fatal{kind:ErrorKind::Other,message:"无法核对整理授权".into()})?;
         let report = card_pipeline::run_repo_card(
             &mut conn,
             &client,
             repo_id,
             &card_pipeline::CardRunOptions {
                 force: false,
+                refresh_prompt,
                 now: now_stamp(),
             },
         )
@@ -933,6 +940,10 @@ fn insert_scoped(
             "(repo_ai_documents.repo_id IS NULL OR IFNULL(trim(repo_ai_documents.card_json), '') = '')"
                 .to_owned()
         }
+        // 旧入口没有预览收据，不能仅凭 v3 → v4 就把整库放入后台队列。
+        CardEnqueueScope::Outdated if confirmed_at.is_none() => format!(
+            "({}) AND NOT (IFNULL(repo_ai_documents.card_schema_version,0)=2 AND IFNULL(repo_ai_documents.prompt_version,'')='card-v3')",outdated_sql()
+        ),
         CardEnqueueScope::Outdated => outdated_sql(),
     };
     let sql = format!(
@@ -3188,7 +3199,7 @@ mod tests {
         // 一次性全部整理要数的「还要整理多少」= 没有卡的 + 过期的
         let status = automation_status(db.path(), &fs_settings()).expect("状态应能读出");
         assert_eq!(status.needs_organizing, 2, "old-prompt 和 no-card");
-        assert_eq!(PROMPT_VERSION, "card-v3");
+        assert_eq!(PROMPT_VERSION, "card-v4");
     }
 
     #[test]

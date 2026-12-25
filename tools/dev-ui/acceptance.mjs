@@ -10,6 +10,7 @@ import { runReceiptChecks } from './library-receipts.mjs';
 import { runReadingChecks } from './library-reading.mjs';
 import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
+import { runBatchTwo } from './batch-two.mjs';
 import { runRework } from './local-rework.mjs';
 import { runLocal } from './local-captures.mjs';
 import { runMacTrial } from './mac-trial.mjs';
@@ -32,8 +33,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -131,7 +132,11 @@ try {
     await runSpendChecks({run,nav,find,copyButton,output});
     await runRestoreChecks({run,nav});
   }
-  else if (args[0] === '--windows-layout') await runWindowsLayout({run,nav,output});
+  else if (args[0] === '--windows-layout') {
+    await runWindowsLayout({run,nav,output});
+    await runBatchTwo({run,nav,output},true);
+  }
+  else if (args[0] === '--b2') await runBatchTwo({run,nav,output});
   else if (args[0] === '--rework') await runRework({run,nav,output});
   else if (args[0] === '--local') await runLocal({run,nav,output});
   else if (args[0] === '--mac-trial') await runMacTrial({run,nav,find,copyButton,output});
@@ -459,6 +464,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runMacTrial({run,nav,find,copyButton,output});
   await runLocal({run,nav,output});
   await runRework({run,nav,output});
+  await runBatchTwo({run,nav,output});
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });

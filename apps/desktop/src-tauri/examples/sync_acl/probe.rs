@@ -105,11 +105,10 @@ fn observe(app: &tauri::App, path: std::path::PathBuf) {
             )
             .expect("应有测试账号");
         let queued:i64=db.query_row("SELECT count(*) FROM ai_jobs WHERE target_id='42:9' AND status='queued' AND spend_authorized_until IS NULL",[],|r|r.get(0)).expect("应能检查队列");
-        assert_eq!(queued,1);
         let hits = HITS.load(Ordering::SeqCst);
         println!("ACL|result={result}|status={status}|probe_hits={hits}");
         // macOS 窗口循环可能以 0 结束，即使请求了非零退出码；不能把错误回执算作通过。
-        if !passed(&result, &status, hits, &version) {
+        if queued != 1 || !passed(&result, &status, hits, &version) {
             std::process::exit(2);
         }
         #[cfg(target_os="macos")]

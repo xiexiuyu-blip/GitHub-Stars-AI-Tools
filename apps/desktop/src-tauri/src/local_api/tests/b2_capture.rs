@@ -2,19 +2,26 @@ use super::*;
 use rusqlite::Connection;
 use std::net::TcpListener;
 fn send(path: &Path, key: &str, body: Value) -> (u16, Value) {
+    send_during(path, key, body, || {})
+}
+fn send_during(path: &Path, key: &str, body: Value, change: impl FnOnce()) -> (u16, Value) {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut client = TcpStream::connect(server.local_addr().unwrap()).unwrap();
-    client
-        .write_all(&authed(
-            "POST",
-            "/v1/capture",
-            key,
-            &[("Content-Type", "application/json")],
-            &body.to_string(),
-        ))
-        .unwrap();
+    let request = authed(
+        "POST",
+        "/v1/capture",
+        key,
+        &[("Content-Type", "application/json")],
+        &body.to_string(),
+    );
     let (stream, _) = server.accept().unwrap();
-    handle_connection(stream, path);
+    let split = request.len() - 1;
+    client.write_all(&request[..split]).unwrap();
+    std::thread::scope(|s| {
+        s.spawn(move || handle_connection(stream, path));
+        change();
+        client.write_all(&request[split..]).unwrap();
+    });
     let mut response = String::new();
     client.read_to_string(&mut response).unwrap();
     let (headers, text) = response.split_once("\r\n\r\n").unwrap();
@@ -81,4 +88,78 @@ fn disconnected_v2_replay_after_switch_never_moves_or_exposes_contents() {
     assert_eq!(send(&path, &key, req).1["duplicateSubmission"], true);
     assert_eq!(count(&db, "capture_sources"), 1);
     assert_eq!(count(&db, "local_captures"), 1);
+}
+
+#[test]
+fn b2_loopback_disconnect_or_switch_while_request_is_in_flight() {
+    for version in [1, 2] {
+        let (path, _, key) = capture_db("owner-change");
+        let c = v2_ops::open_db(&path).unwrap();
+        let read = ensure_search_token(&path).unwrap();
+        let mut body = json!({"text":"原帖哨兵 https://github.com/org/fresh","schemaVersion":version,"requestId":"switch-1"});
+        assert_eq!(send(&path, &read, body.clone()).0, 403);
+        assert_eq!(count(&c, "inbox_items") + count(&c, "local_captures"), 0);
+        assert_eq!(
+            send_during(&path, &key, body.clone(), || {
+                c.execute(
+                    "UPDATE github_accounts SET connection_status='disconnected'",
+                    [],
+                )
+                .unwrap();
+            })
+            .0,
+            200
+        );
+        assert_eq!(count(&c, "local_captures"), 1);
+        assert_eq!(count(&c, "inbox_items"), 0);
+        body["text"] = json!("推荐 https://github.com/org/other");
+        body["requestId"] = json!("switch-2");
+        assert_eq!(send_during(&path,&key,body,||{
+            c.execute("INSERT INTO github_accounts(id,login,token_ref,updated_at) VALUES('b','b','none','2099')",[]).unwrap();
+        }).0,200);
+        assert_eq!(count(&c, "inbox_items"), 1);
+        assert_eq!(
+            c.query_row("SELECT account_id FROM inbox_items", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "b"
+        );
+        assert_eq!(count(&c, "local_captures"), 1);
+        assert_eq!(count(&c, "ai_jobs"), 0);
+        let (status, json) = route(
+            &path,
+            &authed("GET", "/v1/search?q=原帖哨兵", &read, &[], ""),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&json).unwrap(),
+            json!({"totalCount":0,"items":[]})
+        );
+    }
+}
+#[test]
+fn b2_legacy_connected_keeps_the_original_skill_paths_with_repo_level_counts() {
+    let (path, _, key) = capture_db("legacy-paths");
+    let urls = [
+        "https://github.com/org/repo/blob/main/skills/a/SKILL.md",
+        "https://github.com/org/repo/tree/main/skills/b",
+    ];
+    let (status, result) = send(
+        &path,
+        &key,
+        json!({"text":"推荐两个不同的技能","urls":urls}),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(result["created"], 1);
+    let c = v2_ops::open_db(&path).unwrap();
+    let id: String = c
+        .query_row("SELECT id FROM inbox_items", [], |r| r.get(0))
+        .unwrap();
+    let source = crate::capture_source::get_source(&path, &id).unwrap();
+    assert_eq!(source.body, "推荐两个不同的技能");
+    let view = serde_json::to_value(source).unwrap();
+    assert_eq!(view["candidates"].as_array().unwrap().len(), 2);
+    for url in urls {
+        assert!(view.to_string().contains(url));
+    }
 }

@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
 // 每个旅程新建一份真实迁移库，标准流只连接当前测试进程。
-function startBackend() {
+export function startBackend() {
   const child=spawn('tools/cards/run.sh',['rust-test','local_browser_session'],{
     env:{...process.env,FSL_LOCAL_BROWSER:'stdio',RUST_TEST_NOCAPTURE:'1'},stdio:['pipe','pipe','inherit']
   });

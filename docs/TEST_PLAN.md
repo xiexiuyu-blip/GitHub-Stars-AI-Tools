@@ -164,6 +164,7 @@ v2.2.1 的 `ui-test --mac-trial` 补两条已有旅程：206 在同一面板重�
 
 | 领域 | 在哪里查实际用例 |
 |---|---|
+| 试用、快捷收集与离线查找 | [288–303](../tools/dev-ui/batch-two.mjs) 使用临时 SQLite 迁移库。两套预览均验证手选返回，拒绝清空后检查正文、备注、筛选和账号。三入口按相同词典核对真实命中与解释 |
 | 基本流程与升级 | [01–25](../tools/dev-ui/acceptance.mjs) · [UI-01 至 UI-05](../tools/dev-ui/upgrade.mjs) |
 | 同步与交接 | [26–43](../tools/dev-ui/sync.mjs) · [44–59](../tools/dev-ui/flow.mjs) · [60–83](../tools/dev-ui/flow-session.mjs) |
 | 资料库导航和阅读 | [84–92](../tools/dev-ui/library-navigation.mjs) · [93–113](../tools/dev-ui/library-reading.mjs) · [114–120、128](../tools/dev-ui/library-target.mjs) · [121–127、129–130](../tools/dev-ui/library-receipts.mjs) |

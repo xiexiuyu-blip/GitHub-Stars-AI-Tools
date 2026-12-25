@@ -303,7 +303,10 @@ pub fn palette_search(path: &Path, query: &str) -> Result<Vec<PaletteHit>, Strin
             kind: "repository".into(),
             id: r.id,
             title: r.name,
-            subtitle: r.subtitle,
+            subtitle: match r.proof.reason {
+                Some(reason) => format!("{reason} · {}", r.subtitle),
+                None => r.subtitle,
+            },
         })
         .collect();
     // 分类结果不进命令面板：界面只搜工具。命令名不变。
@@ -875,9 +878,12 @@ fn commit_capture_links(
     };
     // 旧版已连接账号仍按仓库去重，原地址保留在 original_url，不扩大 Star 权限。
     // 本机回退在上方已经按完整的 Skill 目录保存。
+    let legacy_links;
     let links = if captured_via == "local_api" {
+        legacy_links = links;
         crate::capture::extract_links_from_text(text)
     } else {
+        legacy_links = Vec::new();
         links
     };
     result.links_found = links.len();
@@ -933,6 +939,15 @@ fn commit_capture_links(
                     captured_via,
                     Some((&batch_id, excerpt.as_deref().unwrap_or(""))),
                 )?;
+                if !legacy_links.is_empty() {
+                    crate::local_captures::delivery::keep_skill_paths(
+                        &tx,
+                        &id,
+                        source,
+                        link,
+                        &legacy_links,
+                    )?;
+                }
                 result.created += 1;
             }
         }

@@ -7,6 +7,59 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
     let input = || serde_json::from_value::<Draft>(args["request"].clone()).unwrap();
     let db = v2_ops::open_db(path)?;
     let value = match cmd {
+        "seed_b2" => {
+            for (n, name, line, status) in [
+                (1, "paint", "Remove Background", "in_use"),
+                (2, "crop", "rembg", "deprecated"),
+                (3, "old", "Remove Background", "unread"),
+                (4, "new", "抠图", "tried"),
+                (5, "other", "whisper", "unread"),
+            ] {
+                let id = format!("1:{n}");
+                db.execute("INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,description,topics_json,stars_count,starred_at,pushed_at,archived,license_spdx)
+                  VALUES(?1,'1','demo',?2,'demo/'||?2,'https://github.com/demo/'||?2,?3,'[]',?4,'2026-12-19','2026-12-19',?4=3,CASE WHEN ?4=1 THEN 'MIT' END)",
+                    rusqlite::params![id,name,line,n]).unwrap();
+                db.execute("INSERT INTO repo_ai_documents(repo_id,summary_zh,one_liner_zh,model,prompt_version,source_hash,generated_at,card_schema_version,card_json)
+                  VALUES(?1,?2,?2,'fixture','card-v3','hash','2026-12-19',2,'{\"form\":\"app\",\"review_status\":\"suggested\"}')",
+                    rusqlite::params![id,line]).unwrap();
+                db.execute("INSERT INTO annotations(repo_id,account_id,read_status,note_md) VALUES(?1,'1',?2,?3)",
+                    rusqlite::params![id,status,if n==2{"试用哨兵，导出图片会变色"}else{""}]).unwrap();
+            }
+            Value::Null
+        }
+        "drop_all" => {
+            db.execute("UPDATE annotations SET read_status='deprecated'", [])
+                .unwrap();
+            Value::Null
+        }
+        "get_library_detail" => json!(crate::library_view::get_library_detail(
+            path,
+            args["id"].as_str().unwrap()
+        )?),
+        "list_library_view" => json!(crate::library_view::list_library_view(
+            path,
+            &serde_json::from_value(args["filters"].clone()).unwrap()
+        )?),
+        "save_trial_record" => json!(crate::storage::AppStorage::for_test(path.to_owned())
+            .save_trial_record(&serde_json::from_value(args["request"].clone()).unwrap())?),
+        "get_solve_feedback" => json!(crate::storage::AppStorage::for_test(path.to_owned())
+            .solve_feedback(
+                &serde_json::from_value::<Vec<String>>(args["ids"].clone()).unwrap()
+            )?),
+        "search_command_palette" => json!(v2_ops::palette_search(
+            path,
+            args["query"].as_str().unwrap()
+        )?),
+        "solve_v2" => json!(crate::solve::solve_query(
+            path,
+            args["query"].as_str().unwrap()
+        )?),
+        "list_inbox" => json!(crate::inbox_view::list_inbox(
+            path,
+            args["status"].as_str(),
+            args["limit"].as_i64(),
+            args["offset"].as_i64()
+        )?),
         "preview_capture" => json!(crate::inbox_view::preview_capture(
             path,
             args["text"].as_str().unwrap()

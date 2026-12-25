@@ -36,6 +36,8 @@ def main():
         report.append(dict(query=query, entry=entry, kind=kind, hits=hits, ms=ms,
                            median=statistics.median(ms), p95=ms[math.ceil(len(ms)*.95)-1]))
     print(json.dumps(report, indent=2, ensure_ascii=False))
+    if any(row['hits'] == 0 for row in report):
+        raise ValueError('三入口应命中固定查询，请核对样本和召回策略')
 
 
 if __name__ == '__main__':

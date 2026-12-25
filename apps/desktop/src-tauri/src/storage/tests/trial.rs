@@ -56,6 +56,13 @@ fn trial_dirty_fields_concurrency_rollback_and_private_vector() {
     assert!(save(&original, None, Some(vec![])).is_err());
     let changed = save(&original, Some("NOTE_SENTINEL"), None).unwrap();
     assert_eq!(changed.tags, tagged.tags);
+    let ids = ["42:1".to_string()];
+    let rows = s.solve_feedback(&ids).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].trial_note.as_deref(), Some("NOTE_SENTINEL"));
+    assert!(s.solve_feedback(&[]).is_err());
+    assert!(s.solve_feedback(&vec!["42:1".into(); 33]).is_err());
+    assert!(s.solve_feedback(&["x".repeat(513)]).is_err());
     assert!(save(&tagged, Some("old"), None).is_err());
     assert!(save(&changed, Some(&"字".repeat(2001)), None).is_err());
     for tags in [
@@ -99,6 +106,7 @@ fn trial_dirty_fields_concurrency_rollback_and_private_vector() {
     )
     .unwrap();
     assert!(get_library_detail(path, "42:1").is_err());
+    assert!(s.solve_feedback(&ids).unwrap().is_empty());
     assert!(save(&latest, Some("late"), None).is_err());
 }
 
@@ -159,4 +167,50 @@ fn trial_local_identity_keeps_originals_and_account_slots() {
     )
     .unwrap();
     assert!(view().local_capture_sources.is_empty());
+}
+
+#[test]
+fn b2_trial_private_fields_stay_out_of_card_handoff_and_local_post_stays_out_of_gist() {
+    use crate::{
+        card_pipeline,
+        packs::{build_pack, PackFormat, PackRequest},
+    };
+    let (_dir, store, c) = fixture();
+    let before = get_library_detail(store.database_path(), "42:1")
+        .unwrap()
+        .trial
+        .unwrap();
+    store
+        .save_trial_record(&TrialChange {
+            original: before,
+            note: Some("NOTE_SENTINEL".into()),
+            tags: Some(vec!["TAG_SENTINEL".into()]),
+        })
+        .unwrap();
+    c.execute_batch("INSERT INTO local_targets VALUES('t','项目','https://github.com/org/tool','org/tool','1');
+        INSERT INTO local_captures VALUES('p','原帖','POST_SENTINEL','https://example.org/real','','其他','RECOMMEND_SENTINEL',0,1);
+        INSERT INTO local_origins VALUES('p','t');").unwrap();
+    let doc = get_library_detail(store.database_path(), "42:1").unwrap();
+    assert_eq!(doc.local_capture_sources.len(), 1);
+    let prompt = card_pipeline::build_prompt(&card_pipeline::load_card_input(&c, "42:1").unwrap());
+    assert!(prompt.user.contains("Public description"));
+    assert!(!prompt.system.contains("SENTINEL") && !prompt.user.contains("SENTINEL"));
+    let pack: PackRequest = serde_json::from_value(serde_json::json!({
+        "title":"找工具","problem":"提取表格","items":[{"repoId":"42:1","role":"main"}]
+    }))
+    .unwrap();
+    for format in [PackFormat::Markdown, PackFormat::Agents, PackFormat::Json] {
+        let output = build_pack(&c, &pack, format, "2026-12-19").unwrap();
+        assert_eq!(output.item_count, 1);
+        assert!(output.content.contains("org/tool"));
+        assert!(!serde_json::to_string(&output).unwrap().contains("SENTINEL"));
+    }
+    for content in [
+        serde_json::to_string_pretty(&store.export_annotation_snapshot("42").unwrap()).unwrap(),
+        serde_json::to_string_pretty(&store.export_repository_library_snapshot("42").unwrap())
+            .unwrap(),
+    ] {
+        assert!(content.contains("NOTE_SENTINEL") && content.contains("TAG_SENTINEL"));
+        assert!(!content.contains("POST_SENTINEL") && !content.contains("RECOMMEND_SENTINEL"));
+    }
 }

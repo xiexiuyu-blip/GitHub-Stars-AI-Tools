@@ -334,3 +334,97 @@ fn one_off_repeated_confirm_does_not_extend_or_cover_neighbor() {
 mod expired_redo;
 mod ownership;
 mod queue_sends;
+
+#[test]
+fn b2_cost_contract_v3_restart_read_and_confirm_exact_members() {
+    let db = TempDb::new("v3-upgrade");
+    let c = db.open();
+    seed_catalog(&c);
+    for id in ["r1", "r2", "r3"] {
+        insert_repo(&c, id, "active");
+        insert_readme(&c, id);
+        insert_card(&c, id, &valid_json(), 2, "old");
+    }
+    confirm_card(db.path(), "r3").unwrap();
+    c.execute_batch("UPDATE repo_ai_documents SET prompt_version='card-v3',one_liner_zh='旧版说明';
+    INSERT INTO annotations(repo_id,account_id,note_md,read_status) VALUES('r1','acct','试用哨兵','in_use');").unwrap();
+    let store = crate::storage::AppStorage::for_test(db.path().to_owned());
+    let detail = |id: &str| crate::library_view::get_library_detail(db.path(), id).unwrap();
+    let original = detail("r1").trial.unwrap();
+    let saved = store
+        .save_trial_record(&crate::storage::trial::TrialChange {
+            original,
+            note: None,
+            tags: Some(vec!["人工标签".into()]),
+        })
+        .unwrap();
+    let kept = read_card_json(&c, "r3").unwrap();
+    drop(c);
+    jobs::set_daily_budget(&jobs::queue_control_path(db.path()), 100_000).unwrap();
+    for _ in 0..2 {
+        jobs::recover_running_jobs(&db.open(), &jobs::now_db_time()).unwrap();
+        assert_eq!(
+            automation_status(db.path(), &fs_settings())
+                .unwrap()
+                .needs_organizing,
+            2
+        );
+        assert!(serde_json::to_string(&detail("r1"))
+            .unwrap()
+            .contains("旧版说明"));
+        for scope in ["missing", "outdated"] {
+            assert_eq!(enqueue_cards_for_scope(db.path(), scope).unwrap(), 0);
+        }
+        assert!(claim(&db).is_none());
+    }
+    assert_eq!(cell_i64(&db.open(), "SELECT count(*) FROM ai_jobs"), 0);
+    let p = launch(&db);
+    assert_eq!(p.count, 2);
+    let (handler, calls) = scripted(
+        Ok(ok_config()),
+        vec![
+            reply(&valid_json(), "fixture", 100, 20),
+            reply(&valid_json(), "fixture", 100, 20),
+        ],
+    );
+    let mut ran = Vec::new();
+    while let Some(job) = claim(&db) {
+        assert!(ran.len() < 2);
+        ran.push(job.target_id.clone());
+        let result = handler.run(&job, db.path()).unwrap();
+        assert!(!result.skipped);
+        assert!(jobs::finish_job(db.path(), &job, &now_stamp(), Ok(result), 0.).unwrap());
+    }
+    ran.sort();
+    assert_eq!(ran, ["r1", "r2"]);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        cell_i64(
+            &db.open(),
+            "SELECT count(*) FROM repo_ai_documents WHERE prompt_version='card-v4'"
+        ),
+        2
+    );
+    assert_eq!(read_card_json(&db.open(), "r3").unwrap(), kept);
+    assert_eq!(detail("r1").trial.unwrap(), saved);
+    assert_eq!(
+        cell_string(
+            &db.open(),
+            "SELECT read_status FROM annotations WHERE repo_id='r1'"
+        ),
+        "in_use"
+    );
+}
+
+#[test]
+fn b2_cost_contract_v4_typical_initial_request_fits_single_reservation() {
+    let db = TempDb::new("prompt-budget");
+    prepare_runnable(&db);
+    let request =
+        card_pipeline::build_prompt(&card_pipeline::load_card_input(&db.open(), "r1").unwrap());
+    let input = crate::spend_guard::estimate_tokens(&request.system)
+        + crate::spend_guard::estimate_tokens(&request.user);
+    let total = input + u64::from(request.max_output_tokens);
+    eprintln!("v4 sample estimated input {input}, total {total}");
+    assert!(total <= jobs::CLAIM_RESERVE_TOKENS as u64);
+}
