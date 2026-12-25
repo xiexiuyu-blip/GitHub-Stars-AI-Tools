@@ -3706,6 +3706,64 @@ Content-Type: text/html; charset=utf-8\r\n\
     }
 
     #[test]
+    fn b2_github_pair_and_compressed_article_retry_reopen() {
+        let db = TempDb::new("b2-article");
+        let pair = "https://github.com/org/one\nhttps://github.com/org/two";
+        assert_eq!(
+            crate::v2_ops::commit_capture(&db.path, pair, "")
+                .unwrap()
+                .created,
+            2
+        );
+        let article = "https://example.org/article";
+        insert_item(
+            &db,
+            "news",
+            article,
+            "人工标题",
+            "webpage",
+            "2026-10-01T00:00:00.000Z",
+        );
+        let html = format!(
+            "<title>原始标题</title><article>{}</article>",
+            "压缩中文".repeat(800)
+        );
+        let decoded = decode_page(
+            &gzip_bytes(&gbk_bytes(&html)),
+            &header_pairs(&[
+                ("content-encoding", "gzip"),
+                ("content-type", "text/html; charset=gbk"),
+            ]),
+        )
+        .unwrap();
+        let fetcher = SeqFetcher::new(vec![
+            Ok(page(404, "text/html", "gone", None)),
+            Ok(html_page(&decoded)),
+        ]);
+        let first = fetch_pending(&db.path, &fetcher, None, 20).unwrap();
+        assert_eq!((first.skipped, first.failed), (2, 1));
+        assert_eq!(
+            fetch_pending(&db.path, &fetcher, Some("news"), 20)
+                .unwrap()
+                .done,
+            1
+        );
+        assert_eq!(fetcher.calls(), [article, article]);
+        let row = stored(&db, "news");
+        assert_eq!(row.title, "人工标题");
+        assert_eq!(row.page_excerpt.chars().count(), 2000);
+        assert!(row.page_excerpt.contains("压缩中文"));
+        let page = crate::inbox_view::list_inbox(&db.path, None, None, None).unwrap();
+        assert_eq!(page.items.len(), 3);
+        assert_eq!(
+            crate::capture_source::get_source(&db.path, "news")
+                .unwrap()
+                .fetched_excerpt,
+            row.page_excerpt
+        );
+    }
+
+    #[test]
     fn pending_page_becomes_done_and_replaces_url_title() {
         let db = TempDb::new("done");
         let url = "https://example.com/post";

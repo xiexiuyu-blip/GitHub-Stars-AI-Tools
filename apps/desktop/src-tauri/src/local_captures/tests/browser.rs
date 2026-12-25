@@ -11,6 +11,7 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
             path,
             args["text"].as_str().unwrap()
         )?),
+        "get_local_capture_record" => json!(store::one(path, args["id"].as_str().unwrap())?),
         "get_capture_source" => json!(crate::capture_source::get_source(
             path,
             args["id"].as_str().unwrap()
@@ -61,6 +62,7 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
             for i in 0..23 {
                 let mut d = draft(&i.to_string());
                 d.title = format!("帖子{i}");
+                d.source_url = format!("https://example.org/posts/{i}");
                 if i == 22 {
                     d.body.push_str("-other");
                 }
@@ -104,7 +106,13 @@ fn local_browser_session() {
             drop(db.take());
             let dir = lab();
             if !args["guest"].as_bool().unwrap() {
-                migrations::insert_test_account(&dir.0.join("test.db"));
+                let path = dir.0.join("test.db");
+                migrations::insert_test_account(&path);
+                // 与浏览器合成登录态使用同一个 ID，按真实命令校验预览归属。
+                v2_ops::open_db(&path)
+                    .unwrap()
+                    .execute("UPDATE github_accounts SET id='1' WHERE id='acct'", [])
+                    .unwrap();
             }
             db = Some(dir);
             Ok(Value::Null)

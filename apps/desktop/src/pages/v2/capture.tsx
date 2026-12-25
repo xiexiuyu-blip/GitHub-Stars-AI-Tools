@@ -1,4 +1,5 @@
-import { LOCAL_HELP, useLocalList, type LocalDraft } from '@/lib/local-captures';
+import { accountChoices, selection, type OpenExisting } from '@/components/capture/selection';
+import { hasLocalInput, useLocalPreview, LOCAL_HELP, useLocalList, type LocalDraft } from '@/lib/local-captures';
 import type { CaptureEditor } from '@/hooks/use-capture-draft';
 import { LocalHistory } from '@/components/capture/local-history';
 import { LocalCapture } from '@/components/capture/local';
@@ -49,14 +50,22 @@ function matchesAddress(value: string, url: string): boolean {
   return value === url || value === url.replace(/^https:\/\//i, '');
 }
 
-export function CapturePage({ editor, session, accountLogin, onOpenRepository }: {
+export function CapturePage({ editor, viewingLibrary, onPreviewRepository, session, accountLogin, onOpenRepository }: {
   editor: CaptureEditor;
+  viewingLibrary?:boolean;
+  onPreviewRepository?:(id:string)=>void;
   session: InboxStatusSession;
   accountLogin?: string;
   onOpenRepository?: (repositoryId: string, itemId?: string) => void;
 }) {
   const toast = useToast();
   const {draft:local,change:changeLocal}=editor;
+  const localPreview = useLocalPreview(local,hasLocalInput(local));
+  const openExisting:OpenExisting = row => {
+    if (row.libraryId && session.accountId && onPreviewRepository) onPreviewRepository(row.libraryId);
+    else if (row.localId) editor.inspect({kind:'local',id:row.localId,fromPreview:true});
+    else if (row.inboxId) editor.inspect({kind:'inbox',id:row.inboxId,fromPreview:true});
+  };
   const list = useLocalList(editor.revision);
   const {body:text, note} = local;
   const source = local.channel === '发现' ? '其他' : local.channel as CaptureSource;
@@ -181,10 +190,22 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
   }
 
   const matchedPreview = preview && previewFor === text ? preview : null;
-  const commitReady = Boolean(matchedPreview && canCommit(matchedPreview) && !isTooLong(text));
+
   const sourceText = text.trimStart();
   const matchedPost = detectSourceXPost(text, matchedPreview?.rows ?? []);
-  const post = matchedPost?.post;
+  const post = local.manualSource ? (local.sourceUrl ? {url:local.sourceUrl} : undefined) : matchedPost?.post;
+  const choices=accountChoices(matchedPreview?.rows ?? []).filter(r=>r.normalizedUrl !== post?.url || matchedPreview?.rows.length===1);
+  const modern=choices.some(r=>r.matchState);
+  if(local.manualSource && modern){
+    for(const row of choices){
+      const target=localPreview.rows.find(t=>t.url===row.normalizedUrl);
+      if(target) Object.assign(row, {matchState:target.matchState,identityKey:target.identityKey,
+        libraryId:target.libraryId,inboxId:target.inboxId,localId:target.localId});
+    }
+  }
+  const {selected, stamps}=selection(choices,local.accountPick);
+  const commitReady=Boolean(matchedPreview && (modern ? selected.length : canCommit(matchedPreview)) && !isTooLong(text) &&
+    !(local.manualSource && (localPreview.failed || localPreview.loading)));
   const singleAddress = matchedPreview?.rows.length === 1 && matchesAddress(text.trim(), matchedPreview.rows[0].url);
   const previewSettled = Boolean(matchedPreview || previewPhase === 'error' || previewDecision(text) === 'skip');
   const canSaveSource = Boolean(text.trim() && !isTooLong(text) && previewSettled && !singleAddress);
@@ -192,27 +213,32 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
   async function commit(mode: 'links' | 'source') {
     if (submittingRef.current) return;
     if (mode === 'links' ? !commitReady : !canSaveSource) return;
-    const platform = post ? 'X' : source;
+    const platform = matchedPost ? 'X' : source;
     const context = buildSourceContext(platform, note);
     if (!editor.begin()) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      if (mode === 'source' || (post && singleAddress)) {
+      if (modern || mode === 'source' || (post && singleAddress)) {
         const body = post && matchedPost?.stripFirstLine
           ? sourceText.slice(sourceText.indexOf('\n') + 1)
           : text;
         const result = await saveCaptureSource({
           idempotencyKey: local.requestId,
-          text: mode === 'source' ? body : '',
+          text: mode === 'source' ? body : modern ? text : '',
+          selection:modern && session.accountId ? {accountId:session.accountId, stamps,linksOnly:mode==='links'} : undefined,
           sourceUrl: post?.url,
           sourcePlatform: SOURCE_PLATFORMS[platform],
           sourceContext: context,
         });
         if (!editor.complete() || !mountedRef.current) return;
+        if(result.report){
+          const {added,appended}=result.report;
+          toast.show({title:[added && '新收 '+added+' 条',appended && '已为 '+appended+' 个已有条目补充推荐出处'].filter(Boolean).join('，') || '已保存正文'});
+        }
         if (mode === 'source') {
           setOpenSource({ id: result.sourceId, editOnOpen: false });
-        } else {
+        } else if (!modern) {
           toast.show({ title: result.created ? '已把帖子放进收集箱。' : '这篇帖子已在收集箱。' });
         }
       } else {
@@ -299,7 +325,7 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
         title="收集"
         subtitle={local.sourceId ? undefined : session.accountId ? "默认保存在本机。也可以单独选择下方的账号收集箱。" : LOCAL_HELP}
       />
-      <LocalCapture editor={editor} busy={submitting} setBusy={setSubmitting}
+      <LocalCapture preview={localPreview} open={openExisting} editor={editor} busy={submitting} setBusy={setSubmitting}
         onSaved={() => list.origins()}>
         <PasteCard
           compact={compact}
@@ -310,7 +336,7 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
           onText={body=>{
             const first=body.trimStart().split('\n',1)[0].trim();
             const isPost=/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first);
-            update({body,selected:[],sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:isPost?first:''});
+            update({body,selected:[],manualPick:false,accountPick:undefined,sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:isPost?first:''});
           }}
           onSource={channel=>update({channel})}
           onNote={note=>update({note})}
@@ -318,7 +344,7 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
       </LocalCapture>
       {session.accountId && !local.sourceId && !compact && <div aria-label="内容预览" className="shrink-0">
         <p className="mb-1 text-xs text-on-surface-variant">存入账号收集箱 · 在本机识别链接。存入后，部分链接会联网读取标题和摘要。</p>
-        <PreviewCard
+        <PreviewCard choices={choices} open={openExisting} picked={selected} set={accountPick=>update({accountPick})}
           phase={previewPhase}
           error={previewError}
           preview={matchedPreview}
@@ -368,6 +394,7 @@ export function CapturePage({ editor, session, accountLogin, onOpenRepository }:
       {openSource ? (
         <Suspense fallback={null}>
           <CaptureSourceDialog
+            viewingLibrary={viewingLibrary} openExisting={openExisting}
             key={openSource.id}
             id={openSource.id}
             editOnOpen={openSource.editOnOpen}

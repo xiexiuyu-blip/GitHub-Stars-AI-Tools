@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
-mod candidates;
+pub(crate) mod candidates;
 pub(crate) mod delivery;
 mod identity;
 pub(crate) use identity::confirm_project;
@@ -33,16 +33,22 @@ pub(crate) struct Draft {
     channel: String,
     note: String,
     selected: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_stamps: Option<std::collections::BTreeMap<String, String>>,
     read_later: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Target {
-    id: String,
-    kind: String,
-    url: String,
-    label: String,
+    pub(crate) id: String,
+    pub(crate) kind: String,
+    pub(crate) url: String,
+    pub(crate) label: String,
     origins: i64,
+    #[serde(flatten)]
+    matched: Option<crate::capture_match::Match>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocked_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     repository_id: Option<String>,
 }
@@ -75,7 +81,13 @@ pub(crate) async fn preview_local_capture(
 ) -> Result<Vec<Target>, String> {
     run_background_task("提取本机候选", move || {
         let storage = AppStorage::from_app_handle(&app_handle)?;
-        candidates::preview(&v2_ops::open_db(storage.database_path())?, &request)
+        let db = Connection::open_with_flags(
+            storage.database_path(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(failure)?;
+        let tx = db.unchecked_transaction().map_err(failure)?;
+        candidates::preview(&tx, &request)
     })
     .await
 }

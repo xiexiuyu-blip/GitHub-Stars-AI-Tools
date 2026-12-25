@@ -36,6 +36,7 @@ function AppContent() {
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
   const captureEditor = useCaptureDraft();
+  const [fromPreview,markPreview] = useState(false);
   const connectedUser = workspace.authState.hasToken ? workspace.authState.user : null;
   const inboxSession = useInboxSession(revision, connectedUser?.id);
   const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
@@ -257,7 +258,7 @@ function AppContent() {
             entry={library.entry}
             reading={library.reading}
             onReturn={library.returnToInbox ?? library.returnToList}
-            returnLabel={library.viewingInbox ? '返回收集箱' : undefined}
+            returnLabel={library.viewingInbox ? (fromPreview ? '返回收集预览' : '返回收集箱') : undefined}
             onOpenSolve={(query) => {
               setSolveQuestion(query);
               setCurrentPage('solve');
@@ -338,7 +339,9 @@ function AppContent() {
           <div className="h-full min-h-0" hidden={currentPage !== 'capture'}>
             <Suspense fallback={<PageLoadingFallback />}>
               <CapturePage editor={captureEditor} key={revision} session={inboxSession} accountLogin={workspace.authState.user?.login}
-                onOpenRepository={library.openInboxRepository} />
+                viewingLibrary={library.viewingInbox}
+                onPreviewRepository={id=>{markPreview(true);library.openInboxRepository(id);}}
+                onOpenRepository={(id,item)=>{markPreview(false);library.openInboxRepository(id,item);}} />
             </Suspense>
           </div>
         )}
@@ -349,6 +352,7 @@ function AppContent() {
       <TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />
       <CommandPalette
         key={revision}
+        onCollect={body=>{captureEditor.paste(body);setCurrentPage('capture');}}
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
         onOpenSolve={(query) => {

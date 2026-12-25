@@ -51,6 +51,8 @@ pub(crate) fn replay(
         }
         if found.is_none() || account.as_deref() == owner {
             found = Some(SavedSource {
+                report: None,
+                duplicate_batch: None,
                 source_id: id,
                 created: false,
                 duplicate_submission: true,
@@ -124,6 +126,8 @@ pub(crate) fn post(
         .map_err(failure)?;
     }
     Ok(SavedSource {
+        report: None,
+        duplicate_batch: None,
         source_id: id,
         created,
         duplicate_submission: false,

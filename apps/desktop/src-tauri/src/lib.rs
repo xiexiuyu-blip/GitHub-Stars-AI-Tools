@@ -3,6 +3,7 @@ mod auth;
 mod background;
 mod backup;
 mod capture;
+mod capture_match;
 mod capture_source;
 mod card_handler;
 mod card_pipeline;

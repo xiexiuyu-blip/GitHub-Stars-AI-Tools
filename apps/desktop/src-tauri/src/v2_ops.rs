@@ -876,6 +876,14 @@ fn commit_capture_links(
     } else {
         crate::local_captures::delivery::require(&tx)?
     };
+    // 旧版已连接账号仍按仓库去重，原地址保留在 original_url，不扩大 Star 权限。
+    // 本机回退在上方已经按完整的 Skill 目录保存。
+    let links = if captured_via == "local_api" {
+        crate::capture::extract_links_from_text(text)
+    } else {
+        links
+    };
+    result.links_found = links.len();
     // Skill 批次按账号单独去重，允许旧版按仓库处理过的链接按文件重新收集。
     let hash =
         if captured_via != "local_api" && links.iter().any(|link| link.kind == "github_skill") {

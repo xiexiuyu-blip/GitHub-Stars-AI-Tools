@@ -1,12 +1,13 @@
 //! 原文、候选与出处。候选确认和出处写入共用一个事务。
+mod selection;
 use crate::capture::{
     extract_source_links, normalized_x_post_id, source_url_link, ExtractedLink, MAX_SOURCE_LINKS,
     SOURCE_TEXT_LIMIT_BYTES,
 };
 use crate::inbox_view::CapturePreviewRow;
 use crate::v2_ops::{
-    account_id, capture_link_status, inbox_link_id, insert_inbox_link, normalize_capture_platform,
-    open_db, short_hash, CaptureLinkStatus,
+    capture_link_status, inbox_link_id, insert_inbox_link, normalize_capture_platform, open_db,
+    short_hash, CaptureLinkStatus,
 };
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,7 @@ pub struct SourceInput {
     pub title: String,
     #[serde(alias = "requestId")]
     pub idempotency_key: Option<String>,
+    pub(crate) selection: Option<selection::Selection>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -34,6 +36,10 @@ pub struct SavedSource {
     pub source_id: String,
     pub created: bool,
     pub duplicate_submission: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) duplicate_batch: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) report: Option<selection::Report>,
 }
 
 #[derive(Debug, Serialize)]
@@ -90,6 +96,9 @@ pub fn save_source(
     mut input: SourceInput,
     via: &str,
 ) -> Result<SavedSource, SaveSourceError> {
+    if via == "local_api" {
+        input.selection = None;
+    }
     if input.title.chars().count() > 512
         || input.text.len() > SOURCE_TEXT_LIMIT_BYTES
         || input.urls.len() > MAX_SOURCE_LINKS
@@ -134,7 +143,10 @@ pub fn save_source(
         (_, platform) => normalize_capture_platform(platform),
     };
     let context: String = input.source_context.trim().chars().take(2000).collect();
+    let post =
+        crate::capture_match::origin(input.source_url.as_deref().unwrap_or_default(), &input.text);
     let source_key = match &source_link {
+        None if input.selection.is_some() => post.clone(),
         Some(link) => link.normalized_url.clone(),
         None => {
             let identity = source_json(&(platform, input.text.trim(), &urls))?;
@@ -148,6 +160,10 @@ pub fn save_source(
         .transpose()?
         .map(|value| short_hash(&value));
 
+    if let Some(selection) = &input.selection {
+        let data = source_json(selection)?;
+        fingerprint = fingerprint.map(|f| short_hash(&format!("{f}:{data}")));
+    }
     let mut conn = open_db(path)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -197,10 +213,37 @@ pub fn save_source(
                 source_id,
                 created: false,
                 duplicate_submission: true,
+                duplicate_batch: input.selection.as_ref().map(|_| true),
+                report: None,
             });
         }
     }
 
+    let picks = selection::check(&tx, &input, &account, &post)?;
+    let links_only = input.selection.as_ref().is_some_and(|s| s.links_only);
+    let report = input.selection.as_ref().map(|_| selection::Report {
+        added: picks.iter().filter(|p| p.m.match_state == "new").count(),
+        appended: picks
+            .iter()
+            .filter(|p| p.m.match_state == "existing_new_origin")
+            .count(),
+    });
+    if links_only && source_link.is_none() && picks.iter().all(|p| p.m.match_state == "new") {
+        let source_id = selection::direct(&tx, &account, &picks, &post, &context)?;
+        receipt(&tx, &account, key.zip(fingerprint.as_deref()), &source_id)?;
+        tx.commit().map_err(write_error)?;
+        return Ok(SavedSource {
+            source_id,
+            created: true,
+            duplicate_submission: false,
+            duplicate_batch: input.selection.as_ref().map(|_| false),
+            report,
+        });
+    }
+    if links_only {
+        input.text.clear();
+        input.urls.clear();
+    }
     let existing = find_source_id(&tx, &account, &source_key)?;
     let created = existing.is_none();
     let source_id = existing.unwrap_or_else(|| link_id("source", &account, &identity));
@@ -247,6 +290,14 @@ pub fn save_source(
         .map_err(write_error)?;
     let mut supplied = parse_urls(prior_urls.as_deref().unwrap_or("[]"))?;
     let mut seen: HashSet<String> = supplied.iter().cloned().collect();
+    let urls = if links_only {
+        picks
+            .iter()
+            .map(|p| p.link.normalized_url.clone())
+            .collect()
+    } else {
+        urls
+    };
     for url in urls {
         if seen.insert(url.clone()) {
             supplied.push(url);
@@ -267,20 +318,37 @@ pub fn save_source(
              supplied_urls = excluded.supplied_urls",
         params![source_id, platform, input.text, source_json(&supplied)?, source_link.is_some()],
     ).map_err(write_error)?;
-    if let Some((key, fingerprint)) = key.zip(fingerprint.as_deref()) {
-        tx.execute(
-            "INSERT INTO capture_source_receipts(account_id, request_key, request_hash, source_id)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![account, key, fingerprint, source_id],
-        )
-        .map_err(write_error)?;
+    for pick in &picks {
+        if pick.link.normalized_url != source_key {
+            selection::attach(&tx, &account, &source_id, pick)?;
+        }
     }
+    receipt(&tx, &account, key.zip(fingerprint.as_deref()), &source_id)?;
     tx.commit().map_err(write_error)?;
     Ok(SavedSource {
         source_id,
         created,
         duplicate_submission: false,
+        duplicate_batch: input.selection.as_ref().map(|_| false),
+        report,
     })
+}
+
+fn receipt(
+    c: &Connection,
+    account: &str,
+    key: Option<(&str, &str)>,
+    id: &str,
+) -> Result<(), String> {
+    if let Some((key, fingerprint)) = key {
+        c.execute(
+            "INSERT INTO capture_source_receipts(account_id, request_key, request_hash, source_id)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![account, key, fingerprint, id],
+        )
+        .map_err(write_error)?;
+    }
+    Ok(())
 }
 
 fn find_source_id(conn: &Connection, account: &str, key: &str) -> Result<Option<String>, String> {
@@ -317,8 +385,8 @@ pub fn get_source(path: &Path, id: &str) -> Result<SourceView, String> {
     conn.busy_timeout(Duration::from_millis(5000))
         .map_err(|error| format!("数据库参数设置失败：{error}"))?;
     let tx = conn.transaction().map_err(read_error)?;
-    let account = account_id(&tx)?;
-    let source = load_source(&tx, &account, id)?;
+    let account = crate::local_captures::delivery::require(&tx)?;
+    let source = load_source_inner(&tx, &account, id, true)?;
     source_view(&tx, &account, id, source)
 }
 
@@ -333,7 +401,7 @@ pub fn save_body(path: &Path, id: &str, text: &str) -> Result<SourceView, String
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(write_error)?;
-    let account = account_id(&tx)?;
+    let account = crate::local_captures::delivery::require(&tx)?;
     let mut source = load_source(&tx, &account, id)?;
     tx.execute(
         "INSERT INTO capture_sources(source_id, platform, body) VALUES (?1, ?2, ?3)
@@ -360,7 +428,7 @@ pub fn collect_candidates(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(write_error)?;
-    let account = account_id(&tx)?;
+    let account = crate::local_captures::delivery::require(&tx)?;
     let source = load_source(&tx, &account, id)?;
     let links = source.candidates()?;
     let matching: Vec<_> = links
@@ -374,31 +442,18 @@ pub fn collect_candidates(
     }
     let mut created = 0;
     let mut linked = 0;
+    let post = crate::capture_match::origin(&source.normalized_url, &source.body);
     for link in matching {
-        if capture_link_status(&tx, &account, &link)? == CaptureLinkStatus::New {
-            let item_id = link_id("capture", &account, &link.normalized_url);
-            insert_inbox_link(&tx, &item_id, &account, &link, "", "paste_batch", None)?;
-            created += 1;
+        let m = crate::capture_match::classify(&tx, Some(&account), &link, &post, Some(id))?;
+        if m.match_state == "blocked" {
+            return Err("项目身份有冲突，请核对当前地址".into());
         }
-        let mut target = None;
-        let mut review = false;
-        if let Some(name) = crate::repository_snapshot::github_name(&link.normalized_url) {
-            let (id, count, historical):(Option<String>,i64,bool)=tx.query_row(
-                "SELECT min(id),count(*),EXISTS(SELECT 1 FROM repository_renames WHERE account_id=?1 AND old_name=?2)
-                 FROM repositories WHERE account_id=?1 AND full_name=?2 COLLATE NOCASE AND sync_status='active' AND github_repository_id IS NOT NULL",params![account,name],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(read_error)?;
-            if count == 1 {
-                target = id;
-            } else {
-                review = count > 1 || historical;
-            }
+        if m.match_state == "same_origin" {
+            continue;
         }
-        linked += tx
-            .execute(
-                "INSERT INTO capture_source_links(source_id, target_url,repository_id,needs_review) VALUES (?1, ?2,?3,?4)
-             ON CONFLICT(source_id, target_url) DO NOTHING",
-                params![id, link.normalized_url,target,review],
-            )
-            .map_err(write_error)?;
+        let counts = selection::attach(&tx, &account, id, &selection::Pick { link, m })?;
+        created += counts.0;
+        linked += counts.1;
     }
     let source = source_view(&tx, &account, id, source)?;
     tx.commit().map_err(write_error)?;
@@ -431,8 +486,13 @@ impl Source {
         let fetched = parse_urls(&self.fetched_urls)?.join("\n");
         let links = extract_source_links(&format!("{body}\n{supplied}\n{fetched}"));
         let own_post = normalized_x_post_id(&self.normalized_url);
+        let mut unique = HashSet::new();
         Ok(links
             .into_iter()
+            .filter(|link| {
+                link.kind != "github_skill"
+                    || unique.insert(crate::local_captures::candidates::target(link.clone()).id)
+            })
             .filter(|link| {
                 link.normalized_url != self.normalized_url
                     && !own_post
@@ -454,6 +514,15 @@ pub(crate) fn can_open_source(
 }
 
 fn load_source(conn: &Connection, account: &str, id: &str) -> Result<Source, String> {
+    load_source_inner(conn, account, id, false)
+}
+
+fn load_source_inner(
+    conn: &Connection,
+    account: &str,
+    id: &str,
+    read_only: bool,
+) -> Result<Source, String> {
     let (source, can_open) = conn
         .query_row(
             "SELECT i.title, i.original_url, i.normalized_url, COALESCE(s.platform, i.source_platform),
@@ -481,7 +550,7 @@ fn load_source(conn: &Connection, account: &str, id: &str) -> Result<Source, Str
         )
         .optional().map_err(read_error)?
         .ok_or_else(|| "找不到这条收集".to_owned())?;
-    if !can_open {
+    if !can_open && !read_only {
         return Err("这条收集没有原文".to_owned());
     }
     Ok(source)
@@ -513,7 +582,17 @@ fn source_view(
                 linked.contains_key(&link.normalized_url) && status != CaptureLinkStatus::New;
             Ok(SourceCandidate {
                 needs_review,
-                row: CapturePreviewRow::from_link(link, status),
+                row: {
+                    let post = crate::capture_match::origin(&source.normalized_url, &source.body);
+                    let m = crate::capture_match::classify(
+                        conn,
+                        Some(account),
+                        &link,
+                        &post,
+                        Some(id),
+                    )?;
+                    CapturePreviewRow::from_link(link, status, m)
+                },
                 linked,
             })
         })
@@ -605,6 +684,89 @@ mod tests {
     }
 
     #[test]
+    fn b2_selection_revalidates_identity_and_only_appends_new_origins() {
+        let db = TestDb::new();
+        let path = &db.path;
+        let c = open_db(path).unwrap();
+        let repo = "https://github.com/org/tool";
+        let text = format!("推荐\n{repo}\nhttps://github.com/org/more");
+        let request = |key: &str, body: &str, index: usize| {
+            let view = crate::inbox_view::preview_capture(path, body).unwrap();
+            let row = &view.rows[index];
+            SourceInput {
+                text: body.into(),
+                idempotency_key: Some(key.into()),
+                selection: Some(selection::Selection {
+                    account_id: "acct".into(),
+                    links_only: true,
+                    stamps: [(row.normalized_url.clone(), row.matched.stamp())].into(),
+                }),
+                ..Default::default()
+            }
+        };
+        let original = request("r", &text, 0);
+        let repeat = request("r", &text, 0);
+        let stale = request("s", &text, 0);
+        let count = |sql| c.query_row::<i64, _, _>(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM inbox_items"), 0);
+        let saved = save_source(path, original, "paste_batch").unwrap();
+        assert_eq!(saved.report.unwrap().added, 1);
+        assert!(
+            save_source(path, repeat, "paste_batch")
+                .unwrap()
+                .duplicate_submission
+        );
+        assert!(save_source(path, stale, "paste_batch").is_err());
+        assert_eq!(count("SELECT count(*) FROM inbox_items"), 1);
+        let preview = crate::inbox_view::preview_capture(path, &text.replace('\n', "   ")).unwrap();
+        assert_eq!(preview.rows[0].matched.match_state, "same_origin");
+        assert_eq!(preview.rows[1].matched.match_state, "new");
+        let next = format!("另一个人推荐 {repo}");
+        let more = save_source(path, request("second", &next, 0), "paste_batch").unwrap();
+        assert_eq!(more.report.unwrap().appended, 1);
+        assert_eq!(count("SELECT count(*) FROM capture_source_links"), 1);
+        assert_eq!(
+            count("SELECT count(*) FROM capture_sources WHERE body<>''"),
+            0
+        );
+        assert_eq!(
+            crate::inbox_view::preview_capture(path, &next)
+                .unwrap()
+                .rows[0]
+                .matched
+                .match_state,
+            "same_origin"
+        );
+        let mut body = request("third", &format!("原文 {repo}"), 0);
+        body.selection.as_mut().unwrap().links_only = false;
+        let saved = save_source(path, body, "paste_batch").unwrap();
+        assert_eq!(
+            get_source(path, &saved.source_id).unwrap().body,
+            format!("原文 {repo}")
+        );
+        let old = request("rename", &text, 1);
+        c.execute_batch("INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at)
+       VALUES('acct:42','acct','org','after','org/after','https://github.com/org/after','2026-01-01');
+       INSERT INTO repository_renames VALUES('rename','acct','acct:42','org/more')").unwrap();
+        assert!(save_source(path, old, "paste_batch").is_err());
+        let row = crate::inbox_view::preview_capture(path, &text)
+            .unwrap()
+            .rows
+            .pop()
+            .unwrap();
+        assert_eq!(row.matched.library_id.as_deref(), Some("acct:42"));
+        let changed = request("switch", &text, 1);
+        c.execute(
+            "UPDATE github_accounts SET connection_status='disconnected'",
+            [],
+        )
+        .unwrap();
+        assert!(save_source(path, changed, "paste_batch").is_err());
+        assert_eq!(count("SELECT count(*) FROM capture_source_links"), 2);
+        assert_eq!(count("SELECT count(*) FROM ai_jobs"), 0);
+    }
+
+    #[test]
     fn skill_candidates_receive_readable_titles() {
         let db = TestDb::new();
         let urls = [
@@ -649,7 +811,7 @@ mod tests {
     fn source_id_rejects_malformed_x_urls_matching_like() {
         let db = TestDb::new();
         let conn = Connection::open(&db.path).unwrap();
-        let account = account_id(&conn).unwrap();
+        let account = crate::v2_ops::account_id(&conn).unwrap();
         conn.execute("INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, item_type, source_platform, created_at) VALUES ('bad', ?1, 'x', 'https://x.com/a/b/status/123', '', 'webpage', 'x', '2020')", params![account]).unwrap();
         conn.execute("INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, item_type, source_platform, created_at) VALUES ('good', ?1, 'x', 'https://x.com/valid/status/123', '', 'webpage', 'x', '2021')", params![account]).unwrap();
         assert_eq!(

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { emptyDraft, type LocalDraft } from '@/lib/local-captures';
+import { hasLocalInput, emptyDraft, type LocalDraft } from '@/lib/local-captures';
 import { describeInvokeError } from '@/lib/api';
 
 export type OriginRef = { id:string; kind:"local"|"inbox"; fromPreview?:boolean };
@@ -18,6 +18,16 @@ export function useCaptureDraft() {
     current.current = next;
     setDraft(next);
     setError('');
+  }
+  const [focusRequest,focus]=useState(0);
+  function paste(body?:string){
+    if(body && body !== draft.body){
+      if(hasLocalInput(draft)||draft.title||draft.note) setFailed(old=>[...old,draft]);
+      const first=body.trimStart().split('\n',1)[0].trim();
+      change({...emptyDraft(),body,sourceUrl:/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first)?first:''});
+    }
+    inspect(undefined);
+    focus(n=>n+1);
   }
   function begin() {
     if (pending.current.has(draft.requestId) || current.current !== draft) return false;
@@ -41,6 +51,6 @@ export function useCaptureDraft() {
     change(failed[0]);
     setFailed(previous=>previous.slice(1));
   }
-  return {origin,inspect,draft,change,begin,complete,fail,error,revision,recover,recoverable:failed.length};
+  return {focusRequest,paste,origin,inspect,draft,change,begin,complete,fail,error,revision,recover,recoverable:failed.length};
 }
 export type CaptureEditor = ReturnType<typeof useCaptureDraft>;

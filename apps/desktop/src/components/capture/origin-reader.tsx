@@ -27,7 +27,7 @@ export function OriginReader({target,close}: {target:OriginRef;close:()=>void}) 
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/25" />
       <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[90vw] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg bg-card p-4 shadow-lg">
-        <header className="flex flex-wrap items-center justify-between gap-2">
+        <header className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/40 bg-accent px-3 py-2 text-xs text-accent-foreground">
           <Dialog.Title className="text-base font-bold">{target.kind === 'local' ? '本机收集记录' : '账号收集记录'}</Dialog.Title>
           <Button size="sm" onClick={close}>{target.fromPreview ? '返回收集预览' : '返回收集箱'}</Button>
         </header>

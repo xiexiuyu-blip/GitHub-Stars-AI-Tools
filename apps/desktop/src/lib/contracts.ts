@@ -246,7 +246,11 @@ export type RerankResult = {
 };
 
 /** 命令 `preview_capture({ text })` → CapturePreview：在入库前先告诉 Fox 每条链接会怎么处理 */
-export type CapturePreviewRow = {
+export type CaptureMatch = {
+  matchState?: 'new'|'existing_new_origin'|'same_origin'|'blocked';
+  libraryId?:string; localId?:string; inboxId?:string; identityKey?:string;
+};
+export type CapturePreviewRow = CaptureMatch & {
   url: string;
   normalizedUrl: string;
   /** github_repo / github / x_post / x / web 等，沿用 extract_links_from_text 的取值 */
@@ -265,6 +269,7 @@ export type CapturePreview = {
 };
 
 export type CaptureSourceRequest = {
+  selection?: {accountId:string; stamps:Record<string,string>; linksOnly:boolean};
   idempotencyKey?: string;
   text: string;
   sourceUrl?: string;
@@ -273,6 +278,7 @@ export type CaptureSourceRequest = {
 };
 
 export type SavedCaptureSource = {
+  report?: {added:number; appended:number};
   sourceId: string;
   created: boolean;
   duplicateSubmission: boolean;

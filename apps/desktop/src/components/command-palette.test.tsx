@@ -56,7 +56,7 @@ function mount() {
   const props = {
     open: true,
     onClose: vi.fn(() => { props.open = false; render(); }),
-    onOpenLibrary: vi.fn(), onOpenSolve: vi.fn(), onSync: vi.fn(),
+    onOpenLibrary: vi.fn(), onOpenSolve: vi.fn(), onSync: vi.fn(), onCollect:vi.fn(),
   };
   function render() {
     hooks.cursor = 0;
@@ -95,6 +95,18 @@ afterEach(() => {
 });
 
 describe('命令面板键盘与焦点', () => {
+  it('快捷收集保留多行原文、命令与问号优先级，不触发搜索或保存', () => {
+    const page=mount();
+    page.query('帖子\nhttps://github.com/fox/tool');
+    page.key('Enter');
+    expect(page.props.onCollect).toHaveBeenCalledWith('帖子\nhttps://github.com/fox/tool');
+    const command=mount(); command.query('>收集'); command.key('Enter');
+    expect(command.props.onCollect).toHaveBeenCalledOnce();
+    const ask=mount(); ask.query('? github.com/fox/tool'); ask.key('Enter');
+    expect(ask.props.onOpenSolve).toHaveBeenCalledWith('github.com/fox/tool');
+    expect(ask.props.onCollect).not.toHaveBeenCalled();
+  });
+
   it('普通关键词即使没有候选，Enter 也搜索资料库并关闭、还原焦点', () => {
     const page = mount();
     expect(page.documentStub.activeElement).toBe(page.input);

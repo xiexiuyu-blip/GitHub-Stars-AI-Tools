@@ -45,6 +45,14 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
     }
     for t in targets {
         if selected.remove(&t.id) {
+            let m = t.matched.as_ref().ok_or("缺少预览")?;
+            if !m.selectable()
+                || d.preview_stamps
+                    .as_ref()
+                    .is_some_and(|stamps| stamps.get(&t.id) != Some(&m.stamp()))
+            {
+                return Err("候选已变化，请重新预览。".into());
+            }
             link_target(&tx, &id, &t)?;
         }
     }
@@ -145,6 +153,8 @@ fn read_rows(
                             label: t.get(3)?,
                             origins: t.get(4)?,
                             repository_id: t.get(5)?,
+                            matched: None,
+                            blocked_reason: None,
                         })
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
