@@ -90,7 +90,7 @@
 | LIB-01 | 已合入 #8 · P1 · [本地结果](plans/first-cycle.md#lib-01) | 全局搜索选中具体项目必能落到详情，允许返回旧筛选。修改状态后补齐下一页，换页回来定位原项目 | `28d47e8` 已补齐同步定位、宽窄屏返回、跨页写入和保存中撤销。日常 135/135，统筹浏览器 15/15 和原生临时库复验通过 |
 | ARCH-02 | 已合入 #33 · P2 | 核对旧 Hook 的实际调用方，再清理旧入口与无人使用的全库预取，按需查询，原来的设置计数、失败重试、Gist 和 README 仍有效 | ARCH-01、SYNC-01。[5,001 条对照](SYNC_COMMANDS.md#reads)旧列表从 10,003 行降至 0 行 · [B018](backlog/engineering.md#b018) |
 | ARCH-03 | B022 分期推进 · 存储段 ARCH-03.3 已合入 | 保留 `storage.rs` 入口、排序分页和事务回滚契约。[ARCH-03.4A](TEST_PLAN.md#command-assembly) 验 `lib.rs` ≤ 800 行和 153 个命令契约；[4B 联网专项](TEST_PLAN.md#http-transport)验正文 GET、短链 HEAD、榜单和网页抓取。前端共享状态、AI 与其余同域测试另排 | ARCH-01、ARCH-02。[分批边界](plans/next-cycle.md#after-mac) · [存储验收](TEST_PLAN.md#storage-contract) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
-| API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) |
+| API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) · v2.3.0 只读自检 [B066](backlog/daily.md#b066) 待验收 |
 | FIND-01 | 阶段 3 · P2 | 统一资料库、全局搜索、找方案与只读接口的基础召回，说明命中哪段。本人可找笔记、出处、正文，外部看不到私有命中痕迹 | DATA-01、API-01，先关键词与别名，再评估可选本地向量（2–3） · [B024](backlog/library.md#b024) |
 | FIND-02 | 阶段 3 · P1 | “能否导出 PSD、能否离线在 Mac 用”必须有依据。未知进入待核实，不自动勾选，交接单只含最终选择、引用与限制 | 可先补反例，结合 FIND-01、FLOW-01 接入（2） · [B025](backlog/library.md#b025) |
 | UX-01 | B020 小修已随 v2.2.1 发布 | 设置分类与跳转、详情返回和提示条避让列表。两种窗口复验收集操作 | [B020](backlog/engineering.md#b020)；B044 本机冷、热两轮均未复现，保留未排期 P2 |
