@@ -136,7 +136,11 @@ AND (
     r#")
 )
 "#,
-    "AND r.account_id=:account AND (:matches IS NULL OR r.id IN (SELECT value FROM json_each(:matches)))",
+    "AND r.account_id=:account_id
+    AND (:tag IS NULL OR (:connected AND EXISTS (
+      SELECT 1 FROM repo_tags rt JOIN tags t ON t.id=rt.tag_id
+      WHERE rt.repo_id=r.id AND t.id=:tag AND t.account_id=r.account_id
+    ))) AND (:matches IS NULL OR r.id IN (SELECT value FROM json_each(:matches)))",
 );
 
 const JOINS: &str = "
@@ -162,6 +166,8 @@ SELECT r.id, r.full_name, r.html_url, r.description, r.language, r.stars_count,
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFilters {
+    #[serde(default)]
+    pub tag: Option<String>,
     /// 同步重读时检查原选择是否仍匹配，不影响列表的排序、计数和分页。
     #[serde(default)]
     pub selected_id: Option<String>,
@@ -248,6 +254,7 @@ pub struct MaintenanceCounts {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryCounts {
+    pub tags: Vec<tags::TagFilterCount>,
     pub total: i64,
     pub scenarios: BTreeMap<String, i64>,
     pub reading: ReadingCounts,
@@ -339,6 +346,8 @@ pub struct TodayView {
 
 #[derive(Clone)]
 struct Normalized {
+    tag: Option<String>,
+    connected: bool,
     scenario: String,
     reading: String,
     card: String,
@@ -449,9 +458,10 @@ pub fn list_library_view_at(
         .unchecked_transaction()
         .map_err(|_| "无法读取资料库快照")?;
     let mut normalized = normalize(filters, now)?;
-    normalized.account = crate::local_captures::delivery::visible(&connection)?
-        .map(|p| p.0)
-        .unwrap_or_default();
+    if let Some((account, connected)) = crate::local_captures::delivery::visible(&connection)? {
+        normalized.account = account;
+        normalized.connected = connected;
+    }
     let total = connection
         .query_row(
             "SELECT COUNT(*) FROM repositories WHERE sync_status='active' AND account_id=?1",
@@ -476,6 +486,7 @@ pub fn list_library_view_at(
     )?;
     let items = query_items(&connection, &normalized)?;
     let counts = LibraryCounts {
+        tags: tags::tag_counts(&connection, &normalized)?,
         total,
         scenarios: scenario_counts(&connection, &normalized.cleared_scenario())?,
         reading: reading_counts(&connection, &normalized.cleared_reading())?,
@@ -778,6 +789,8 @@ fn normalize(filters: &LibraryFilters, now: &str) -> Result<Normalized, String> 
         _ => return Err("排序方式无效".to_owned()),
     };
     Ok(Normalized {
+        tag: filters.tag.clone(),
+        connected: false,
         scenario,
         reading: reading_raw.to_owned(),
         card: card.to_owned(),
@@ -1129,12 +1142,15 @@ macro_rules! filter_params {
             ":now": $filters.now,
             ":active_secs": MAINTENANCE_ACTIVE_DAYS * SECONDS_PER_DAY,
             ":stale_secs": MAINTENANCE_STALE_DAYS * SECONDS_PER_DAY,
-            ":account": $filters.account,
-":matches": $filters.matches.as_deref(),
-
+            ":account_id": $filters.account,
+            ":connected": $filters.connected,
+            ":tag": $filters.tag,
+            ":matches": $filters.matches.as_deref(),
         }
     };
 }
+
+mod tags;
 
 fn matches_selection(
     connection: &Connection,
@@ -1186,9 +1202,10 @@ fn query_items(connection: &Connection, filters: &Normalized) -> Result<Vec<Libr
                 ":now": filters.now,
                 ":active_secs": MAINTENANCE_ACTIVE_DAYS * SECONDS_PER_DAY,
                 ":stale_secs": MAINTENANCE_STALE_DAYS * SECONDS_PER_DAY,
-                ":account": filters.account,
-            ":matches": filters.matches.as_deref(),
-
+                ":account_id": filters.account,
+                ":connected": filters.connected,
+                ":tag": filters.tag,
+                ":matches": filters.matches.as_deref(),
                 ":limit": filters.limit,
                 ":offset": filters.offset,
             },
@@ -2016,6 +2033,7 @@ fn strip_html_tags(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     mod repository_sources;
+    mod tags;
 
     use super::*;
     use crate::db::migrations::migrate_database;
@@ -3927,6 +3945,7 @@ mod tests {
         assert!(!item_json.to_string().contains("inUse"));
 
         let counts = LibraryCounts {
+            tags: vec![],
             total: 1,
             scenarios: BTreeMap::from([("scn-a".to_owned(), 0)]),
             reading: ReadingCounts {
@@ -3952,6 +3971,7 @@ mod tests {
         assert_eq!(
             object_keys(&counts_json),
             set(&[
+                "tags",
                 "total",
                 "scenarios",
                 "reading",
@@ -3960,6 +3980,7 @@ mod tests {
                 "maintenance"
             ])
         );
+        assert_eq!(counts_json["tags"], serde_json::json!([]));
         assert!(counts_json["total"].is_number());
         assert!(counts_json["scenarios"].is_object());
         assert!(counts_json["forms"].is_object());

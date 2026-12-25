@@ -191,7 +191,9 @@
       readmeExcerpt: i.has ? null : null,
     });
   }
+  function tagId(name) { return 'fixture-' + encodeURIComponent(name); }
   function matchesFilters(i, f, skip) {
+    if (skip !== 'tag' && f.tag && !(trials[i.id]?.tags || []).some(name=>tagId(name)===f.tag)) return false;
     if (!(skip === 'scenario') && f.scenario && (i.sc || []).indexOf(f.scenario) < 0) return false;
     if (!(skip === 'reading') && f.reading && groupOf(i) !== f.reading) return false;
     var cs = f.cardState || 'done';
@@ -222,7 +224,16 @@
           return b.t.localeCompare(a.t);
         });
         var limit = f.limit || 80, offset = f.offset || 0;
-        var counts = { total: all.length, scenarios: {}, reading: { unseen: 0, want: 0, tried: 0, in_use: 0, dropped: 0 }, cardState: { done: 0, pending: 0 }, forms: {} };
+        var counts = { total: all.length, tags: [], scenarios: {}, reading: { unseen: 0, want: 0, tried: 0, in_use: 0, dropped: 0 }, cardState: { done: 0, pending: 0 }, forms: {} };
+        var tags = new Map();
+        all.forEach(i => (trials[i.id]?.tags || []).forEach(name=>{
+          const id = tagId(name);
+          const row = tags.get(id) || {id,name,count:0};
+          if (matchesFilters(i,f,'tag')) row.count++;
+          tags.set(id,row);
+        }));
+        counts.tags = Array.from(tags.values()).filter(t=>t.count || t.id===f.tag)
+          .sort((a,b)=>b.count-a.count || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
         D.scen.forEach(function (s) { counts.scenarios[s.id] = all.filter(function (i) { return matchesFilters(i, f, 'scenario') && (i.sc || []).indexOf(s.id) >= 0; }).length; });
         all.filter(function (i) { return matchesFilters(i, f, 'reading'); }).forEach(function (i) { counts.reading[groupOf(i)]++; });
         all.filter(function (i) { return matchesFilters(i, f, 'cardState'); }).forEach(function (i) { counts.cardState[i.has ? 'done' : 'pending']++; });

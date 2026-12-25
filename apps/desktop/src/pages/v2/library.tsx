@@ -4,7 +4,7 @@ import { DROP_HINT_LIBRARY } from '@/lib/item-format';
 import { confirmLibraryCard, describeInvokeError } from '@/lib/api';
 import {
   cardStateOptions, formOptions, hasActiveFilters, isRelevanceSort, libraryEmptyNote, maintenanceOptions,
-  toggleForm, toggleMaintenance, toggleReading, toggleScenario, visibleScenarios,
+  toggleTag, toggleForm, toggleMaintenance, toggleReading, toggleScenario, visibleScenarios,
 } from '@/lib/library-filters';
 import { automationHint } from '@/lib/automation-view';
 import type { SolveDraftStore } from '@/lib/solve-draft';
@@ -152,7 +152,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const subtitle = `已同步的 ${totalText} 个收藏工具，支持按场景、状态、类型与维护活跃度筛选。`;
   const filtersActive = hasActiveFilters(ui);
   // 提示说的是整个资料库还有多少没整理；已经按场景 / 关键词筛窄了，数字对不上，就不提示
-  const narrowedDown = Boolean(ui.scenario || ui.reading || ui.form || ui.maintenance || ui.keyword.trim());
+  const narrowedDown = Boolean(ui.tag || ui.scenario || ui.reading || ui.form || ui.maintenance || ui.keyword.trim());
   const hint = narrowedDown ? null : automationHint(automation, counts?.cardState?.pending ?? 0);
   const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = layout === 'narrow' && detailOpen;
@@ -202,7 +202,7 @@ export function LibraryPage(props: LibraryPageProps) {
               variant="default"
               aria-expanded={filterOpen}
               aria-controls="library-filters"
-              className={cn((ui.scenario || ui.reading || ui.form || ui.maintenance) && 'text-accent-foreground')}
+              className={cn((ui.tag || ui.scenario || ui.reading || ui.form || ui.maintenance) && 'text-accent-foreground')}
               onClick={() => setFilterOpen((open) => !open)}
             >
               <Icon name="filter_list" size={16} />
@@ -279,7 +279,7 @@ export function LibraryPage(props: LibraryPageProps) {
         </Card>
         <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideDetail && 'hidden')}>
           {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
-          <ItemDetail onOpenLocal={props.onOpenLocal}
+          <ItemDetail onOpenLocal={props.onOpenLocal} onTagsSaved={reload}
             detail={shownDetail}
             progress={progress}
             loading={detailLoading}
@@ -302,6 +302,9 @@ export function LibraryPage(props: LibraryPageProps) {
   function renderFilters() {
     return (
       <FilterPanel
+        tags={counts?.tags ?? []}
+        tag={ui.tag}
+        onTag={id=>setUi(current=>toggleTag(current,id))}
         scenarios={scenarioRows}
         scenarioStatus={scenarioStatus}
         scenarioError={scenarioError}

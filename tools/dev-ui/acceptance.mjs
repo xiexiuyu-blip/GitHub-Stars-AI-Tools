@@ -139,6 +139,7 @@ try {
     await runWindowsLayout({run,nav,output});
     await runBatchTwo({run,nav,output},true);
     await runBatchThree({run,nav,output},true);
+    await runLibraryThree({run,nav,output},true);
   }
   else if (args[0] === '--b3-library') await runLibraryThree({run,nav,output});
   else if (args[0] === '--b3') {

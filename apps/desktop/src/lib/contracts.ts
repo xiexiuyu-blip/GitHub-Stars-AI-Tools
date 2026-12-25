@@ -29,6 +29,7 @@ export type ScenarioSummary = {
 
 /** 命令 `list_library_view({ filters })` → LibraryPage */
 export type LibraryFilters = {
+  tag?: string;
   /** 同步后核实选中项，不改变查询条件。 */
   selectedId?: string;
   scenario?: string | null;
@@ -79,7 +80,9 @@ export type LibraryItem = {
   archived?: boolean;
 };
 
+export type TagFilterCount = { id: string; name: string; count: number };
 export type LibraryCounts = {
+  tags?: TagFilterCount[];
   /** 当前账号的有效仓库总数（不受筛选影响） */
   total: number;
   /** 各场景下的仓库数（key 是场景 id）；按其他筛选条件（状态、卡片、形态、关键词）算，不按场景本身算 */

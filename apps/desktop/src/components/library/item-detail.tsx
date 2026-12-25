@@ -41,6 +41,7 @@ type TabKey = 'overview' | 'install' | 'preview' | 'readme' | 'community';
 let lastTab: TabKey = 'overview';
 
 export function ItemDetail(props: {
+  onTagsSaved?: () => void;
   onOpenLocal?: (id:string) => void;
   progress?: ItemProgressView;
   detail: LibraryDetail | null;
@@ -188,7 +189,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
 
           {props.progress ? <ProgressPanel view={props.progress} settings={props.onOpenToolbox} /> : null}
 
-          {detail.trial && <TrialRecord initial={detail.trial} />}
+          {detail.trial && <TrialRecord initial={detail.trial} onTagsSaved={props.onTagsSaved} />}
           {detail.hasCard ? (
             <div className="mt-4 rounded-lg bg-accent px-4 py-3.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-accent-foreground">

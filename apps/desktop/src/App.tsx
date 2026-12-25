@@ -39,7 +39,7 @@ function AppContent() {
   const [fromPreview,markPreview] = useState(false);
   const connectedUser = workspace.authState.hasToken ? workspace.authState.user : null;
   const inboxSession = useInboxSession(revision, connectedUser?.id);
-  const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
+  const library = useLibraryNavigation(revision, connectedUser?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
   useEffect(() => {
     if (currentPage !== 'settings') setSettingsTab('github');
   }, [currentPage]);

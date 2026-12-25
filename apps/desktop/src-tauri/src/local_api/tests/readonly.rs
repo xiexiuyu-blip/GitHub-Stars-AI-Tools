@@ -258,3 +258,29 @@ fn phase1_p2_separator_does_not_make_a_path_public() {
             .contains("private-marker"));
     }
 }
+
+#[test]
+fn readonly_tag_parameters_and_private_edits_cannot_change_rows_order_or_totals() {
+    let (lab, read) = sample();
+    let db = &lab.0;
+    let before = find(db, &read, "公开词");
+    for i in 0..2 {
+        let changed = find(db, &read, "公开词&tag=trial");
+        assert_eq!(changed, before);
+        assert_eq!(find(db, &read, "公开词&tag=no-such-id"), before);
+        assert_eq!(
+            find(db, &read, "标签哨兵"),
+            json!({"items":[],"totalCount":0})
+        );
+        if i == 0 {
+            let mut c = v2_ops::open_db(db).unwrap();
+            let tx = c.transaction().unwrap();
+            tx.execute_batch(
+                "UPDATE tags SET name='标签哨兵' WHERE id='trial';
+                INSERT INTO repo_tags(repo_id,tag_id) VALUES('acct:2','trial');",
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+    }
+}

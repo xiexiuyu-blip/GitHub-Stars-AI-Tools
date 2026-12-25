@@ -118,6 +118,11 @@ export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObje
         refreshing ? listScenarios() : null,
       ]);
       if (!read || !isCurrent()) return;
+      // 仍有效但交集为零的选择由服务端保留。没有这行说明最后一条关联已经移除。
+      if (state.tag && read.counts && !(read.counts.tags ?? []).some(t => t.id === state.tag)) {
+        setUi(current => current.tag === state.tag ? {...current, tag:null} : current);
+        return;
+      }
       if (!fallbackChecked.current && read.counts) {
         fallbackChecked.current = true;
         if (shouldFallbackToAll(read.counts, state, touchedRef.current) && state.cardState === 'done') {
@@ -137,7 +142,7 @@ export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObje
         const firstDisplay = refreshing && revision.requestId !== appliedRevision.current?.requestId;
         appliedRevision.current = revision;
         if (firstDisplay && revision.createdCount && hasActiveFilters(state) && read.totalCount < (read.counts?.total ?? 0)) {
-          toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清除筛选可查看全部收藏。' });
+          toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清空筛选可查看全部收藏。' });
         }
       };
       const match = exactMatch(exact.current, selectedIdRef.current, state.keyword, read);
@@ -267,5 +272,5 @@ export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObje
 // 键使用用户选择的排序。空词时 auto 和 starred 的本次请求相同，重输关键词后不同。
 function uiKey(account: string | null, state: LibraryUiState): string {
   return JSON.stringify([account, state.scenario, state.reading, state.form, state.maintenance,
-    state.cardState, state.keyword, state.sort]);
+    state.cardState, state.keyword, state.sort, state.tag]);
 }

@@ -23,7 +23,7 @@ import {
   toggleForm,
   toggleMaintenance,
   toggleReading,
-  toggleScenario,
+  toggleScenario, toggleTag,
   visibleScenarios,
   withInitial,
   type LibraryUiState,
@@ -36,6 +36,7 @@ function state(patch: Partial<LibraryUiState> = {}): LibraryUiState {
 describe('资料库筛选状态', () => {
   it('默认看全部（没整理的也是收藏），按收藏时间，其余为空', () => {
     expect(createLibraryUiState()).toEqual({
+      tag: null,
       scenario: null,
       reading: null,
       form: null,
@@ -150,6 +151,7 @@ describe('资料库筛选状态', () => {
       sort: 'updated',
     }));
     expect(cleared).toEqual({
+      tag: null,
       scenario: null,
       reading: null,
       form: null,
@@ -557,3 +559,14 @@ describe('维护状态筛选', () => {
   });
 });
 
+
+it('个人标签单选传 ID，取消、清空时不带标签',()=>{
+  const base=createLibraryUiState();
+  const tag=toggleTag(base,'id-%_');
+  expect(toFilters(tag,1,80)).toEqual({cardState:'all',sort:'starred',limit:80,offset:80,tag:'id-%_'});
+  expect(hasActiveFilters(tag)).toBe(true);
+  expect(toggleTag(tag,'next').tag).toBe('next');
+  expect(toggleTag(tag,'id-%_')).toEqual(base);
+  expect(clearFilters(tag)).toEqual(base);
+  expect(toFilters(base,0,80)).not.toHaveProperty('tag');
+});

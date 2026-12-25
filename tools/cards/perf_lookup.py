@@ -10,7 +10,7 @@ import tempfile
 from perf import TAURI
 
 
-def main():
+def measure(test, groups):
     command = ['cargo', 'test', '--locked', '--offline', '--manifest-path', str(TAURI / 'Cargo.toml'),
                '--example', 'perf_baseline', '--no-run', '--message-format=json']
     build = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=True)
@@ -20,14 +20,14 @@ def main():
     for index in range(5):
         with tempfile.TemporaryDirectory(prefix='lookup-') as root:
             env = dict(os.environ, FSL_PERF_TMP=root, DYLD_LIBRARY_PATH=str((TAURI/'runtime').resolve()))
-            run = subprocess.run([exe, '--exact', 'perf_lookup', '--nocapture'], env=env, text=True,
+            run = subprocess.run([exe, '--exact', test, '--nocapture'], env=env, text=True,
                                  stdout=subprocess.PIPE, check=True)
             for line in run.stdout.splitlines():
                 if line.startswith('LOOKUP '):
                     record = json.loads(line[7:])
                     key = (record['query'], record['entry'], 'hot' if record['round'] else 'first')
                     samples.setdefault(key, []).append(record)
-    assert len(samples) == 18
+    assert len(samples) == groups
     report = []
     for (query, entry, kind), rows in samples.items():
         ms = sorted(round(row['ms'], 2) for row in rows)
@@ -35,10 +35,11 @@ def main():
         hits, = {r['hits'] for r in rows}
         report.append(dict(query=query, entry=entry, kind=kind, hits=hits, ms=ms,
                            median=statistics.median(ms), p95=ms[math.ceil(len(ms)*.95)-1]))
-    print(json.dumps(report, indent=2, ensure_ascii=False))
+
     if any(row['hits'] == 0 for row in report):
         raise ValueError('三入口应命中固定查询，请核对样本和召回策略')
+    return report
 
 
 if __name__ == '__main__':
-    main()
+    print(json.dumps(measure("perf_lookup",18), indent=2, ensure_ascii=False))

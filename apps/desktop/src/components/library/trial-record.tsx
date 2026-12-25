@@ -22,7 +22,7 @@ function Conclusion({ text }: { text: string }) {
   </>;
 }
 
-export function TrialRecord({ initial }: { initial: TrialSnapshot }) {
+export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; onTagsSaved?: () => void }) {
   const [original, setOriginal] = useState(initial);
   const [draft, edit] = useState<TrialSnapshot | null>(null);
   const [tag, setTag] = useState('');
@@ -61,6 +61,7 @@ export function TrialRecord({ initial }: { initial: TrialSnapshot }) {
       const result = await invoke<TrialSnapshot>('save_trial_record', {request});
       if (serial !== generation.current || result.accountId !== original.accountId || result.repoId !== original.repoId) return;
       setOriginal(result);
+      if (retagged) onTagsSaved?.();
       cancel();
       toast.show({title: changed && !result.note && !result.tags.length ? '已清空试用结论（收集备注与推荐出处不受影响）' : '已保存试用记录'});
     } catch (reason) {

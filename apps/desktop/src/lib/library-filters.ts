@@ -3,6 +3,7 @@ import { MAINTENANCE_FILTER_HINTS, MAINTENANCE_HINTS, MAINTENANCE_LABELS, MAINTE
 
 /** 资料库页面上的筛选。默认看全部，按收藏时间新到旧。 */
 export type LibraryUiState = {
+  tag: string | null;
   scenario: string | null;
   reading: ReadingGroup | null;
   form: string | null;
@@ -91,6 +92,7 @@ export function formTagLabel(form: string | null | undefined): string | null {
 
 export function createLibraryUiState(): LibraryUiState {
   return {
+    tag: null,
     scenario: null,
     reading: null,
     form: null,
@@ -129,6 +131,7 @@ export function toFilters(state: LibraryUiState, page: number, pageSize: number)
     limit: safeSize,
     offset: safePage * safeSize,
   };
+  if (state.tag) filters.tag = state.tag;
   if (state.scenario) filters.scenario = state.scenario;
   if (state.reading) filters.reading = state.reading;
   if (state.form) filters.form = state.form;
@@ -141,6 +144,10 @@ export function toFilters(state: LibraryUiState, page: number, pageSize: number)
 /** 搜索框里有词、并且还是默认排序：列表按相关度排。判断条件只走 `toFilters`，不另写一套。 */
 export function isRelevanceSort(state: LibraryUiState): boolean {
   return toFilters(state, 0, 1).sort === 'relevance';
+}
+
+export function toggleTag(state: LibraryUiState, id: string): LibraryUiState {
+  return {...state, tag: state.tag === id ? null : id};
 }
 
 export function toggleScenario(state: LibraryUiState, value: string): LibraryUiState {
@@ -167,7 +174,7 @@ export function clearFilters(_state: LibraryUiState): LibraryUiState {
 
 /** 决定是否显示「清空筛选」。整理状态不是默认的「全部」、或选了维护状态，也算有筛选。 */
 export function hasActiveFilters(state: LibraryUiState): boolean {
-  return Boolean(state.scenario)
+  return Boolean(state.tag) || Boolean(state.scenario)
     || Boolean(state.reading)
     || Boolean(state.form)
     || state.maintenance != null

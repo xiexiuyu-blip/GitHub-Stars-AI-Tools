@@ -38,6 +38,38 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
             tx.commit().unwrap();
             json!({"status":"imported","githubStarred":true})
         }
+        "seed_tags" => {
+            handle(path, "seed_b2", Value::Null)?;
+            db.execute_batch("BEGIN;
+                UPDATE github_accounts SET updated_at='2026-12-01';
+                INSERT INTO github_accounts(id,login,token_ref,updated_at) VALUES('2','second','fixture','2020-01-01');
+                INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,description,topics_json,stars_count,starred_at)
+                    VALUES('2:6','2','two','six','two/six','https://github.com/two/six','Remove Background','[]',1,'2026-12-01');
+                INSERT INTO tags(id,account_id,name) VALUES ('x','1','X'),('y','1','Y'),('other','2','X'),('last','1','第九个标签含引号%_长名称用于检查完整悬停文本');
+                INSERT INTO repo_tags(repo_id,tag_id) VALUES ('1:1','x'),('1:2','x'),('1:2','y'),('1:3','y'),('1:1','last'),('2:6','other'),('1:2','other');
+                WITH RECURSIVE s(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM s WHERE n<6)
+                 INSERT INTO tags(id,account_id,name) SELECT 'tag-'||n,'1','Z'||n FROM s;
+                INSERT INTO repo_tags(repo_id,tag_id) SELECT '1:4',id FROM tags WHERE id GLOB 'tag-*';
+                COMMIT;").unwrap();
+            Value::Null
+        }
+        "disconnect_tags" | "other_tags" => {
+            let tx = db.unchecked_transaction().unwrap();
+            tx.execute(
+                "UPDATE github_accounts SET connection_status='disconnected' WHERE id='1'",
+                [],
+            )
+            .unwrap();
+            if cmd == "other_tags" {
+                tx.execute(
+                    "UPDATE github_accounts SET updated_at='2026-12-02' WHERE id='2'",
+                    [],
+                )
+                .unwrap();
+            }
+            tx.commit().unwrap();
+            Value::Null
+        }
         "seed_sort" => {
             db.execute_batch("BEGIN;
             WITH RECURSIVE s(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM s WHERE n<83)

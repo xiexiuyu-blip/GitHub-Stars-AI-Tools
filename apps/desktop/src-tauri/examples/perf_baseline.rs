@@ -154,3 +154,43 @@ fn perf_lookup() {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn perf_tags() {
+    use library_view::{list_library_view, LibraryFilters};
+    let Some(tmp) = std::env::var_os("FSL_PERF_TMP") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(tmp).join("tags.sqlite");
+    assert!(!path.exists());
+    db::migrations::migrate_database(&path).unwrap();
+    rusqlite::Connection::open(&path).unwrap().execute_batch("BEGIN;
+        INSERT INTO github_accounts(id,login,token_ref,connection_status) VALUES('42','fixture','none','connected');
+        WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<10000)
+        INSERT INTO repositories(id,account_id,owner,name,full_name,description,topics_json,html_url,stars_count,starred_at,sync_status)
+          SELECT '42:'||i,'42','sample','tool-'||i,'sample/tool-'||i,
+          CASE WHEN i%5=0 THEN 'Remove Background' ELSE 'other' END,'[]','https://example.invalid/'||i,i,'2026-12-20','active' FROM series;
+        INSERT INTO tags(id,account_id,name) VALUES ('x','42','合成样本');
+        INSERT INTO repo_tags(repo_id,tag_id) SELECT id,'x' FROM repositories WHERE stars_count%2=0;
+        COMMIT;").unwrap();
+    for (name, tag, keyword, offset) in [
+        ("all", None, None, 0),
+        ("tag", Some("x"), None, 0),
+        ("tag-query", Some("x"), Some("抠图"), 0),
+        ("tag-page2", Some("x"), Some("抠图"), 80),
+    ] {
+        let filters:LibraryFilters=serde_json::from_value(serde_json::json!({"cardState":"all","sort":"relevance","keyword":keyword,"tag":tag,"limit":80,"offset":offset})).unwrap();
+        for round in 0..=3 {
+            let now = std::time::Instant::now();
+            let page = list_library_view(&path, &filters).unwrap();
+            let ms = now.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(page.items.len(), 80);
+            assert_eq!(page.counts.total, 10000);
+            println!(
+                "LOOKUP {}",
+                serde_json::json!({"entry":"tags","query":name,"round":round,"hits":page.total_count,"ms":ms})
+            );
+        }
+    }
+}

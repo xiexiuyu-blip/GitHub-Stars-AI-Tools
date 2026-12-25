@@ -79,7 +79,7 @@ export function useLibraryPagination(ui: LibraryUiState, key: string, initialRan
       const read = readLibraryPage(await listLibraryView({ ...toFilters(ui, 0, LIBRARY_PAGE_SIZE), offset }));
       if (ticket !== generation.current) return;
       // AI 筛选的总数变了，旧 offset 不再属于这一页。保留已显示的快照，直到整段重读成功。
-      if (ui.cardState !== 'all' && read.totalCount !== p.total) {
+      if ((ui.cardState !== 'all' || ui.tag) && read.totalCount !== p.total) {
         expanded.current = Math.max(expanded.current, offset + LIBRARY_PAGE_SIZE);
         reload();
         return;

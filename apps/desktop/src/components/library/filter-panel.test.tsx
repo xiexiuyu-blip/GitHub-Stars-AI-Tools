@@ -16,9 +16,9 @@ function textOf(html: string): string {
 
 const READING: Record<ReadingGroup, number> = { unseen: 5, want: 2, tried: 1, in_use: 3, dropped: 0 };
 
-function render(scenarios: ScenarioFilterRow[]): string {
+function render(scenarios: ScenarioFilterRow[], tags: {id:string;name:string;count:number}[] = [], tag:string|null=null): string {
   return renderToStaticMarkup(
-    <FilterPanel
+    <FilterPanel tags={tags} tag={tag}
       scenarios={scenarios}
       scenarioStatus="ready"
       readingCounts={READING}
@@ -297,4 +297,17 @@ describe('资料库左栏：维护状态', () => {
     expect(rowOf(zero, '已归档')).toContain('aria-pressed="false"');
     expect(rowOf(zero, '已归档')).toContain('opacity-50');
   });
+});
+
+it('个人标签无关联时隐藏，折叠后末项已选仍可见，完整名称和数字保留',()=>{
+  const tags=Array.from({length:10},(_,i)=>({id:String(i),name:'私人 % '+i,count:10-i}));
+  expect(render([])).not.toContain('个人标签');
+  const short=render([],tags);
+  expect(short).toContain('展开全部（10）');
+  expect(short).not.toContain('私人 % 8');
+  const chosen=render([],tags,'8');
+  expect(chosen).toContain('title="私人 % 8"');
+  expect(chosen).toContain('tabular-nums');
+  expect(chosen.indexOf('我的状态')).toBeLessThan(chosen.indexOf('个人标签'));
+  expect(chosen.indexOf('个人标签')).toBeLessThan(chosen.indexOf('>类型<'));
 });

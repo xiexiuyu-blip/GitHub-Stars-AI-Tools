@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLibraryReading } from './use-library-reading';
 import type { LibraryPreset } from '@/lib/library-filters';
-import { captureLibrarySession, inboxLibraryEntry, initialView, loadLibrarySession, searchEntry, type LibraryEntry } from '@/lib/library-session';
+import { saveLibrarySession, captureLibrarySession, inboxLibraryEntry, initialView, loadLibrarySession, searchEntry, type LibraryEntry } from '@/lib/library-session';
 
 /** 同名搜索也是一次新导航。切换连接后，原请求和返回位置都不能带入新会话。 */
 export function useLibraryNavigation(revision: number, accountId: number | undefined, active: boolean, show: () => void, showInbox: () => void) {
+  // 连接代次变化即清除旧账号的选区、标签和滚动位置，即使此时不在资料库。
+  useLayoutEffect(() => () => saveLibrarySession(null), [revision, accountId]);
   const reading = useLibraryReading(revision, accountId);
   const [request, setRequest] = useState<{ sequence: number; entry?: LibraryEntry }>({ sequence: 0 });
   const view = request.entry?.view;
