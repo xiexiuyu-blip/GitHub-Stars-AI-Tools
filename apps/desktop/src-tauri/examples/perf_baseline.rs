@@ -103,3 +103,52 @@ fn perf_baseline() {
     }
     println!("PERF {}", serde_json::to_string(&data).unwrap());
 }
+
+// 每个独立进程使用完全相同的 10,000 个项目，每个入口都量第一次查询和重复查询。
+#[cfg(test)]
+#[test]
+fn perf_lookup() {
+    use library_view::{list_library_view, LibraryFilters};
+    use rusqlite::Connection;
+    let root = std::path::PathBuf::from(std::env::var_os("FSL_PERF_TMP").unwrap());
+    let path = root.join("lookup.sqlite");
+    assert!(!path.exists());
+    db::migrations::migrate_database(&path).unwrap();
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch("BEGIN;
+      INSERT INTO github_accounts(id,login,token_ref) VALUES ('42','fixture','none');
+      WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<10000)
+      INSERT INTO repositories(id,account_id,owner,name,full_name,description,topics_json,html_url,stars_count,starred_at,sync_status)
+      SELECT '42:'||i,'42','sample','tool-'||i,'sample/tool-'||i,
+        CASE i%1000 WHEN 0 THEN 'Remove Background offline' WHEN 1 THEN 'rembg' WHEN 2 THEN '抠图 offline'
+        WHEN 3 THEN 'whisper' ELSE 'developer tools' END, '[]', 'https://example.invalid/'||i, i,'2026-12-19T00:00:00Z','active' FROM series;
+      COMMIT;").unwrap();
+    drop(c);
+    for q in ["抠图", "语音转文字", "tool-9999"] {
+        for entry in ["library", "palette", "solve"] {
+            for round in 0..=3 {
+                let now = std::time::Instant::now();
+                let hits = match entry {
+                    "library" => {
+                        list_library_view(
+                            &path,
+                            &LibraryFilters {
+                                keyword: Some(q.into()),
+                                limit: Some(80),
+                                ..Default::default()
+                            },
+                        )
+                        .unwrap()
+                        .total_count as usize
+                    }
+                    "palette" => v2_ops::palette_search(&path, q).unwrap().len(),
+                    _ => solve::solve_query(&path, q).unwrap().hits.len(),
+                };
+                println!(
+                    "LOOKUP {}",
+                    serde_json::json!({"entry":entry,"query":q,"round":round,"hits":hits,"ms":now.elapsed().as_secs_f64()*1000.})
+                );
+            }
+        }
+    }
+}

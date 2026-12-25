@@ -790,6 +790,7 @@ fn write_raw(mut stream: &TcpStream, status: u16, body: &str) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
+    mod b2_capture;
     mod control;
     mod readonly;
     use super::*;

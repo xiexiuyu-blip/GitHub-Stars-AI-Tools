@@ -45,12 +45,7 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
     }
     for t in targets {
         if selected.remove(&t.id) {
-            tx.execute("INSERT INTO local_targets(id,kind,url,label) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",params![t.id,t.kind,t.url,t.label]).map_err(failure)?;
-            tx.execute(
-                "INSERT INTO local_origins VALUES(?1,?2) ON CONFLICT DO NOTHING",
-                params![id, t.id],
-            )
-            .map_err(failure)?;
+            link_target(&tx, &id, &t)?;
         }
     }
     if !selected.is_empty() {
@@ -67,6 +62,19 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
         archived: false,
         duplicate: false,
     })
+}
+pub(super) fn link_target(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    t: &Target,
+) -> Result<(), String> {
+    tx.execute("INSERT INTO local_targets(id,kind,url,label) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",params![t.id,t.kind,t.url,t.label]).map_err(failure)?;
+    tx.execute(
+        "INSERT INTO local_origins VALUES(?1,?2) ON CONFLICT DO NOTHING",
+        params![id, t.id],
+    )
+    .map_err(failure)?;
+    Ok(())
 }
 pub(super) fn archive(path: &Path, id: &str, archived: bool) -> Result<(), String> {
     let mut c = v2_ops::open_db(path)?;

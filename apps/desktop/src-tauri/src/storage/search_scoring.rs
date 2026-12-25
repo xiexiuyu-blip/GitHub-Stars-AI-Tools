@@ -322,7 +322,15 @@ pub(super) fn find_search_term_byte_index(content: &str, term: &str) -> Option<u
                 start_boundary && end_boundary
             });
     }
-    content.to_lowercase().find(&normalized_term.to_lowercase())
+    // 小写化可能展开字符，也可能改变字节宽度。将命中点映回原文，包括展开后的第二个字符。
+    let folded = content
+        .to_lowercase()
+        .find(&normalized_term.to_lowercase())?;
+    let mut offset = 0;
+    content.char_indices().find_map(|(start, ch)| {
+        offset += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+        (offset > folded).then_some(start)
+    })
 }
 
 /// 判断单个 ASCII 技术名是否必须由原始词法证据确认。

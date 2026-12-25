@@ -23,6 +23,8 @@ pub struct SourceInput {
     pub source_url: Option<String>,
     pub source_platform: String,
     pub source_context: String,
+    pub title: String,
+    #[serde(alias = "requestId")]
     pub idempotency_key: Option<String>,
 }
 
@@ -88,7 +90,8 @@ pub fn save_source(
     mut input: SourceInput,
     via: &str,
 ) -> Result<SavedSource, SaveSourceError> {
-    if input.text.len() > SOURCE_TEXT_LIMIT_BYTES
+    if input.title.chars().count() > 512
+        || input.text.len() > SOURCE_TEXT_LIMIT_BYTES
         || input.urls.len() > MAX_SOURCE_LINKS
         || input.urls.iter().map(|url| url.len()).sum::<usize>() > SOURCE_TEXT_LIMIT_BYTES
     {
@@ -140,7 +143,7 @@ pub fn save_source(
     };
     let identity = normalized_x_post_id(&source_key)
         .map_or_else(|| source_key.clone(), |id| format!("x-post:{id}"));
-    let fingerprint = key
+    let mut fingerprint = key
         .map(|_| source_json(&(&identity, platform, &context, &input.text, &urls)))
         .transpose()?
         .map(|value| short_hash(&value));
@@ -149,7 +152,33 @@ pub fn save_source(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(write_error)?;
-    let account = account_id(&tx)?;
+    let account = if via == "local_api" {
+        use crate::local_captures::delivery;
+        if !input.title.is_empty() {
+            fingerprint = fingerprint.map(|f| short_hash(&format!("{f}:{}", input.title)));
+        }
+        let owner = delivery::connected(&tx)?;
+        if let Some((key, hash)) = key.zip(fingerprint.as_deref()) {
+            if let Some(receipt) = delivery::replay(&tx, key, hash, owner.as_deref())? {
+                return Ok(receipt);
+            }
+        }
+        let Some(account) = owner else {
+            let saved = delivery::post(
+                &tx,
+                &input,
+                &identity,
+                platform,
+                &context,
+                key.zip(fingerprint.as_deref()),
+            )?;
+            tx.commit().map_err(write_error)?;
+            return Ok(saved);
+        };
+        account
+    } else {
+        crate::local_captures::delivery::require(&tx)?
+    };
     if let Some((key, fingerprint)) = key.zip(fingerprint.as_deref()) {
         let receipt: Option<(String, String)> = tx
             .query_row(
@@ -200,6 +229,13 @@ pub fn save_source(
                 ).map_err(write_error)?;
             }
         }
+    }
+    if created && !input.title.trim().is_empty() {
+        tx.execute(
+            "UPDATE inbox_items SET title=?2 WHERE id=?1",
+            params![source_id, input.title],
+        )
+        .map_err(write_error)?;
     }
     let prior_urls: Option<String> = tx
         .query_row(

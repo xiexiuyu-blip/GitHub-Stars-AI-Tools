@@ -6,6 +6,7 @@ use rusqlite::{params, Connection};
 
 mod accounts;
 mod annotations;
+mod b2_unicode;
 mod contracts;
 mod embeddings;
 mod ledger_backup;

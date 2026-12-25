@@ -1,4 +1,4 @@
-use crate::capture::{extract_capture_batch_links, extract_links_from_text, ExtractedLink};
+use crate::capture::{extract_capture_batch_links, ExtractedLink};
 use crate::db::migrations::migrate_database;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -833,7 +833,7 @@ pub fn commit_capture_with(
         text,
         source_context,
         source,
-        extract_links_from_text(text),
+        extract_capture_batch_links(text),
     )
 }
 
@@ -862,24 +862,34 @@ fn commit_capture_links(
             .collect::<String>()
     });
     let mut connection = open_db(path)?;
-    let account = account_id(&connection)?;
-    // Skill 批次按账号单独去重，允许旧版按仓库处理过的链接按文件重新收集。
-    let hash = if links.iter().any(|link| link.kind == "github_skill") {
-        let digest = Sha256::new()
-            .chain_update(account.as_bytes())
-            .chain_update([0])
-            .chain_update(text.trim().as_bytes())
-            .finalize();
-        format!("skill-{digest:x}")
-    } else {
-        format!("{:x}", Sha256::digest(text.trim().as_bytes()))
-    };
-    let batch_id = format!("batch-{hash}");
-    let context: String = source_context.chars().take(2000).collect();
-    // 整批放进一个事务：中途出错整批都不留痕，不会出现「写了一半、却被记成已收过」。
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| format!("收集事务开启失败：{error}"))?;
+        .map_err(|_| "收集事务开启失败")?;
+    let account = if captured_via == "local_api" {
+        let (owner, prior) =
+            crate::local_captures::delivery::legacy(&tx, text, source_context, source, &links)?;
+        if let Some(receipt) = prior {
+            tx.commit().map_err(|_| "收集提交失败")?;
+            return Ok(receipt);
+        }
+        owner.ok_or("请重新确认收集账号")?
+    } else {
+        crate::local_captures::delivery::require(&tx)?
+    };
+    // Skill 批次按账号单独去重，允许旧版按仓库处理过的链接按文件重新收集。
+    let hash =
+        if captured_via != "local_api" && links.iter().any(|link| link.kind == "github_skill") {
+            let digest = Sha256::new()
+                .chain_update(account.as_bytes())
+                .chain_update([0])
+                .chain_update(text.trim().as_bytes())
+                .finalize();
+            format!("skill-{digest:x}")
+        } else {
+            format!("{:x}", Sha256::digest(text.trim().as_bytes()))
+        };
+    let batch_id = format!("batch-{hash}");
+    let context: String = source_context.chars().take(2000).collect();
     let inserted_batch = tx
         .execute(
             "INSERT OR IGNORE INTO capture_batches(id, account_id, raw_text_hash, source_platform, source_context, url_count, github_repo_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

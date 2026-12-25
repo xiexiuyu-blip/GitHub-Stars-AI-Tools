@@ -27,14 +27,7 @@ pub(crate) fn star(
 }
 
 fn current(c: &Connection, account: &str) -> Result<(), String> {
-    let valid: bool = c
-        .query_row(
-            "SELECT count(*)=1 AND min(id)=?1 AND min(connection_status)='connected'
-        FROM github_accounts WHERE updated_at=(SELECT max(updated_at) FROM github_accounts)",
-            [account],
-            |r| r.get(0),
-        )
-        .map_err(|_| "账号状态读取失败。")?;
+    let valid = crate::local_captures::delivery::connected(c)?.as_deref() == Some(account);
     if !valid {
         return Err("请先连接当前 GitHub 账号。".into());
     }

@@ -17,7 +17,7 @@ pub(super) fn origin(d: &Draft) -> Result<Option<capture::ExtractedLink>, String
         .map(Some)
         .ok_or_else(|| "请填写可用的原帖链接。".into())
 }
-fn target(link: capture::ExtractedLink) -> Target {
+pub(super) fn target(link: capture::ExtractedLink) -> Target {
     let url = link.normalized_url;
     let mut label = url.trim_start_matches("https://").to_string();
     let kind = match link.kind.as_str() {

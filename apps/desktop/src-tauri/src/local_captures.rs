@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 mod candidates;
+pub(crate) mod delivery;
 mod identity;
 pub(crate) use identity::confirm_project;
 mod store;
