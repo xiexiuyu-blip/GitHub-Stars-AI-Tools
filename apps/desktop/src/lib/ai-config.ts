@@ -181,6 +181,17 @@ export function isSavedAiApiKeyPlaceholder(apiKey: string) {
   return apiKey === SAVED_AI_API_KEY_PLACEHOLDER;
 }
 
+export function canListAiModels(ai: AISettings) {
+  return !getAiConfigMessage({ ...ai, model: 'model-list' });
+}
+
+export function aiBaseWithoutTrailingSlash(value: string) {
+  const base = value.trim();
+  let end = base.length;
+  while (end && base[end - 1] === '/') end--;
+  return base.slice(0, end);
+}
+
 function hasUsableAiApiKey(apiKey: string) {
   return isSavedAiApiKeyPlaceholder(apiKey) || apiKey.trim().length > 0;
 }
@@ -283,8 +294,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai',
     baseUrl: 'https://api.openai.com/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '填写 OpenAI 的模型名',
-    modelSuggestions: ['gpt-5.5', 'gpt-5.5-mini', 'gpt-5.5-nano'],
+    modelPlaceholder: '例如 gpt-6-luna',
+    modelSuggestions: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'],
     icon: 'auto_awesome',
   },
   {
@@ -294,8 +305,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '填写 Claude 的模型名',
-    modelSuggestions: ['claude-sonnet-5', 'claude-opus-4-8', 'claude-haiku-4-5'],
+    modelPlaceholder: '例如 claude-haiku-5-5',
+    modelSuggestions: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
     icon: 'psychology',
   },
   {
@@ -305,8 +316,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 openai/gpt-5.5',
-    modelSuggestions: ['openai/gpt-5.5', 'anthropic/claude-sonnet-5', 'deepseek/deepseek-chat'],
+    modelPlaceholder: '例如 anthropic/claude-haiku-5.5',
+    modelSuggestions: ['anthropic/claude-haiku-5.5', 'openai/gpt-6-luna', 'google/gemini-helium'],
     icon: 'route',
   },
   {
@@ -316,8 +327,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 deepseek-chat',
-    modelSuggestions: ['deepseek-chat', 'deepseek-reasoner'],
+    modelPlaceholder: '例如 deepseek-flash',
+    modelSuggestions: ['deepseek-flash', 'deepseek-v4-pro'],
     icon: 'travel_explore',
   },
   {
@@ -327,8 +338,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://api.moonshot.cn/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 kimi-k2-0711-preview',
-    modelSuggestions: ['kimi-k2-0711-preview', 'moonshot-v1-8k', 'moonshot-v1-32k'],
+    modelPlaceholder: '例如 kimi-k3.1-pro',
+    modelSuggestions: ['kimi-k3.1-pro', 'kimi-k3', 'kimi-k3.1-pro-highspeed'],
     icon: 'dark_mode',
   },
   {
@@ -339,7 +350,7 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiKeyLabel: '密钥',
     modelPlaceholder: '例如 qwen-plus',
-    modelSuggestions: ['qwen-plus', 'qwen-max', 'qwen-turbo'],
+    modelSuggestions: ['qwen-plus', 'qwen4-max'],
     icon: 'cloud',
   },
   {
@@ -349,8 +360,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 glm-4.5',
-    modelSuggestions: ['glm-4.5', 'glm-4.5-air', 'glm-4-flash'],
+    modelPlaceholder: '例如 glm-5.3-flash',
+    modelSuggestions: ['glm-5.3-flash', 'glm-5.4'],
     icon: 'neurology',
   },
   {
@@ -361,8 +372,19 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     baseUrl: 'https://api.siliconflow.cn/v1',
     apiKeyLabel: '密钥',
     modelPlaceholder: '填写 SiliconFlow 的模型名',
-    modelSuggestions: ['Qwen/Qwen3-Coder-480B-A35B-Instruct', 'deepseek-ai/DeepSeek-V3', 'THUDM/GLM-4.1V-9B-Thinking'],
+    modelSuggestions: [],
     icon: 'memory',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    description: NEEDS_KEY_AND_MODEL,
+    provider: 'openai-compatible',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    apiKeyLabel: '密钥',
+    modelPlaceholder: '填写 Gemini 的模型名',
+    modelSuggestions: [],
+    icon: 'auto_awesome',
   },
   {
     id: 'ollama',
@@ -371,8 +393,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'http://127.0.0.1:11434/v1',
     apiKeyLabel: '密钥（可留空）',
-    modelPlaceholder: '例如 llama3.1',
-    modelSuggestions: ['llama3.1', 'qwen2.5-coder', 'deepseek-r1'],
+    modelPlaceholder: '例如 qwen3.8',
+    modelSuggestions: ['qwen3.8', 'qwen3', 'gemma3'],
     icon: 'dns',
   },
   {

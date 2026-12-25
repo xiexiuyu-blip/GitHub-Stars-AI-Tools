@@ -265,4 +265,43 @@ describe('清空后迟到的设置写入', () => {
       vi.useRealTimers();
     }
   });
+  it('同槽换地址立即丢弃旧草稿，延时保存和慢回执不跨端点', async () => {
+    const a = 'https://api.deepseek.com/v1';
+    const b = 'https://generativelanguage.googleapis.com/v1beta/openai';
+    const slow = deferred<boolean>();
+    const settings = { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, provider: 'openai-compatible', baseUrl: a } };
+    let restart = false;
+    invokeMock.mockImplementation(async (cmd: string, args) => {
+      if (cmd === 'get_app_settings') return settings;
+      if (cmd === 'has_ai_api_key') return args.provider.includes(b) ? slow.promise : !restart;
+      if (cmd === 'save_app_settings') Object.assign(settings, args.settings);
+      return false;
+    });
+    const host = mountSettings();
+    host.render();
+    await vi.waitFor(() => expect(host.render().settings.ai.apiKey).toBeTruthy());
+    const api = host.render();
+    const pending = api.updateAI({ baseUrl: b, providerPreset: 'gemini' });
+    expect(host.render().settings.ai.apiKey).toBe('');
+    const switched = api.updateAI({ baseUrl: a });
+    slow.resolve(false);
+    await Promise.all([pending, switched]);
+    expect(host.render().settings.ai.apiKey).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      await api.updateAIKeyDraft('synthetic-A');
+      await api.updateAI({ baseUrl: b });
+      await vi.advanceTimersByTimeAsync(900);
+      expect(host.render().settings.ai.apiKey).toBe('');
+      expect(invokeMock.mock.calls.some(([name]) => ['save_ai_api_key', 'clear_ai_api_key'].includes(name))).toBe(false);
+      expect(JSON.stringify(settings)).not.toContain('synthetic-A');
+    } finally {
+      vi.useRealTimers();
+    }
+    restart = true;
+    const next = mountSettings();
+    next.render();
+    await vi.waitFor(() => expect(next.render().settings.ai.baseUrl).toBe(b));
+    expect(next.render().settings.ai.apiKey).toBe('');
+  });
 });

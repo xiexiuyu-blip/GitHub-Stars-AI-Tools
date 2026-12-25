@@ -1,6 +1,10 @@
-use crate::auth;
+use crate::{ai, auth};
+mod ai_target;
 use crate::commands::accounts::run_keychain_blocking;
 use crate::storage::local_clear::{Step, PROCESS};
+pub(super) use ai_target::{observe_settings, pin_legacy_address};
+#[cfg(test)]
+pub(crate) use ai_target::{resolve, serialize};
 use serde::{Deserialize, Serialize};
 
 async fn with_store<T: Send + 'static>(
@@ -35,7 +39,7 @@ pub(crate) fn embedding_keychain_account() -> String {
 }
 
 #[derive(Deserialize, Serialize)]
-struct StoredEmbeddingApiCredential {
+struct StoredApiCredential {
     scope: String,
     api_key: String,
 }
@@ -49,19 +53,16 @@ fn has_ai_api_key_blocking(provider: &str) -> Result<bool, String> {
     if provider.trim().eq_ignore_ascii_case("none") {
         return Ok(false);
     }
-    let account = ai_api_key_account(provider)?;
-    Ok(
-        auth::read_secure_password(auth::credential_service(), &account)?
-            .as_deref()
-            .is_some_and(|api_key| !api_key.trim().is_empty()),
-    )
+    Ok(read_ai_api_key_for_provider(&ai_target::parse(provider)?)?.is_some())
 }
 
 #[tauri::command]
 pub(crate) async fn save_ai_api_key(provider: String, api_key: String) -> Result<(), String> {
     with_store(move || {
-        let account = ai_api_key_account(&provider)?;
-        auth::save_secure_password(auth::credential_service(), &account, &api_key)
+        let config = ai_target::parse(&provider)?;
+        let account = ai_api_key_account(&config.provider)?;
+        let record = ai_target::serialize(&config, &api_key)?;
+        auth::save_secure_password(auth::credential_service(), &account, &record)
     })
     .await
 }
@@ -96,7 +97,7 @@ fn save_embedding_api_key_blocking(
             &embedding_keychain_account(),
         );
     }
-    let credential = StoredEmbeddingApiCredential {
+    let credential = StoredApiCredential {
         scope: embedding_api_key_scope(provider, base_url)?,
         api_key: normalized_api_key.to_owned(),
     };
@@ -127,14 +128,11 @@ pub(crate) fn read_embedding_api_key(
     else {
         return Ok(None);
     };
-    Ok(embedding_api_key_from_serialized(
-        &serialized,
-        &expected_scope,
-    ))
+    Ok(api_key_from_serialized(&serialized, &expected_scope))
 }
 
-fn embedding_api_key_from_serialized(serialized: &str, expected_scope: &str) -> Option<String> {
-    let credential = serde_json::from_str::<StoredEmbeddingApiCredential>(serialized).ok()?;
+fn api_key_from_serialized(serialized: &str, expected_scope: &str) -> Option<String> {
+    let credential = serde_json::from_str::<StoredApiCredential>(serialized).ok()?;
     (credential.scope == expected_scope && !credential.api_key.trim().is_empty())
         .then_some(credential.api_key)
 }
@@ -156,9 +154,15 @@ fn embedding_api_key_scope(provider: &str, base_url: Option<&str>) -> Result<Str
     Ok(format!("{provider}\n{base_url}"))
 }
 
-pub(crate) fn read_ai_api_key_for_provider(provider: &str) -> Result<Option<String>, String> {
-    let account = ai_api_key_account(provider)?;
-    auth::read_secure_password(auth::credential_service(), &account)
+pub(crate) fn read_ai_api_key_for_provider(
+    config: &ai::AiRequestConfig,
+) -> Result<Option<String>, String> {
+    let Some(scope) = ai::credential_scope(config) else {
+        return Ok(None);
+    };
+    let account = ai_api_key_account(&config.provider)?;
+    let record = auth::read_secure_password(auth::credential_service(), &account)?;
+    Ok(record.and_then(|raw| ai_target::resolve(&raw, &scope, ai_target::legacy_scope())))
 }
 
 fn clear_all_ai_api_keys() -> Result<(), String> {
@@ -186,8 +190,12 @@ pub(crate) async fn clear_ai_api_key(provider: Option<String>) -> Result<(), Str
             .filter(|value| !value.is_empty())
         {
             Some(provider) if !provider.eq_ignore_ascii_case("none") => {
-                let account = ai_api_key_account(provider)?;
-                auth::delete_secure_password(auth::credential_service(), &account)
+                let config = ai_target::parse(provider)?;
+                if read_ai_api_key_for_provider(&config)?.is_some() {
+                    let account = ai_api_key_account(&config.provider)?;
+                    auth::delete_secure_password(auth::credential_service(), &account)?;
+                }
+                Ok(())
             }
             Some(_) => Ok(()),
             None => clear_all_ai_api_keys(),

@@ -2,6 +2,7 @@ import '@/test/mac-webview';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/types-settings';
 // 设置页源码原文：守住「哪一页用哪种说法」（Vite 的 ?raw，不用 node 的类型）
+import contracts from '../test/model-presets.json';
 import aiSectionSource from '../pages/settings/ai-section.tsx?raw';
 import githubSectionSource from '../pages/settings/github-section.tsx?raw';
 import {
@@ -220,6 +221,15 @@ describe('getAiConfigMessage：几种没填完整的情况都说人话', () => {
 
 describe('设置 → AI 接口与模型：服务商卡片', () => {
   const cloud = AI_PROVIDER_PRESETS.filter((preset) => !['none', 'ollama', 'lmstudio', 'custom-openai-compatible'].includes(preset.id));
+
+  it('所有建议和地址逐项对应后端请求契约，Gemini 只进云端服务', () => {
+    expect(cloud.map((row) => row.id)).toContain('gemini');
+    const actual = AI_PROVIDER_PRESETS.filter(({ baseUrl }) => baseUrl);
+    expect(actual).toHaveLength(contracts.length);
+    for (const { id, provider, baseUrl, modelSuggestions } of contracts) {
+      expect(actual.find((row) => row.id === id)).toMatchObject({ provider, baseUrl, modelSuggestions });
+    }
+  });
 
   it('云端服务的副标统一写「需要：密钥 + 模型名」', () => {
     expect(cloud.length).toBeGreaterThanOrEqual(8);

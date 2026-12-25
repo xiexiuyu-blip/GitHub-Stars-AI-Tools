@@ -36,7 +36,8 @@ pub(crate) fn save_app_settings(
         fs::create_dir_all(parent).map_err(|error| format!("应用设置目录创建失败：{error}"))?;
     }
 
-    let sanitized_settings = sanitize_app_settings_value(settings);
+    let mut sanitized_settings = sanitize_app_settings_value(settings);
+    super::credentials::pin_legacy_address(&mut sanitized_settings);
     let content = serde_json::to_string_pretty(&sanitized_settings)
         .map_err(|error| format!("应用设置序列化失败：{error}"))?;
     fs::write(settings_path, content).map_err(|error| format!("应用设置保存失败：{error}"))
@@ -80,7 +81,9 @@ pub(crate) fn app_settings_path(
         .app_config_dir()
         .map_err(|error| format!("应用设置目录初始化失败：{error}"))?;
 
-    Ok(config_dir.join(APP_SETTINGS_FILE))
+    let path = config_dir.join(APP_SETTINGS_FILE);
+    super::credentials::observe_settings(&path);
+    Ok(path)
 }
 
 /// 只读设置文件。给自动整理状态用，不读钥匙串，也不看密钥字段。

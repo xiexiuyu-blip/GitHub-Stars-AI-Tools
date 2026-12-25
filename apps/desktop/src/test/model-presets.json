@@ -1,0 +1,13 @@
+[
+  {"id": "openai", "provider": "openai", "baseUrl": "https://api.openai.com/v1", "modelSuggestions": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"], "manual": [], "limit": "max_completion_tokens", "temperature": false},
+  {"id": "anthropic", "provider": "anthropic", "baseUrl": "https://api.anthropic.com/v1", "modelSuggestions": ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"], "manual": [], "limit": "max_tokens", "temperature": false},
+  {"id": "openrouter", "provider": "openai-compatible", "baseUrl": "https://openrouter.ai/api/v1", "modelSuggestions": ["anthropic/claude-haiku-5.5", "openai/gpt-6-luna", "google/gemini-helium"], "manual": [], "limit": "max_tokens", "temperature": false},
+  {"id": "deepseek", "provider": "openai-compatible", "baseUrl": "https://api.deepseek.com/v1", "modelSuggestions": ["deepseek-flash", "deepseek-v4-pro"], "manual": [], "limit": "max_tokens", "temperature": false},
+  {"id": "moonshot", "provider": "openai-compatible", "baseUrl": "https://api.moonshot.cn/v1", "modelSuggestions": ["kimi-k3.1-pro", "kimi-k3", "kimi-k3.1-pro-highspeed"], "manual": [], "limit": "max_tokens", "temperature": false},
+  {"id": "qwen", "provider": "openai-compatible", "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1", "modelSuggestions": ["qwen-plus", "qwen4-max"], "manual": [], "limit": "max_tokens", "temperature": false},
+  {"id": "zhipu", "provider": "openai-compatible", "baseUrl": "https://open.bigmodel.cn/api/paas/v4", "modelSuggestions": ["glm-5.3-flash", "glm-5.4"], "manual": [], "limit": "max_tokens", "temperature": true},
+  {"id": "siliconflow", "provider": "openai-compatible", "baseUrl": "https://api.siliconflow.cn/v1", "modelSuggestions": [], "manual": [], "limit": "max_tokens", "temperature": true},
+  {"id": "ollama", "provider": "openai-compatible", "baseUrl": "http://127.0.0.1:11434/v1", "modelSuggestions": ["qwen3.8", "qwen3", "gemma3"], "manual": [], "limit": "max_tokens", "temperature": true},
+  {"id": "lmstudio", "provider": "openai-compatible", "baseUrl": "http://127.0.0.1:1234/v1", "modelSuggestions": ["local-model"], "manual": [], "limit": "max_tokens", "temperature": true},
+  {"id": "gemini", "provider": "openai-compatible", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai", "modelSuggestions": [], "manual": ["gemini-helium", "gemini-4-neon", "gemini-3.8-flash"], "limit": "max_tokens", "temperature": false}
+]

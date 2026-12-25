@@ -9,15 +9,7 @@ pub(crate) fn hydrate_ai_request_config(
 ) -> Result<ai::AiRequestConfig, String> {
     let saved_config = load_saved_ai_request_config(app_handle)?;
     let mut config = merge_ai_request_config(config, saved_config.as_ref())?;
-    if config.api_key.trim().is_empty() && !config.provider.trim().eq_ignore_ascii_case("none") {
-        let can_use_keyless_local_ai = can_use_ai_without_api_key(&config);
-        match read_ai_api_key_for_provider(&config.provider) {
-            Ok(Some(api_key)) if !api_key.trim().is_empty() => config.api_key = api_key,
-            Ok(_) => {}
-            Err(_) if can_use_keyless_local_ai => {}
-            Err(error) => return Err(error),
-        }
-    }
+    fill_secret(&mut config, read_ai_api_key_for_provider)?;
     Ok(config)
 }
 
@@ -151,7 +143,14 @@ fn merge_ai_request_config(
         if config.provider.trim().is_empty() {
             config.provider = saved_config.provider.clone();
         }
-        if config.base_url.as_deref().unwrap_or("").trim().is_empty() {
+        if !config
+            .provider
+            .trim()
+            .eq_ignore_ascii_case(&saved_config.provider)
+        {
+            return Ok(config);
+        }
+        if config.base_url.is_none() {
             config.base_url = saved_config.base_url.clone();
         }
         if config.model.trim().is_empty() {
@@ -174,16 +173,27 @@ pub(crate) fn load_card_ai_config(
     if config.model.trim().is_empty() {
         return Err("请先在设置中配置模型".to_owned());
     }
-    if config.api_key.trim().is_empty() && !can_use_ai_without_api_key(&config) {
-        match read_ai_api_key_for_provider(&config.provider)? {
-            Some(api_key) if !api_key.trim().is_empty() => config.api_key = api_key,
-            _ => return Err("还没有保存 AI 密钥".to_owned()),
-        }
-    }
+    fill_secret(&mut config, read_ai_api_key_for_provider)?;
     Ok(config)
 }
 
-fn ai_request_config_from_settings_value(
+pub(crate) fn fill_secret(
+    config: &mut ai::AiRequestConfig,
+    read: impl FnOnce(&ai::AiRequestConfig) -> Result<Option<String>, String>,
+) -> Result<(), String> {
+    if !config.api_key.trim().is_empty()
+        || config.provider.trim().eq_ignore_ascii_case("none")
+        || can_use_ai_without_api_key(config)
+    {
+        return Ok(());
+    }
+    config.api_key = read(config)?
+        .filter(|key| !key.trim().is_empty())
+        .ok_or("还没有为这个服务地址保存 AI 密钥。")?;
+    Ok(())
+}
+
+pub(super) fn ai_request_config_from_settings_value(
     settings: &serde_json::Value,
 ) -> Option<ai::AiRequestConfig> {
     let ai_settings = settings.get("ai")?.as_object()?;

@@ -64,7 +64,7 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual("FAIL", status(rows))
 
     def test_daily_keeps_all_five_upgrade_ids(self):
-        ids = range(1, 346)
+        ids = range(1, 353)
         daily = [{"name": f"{i:02}-journey", "passed": True} for i in ids]
 
         def check(rows):

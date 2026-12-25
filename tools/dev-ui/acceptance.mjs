@@ -1,3 +1,4 @@
+import { runModelsThree } from './three-models.mjs';
 import { runLibraryThree } from './three-library.mjs';
 import { runBatchThree } from './batch-three.mjs';
 import { runBatchTwoReview, runQueryReview } from './batch-two-review.mjs';
@@ -36,8 +37,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -140,11 +141,14 @@ try {
     await runBatchTwo({run,nav,output},true);
     await runBatchThree({run,nav,output},true);
     await runLibraryThree({run,nav,output},true);
+    await runModelsThree({run,output},true);
   }
+  else if (args[0] === '--b3-models') await runModelsThree({run,output});
   else if (args[0] === '--b3-library') await runLibraryThree({run,nav,output});
   else if (args[0] === '--b3') {
     await runBatchThree({run,nav,output});
     await runLibraryThree({run,nav,output});
+    await runModelsThree({run,output});
   }
   else if (args[0] === '--b2-query') await runQueryReview({run,nav,output});
   else if (args[0] === '--b2-review') await runBatchTwoReview({run,nav,output});
@@ -481,6 +485,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runQueryReview({run,nav,output});
   await runBatchThree({run,nav,output});
   await runLibraryThree({run,nav,output});
+  await runModelsThree({run,output});
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });

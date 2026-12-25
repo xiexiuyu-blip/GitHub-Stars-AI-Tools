@@ -15,6 +15,8 @@ import {
   describeCurrentAiService,
   getAiConfigMessage,
   isSavedAiApiKeyPlaceholder,
+  aiBaseWithoutTrailingSlash,
+  canListAiModels,
   shouldFlushAiApiKey,
   toBackendAiRequestConfig,
   type AIProviderPreset,
@@ -99,7 +101,9 @@ export function AISettings({
   const ai = settingsHook.settings.ai;
   const needsRemoteConfig = ai.provider !== 'none';
   const hasSavedApiKey = isSavedAiApiKeyPlaceholder(ai.apiKey);
-  const [apiKeyDraft, setApiKeyDraft] = useState(hasSavedApiKey ? '' : ai.apiKey);
+  const apiKeyDraft = hasSavedApiKey ? '' : ai.apiKey;
+  const listEpoch = useRef(0);
+  const diagnosticEpoch = useRef(0);
   const [isTestingAi, setIsTestingAi] = useState(false);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [isLoadingDiagnostics, setIsLoadingDiagnostics] = useState(false);
@@ -119,21 +123,20 @@ export function AISettings({
   const endpointPlaceholder = currentPreset.baseUrl || getAiEndpointPlaceholder(ai.provider);
   const apiKeyPlaceholder = currentPreset.apiKeyLabel;
   const modelPlaceholder = currentPreset.modelPlaceholder;
-  const effectiveApiKey = apiKeyDraft.trim() ? apiKeyDraft : ai.apiKey;
+  const effectiveApiKey = ai.apiKey;
+  const canList = canListAiModels(ai);
   const currentConfigMessage = getAiConfigMessage({ ...ai, apiKey: effectiveApiKey }, { onAiSettingsPage: true });
   const canTestAi = needsRemoteConfig && !currentConfigMessage;
   const aiKeySaveMessage = aiKeySaveStatusText(settingsHook.aiKeySaveStatus);
   const modelOptions = mergeAiModelOptions(currentPreset, availableModels, ai.model);
 
   useEffect(() => {
-    setApiKeyDraft(isSavedAiApiKeyPlaceholder(ai.apiKey) ? '' : ai.apiKey);
-  }, [ai.apiKey]);
-
-  useEffect(() => {
     if (needsBaseUrlNow) setAdvancedOpen(true);
   }, [needsBaseUrlNow]);
 
   useEffect(() => {
+    listEpoch.current += 1;
+    setIsLoadingModels(false);
     setAvailableModels([]);
     setModelListMessage(null);
   }, [ai.providerPreset, ai.provider, ai.baseUrl]);
@@ -181,7 +184,6 @@ export function AISettings({
 
   async function handleProviderPresetChange(providerPreset: AIProviderPreset) {
     const preset = getAiProviderPreset(providerPreset);
-    setApiKeyDraft('');
     setTestMessage({
       type: 'success',
       text: preset.provider === 'none'
@@ -281,6 +283,7 @@ export function AISettings({
 
   async function refreshAiDiagnostics(options?: { flushKey?: boolean; skipLoading?: boolean }) {
     const nextAi = { ...ai, apiKey: effectiveApiKey };
+    const epoch = ++diagnosticEpoch.current;
     if (!options?.skipLoading) setIsLoadingDiagnostics(true);
     setDiagnosticsError(null);
     try {
@@ -288,12 +291,13 @@ export function AISettings({
       const diagnostics = await invoke<AiRequestDiagnostics>('diagnose_ai_request', {
         request: { aiConfig: toBackendAiRequestConfig(nextAi) },
       });
-      setAiDiagnostics(diagnostics);
+      if (epoch === diagnosticEpoch.current) setAiDiagnostics(diagnostics);
     } catch (error) {
+      if (epoch !== diagnosticEpoch.current) return;
       setAiDiagnostics(null);
       setDiagnosticsError(toErrorMessage(error));
     } finally {
-      if (!options?.skipLoading) setIsLoadingDiagnostics(false);
+      if (epoch === diagnosticEpoch.current) setIsLoadingDiagnostics(false);
     }
   }
 
@@ -309,15 +313,17 @@ export function AISettings({
       setModelListMessage({ type: 'error', text: '请先到下面的「高级」里填写请求地址。' });
       return;
     }
-    if (!nextAi.apiKey.trim() && nextAi.provider !== 'openai-compatible') {
+    if (!canList) {
       setModelListMessage({ type: 'error', text: '请先填写密钥，再获取模型列表。' });
       return;
     }
 
+    const epoch = ++listEpoch.current;
     setIsLoadingModels(true);
     setModelListMessage(null);
     try {
       if (shouldFlushAiApiKey(nextAi)) await settingsHook.flushAIKey(nextAi.apiKey);
+      if (epoch !== listEpoch.current) return;
       const models = await invoke<AiModelOption[]>('list_ai_models', {
         request: {
           aiConfig: toBackendAiRequestConfig({
@@ -326,7 +332,8 @@ export function AISettings({
           }),
         },
       });
-      const normalizedModels = normalizeAiModelOptions(models);
+      if (epoch !== listEpoch.current) return;
+      const normalizedModels = normalizeAiModelOptions(models, nextAi.baseUrl);
       setAvailableModels(normalizedModels);
       setModelListMessage({
         type: 'success',
@@ -335,14 +342,13 @@ export function AISettings({
           : '服务已响应，但没有返回可显示的模型。',
       });
     } catch (error) {
-      setModelListMessage({ type: 'error', text: toErrorMessage(error) });
+      if (epoch === listEpoch.current) setModelListMessage({ type: 'error', text: toErrorMessage(error) });
     } finally {
-      setIsLoadingModels(false);
+      if (epoch === listEpoch.current) setIsLoadingModels(false);
     }
   }
 
   async function handleClearSavedAiKey() {
-    setApiKeyDraft('');
     setTestMessage({ type: 'success', text: '已清除保存的密钥。' });
     await settingsHook.updateAI({ apiKey: '' });
   }
@@ -380,7 +386,7 @@ export function AISettings({
               <summary className="font-body-md flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-on-surface">
                 <span className="flex items-center gap-2">
                   <Icon name="apps" size={17} className="text-on-surface-variant" />
-                  更多服务
+                  <span>更多服务商</span>
                 </span>
                 <Icon name="expand_more" size={18} className="text-on-surface-variant" />
               </summary>
@@ -430,7 +436,6 @@ export function AISettings({
                 value={apiKeyDraft}
                 onChange={(e) => {
                   const nextApiKey = e.target.value;
-                  setApiKeyDraft(nextApiKey);
                   void settingsHook.updateAIKeyDraft(nextApiKey);
                 }}
                 onBlur={() => {
@@ -476,7 +481,9 @@ export function AISettings({
             <div>
               <h4 className="font-body-lg font-medium text-on-surface">模型</h4>
               <p className="font-body-md mt-1 text-on-surface-variant">
-                可以从当前服务获取模型列表，也可以直接填服务商给你的模型名。
+                {ai.providerPreset === 'ollama'
+                  ? '下方是示例，请选择本机已经安装的模型。'
+                  : '可以从当前服务获取模型列表，也可以直接填服务商给你的模型名。'}
               </p>
             </div>
             <div className="min-w-0 space-y-3">
@@ -497,7 +504,7 @@ export function AISettings({
                 <button
                   type="button"
                   onClick={() => void handleLoadAiModels()}
-                  disabled={!needsRemoteConfig || isLoadingModels}
+                  disabled={!canList || isLoadingModels}
                   className="gsat-primary-button font-body-md inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white transition-all hover:bg-primary-container disabled:opacity-60"
                 >
                   <Icon name="refresh" size={16} />
@@ -554,7 +561,7 @@ export function AISettings({
               <summary className="font-body-md flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-on-surface">
                 <span className="flex items-center gap-2">
                   <Icon name="settings" size={17} className="text-on-surface-variant" />
-                  高级（请求地址和诊断信息）
+                  <span>高级（请求地址和诊断信息）</span>
                 </span>
                 <Icon name="expand_more" size={18} className="text-on-surface-variant" />
               </summary>
@@ -636,6 +643,7 @@ function AIProviderOption({
     <button
       type="button"
       onClick={onSelect}
+      aria-label={preset.label}
       aria-pressed={selected}
       className={`flex min-h-[74px] min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus:ring-2 focus:ring-primary/30 focus:outline-none ${
         selected
@@ -892,11 +900,13 @@ function mergeAiModelOptions(preset: AIProviderPresetOption, availableModels: Ai
   return options;
 }
 
-function normalizeAiModelOptions(models: AiModelOption[]) {
+function normalizeAiModelOptions(models: AiModelOption[], baseUrl = '') {
+  const google = aiBaseWithoutTrailingSlash(baseUrl) === getAiProviderPreset('gemini').baseUrl;
   const seen = new Set<string>();
   const normalizedModels: AiModelOption[] = [];
   for (const model of models) {
-    const id = model.id.trim();
+    const raw = model.id.trim();
+    const id = google && raw.startsWith('models/') ? raw.slice('models/'.length) : raw;
     if (!id || seen.has(id)) continue;
     seen.add(id);
     normalizedModels.push({

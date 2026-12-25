@@ -1,5 +1,7 @@
 #[cfg(test)]
 pub(crate) mod deadline_trace;
+mod parameters;
+pub(crate) use parameters::credential_scope;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -1462,40 +1464,7 @@ fn build_openai_chat_request_with(
     stream: bool,
     max_tokens: Option<u32>,
 ) -> JsonPostRequest {
-    let mut headers = vec![("Content-Type", "application/json".to_owned())];
-    let api_key = config.api_key.trim();
-    if !api_key.is_empty() {
-        headers.insert(0, ("Authorization", format!("Bearer {api_key}")));
-    }
-
-    let mut body = serde_json::json!({
-        "model": config.model.trim(),
-        "temperature": 0.2,
-        "stream": stream,
-        "messages": [
-            {
-                "role": "system",
-                "content": AI_SYSTEM_PROMPT
-            },
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ]
-    });
-    if let Some(limit) = max_tokens {
-        body["max_tokens"] = serde_json::json!(limit);
-    }
-
-    JsonPostRequest {
-        endpoint: build_endpoint(
-            config.base_url.as_deref(),
-            DEFAULT_OPENAI_BASE_URL,
-            "chat/completions",
-        ),
-        headers,
-        body: body.to_string(),
-    }
+    parameters::chat_request(config, AI_SYSTEM_PROMPT, prompt, max_tokens, stream, false)
 }
 
 fn build_anthropic_message_request(
@@ -1504,32 +1473,14 @@ fn build_anthropic_message_request(
     max_tokens: u16,
     stream: bool,
 ) -> JsonPostRequest {
-    JsonPostRequest {
-        endpoint: build_endpoint(
-            config.base_url.as_deref(),
-            DEFAULT_ANTHROPIC_BASE_URL,
-            "messages",
-        ),
-        headers: vec![
-            ("x-api-key", config.api_key.trim().to_owned()),
-            ("anthropic-version", "2023-06-01".to_owned()),
-            ("Content-Type", "application/json".to_owned()),
-        ],
-        body: serde_json::json!({
-            "model": config.model.trim(),
-            "max_tokens": max_tokens,
-            "temperature": 0.2,
-            "stream": stream,
-            "system": AI_SYSTEM_PROMPT,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ]
-        })
-        .to_string(),
-    }
+    parameters::chat_request(
+        config,
+        AI_SYSTEM_PROMPT,
+        prompt,
+        Some(max_tokens.into()),
+        stream,
+        true,
+    )
 }
 
 fn build_summary_prompt(
@@ -2839,12 +2790,31 @@ fn extract_json_error_message(value: &serde_json::Value) -> Option<String> {
     }
 }
 
+fn unsupported_parameter(message: &str) -> bool {
+    [
+        "unsupported",
+        "not supported",
+        "does not support",
+        "unknown parameter",
+        "unrecognized",
+        "not allowed",
+        "不支持",
+        "未知参数",
+        "不可用参数",
+    ]
+    .iter()
+    .any(|word| message.contains(word))
+}
+
 fn is_token_limit_error(http_code: Option<u16>, message: &str) -> bool {
     // 限流（429：每分钟 token 数）、鉴权、服务故障里提到 token 和 limit，说的是别的限额，不是「README 太长」
     if !matches!(http_code, None | Some(400 | 413 | 422)) {
         return false;
     }
     let normalized = message.to_ascii_lowercase();
+    if unsupported_parameter(&normalized) {
+        return false;
+    }
     http_code == Some(413)
         || normalized.contains("context length")
         || normalized.contains("maximum context")
@@ -2869,9 +2839,9 @@ fn estimate_tokens(value: &str) -> u64 {
 #[allow(dead_code)]
 mod card_chat {
     use super::{
-        build_endpoint, read_limited_response_text, validate_request_config, AiRequestConfig,
-        AI_CONNECT_TIMEOUT_SECONDS, AI_REQUEST_TIMEOUT_SECONDS, DEFAULT_ANTHROPIC_BASE_URL,
-        DEFAULT_OPENAI_BASE_URL, MAX_AI_RESPONSE_BYTES, MAX_AI_SAME_ORIGIN_REDIRECTS,
+        read_limited_response_text, validate_request_config, AiRequestConfig,
+        AI_CONNECT_TIMEOUT_SECONDS, AI_REQUEST_TIMEOUT_SECONDS, MAX_AI_RESPONSE_BYTES,
+        MAX_AI_SAME_ORIGIN_REDIRECTS,
     };
     use serde_json::Value;
     use std::time::Duration;
@@ -3063,7 +3033,10 @@ mod card_chat {
                 ),
             };
         }
-        if status == 400 && looks_like_context_overflow(body) {
+        if status == 400
+            && !super::unsupported_parameter(&body.to_ascii_lowercase())
+            && looks_like_context_overflow(body)
+        {
             return ChatError {
                 kind: ChatErrorKind::ContentTooLarge,
                 message:
@@ -3112,31 +3085,19 @@ mod card_chat {
         max_output_tokens: u32,
         before_send: &dyn Fn() -> Result<(), String>,
     ) -> Result<ChatReply, ChatError> {
-        let mut headers = vec![("Content-Type", "application/json".to_owned())];
-        let api_key = config.api_key.trim();
-        if !api_key.is_empty() {
-            headers.insert(0, ("Authorization", format!("Bearer {api_key}")));
-        }
-        let body = serde_json::json!({
-            "model": config.model.trim(),
-            "temperature": 0.2,
-            "max_tokens": max_output_tokens,
-            "stream": false,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user}
-            ]
-        })
-        .to_string();
+        let request = super::parameters::chat_request(
+            config,
+            system,
+            user,
+            Some(max_output_tokens),
+            false,
+            false,
+        );
         post_json(
-            &build_endpoint(
-                config.base_url.as_deref(),
-                DEFAULT_OPENAI_BASE_URL,
-                "chat/completions",
-            ),
-            &headers,
-            &body,
-            api_key,
+            &request.endpoint,
+            &request.headers,
+            &request.body,
+            config.api_key.trim(),
             parse_openai_chat_reply,
             call_timeout_seconds(max_output_tokens),
             before_send,
@@ -3150,30 +3111,18 @@ mod card_chat {
         max_output_tokens: u32,
         before_send: &dyn Fn() -> Result<(), String>,
     ) -> Result<ChatReply, ChatError> {
-        let headers = vec![
-            ("x-api-key", config.api_key.trim().to_owned()),
-            ("anthropic-version", "2023-06-01".to_owned()),
-            ("Content-Type", "application/json".to_owned()),
-        ];
-        let body = serde_json::json!({
-            "model": config.model.trim(),
-            "max_tokens": max_output_tokens,
-            "temperature": 0.2,
-            "stream": false,
-            "system": system,
-            "messages": [
-                {"role": "user", "content": user}
-            ]
-        })
-        .to_string();
+        let request = super::parameters::chat_request(
+            config,
+            system,
+            user,
+            Some(max_output_tokens),
+            false,
+            true,
+        );
         post_json(
-            &build_endpoint(
-                config.base_url.as_deref(),
-                DEFAULT_ANTHROPIC_BASE_URL,
-                "messages",
-            ),
-            &headers,
-            &body,
+            &request.endpoint,
+            &request.headers,
+            &request.body,
             config.api_key.trim(),
             parse_anthropic_reply,
             call_timeout_seconds(max_output_tokens),
@@ -3419,7 +3368,7 @@ mod card_chat {
             return false;
         }
         // 「这个模型不支持 max_tokens 这个参数」（OpenAI 的 o 系列）降档没用，别当成上限被拒
-        if normalized.contains("unsupported") || normalized.contains("not supported") {
+        if super::unsupported_parameter(&normalized) {
             return false;
         }
         // 光提到 max_tokens 不够：有的网关在 422 里把整个请求体回显出来，请求体里本来就有 max_tokens。
@@ -3490,6 +3439,7 @@ pub use card_chat::{
 #[cfg(test)]
 mod tests {
     mod deadline;
+    mod models;
     mod spend_scopes;
     use super::*;
     use std::io::{Read, Write};
@@ -5927,7 +5877,15 @@ mod tests {
                                     .set_read_timeout(Some(Duration::from_secs(2)))
                                     .expect("应能设置读取超时");
                                 let request = read_http_request(&mut stream);
-                                if request.is_empty() || unrelated_get(request.as_bytes()) {
+                                // 两个端点测试直接复用实际路径，只放行带测试凭据的列模型请求。
+                                let model_list = (request.starts_with("GET /v1/models ")
+                                    || request.starts_with("GET /v1beta/openai/models "))
+                                    && request
+                                        .to_ascii_lowercase()
+                                        .contains("authorization: bearer fixture-");
+                                if request.is_empty()
+                                    || (!model_list && unrelated_get(request.as_bytes()))
+                                {
                                     continue;
                                 }
                                 requests.lock().expect("测试锁").push(request);
