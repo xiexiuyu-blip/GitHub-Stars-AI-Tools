@@ -78,6 +78,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.discovery_marks=[
       String(await rejection('list_discovery_marks',{items:[]})).includes('无效'),
     ];
+    result.channels=[
+      String(await rejection('discovery_channels',{request:{op:'invalid'}})).includes('无效'),
+    ];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

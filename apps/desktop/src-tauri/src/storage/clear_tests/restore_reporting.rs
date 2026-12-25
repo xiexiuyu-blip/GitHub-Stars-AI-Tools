@@ -6,7 +6,7 @@ fn planned(d: &Dir) -> (PathBuf, PathBuf, Vec<u8>) {
     let data = d.path().parent().unwrap();
     let backups = data.join("backups");
     let b = backup::create_backup(d.path(), &backups, backup::BackupKind::Manual).unwrap();
-    backup::request_restore(data, &backups, &b.file_name, 45).unwrap();
+    backup::request_restore(data, &backups, &b.file_name, 46).unwrap();
     let marker = data.join(backup::PENDING_RESTORE_FILE);
     let raw = fs::read(&marker).unwrap();
     (backups, marker, raw)

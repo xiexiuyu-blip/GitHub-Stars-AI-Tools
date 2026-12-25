@@ -34,7 +34,7 @@ fn pending_restore_refuses_before_any_cleanup_and_retains_grants() {
     let root = p.parent().unwrap();
     let dest = root.join("backups");
     let saved = backup::create_backup(p, &dest, backup::BackupKind::Manual).unwrap();
-    backup::request_restore(root, &dest, &saved.file_name, 45).unwrap();
+    backup::request_restore(root, &dest, &saved.file_name, 46).unwrap();
     let pending = root.join(backup::PENDING_RESTORE_FILE);
     let record = fs::read(&pending).unwrap();
     d.control(r#"{"onDemandDailyBudgetTokens":20000}"#);
@@ -244,7 +244,7 @@ fn after_clear_checks_a_new_claim_and_restore_cannot_enter_before_unlink() {
                 std::thread::scope(|scope| {
                     let claim = scope.spawn(|| jobs::claim_for_worker(path, &[]));
                     let schedule = scope
-                        .spawn(|| backup::request_restore(root, &backups, &saved.file_name, 45));
+                        .spawn(|| backup::request_restore(root, &backups, &saved.file_name, 46));
                     assert!(claim.join().unwrap().is_err());
                     assert!(schedule.join().unwrap().unwrap_err().contains("锁定目录"));
                 });

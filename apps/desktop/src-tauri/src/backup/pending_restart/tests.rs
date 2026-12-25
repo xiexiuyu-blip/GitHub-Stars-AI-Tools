@@ -23,7 +23,7 @@ fn r4_invalid_requested_is_read_only_for_status_button_and_cold_start() {
     let backups = dir.join("backups");
     let marker = dir.join(PENDING_RESTORE_FILE);
     let live = dir.join(DATABASE_FILE_NAME);
-    request_restore(&dir, &backups, &name, 45).unwrap();
+    request_restore(&dir, &backups, &name, 46).unwrap();
     Connection::open(&live)
         .unwrap()
         .execute("UPDATE marker SET v='later'", [])
@@ -88,7 +88,7 @@ fn r4_finished_operation_blocks_prepared_replay_but_not_a_different_request() {
         let (dir, name) = fixture();
         let backups = dir.join("backups");
         let marker = dir.join(PENDING_RESTORE_FILE);
-        request_restore(&dir, &backups, &name, 45).unwrap();
+        request_restore(&dir, &backups, &name, 46).unwrap();
         let mut p: PendingRestore = read_json(&marker).unwrap();
         p.phase = RestorePhase::Prepared;
         p.source_hash = None;
@@ -144,7 +144,7 @@ fn restart_validates_before_revocation_and_hands_lock_to_next_process() {
         )
     };
     assert_eq!(restart("main"), Err(NO_PENDING.to_owned()));
-    request_restore(&dir, &dir.join("backups"), &name, 45).unwrap();
+    request_restore(&dir, &dir.join("backups"), &name, 46).unwrap();
     assert!(restart("secondary").is_err());
     let lock = restore::lock(&dir).unwrap();
     assert!(restart("main").is_err());
@@ -167,7 +167,7 @@ fn invalid_or_completed_operation_cannot_restart_or_claim_stale_success() {
     let (dir, name) = fixture();
     let backups = dir.join("backups");
     let marker = dir.join(PENDING_RESTORE_FILE);
-    request_restore(&dir, &backups, &name, 45).unwrap();
+    request_restore(&dir, &backups, &name, 46).unwrap();
     let original = fs::read(&marker).unwrap();
     let state = || backup_status(&dir, &backups, time::OffsetDateTime::now_utc()).restore_state;
     assert_eq!(state(), RestoreState::Pending);
@@ -198,7 +198,7 @@ fn invalid_or_completed_operation_cannot_restart_or_claim_stale_success() {
     fs::write(&marker, original).unwrap();
     assert!(blocked());
     fs::remove_file(&marker).unwrap();
-    request_restore(&dir, &backups, &name, 45).unwrap();
+    request_restore(&dir, &backups, &name, 46).unwrap();
     assert_eq!(state(), RestoreState::Pending);
     let db = Connection::open(backups.join(&name)).unwrap();
     db.execute("UPDATE marker SET v='other valid image'", [])

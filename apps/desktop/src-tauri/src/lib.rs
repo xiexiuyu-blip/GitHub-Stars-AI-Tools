@@ -15,6 +15,7 @@ mod desktop_host;
 mod desktop_lifecycle;
 mod dev_guard;
 mod discover;
+mod discover_channels;
 mod discover_feeds;
 mod discover_nl_search;
 mod durable_followups;
@@ -327,6 +328,7 @@ pub fn run() {
             commands::public_search::verify_public_projects,
             commands::public_search::cancel_discovery,
             commands::public_search::list_discovery_marks,
+            commands::discovery_channels::discovery_channels,
         ])
         .build(tauri::generate_context!());
     match built {

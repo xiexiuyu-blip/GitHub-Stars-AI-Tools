@@ -31,6 +31,23 @@ const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
             "saved_at",
         ],
     ),
+    (
+        "discover_channels",
+        &[
+            "id",
+            "owner_key",
+            "name",
+            "position",
+            "source",
+            "rules_version",
+            "rules_json",
+            "revision",
+        ],
+    ),
+    (
+        "discover_channel_snapshots",
+        &["channel_id", "captured_at", "page", "items_json"],
+    ),
     ("schema_migrations", &["version", "name", "applied_at"]),
     ("ai_jobs", &["reserved_tokens", "spend_scope"]),
     (

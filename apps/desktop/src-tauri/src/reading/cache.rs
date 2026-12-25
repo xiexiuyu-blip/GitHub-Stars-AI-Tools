@@ -105,7 +105,10 @@ fn load_inner(
                 params![r.full_name, r.repo_id],
             )
             .map_err(|_| ERROR)?;
+            // 已知转私有或稳定身份失效时，一并撤销旧的频道结果。
+            tx.execute("DELETE FROM discover_channel_snapshots WHERE EXISTS(SELECT 1 FROM json_each(items_json) WHERE lower(json_extract(value,'$.fullName'))=lower(?1) OR json_extract(value,'$.repoId')=?2)",params![r.full_name,r.repo_id]).map_err(|_|ERROR)?;
             tx.commit().map_err(|_| ERROR)?;
+            crate::discover_nl_search::reset();
             return Err(source::PRIVATE.into());
         }
         Err(e) => return Err(e.message()),

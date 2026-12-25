@@ -47,7 +47,8 @@ export function PublicSearch({actions,visible,view,hide,basic}:Props){
    snapshot();interrupt();save();show({...state,plan,items:ranked(state.items,plan)})
  }
  async function inspect(s:Snapshot,repoId?:string,older=false){
-   if(proof||Date.now()-s.time>=3600000){warn('当前快照已过期，请按当前条件重新搜索。');return}
+   if(proof&&repoId)return;
+   if(Date.now()-s.time>=3600000){warn('当前快照已过期，请按当前条件重新搜索。');return}
    const requestId=crypto.randomUUID();live.current=requestId;checking(true);
    try{
      const result=await invoke<Reply>('verify_public_projects',{request:{requestId,ticket:s.ticket,repoId,older,confirmed:true}});
@@ -94,6 +95,8 @@ export function PublicSearch({actions,visible,view,hide,basic}:Props){
  }
  const plan=failed??state?.plan;
  const rows=state?.items??[];
+ // 补证还在等用户确认排序时，卡片原位显示状态，不能把变化后的项目悄悄挪进另一个组。
+ const ordered=rows.every((r,i)=>i===0||stateOf(rows[i-1].checks)<=stateOf(r.checks));
  return <div hidden={!visible} className="min-h-0 flex-1 overflow-auto" ref={root} data-public-search>
   <div className="flex flex-col gap-3 pb-4">
    <Card className="flex flex-col gap-3 p-4">
@@ -124,8 +127,15 @@ export function PublicSearch({actions,visible,view,hide,basic}:Props){
      <span>{failed?'保留上次结果 · ':''}公开 GitHub · 满足 {rows.filter(r=>!stateOf(r.checks)).length} · 待确认 {rows.filter(r=>stateOf(r.checks)===1).length} · 冲突 {rows.filter(r=>stateOf(r.checks)===2).length} {proof?'· 正在核验公开依据…':''}</span>
      <button className="cursor-pointer shrink-0 text-primary" aria-pressed={actions.hideMine} onClick={()=>hide(!actions.hideMine)}>只看未收藏</button>
    </div>}
-   {state&&<Results items={rows.map(fromRemote)} actions={actions} child={row=>
-     <Proof plan={state.plan} checks={row.checks??[]} verify={older=>void inspect(state,row.repoId,older)} busy={proof||!!busy||timedOut}/>}/>}
+   {state&&(ordered?[0,1,2]:[-1]).map(group=>{
+      const list=group<0?rows:rows.filter(r=>stateOf(r.checks)===group);
+      if(!list.length)return null;
+      return <section key={group} className="space-y-2">
+        {group>=0&&<h3 className="text-sm font-semibold">{['满足当前条件','待确认的项目','与条件冲突的项目'][group]}</h3>}
+        <Results items={list.map(fromRemote)} actions={actions} child={row=>
+          <Proof plan={state.plan} checks={row.checks??[]} verify={older=>void inspect(state,row.repoId,older)} busy={proof||!!busy||timedOut}/>}/>
+      </section>
+   })}
    {state&&!rows.length&&<p>没有搜到符合条件的公开项目，可以移除部分条件再搜。</p>}
   </div>
  </div>

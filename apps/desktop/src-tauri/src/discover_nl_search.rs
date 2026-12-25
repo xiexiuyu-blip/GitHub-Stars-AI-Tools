@@ -56,6 +56,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: Mutex<VecDeque<Session>> = Mutex::new(VecDeque::new());
 pub fn reset() {
     remote::clear();
+    crate::discover_channels::reset();
     if let Ok(mut sessions) = SESSIONS.lock() {
         sessions.clear()
     }

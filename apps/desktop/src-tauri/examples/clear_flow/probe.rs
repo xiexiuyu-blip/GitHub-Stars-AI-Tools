@@ -106,7 +106,7 @@ fn inspect(db: &Path) -> Value {
             r.get::<_, String>(0)
         })
         .unwrap();
-    assert_eq!(schema, "045");
+    assert_eq!(schema, "046");
     let number = |q| c.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
     json!({"schema":schema,"integrity":"ok","foreignKeys":0,
         "repos":number("SELECT count(*) FROM repositories"),

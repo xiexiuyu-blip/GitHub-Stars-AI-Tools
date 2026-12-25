@@ -180,8 +180,8 @@ fn exercise(version: u32) {
     compare(&db, &original, version, false, false);
 
     let migration = migrations::migrate_database(&db).unwrap();
-    assert_eq!(migration.applied.len(), (45 - version) as usize);
-    if version == 45 {
+    assert_eq!(migration.applied.len(), (46 - version) as usize);
+    if version == 46 {
         assert!(migration.backup_path.is_none());
     } else {
         compare(
@@ -192,7 +192,7 @@ fn exercise(version: u32) {
             false,
         );
     }
-    compare(&original, &db, version, version < 45, false);
+    compare(&original, &db, version, version < 46, false);
     // 保存真实的覆盖前状态：与被恢复的旧快照行数相同、笔记与费用数不同。
     Connection::open(&db)
         .unwrap()
@@ -203,10 +203,10 @@ fn exercise(version: u32) {
         .unwrap();
     let preserved = backup::create_backup(&db, &backups, BackupKind::Manual).unwrap();
     let preserved = backups.join(preserved.file_name);
-    compare(&db, &preserved, 45, false, false);
+    compare(&db, &preserved, 46, false, false);
     let control = jobs::queue_control_path(&db);
     jobs::set_daily_budget(&control, 9000).unwrap();
-    backup::request_restore(&dir, &backups, &old.file_name, 45).unwrap();
+    backup::request_restore(&dir, &backups, &old.file_name, 46).unwrap();
     let report = backup::apply_pending_restore(&dir, &backups, || {
         jobs::reset_spending_authorization(&control)?;
         backup::sync_authorization_file(&control)
@@ -217,21 +217,21 @@ fn exercise(version: u32) {
     compare(
         &preserved,
         &backups.join(report.pre_restore_file_name.unwrap()),
-        45,
+        46,
         false,
         false,
     );
     compare(&original, &db, version, false, true);
     assert_eq!(jobs::read_control(&control).daily_budget_tokens, 0);
     let replay = migrations::migrate_database(&db).unwrap();
-    assert_eq!(replay.applied.len(), (45 - version) as usize);
-    compare(&original, &db, version, version < 45, true);
+    assert_eq!(replay.applied.len(), (46 - version) as usize);
+    compare(&original, &db, version, version < 46, true);
     assert_eq!(
         strings(
             &Connection::open(&db).unwrap(),
             "SELECT max(version) FROM schema_migrations"
         ),
-        ["045"]
+        ["046"]
     );
     let again = migrations::migrate_database(&db).unwrap();
     assert!(again.applied.is_empty() && again.backup_path.is_none());
@@ -279,9 +279,49 @@ fn win01_sidecar_names_preserve_native_filename_bytes() {
 
 #[test]
 fn win01_044_to_045() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("preimage.db");
+    seed_history(&db, 44);
+    let old = backup::create_backup(&db, tmp.path(), BackupKind::Manual).unwrap();
+    {
+        let mut c = Connection::open(&db).unwrap();
+        let tx = c.transaction().unwrap();
+        tx.execute_batch(include_str!(
+            "../../../../../../packages/storage/migrations/fox/045_reading_translation_cache.sql"
+        ))
+        .unwrap();
+        tx.commit().unwrap();
+    }
+    compare(&tmp.path().join(old.file_name), &db, 44, true, false);
+    let c = Connection::open(&db).unwrap();
+    assert_eq!(
+        strings(&c, "SELECT max(version) FROM schema_migrations"),
+        ["045"]
+    );
+    migrations::validate_restore(&c).unwrap();
     exercise(44);
 }
 #[test]
 fn win01_045_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("reopen.db");
+    seed_history(&db, 45);
+    for _ in 0..2 {
+        migrations::validate_restore(&Connection::open(&db).unwrap()).unwrap()
+    }
     exercise(45);
+}
+
+#[test]
+fn win01_045_to_046() {
+    exercise(45);
+}
+#[test]
+fn win01_046_reopen() {
+    exercise(46);
+}
+
+#[test]
+fn win01_044_to_046() {
+    exercise(44);
 }

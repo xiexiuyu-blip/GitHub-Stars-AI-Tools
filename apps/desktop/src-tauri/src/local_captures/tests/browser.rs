@@ -230,6 +230,7 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
                 .unwrap();
             json!(counts)
         }
+        "discovery_channels" => return crate::discover_channels::tests::browser(path, args),
         "list_discovery_marks" => json!(crate::discover::ownership::marks(
             &db,
             serde_json::from_value(args["items"].clone()).unwrap()

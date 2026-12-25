@@ -20,8 +20,9 @@ OLD = {"039": "50274e461aff05950b443f51df5597e86531a952",
        "041": "7a4fa977230eb08cd882f8af909b38db0fb1eb5c",
        "042": "e5e124793c6a750511fe061a7caf55745b0b41d4",
        "043": "abb8e56c25ecc635e955f901435749bf0e7b5420",
-       "044": "9ddfc51addafcdd0dc3021242eb6487ceae94e2e"}
-TARGET_SCHEMA = 45
+       "044": "9ddfc51addafcdd0dc3021242eb6487ceae94e2e",
+       "045": "eb4c41d6be1779c8bf4f6460681ea3c61d5a61ac"}
+TARGET_SCHEMA = 46
 
 # 仅把这个测试追加到临时检出的旧代码中，原迁移、详情读取与库内视图均由对应版本提供。
 DRIVER = r'''
@@ -144,7 +145,7 @@ def main():
         # APFS 写时复制仅为复用第三方编译缓存。旧程序仍在独立目录按旧源和测试驱动重新构建。
         if sys.platform == "darwin" and (ROOT/TAURI/"target").is_dir():
             subprocess.run(["cp","-cR",ROOT/TAURI/"target",target],check=True)
-        if tuple(OLD) != ("039","040","041","042","043","044"):
+        if tuple(OLD) != ("039","040","041","042","043","044","045"):
             raise RuntimeError("缺少已发布的配套旧程序")
         for number,commit in OLD.items():
             pair(folder,number,commit,target)

@@ -532,6 +532,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
     verify_public_projects: function () { return {items:[],ticket:''}; },
     cancel_discovery: function () { return null; },
     list_discovery_marks: function () {return [];},
+    discovery_channels: function () {return {channels:[]};},
     get_solve_feedback: ({ ids }) => {
       if (!ids.length || ids.length > 32) throw new Error('请核对候选范围');
       return items.filter(item => ids.includes(item.id)).map(({ id, readingGroup, archived }) =>

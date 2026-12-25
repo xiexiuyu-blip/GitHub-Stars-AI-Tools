@@ -37,7 +37,7 @@ export function useAnchor(){
 export function Results({items,actions,child}:{items:Row[];actions:CardActions;child?:(item:Row)=>ReactNode}){
  const [state,set]=useState<Record<string,Mark>>({});
  const [version,bump]=useState(0);
- const list=JSON.stringify(items.map(({fullName,repoId})=>({fullName,repoId})));
+ const list=JSON.stringify(items.map(({fullName,repoId})=>({fullName,repoId:repoId||undefined})));
  useEffect(()=>{
    const on=()=>bump(n=>n+1);
    window.addEventListener('discovery-marks',on);return ()=>window.removeEventListener('discovery-marks',on)
@@ -47,14 +47,14 @@ export function Results({items,actions,child}:{items:Row[];actions:CardActions;c
    const keys:Array<{fullName:string;repoId?:string}>=JSON.parse(list);
    if(keys.length&&actions.active){
     void invoke<Mark[]>('list_discovery_marks',{items:keys}).then(m=>{
-      if(live&&m.length===keys.length)set(Object.fromEntries(keys.map((k,i)=>[k.repoId??k.fullName,m[i]])));
+      if(live&&m.length===keys.length)set(Object.fromEntries(keys.map((k,i)=>[k.repoId||k.fullName,m[i]])));
     }).catch(()=>{if(live)set({})});
    }
    return ()=>{live=false}
  },[list,actions.active,version]);
  return <div className={'discovery-results '+actions.view}>
   {items.map(row=>{
-    const key=row.repoId??row.fullName,m=state[key];
+    const key=row.repoId||row.fullName,m=state[key];
     const item=m?{...row,mine:!!m.library,inInbox:m.local||m.inbox}:row;
     const props=actions.propsFor(item);
     if(actions.hideMine&&(props.status==='mine'||props.starred))return null;

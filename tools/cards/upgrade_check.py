@@ -43,15 +43,18 @@ def version(c):
     if c.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or c.execute("PRAGMA foreign_key_check").fetchone():
         raise ValueError
     rows = c.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
-    if len(rows) not in (39,40,41,42,43,44,45) or rows != [(f"{i:03}",) for i in range(1,len(rows)+1)]:
+    if len(rows) not in (39,40,41,42,43,44,45,46) or rows != [(f"{i:03}",) for i in range(1,len(rows)+1)]:
         raise ValueError
     names = c.execute("SELECT name FROM schema_migrations WHERE version >= '039' ORDER BY version")
-    expected = [("discover_feeds",), ("capture_sources_v2",), ("capture_reconcile_v2",), ("local_captures",), ("local_project_identity",), ("spend_scope_ledger",), ("reading_translation_cache",)]
+    expected = [("discover_feeds",), ("capture_sources_v2",), ("capture_reconcile_v2",), ("local_captures",), ("local_project_identity",), ("spend_scope_ledger",), ("reading_translation_cache",), ("discover_saved_channels",)]
     if names.fetchall() != expected[:len(rows)-38]:
         raise ValueError
     if len(rows) >= 45:
         c.execute("SELECT repo_id,full_name,source_kind,source_path,git_ref,revision,markdown,fetched_at,etag FROM reading_sources LIMIT 0")
         c.execute("SELECT scope,repo_id,source_kind,source_path,segment_hash,target_language,segmentation_version,prompt_version,translated_json,saved_at FROM reading_translations LIMIT 0")
+    if len(rows) >= 46:
+        c.execute("SELECT id,owner_key,name,position,source,rules_version,rules_json,revision FROM discover_channels LIMIT 0")
+        c.execute("SELECT channel_id,captured_at,page,items_json FROM discover_channel_snapshots LIMIT 0")
     if c.execute("SELECT count(*) FROM github_accounts").fetchone()[0] > 1:
         raise ValueError
     return len(rows)
@@ -81,7 +84,7 @@ def compare(before,after):
         raise ValueError
     with closing(connect(first)) as a, closing(connect(second)) as b:
         av,bv = version(a),version(b)
-        if av not in (39,40,41,42,43,44) or bv not in (41,42,43,44,45) or bv<=av:
+        if av not in (39,40,41,42,43,44,45) or bv not in (41,42,43,44,45,46) or bv<=av:
             raise ValueError
         checks = {t:compare_table(a,b,t) for t in TABLES}
         checks.update({t:compare_table(a,b,t,av==39) for t in SOURCES})
@@ -91,6 +94,9 @@ def compare(before,after):
                 checks[table] = compare_table(a,b,table,av < 45)
         if bv >= 44:
             checks["ai_spend_requests"] = compare_table(a,b,"ai_spend_requests",av < 44)
+        if bv >= 46:
+            for table in ['discover_channels', 'discover_channel_snapshots']:
+                checks[table] = compare_table(a,b,table,av < 46)
         if av >= 43:
             checks["local_project_urls"] = compare_table(a,b,"local_project_urls")
         if av >= 42:
@@ -125,7 +131,7 @@ def main():
     try:
         result=compare(args.isolated_before,args.isolated_after)
     except (ValueError, TypeError, AttributeError, OSError, RuntimeError, sqlite3.Error):
-        result=dict(ok=False,error="仅接受单账号 039–044 到较新的 041–045 的独立完整快照，请检查版本、完整性及旁路日志")
+        result=dict(ok=False,error="仅接受单账号 039–045 到较新的 041–046 的独立完整快照，请检查版本、完整性及旁路日志")
     print(json.dumps(result,ensure_ascii=False))
     return 0 if result["ok"] else 1
 

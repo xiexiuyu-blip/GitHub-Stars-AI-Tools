@@ -200,3 +200,11 @@ fn discovery_marks_main_window_only_once() {
         assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
     }
 }
+
+#[test]
+fn channels_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["discovery_channels"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}

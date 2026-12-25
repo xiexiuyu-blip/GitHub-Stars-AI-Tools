@@ -1,3 +1,4 @@
+import {useChannels} from '@/features/discovery/channels';
 import {PublicSearch} from '@/features/discovery/search';
 import {Results,markChanged,anchor,restore,type CardActions,type View,type Row} from '@/features/discovery/results';
 import { archiveLocal, saveDiscovery, starLocal } from '@/lib/local-captures';
@@ -326,6 +327,7 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
     onAdd:()=>void addToInbox(row.fullName,row.htmlUrl),onOpenInbox:props.onOpenCapture,
     onCopyEvaluate:()=>void copyEvaluate(row.fullName,row.htmlUrl)
   })};
+  const channels=useChannels(props.account,actions);
   async function copyEvaluate(fullName: string, htmlUrl: string) {
     const text = buildEvaluatePrompt({ fullName, htmlUrl }, mode === 'scenarios' ? current?.nameZh ?? '' : '');
     try {
@@ -369,13 +371,14 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="趋势榜单">
                 {DISCOVER_FEEDS.map((feed) => {
-                  const active = feed.id === feedId;
+                  const active = feed.id === feedId&&!channels.current;
                   return (
                     <button
                       key={feed.id}
                       type="button"
-                      aria-pressed={active}
-                      onClick={() => chooseFeed(feed.id)}
+                      aria-pressed={active&&!channels.current}
+                      disabled={channels.busy}
+                      onClick={() => {channels.select();chooseFeed(feed.id)}}
                       className={cn(
                         'h-8 rounded-full px-3.5 text-sm font-medium transition-colors',
                         active
@@ -390,15 +393,16 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {hideMineToggle}
-                <Button title="从本地缓存池分页轮换，不消耗 AI 额度" disabled={!feedItems.length||cursor>=feedItems.length} onClick={()=>page(n=>n+12)}>换一批</Button>
+                {!channels.current&&<><Button title="从本地缓存池分页轮换，不消耗 AI 额度" disabled={!feedItems.length||cursor>=feedItems.length} onClick={()=>page(n=>n+12)}>换一批</Button>
                 <Button variant="primary" loading={feedRefreshing} onClick={() => void refreshTrending()}>
                   <Icon name="refresh" size={16} />
                   刷新当前频道
-                </Button>
+                </Button></>}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {channels.tabs}
+            {!channels.current&&<div className="flex flex-wrap items-center justify-between gap-2">
               <p className="m-0 text-[13px] leading-[1.6] text-on-surface-variant">{trendingLead}</p>
               {activeFeedMeta.supportsLanguage ? (
                 <div className="flex flex-wrap items-center gap-1" role="group" aria-label="语言筛选">
@@ -423,9 +427,9 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
                   })}
                 </div>
               ) : null}
-            </div>
+            </div>}
           </Card>
-
+          {channels.current?channels.content:<>
           {feedRefreshing ? (
             <div className="flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2.5 text-sm text-foreground">
               <Spinner />
@@ -475,6 +479,7 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
               <EmptyState icon="trending_up" {...feedEmptyCopy(feedId, matchedFeedView?.lastFetchedAt)} />
             </Card>
           )}
+          </>}
         </div>
       ) : mode === 'search' ? !basic?null:(
         <div data-pool className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
