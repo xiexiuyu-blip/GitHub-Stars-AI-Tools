@@ -62,6 +62,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       String(await rejection('load_reading_image',{documentId:'x',revision:'v',index:0})).includes('重新打开'),
       String(await rejection('star_reading_project',{documentId:'x',revision:'v',accountId:'42',confirmed:false,repair:false})).includes('重新打开'),
     ];
+    result.clearReading=[
+      String(await rejection('clear_reading_cache',{confirmed:false})).includes('确认清空'),
+    ];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

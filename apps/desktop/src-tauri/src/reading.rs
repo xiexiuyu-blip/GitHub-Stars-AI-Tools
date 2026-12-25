@@ -1,4 +1,5 @@
 //! 公开阅读只传项目引用。正文、版本和图片候选均由后端取得。
+pub(crate) mod cache;
 pub(crate) mod media;
 pub(crate) mod network;
 pub(crate) mod source;

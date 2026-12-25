@@ -261,6 +261,7 @@
     open_reading: function () { throw new Error("未能确认该项目为公开 GitHub 内容"); },
     load_reading_image: function () { throw new Error("图片暂时不可用"); },
     star_reading_project: function () { throw new Error("项目或账号已变化"); },
+    clear_reading_cache: function () { return null; },
     get_solve_feedback: function (args) {
       if (!args.ids.length) throw new Error('请核对候选范围');
       return args.ids.map(function(id){return {id,readingGroup:READING[id]||'unseen',trialNote:trials[id]?.note,archived:false};});

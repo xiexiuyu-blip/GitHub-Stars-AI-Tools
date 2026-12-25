@@ -10,10 +10,10 @@ fn backup_restores_each_identity_and_can_reactivate_either() {
     let backups = root.join("backups");
     db.step(&[repo(9, NAME)]);
     let saved = backup::create_backup(path, &backups, BackupKind::Manual).unwrap();
-    assert_eq!(saved.schema_version.as_deref(), Some("044"));
+    assert_eq!(saved.schema_version.as_deref(), Some("045"));
     db.step(&[repo(2, NAME)]);
     db.check(&[(OLD, NAME)]);
-    backup::request_restore(root, &backups, &saved.file_name, 44).unwrap();
+    backup::request_restore(root, &backups, &saved.file_name, 45).unwrap();
     let report = backup::apply_pending_restore(root, &backups, || Ok(()))
         .unwrap()
         .unwrap();

@@ -288,7 +288,7 @@ fn restore_database_keeps_no_post_rename_protection() {
     db.step(&[repo(2, "owner/renamed")]);
     let saved = backup::create_backup(path, &backups, BackupKind::Manual).unwrap();
     db.step(&[repo(2, NAME)]);
-    backup::request_restore(root, &backups, &saved.file_name, 44).unwrap();
+    backup::request_restore(root, &backups, &saved.file_name, 45).unwrap();
     assert!(
         backup::apply_pending_restore(root, &backups, || Ok(()))
             .unwrap()

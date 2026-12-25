@@ -155,7 +155,7 @@ fn local_capture_aliases_keep_one_archived_origin_through_restore() {
     let backups = lab.0.join("backups");
     let backup = backup::create_backup(&path, &backups, BackupKind::Manual).unwrap();
     store::archive(&path, &id, false).unwrap();
-    backup::request_restore(&lab.0, &backups, &backup.file_name, 44).unwrap();
+    backup::request_restore(&lab.0, &backups, &backup.file_name, 45).unwrap();
     assert!(
         backup::apply_pending_restore(&lab.0, &backups, || Ok(()))
             .unwrap()

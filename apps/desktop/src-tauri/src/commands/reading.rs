@@ -67,3 +67,17 @@ pub(crate) async fn star_reading_project(
     })
     .await
 }
+
+#[tauri::command]
+pub(crate) async fn clear_reading_cache(
+    app_handle: tauri::AppHandle,
+    confirmed: bool,
+) -> Result<(), String> {
+    work(app_handle, move |s| {
+        if confirmed {
+            crate::reading::invalidate();
+        }
+        crate::reading::cache::clear(s.database_path(), confirmed)
+    })
+    .await
+}

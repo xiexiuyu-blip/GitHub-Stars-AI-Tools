@@ -278,6 +278,13 @@ const MIGRATIONS: &[Migration] = &[
             "../../../../../packages/storage/migrations/fox/044_spend_scope_ledger.sql"
         ),
     },
+    Migration {
+        version: "045",
+        name: "reading_translation_cache",
+        sql: include_str!(
+            "../../../../../packages/storage/migrations/fox/045_reading_translation_cache.sql"
+        ),
+    },
 ];
 
 pub fn latest_migration() -> &'static Migration {
@@ -433,6 +440,8 @@ fn validate_version_columns(conn: &Connection, version: &str) -> Result<(), Stri
         ("043", "SELECT t.github_repository_id,u.url FROM local_targets t,local_project_urls u LIMIT 0"),
         ("044", "SELECT request_id,usage_scope,account_id,status,reserved_tokens,input_tokens,output_tokens,reserved_at,sent_at,settled_at,estimated FROM ai_spend_requests LIMIT 0"),
         ("044", "SELECT reserved_tokens,spend_scope FROM ai_jobs LIMIT 0"),
+        ("045", "SELECT repo_id,full_name,source_kind,source_path,git_ref,revision,markdown,fetched_at,etag FROM reading_sources LIMIT 0"),
+        ("045", "SELECT scope,repo_id,source_kind,source_path,segment_hash,target_language,segmentation_version,prompt_version,translated_json,saved_at FROM reading_translations LIMIT 0"),
     ] {
         if version >= since {
             conn.prepare(sql).map_err(|_| format!("资料库缺少迁移 {since} 所需的表或列，已保留原库。"))?;
@@ -624,13 +633,13 @@ mod tests {
         let path = temp_db("web-content");
         let report = migrate_database(&path).expect("空库应能迁到 031");
         assert_eq!(report.applied.len(), MIGRATIONS.len());
-        assert_eq!(MIGRATIONS.len(), 44);
+        assert_eq!(MIGRATIONS.len(), 45);
         assert!(report
             .applied
             .iter()
             .any(|item| item == "039 discover_feeds"));
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
         assert!(report.applied.iter().any(|item| item == "031 web_content"));
         assert!(report.applied.iter().any(|item| item == "032 repo_license"));
         assert!(report.applied.iter().any(|item| item == "033 inbox_fetch"));
@@ -875,8 +884,8 @@ INSERT INTO ai_task_items(id, run_id, repository_id, full_name, status, reason) 
             .applied
             .iter()
             .any(|item| item == "039 discover_feeds"));
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
         let columns = license_columns(&path);
         assert_eq!(columns.len(), 2);
         for name in ["license_spdx", "license_name"] {
@@ -918,7 +927,7 @@ INSERT INTO repositories(id, account_id, owner, name, full_name, topics_json, ht
             assert_eq!(count_query(&path, "SELECT COUNT(*) FROM repositories"), 2);
         }
 
-        let report = migrate_database(&path).expect("031 库应能升到 044");
+        let report = migrate_database(&path).expect("031 库应能升到 045");
         assert_eq!(
             report.applied,
             vec![
@@ -935,6 +944,7 @@ INSERT INTO repositories(id, account_id, owner, name, full_name, topics_json, ht
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
         assert_eq!(count_query(&path, "SELECT COUNT(*) FROM repositories"), 2);
@@ -1001,10 +1011,11 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
         assert!(MIGRATIONS
             .iter()
             .any(|migration| migration.version == "033" && migration.name == "inbox_fetch"));
@@ -1123,10 +1134,11 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
         assert!(MIGRATIONS
             .iter()
             .any(|migration| { migration.version == "034" && migration.name == "inbox_repos" }));
@@ -1229,11 +1241,12 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
         assert_eq!(cache_table(&from_034), 1);
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
         let connection = Connection::open(&from_034).expect("应能打开升级后的库");
         connection
             .execute(
@@ -1269,7 +1282,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 )
                 .expect("应能记上 035");
         }
-        let report_035 = migrate_database(&from_035).expect("035 库应能升到 044");
+        let report_035 = migrate_database(&from_035).expect("035 库应能升到 045");
         assert_eq!(
             report_035.applied,
             vec![
@@ -1282,6 +1295,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
         assert_eq!(cache_table(&from_035), 1);
@@ -1293,7 +1307,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 |row| row.get(0),
             )
             .expect("应能读到最新迁移");
-        assert_eq!(version, "044");
+        assert_eq!(version, "045");
     }
 
     #[test]
@@ -1339,7 +1353,7 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
             );
         }
 
-        let report = migrate_database(&path).expect("036 库应能升到 044");
+        let report = migrate_database(&path).expect("036 库应能升到 045");
         assert_eq!(
             report.applied,
             vec![
@@ -1351,10 +1365,11 @@ INSERT INTO inbox_items(id, account_id, original_url, normalized_url, title, ite
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
         assert!(MIGRATIONS.iter().any(|migration| {
             migration.version == "037" && migration.name == "ai_job_spend_authorization"
         }));
@@ -1434,7 +1449,7 @@ INSERT INTO repositories(
             before
         };
 
-        let report = migrate_database(&path).expect("037 库应能升到 044");
+        let report = migrate_database(&path).expect("037 库应能升到 045");
         assert_eq!(
             report.applied,
             vec![
@@ -1445,6 +1460,7 @@ INSERT INTO repositories(
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
         assert!(
@@ -1454,8 +1470,8 @@ INSERT INTO repositories(
                 .is_some_and(|backup| backup.exists()),
             "有数据的库迁移前必须先备份"
         );
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
 
         let connection = Connection::open(&path).expect("应能打开升级后的库");
         let column: (String, i64, Option<String>) = connection
@@ -1577,10 +1593,11 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
-        assert_eq!(latest_migration().version, "044");
-        assert_eq!(latest_migration().name, "spend_scope_ledger");
+        assert_eq!(latest_migration().version, "045");
+        assert_eq!(latest_migration().name, "reading_translation_cache");
         assert!(MIGRATIONS
             .iter()
             .any(|migration| { migration.version == "035" && migration.name == "readme_basis" }));
@@ -1657,7 +1674,7 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 .expect("应能写入测试账号");
         }
 
-        let report = migrate_database(&path).expect("038 库应能升到 044");
+        let report = migrate_database(&path).expect("038 库应能升到 045");
         assert_eq!(
             report.applied,
             vec![
@@ -1667,6 +1684,7 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 "042 local_captures".to_owned(),
                 "043 local_project_identity".to_owned(),
                 "044 spend_scope_ledger".to_owned(),
+                "045 reading_translation_cache".to_owned(),
             ]
         );
         assert!(
@@ -1720,7 +1738,8 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 "041 capture_reconcile_v2",
                 "042 local_captures",
                 "043 local_project_identity",
-                "044 spend_scope_ledger"
+                "044 spend_scope_ledger",
+                "045 reading_translation_cache"
             ]
         );
         assert!(report
@@ -1768,7 +1787,8 @@ INSERT INTO repo_ai_documents(repo_id, summary_zh, model, prompt_version, source
                 "041 capture_reconcile_v2",
                 "042 local_captures",
                 "043 local_project_identity",
-                "044 spend_scope_ledger"
+                "044 spend_scope_ledger",
+                "045 reading_translation_cache"
             ]
         );
         assert!(report

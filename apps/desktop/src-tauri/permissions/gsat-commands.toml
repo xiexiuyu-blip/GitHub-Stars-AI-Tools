@@ -166,4 +166,5 @@ commands.allow = [
   "open_reading",
   "load_reading_image",
   "star_reading_project",
+  "clear_reading_cache",
 ]

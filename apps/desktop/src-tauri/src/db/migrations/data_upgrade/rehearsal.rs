@@ -34,19 +34,19 @@ fn clean_install_and_reopen() {
     assert!(migrate_database(&lab.path()).unwrap().applied.is_empty());
     assert_eq!(
         text(&lab.conn(), "SELECT max(version) FROM schema_migrations"),
-        "044"
+        "045"
     );
     assert_eq!(int(&lab.conn(), "SELECT count(*) FROM repositories"), 0);
 }
 
 #[test]
 fn paired_preimage_and_preserved_writes() {
-    for version in ["039", "040", "041", "042", "043"] {
+    for version in ["039", "040", "041", "042", "043", "044"] {
         let lab = Lab::old(version);
         lab.seed(version);
         if version >= "042" {
             crate::local_captures::seed_for_restore(&lab.path());
-            if version == "043" {
+            if version >= "043" {
                 lab.conn()
                     .execute(
                         "UPDATE local_targets SET github_repository_id='42' WHERE kind='项目'",
@@ -60,7 +60,7 @@ fn paired_preimage_and_preserved_writes() {
             VALUES ('mine','acct','https://github.com/fox/new','https://github.com/fox/new','fox/new','github_repository','acct:42','个人标记')").unwrap();
 
         // 在最后一个迁移中断，先用原结构校验，再重新启动完成迁移。
-        lab.conn().execute_batch("CREATE TRIGGER interrupt BEFORE INSERT ON schema_migrations WHEN NEW.version='044' BEGIN SELECT RAISE(ABORT,'模拟中断'); END").unwrap();
+        lab.conn().execute_batch("CREATE TRIGGER interrupt BEFORE INSERT ON schema_migrations WHEN NEW.version='045' BEGIN SELECT RAISE(ABORT,'模拟中断'); END").unwrap();
         assert!(migrate_database(&lab.path()).is_err());
         verify_fields(&lab.conn(), has_source, version >= "041");
         assert_eq!(
@@ -74,7 +74,7 @@ fn paired_preimage_and_preserved_writes() {
             .iter()
             .map(|entry| entry.split_once(' ').expect("迁移记录包含版本与名称").0)
             .collect();
-        let expected: Vec<_> = ["040", "041", "042", "043", "044"]
+        let expected: Vec<_> = ["040", "041", "042", "043", "044", "045"]
             .into_iter()
             .filter(|&next| next > version)
             .collect();
@@ -118,6 +118,9 @@ fn paired_preimage_and_preserved_writes() {
             backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
         export_copy(&lab.backups().join(pristine.file_name), version, "upgraded");
         lab.conn().execute_batch("INSERT INTO ai_spend_requests(request_id,usage_scope,status,reserved_tokens,input_tokens,output_tokens,reserved_at,sent_at,settled_at) VALUES('anonymous-spend','solve-rerank','succeeded',10000,700,300,'2026-01-02','2026-01-02','2026-01-02')").unwrap();
+        lab.conn().execute_batch("INSERT INTO reading_sources(repo_id,full_name,source_kind,source_path,git_ref,revision,markdown,fetched_at)
+             VALUES('42','fox/new','readme','README.md','trunk','rev','public',1);
+             INSERT INTO reading_translations VALUES('public','42','readme','README.md','slot','zh-CN','one','two','[]',1);").unwrap();
         let saved = backup::create_backup(&lab.path(), &lab.backups(), BackupKind::Manual).unwrap();
         lab.conn().execute_batch("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type,user_note)
             VALUES ('later','acct','https://example.invalid/new','https://example.invalid/new','新增','webpage','升级后新增');
@@ -133,12 +136,12 @@ fn paired_preimage_and_preserved_writes() {
         jobs::begin_full_scan(&control, &jobs::now_db_time(), 1).unwrap();
         fs::write(lab.backups().join("damaged.sqlite3"), b"broken").unwrap();
         assert!(
-            backup::request_restore(&lab.0, &lab.backups(), "damaged.sqlite3", 44)
+            backup::request_restore(&lab.0, &lab.backups(), "damaged.sqlite3", 45)
                 .unwrap_err()
                 .contains("损坏")
         );
         assert!(!lab.0.join("pending-restore.json").exists());
-        backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 44).unwrap();
+        backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 45).unwrap();
         let result = backup::apply_pending_restore(&lab.0, &lab.backups(), || {
             jobs::reset_spending_authorization(&control)?;
             backup::sync_authorization_file(&control)
@@ -181,6 +184,14 @@ fn paired_preimage_and_preserved_writes() {
         verify_fields(&lab.conn(), has_source, true);
         crate::local_captures::check_restored(&lab.path());
         assert_eq!(int(&lab.conn(),"SELECT input_tokens+output_tokens FROM ai_spend_requests WHERE request_id='anonymous-spend' AND account_id IS NULL"),1000);
+        assert_eq!(int(&lab.conn(),"SELECT count(*) FROM reading_sources JOIN reading_translations USING(repo_id,source_kind) WHERE markdown='public' AND translated_json='[]'"),1);
+        assert_eq!(
+            int(
+                &lab.conn(),
+                "SELECT count(*) FROM ai_spend_requests WHERE usage_scope='read'"
+            ),
+            0
+        );
         let ctl = jobs::read_control(&control);
         assert_eq!(ctl.on_demand_daily_budget_tokens, 0);
         assert!(ctl.full_scan.is_none() && ctl.daily_budget_tokens == 0);

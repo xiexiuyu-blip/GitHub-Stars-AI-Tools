@@ -318,6 +318,7 @@ pub fn run() {
             commands::reading::open_reading,
             commands::reading::load_reading_image,
             commands::reading::star_reading_project,
+            commands::reading::clear_reading_cache,
         ])
         .build(tauri::generate_context!());
     match built {

@@ -56,6 +56,8 @@ pub(crate) struct Document {
     pub generation: u64,
     #[serde(skip)]
     pub owner: Option<String>,
+    #[serde(skip)]
+    pub database: std::path::PathBuf,
 }
 pub(crate) fn valid_name(name: &str) -> bool {
     let Some((owner, repo)) = name.split_once('/') else {
@@ -260,6 +262,7 @@ pub(crate) fn register(
     let images = media::images(&source);
     let doc = Arc::new(Document {
         document_id,
+        database: path.to_owned(),
         owner,
         generation,
         images,
@@ -272,7 +275,8 @@ pub(crate) fn register(
         return Err(EXPIRED.into());
     }
     active.retain(|other| {
-        other.source.repo_id != doc.source.repo_id
+        other.database != path
+            || other.source.repo_id != doc.source.repo_id
             || other.source.source_kind != doc.source.source_kind
             || other.source.revision == doc.source.revision
     });
@@ -289,7 +293,8 @@ pub(crate) fn require(path: &Path, id: &str, revision: &str) -> Result<Arc<Docum
         .map_err(|_| EXPIRED)?
         .iter()
         .find(|d| {
-            d.document_id == id
+            d.database == path
+                && d.document_id == id
                 && d.source.revision == revision
                 && d.generation == super::generation()
         })
@@ -298,7 +303,13 @@ pub(crate) fn require(path: &Path, id: &str, revision: &str) -> Result<Arc<Docum
     if super::account(path)? != doc.owner {
         return Err(EXPIRED.into());
     }
+    super::cache::current(&crate::v2_ops::open_db(path)?, &doc.source)?;
     Ok(doc)
+}
+pub(crate) fn forget(path: &Path) {
+    if let Ok(mut docs) = LIVE.lock() {
+        docs.retain(|d| d.database != path);
+    }
 }
 pub(crate) fn reset() {
     if let Ok(mut docs) = LIVE.lock() {
@@ -309,10 +320,9 @@ pub(crate) fn open(path: &Path, reference: &SourceRef) -> Result<Arc<Document>, 
     reference.validate()?;
     let generation = super::generation();
     if reference.cached_only {
-        return Err(EXPIRED.into());
+        return super::cache::load(path, reference, None, generation);
     }
-    let source = verify(&Github::current(path)?, reference, None).map_err(Failure::message)?;
-    register(path, source, false, generation)
+    super::cache::load(path, reference, Some(&Github::current(path)?), generation)
 }
 
 #[cfg(test)]

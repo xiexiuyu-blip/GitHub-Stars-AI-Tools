@@ -163,3 +163,11 @@ fn reading_main_window_only_once() {
         assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
     }
 }
+
+#[test]
+fn clear_reading_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["clear_reading_cache"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}
