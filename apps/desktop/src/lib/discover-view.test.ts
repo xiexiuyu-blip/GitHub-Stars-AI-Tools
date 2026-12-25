@@ -225,8 +225,9 @@ describe('发现页的新文案', () => {
   it('右边没有候选时的空状态：一个场景都没有 / 找过但没有 / 还没找过，各说各的', () => {
     expect(discoverEmptyCopy(null)).toEqual({
       title: '还没有场景',
-      description: '先去「资料库」同步一次收藏，场景会自动分好。',
+      description: '连接 GitHub 后可以同步收藏。',
     });
+    expect(discoverEmptyCopy(null,true).description).toBe('点顶栏「同步」更新收藏。');
     expect(discoverEmptyCopy(undefined).title).toBe('还没有场景');
     expect(discoverEmptyCopy({ lastFetchedAt: '2026-10-01T12:00:00Z' })).toEqual({
       title: '这个场景上没有找到你还没收藏的',
@@ -240,9 +241,9 @@ describe('发现页的新文案', () => {
     expect(discoverEmptyCopy(null).description).not.toContain('第一次整理');
   });
 
-  it('放进收集箱之后：新放进去的提示要去 GitHub 点 Star 再同步；本来就在收集箱里的只说已经有了', () => {
+  it('放进收集箱之后：新放进去的按连接状态提示同步；本来就在收集箱里的只说已经有了', () => {
     expect(addedToInboxToast(1, 'foo/bar')).toEqual({
-      title: '已放进收集箱。想正式收藏，去 GitHub 点 Star，再回来点「同步」',
+      title: '已放进收集箱。连接 GitHub 后可以同步收藏。',
       sub: 'foo/bar',
     });
     expect(addedToInboxToast(0, 'foo/bar')).toEqual({ title: '收集箱里已经有了', sub: 'foo/bar' });

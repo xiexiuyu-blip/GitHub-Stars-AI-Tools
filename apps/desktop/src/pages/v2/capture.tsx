@@ -31,7 +31,7 @@ import {
   noteError,
   previewDecision,
 } from '@/lib/capture-view';
-import { PageHeader, useToast } from '@/components/kit';
+import { Button, PageHeader, useToast } from '@/components/kit';
 import { OriginReader } from '@/components/capture/origin-reader';
 import { InboxCard, PasteCard, PreviewCard } from '@/components/capture';
 
@@ -61,7 +61,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
 }) {
   const toast = useToast();
   const {draft:local,change:changeLocal}=editor;
-  const localPreview = useLocalPreview(local,hasLocalInput(local));
+  const localPreview = useLocalPreview(local,hasLocalInput(local) && !local.examplePending);
   const openExisting:OpenExisting = row => {
     if (row.libraryId && session.accountId && onPreviewRepository) onPreviewRepository(row.libraryId);
     else if (row.localId) editor.inspect({kind:'local',id:row.localId,fromPreview:true});
@@ -107,7 +107,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
   }, []);
 
   useEffect(() => {
-    if (!session.accountId || local.sourceId) return;
+    if (!session.accountId || local.sourceId || local.examplePending) return;
     const decision = previewDecision(text);
     const gen = ++previewGen.current;
     if (decision === 'too-long') {
@@ -151,7 +151,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
       active = false;
       window.clearTimeout(timer);
     };
-  }, [text, previewRetry, session, local.sourceId]);
+  }, [text, previewRetry, session, local.sourceId, local.examplePending]);
 
   /** 让后台联网读还没读过的链接。一次最多 20 条，还有剩的就再来一轮（最多 5 轮）。带 id 只读这一条（读不到的重试）。 */
   async function runFetch(id?: string) {
@@ -335,13 +335,16 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
           note={note}
           disabled={submitting}
           onText={body=>{
-            update({body,selected:[],manualPick:false,accountPick:undefined,sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:suggestedSource(body)});
+            update({body,examplePending:false,selected:[],manualPick:false,accountPick:undefined,sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:suggestedSource(body)});
           }}
           onSource={channel=>update({channel})}
           onNote={note=>update({note})}
         />
+        {!session.accountId && !text && !hasLocalInput(local) && !submitting &&
+          <Button size="sm" onClick={() => update({body:'试试截图工具 https://github.com/ShareX/ShareX',examplePending:true})}>填入示例试试</Button>}
+        {local.examplePending && <Button size="sm" onClick={() => update({examplePending:false})}>预览</Button>}
       </LocalCapture>
-      {session.accountId && !local.sourceId && !compact && <div aria-label="内容预览" className="shrink-0">
+      {session.accountId && !local.sourceId && !local.examplePending && !compact && <div aria-label="内容预览" className="shrink-0">
         <p className="mb-1 text-xs text-on-surface-variant">存入账号收集箱 · 在本机识别链接。存入后，部分链接会联网读取标题和摘要。</p>
         <PreviewCard choices={choices} open={openExisting} picked={selected} set={accountPick=>update({accountPick})}
           phase={previewPhase}

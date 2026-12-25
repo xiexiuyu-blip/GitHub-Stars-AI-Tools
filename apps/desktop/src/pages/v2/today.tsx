@@ -83,6 +83,7 @@ export function TodayPage(props: TodayPageProps) {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [today, setToday] = useState<TodayView | null>(null);
+  const [totalRepos, setTotalRepos] = useState<number>();
   const [readingCounts, setReadingCounts] = useState<{ want: number; inUse: number } | null>(null);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [filter, setFilter] = useState<TodayFilter>('week');
@@ -170,6 +171,7 @@ export function TodayPage(props: TodayPageProps) {
         if (countsPage) {
           appliedReload.current = listReloadKey;
           setToday(view);
+          setTotalRepos(countsPage.counts?.total ?? undefined);
           setReadingCounts({
             want: countsPage.counts?.reading?.want ?? 0,
             inUse: countsPage.counts?.reading?.in_use ?? 0,
@@ -303,7 +305,7 @@ export function TodayPage(props: TodayPageProps) {
     : null;
   const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = narrow && detailOpen;
-  const empty = todayEmptyCopy(filter);
+  const empty = todayEmptyCopy(filter, {totalRepos, cardsPending:today?.counts?.cardsPending, disconnected:props.disconnected});
   const hint = automationHint(automation, today?.counts?.cardsPending ?? 0);
   // 统计卡上写的是全部，列表最多列一屏：差多少就老实说，并给一个去资料库看全部的入口
   const listedTotal = filter === 'pending'
@@ -328,12 +330,12 @@ export function TodayPage(props: TodayPageProps) {
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} />}
       <PageHeader title={name ? `${greeting}，${name}` : greeting} subtitle={subtitle} />
-      {props.disconnected && <Card className="flex shrink-0 items-center gap-3 p-4 text-sm">{LOCAL_HELP}
+      {props.disconnected && empty.action !== '去收集' && <Card className="flex shrink-0 items-center gap-3 p-4 text-sm">{LOCAL_HELP}
         <Button size="sm" onClick={props.onOpenCapture}>去收集</Button>
       </Card>}
       <div className="grid shrink-0 grid-cols-2 gap-3 min-[900px]:grid-cols-4">
         <StatCard label={WEEK_NEW_LABEL} value={today ? (today.counts?.weekNew ?? 0) : '…'} icon="auto_awesome" tone="blue" active={filter === 'week'} onClick={() => choose('week')} />
-        <StatCard label="待 AI 整理" hint="还没有中文说明的收藏" value={today ? (today.counts?.cardsPending ?? 0) : '…'} icon="hourglass_top" tone="amber" active={filter === 'pending'} onClick={() => choose('pending')} />
+        <StatCard label="待 AI 整理" hint="全库缺中文说明的收藏（未开整理不扣费）" value={today ? (today.counts?.cardsPending ?? 0) : '…'} icon="hourglass_top" tone="amber" active={filter === 'pending'} onClick={() => choose('pending')} />
         <StatCard label="想试" hint="你标的" value={readingCounts ? readingCounts.want : '…'} icon="bookmark" tone="violet" active={filter === 'want'} onClick={() => choose('want')} />
         <StatCard label="在用" hint="你标的" value={readingCounts ? readingCounts.inUse : '…'} icon="task_alt" tone="green" active={filter === 'in_use'} onClick={() => choose('in_use')} />
       </div>
@@ -391,7 +393,8 @@ export function TodayPage(props: TodayPageProps) {
     if (ordered.length === 0) {
       return (
         <div className="flex h-full items-center justify-center">
-          <EmptyState icon="inbox" title={empty.title} description={empty.description} />
+          <EmptyState icon="inbox" title={empty.title} description={empty.description}
+            action={empty.action && <Button onClick={() => totalRepos ? props.onOpenLibrary({}) : props.onOpenCapture()}>{empty.action}</Button>} />
         </div>
       );
     }
@@ -402,7 +405,7 @@ export function TodayPage(props: TodayPageProps) {
         ) : null}
         {picks.length > 0 ? (
           <>
-            <GroupHeader title="今天值得先看" count={picks.length} hint="还没看过的收藏里，优先挑和小红书、公众号、抖音等场景有关的" />
+            <GroupHeader title="今天值得先看" count={picks.length} hint="把一段录音转成带时间轴的字幕、批量压缩图片，保留原图" />
             {picks.map((item) => (
               <PickCard
                 key={item.id}

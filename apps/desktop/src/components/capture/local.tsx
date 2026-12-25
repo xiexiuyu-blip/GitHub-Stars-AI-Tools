@@ -66,7 +66,7 @@ export function LocalCapture({ editor, open, preview, busy, setBusy, children, o
           onChange={e=>update({readLater:e.target.checked})}/> 将原帖列为「稍后读」候选</label>}
       </div>}
     </div>
-    {active && <div className="shrink-0 rounded-lg border border-border bg-card text-sm">
+    {active && !draft.examplePending && <div className="shrink-0 rounded-lg border border-border bg-card text-sm">
       <div aria-label="本机候选" className="max-h-[28vh] overflow-auto">
         {linked.map(t=><label key={t.id} className="flex items-center gap-2 border-b border-border bg-surface-container-low p-2">
           <input type="checkbox" checked disabled />

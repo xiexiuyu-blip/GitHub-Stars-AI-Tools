@@ -58,11 +58,11 @@ export type RefreshNotice = { tone: 'info' | 'warn'; text: string };
 const RATE_LIMIT_NOTICE = 'GitHub 暂时不让查太频繁，过几分钟再点「重新找找」，已找到的先列在下面';
 
 /** 放进收集箱以后的提示：新放进去的、和本来就在收集箱里的，说的不一样。 */
-const ADDED_TO_INBOX = '已放进收集箱。想正式收藏，去 GitHub 点 Star，再回来点「同步」';
+const syncHelp = (connected: boolean) => connected ? '点顶栏「同步」更新收藏。' : '连接 GitHub 后可以同步收藏。';
 const ALREADY_IN_INBOX = '收集箱里已经有了';
 
-export function addedToInboxToast(created: number, fullName: string): { title: string; sub: string } {
-  return { title: created > 0 ? ADDED_TO_INBOX : ALREADY_IN_INBOX, sub: fullName };
+export function addedToInboxToast(created: number, fullName: string, connected = false): { title: string; sub: string } {
+  return { title: created > 0 ? '已放进收集箱。' + syncHelp(connected) : ALREADY_IN_INBOX, sub: fullName };
 }
 
 /**
@@ -82,10 +82,10 @@ export function candidateCountHint(count: number, lastFetchedAt?: string | null)
 
 /** 右边没有候选可列时的空状态：一个场景都没有 / 找过但没有 / 还没找过。 */
 export function discoverEmptyCopy(
-  current: Pick<DiscoverScenario, 'lastFetchedAt'> | null | undefined,
+  current: Pick<DiscoverScenario, 'lastFetchedAt'> | null | undefined, connected = false,
 ): { title: string; description: string } {
   if (!current) {
-    return { title: '还没有场景', description: '先去「资料库」同步一次收藏，场景会自动分好。' };
+    return { title: '还没有场景', description: syncHelp(connected) };
   }
   if (current.lastFetchedAt) {
     return { title: '这个场景上没有找到你还没收藏的', description: '可以换个场景，或者过几天再点「重新找找」。' };

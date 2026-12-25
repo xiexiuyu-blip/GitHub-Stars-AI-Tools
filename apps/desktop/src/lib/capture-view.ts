@@ -359,10 +359,15 @@ export type FetchLine = { tone: 'gray' | 'red'; text: string; spinning?: boolean
  * 还没读时：正在读就转圈，没在读（比如命令没法用）也不说话，免得让人以为它一直在忙。
  */
 export function fetchLine(
-  item: Pick<InboxItem, 'status' | 'fetchStatus' | 'fetchError'>,
+  item: Pick<InboxItem, 'status' | 'fetchStatus' | 'fetchError'> & Partial<Pick<InboxItem, 'itemType' | 'repositoryId'>>,
   fetching: boolean,
 ): FetchLine | null {
   if (item.status === 'archived') return null;
+  if (item.fetchStatus === 'skipped' && item.itemType && REPO_KINDS.has(item.itemType)) {
+    return {tone:'gray',text:item.repositoryId?.trim()
+      ? '已保存项目链接，点「查看资料库」可读项目说明'
+      : '已保存项目链接（GitHub 项目不重复抓取普通网页摘要）'};
+  }
   if (item.fetchStatus === 'failed') {
     return { tone: 'red', text: plainFetchError(item.fetchError ?? ''), retry: true };
   }

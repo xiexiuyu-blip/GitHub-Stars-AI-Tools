@@ -1,14 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
-export const LOCAL_HELP = '不连账号也能在「收集」粘贴链接或推荐帖，提取项目并留住出处。连接 GitHub 后还能同步收藏到「资料库」。';
+export const LOCAL_HELP = '不连账号也能在「收集」粘贴链接或推荐帖，提取项目并留住出处；连接 GitHub 后还能同步收藏到「资料库」。';
 export type Target = import('./contracts').CaptureMatch & { blockedReason?:string; repositoryId?:string; id: string; label: string; kind: string; url: string; origins: number };
 export type Original = {
   id: string; revision: number; title: string; body: string; sourceUrl: string;
   archived: boolean; platform: string; channel: string; note: string; targets: Target[]; projectUrls: string[];
 };
 export type LocalDraft = {
-  manualPick?:boolean; accountPick?:string[]; previewStamps?: Record<string,string>;
+  examplePending?: boolean; manualPick?:boolean; accountPick?:string[]; previewStamps?: Record<string,string>;
   supplement?: { name: string; targets: Target[] };
   manualSource?: boolean; title: string; sourceUrl: string; sourceId?: string; revision?: number;
   body: string; channel: string; note: string; readLater: boolean; selected: string[]; requestId: string;
@@ -24,7 +24,7 @@ export function hasLocalInput(draft: LocalDraft) {
 }
 export function saveLocal(draft: LocalDraft) {
   // 原关联只是界面快照，保存时只发送本次新增的候选 ID。
-  const { supplement: _supplement, manualSource: _manual, ...request } = draft;
+  const { examplePending: _example, supplement: _supplement, manualSource: _manual, ...request } = draft;
   return invoke<{id:string; archived:boolean; duplicate:boolean}>('save_local_capture', { request });
 }
 const preview = (request: LocalDraft) => invoke<Target[]>('preview_local_capture', { request });

@@ -723,7 +723,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
 
             {phase === 'ready' && !current ? (
               <Card className="p-6">
-                <EmptyState icon="category" {...discoverEmptyCopy(null)} />
+                <EmptyState icon="category" {...discoverEmptyCopy(null, Boolean(props.account))} />
               </Card>
             ) : null}
           </div>

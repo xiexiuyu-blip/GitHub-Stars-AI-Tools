@@ -283,10 +283,10 @@ describe('greetingFor', () => {
 
 describe('buildTodayLead', () => {
   it('有推荐、没有推荐，以及负数和非数字', () => {
-    expect(buildTodayLead(4, 3)).toBe('最近 7 天你收藏了 4 个新工具。先从下面 3 个你可能用得上的看起。');
-    expect(buildTodayLead(0, 0)).toBe('最近 7 天你收藏了 0 个新工具。AI 整理好之后，这里会从还没看过的收藏里，优先挑和你关心的场景有关的。');
-    expect(buildTodayLead(-3, -1)).toBe('最近 7 天你收藏了 0 个新工具。AI 整理好之后，这里会从还没看过的收藏里，优先挑和你关心的场景有关的。');
-    expect(buildTodayLead(Number.NaN, Number.NaN)).toBe('最近 7 天你收藏了 0 个新工具。AI 整理好之后，这里会从还没看过的收藏里，优先挑和你关心的场景有关的。');
+    expect(buildTodayLead(4, 3)).toBe('最近 7 天新增 4 个收藏；先看看下面挑出的 3 个未读工具。');
+    expect(buildTodayLead(0, 0)).toBe('待试工具与近期收藏动态；可点下方卡片回看「想试」或「在用」的工具。');
+    expect(buildTodayLead(-3, -1)).toBe('待试工具与近期收藏动态；可点下方卡片回看「想试」或「在用」的工具。');
+    expect(buildTodayLead(Number.NaN, Number.NaN)).toBe('待试工具与近期收藏动态；可点下方卡片回看「想试」或「在用」的工具。');
   });
 
   it('不再提全库的「等 AI 整理」数量', () => {
@@ -294,8 +294,10 @@ describe('buildTodayLead', () => {
   });
 
   it('数据是最近 7 天，不是自然周：写「最近 7 天」，不写「这周」「本周」', () => {
+    expect(buildTodayLead(4, 0)).toBe('最近 7 天新增 4 个收藏，可在下方列表逐个查看或标记状态。');
+    expect(buildTodayLead(0, 1)).toBe('最近 7 天没有新增收藏；从早前的未读收藏里挑出了 1 个供你先看。');
     for (const lead of [buildTodayLead(4, 3), buildTodayLead(0, 0)]) {
-      expect(lead.startsWith('最近 7 天你收藏了 ')).toBe(true);
+      expect(lead.startsWith('最近 7 天新增 ') || lead.startsWith('待试工具与近期收藏动态')).toBe(true);
       expect(lead).not.toContain('这周');
       expect(lead).not.toContain('本周');
     }
@@ -309,7 +311,11 @@ describe('今日页：最近 7 天新收藏', () => {
   });
 
   it('点进去是空的：说最近 7 天没有新收藏，并告诉怎么办；不说「这一周」', () => {
-    expect(todayEmptyCopy('week')).toEqual({ title: '最近 7 天没有新收藏。去 GitHub 点 Star，再回来点「同步」。' });
+    expect(todayEmptyCopy('week')).toEqual({title:'最近 7 天没有新增收藏'});
+    expect(todayEmptyCopy('week',{totalRepos:0}).action).toBe('去「收集」保存链接');
+    expect(todayEmptyCopy('week',{totalRepos:0,disconnected:true}).action).toBe('去收集');
+    expect(todayEmptyCopy('week',{totalRepos:10,cardsPending:2}).description).toContain('10 个已同步收藏；其中还有 2 个没有中文说明');
+    expect(todayEmptyCopy('week',{totalRepos:10,cardsPending:0}).action).toBe('查看全部收藏');
     expect(todayEmptyCopy('week').title).not.toContain('这一周');
   });
 

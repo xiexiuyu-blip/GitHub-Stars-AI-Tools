@@ -174,16 +174,20 @@ export const WEEK_NEW_LABEL = '最近 7 天新收藏';
 export function buildTodayLead(weekNew: number, pickCount: number): string {
   const week = clampCount(weekNew);
   const picks = clampCount(pickCount);
-  const tail = picks > 0
-    ? `先从下面 ${picks} 个你可能用得上的看起。`
-    : 'AI 整理好之后，这里会从还没看过的收藏里，优先挑和你关心的场景有关的。';
-  return `最近 7 天你收藏了 ${week} 个新工具。${tail}`;
+  if (week > 0) return picks > 0
+    ? `最近 7 天新增 ${week} 个收藏；先看看下面挑出的 ${picks} 个未读工具。`
+    : `最近 7 天新增 ${week} 个收藏，可在下方列表逐个查看或标记状态。`;
+  return picks > 0
+    ? `最近 7 天没有新增收藏；从早前的未读收藏里挑出了 ${picks} 个供你先看。`
+    : '待试工具与近期收藏动态；可点下方卡片回看「想试」或「在用」的工具。';
 }
 
 /** 今日页四个统计卡点进去、列表是空的时候说什么。 */
 export type TodayEmptyKey = 'week' | 'pending' | 'want' | 'in_use';
 
-export function todayEmptyCopy(filter: TodayEmptyKey): { title: string; description?: string } {
+export function todayEmptyCopy(filter: TodayEmptyKey, context?: {
+  totalRepos?: number; cardsPending?: number; disconnected?: boolean;
+}): { title: string; description?: string; action?: string } {
   if (filter === 'pending') {
     return { title: '都整理好了，没有在等 AI 写说明的收藏。' };
   }
@@ -191,7 +195,24 @@ export function todayEmptyCopy(filter: TodayEmptyKey): { title: string; descript
     return { title: '还没有标成「在用」的工具。打开一个工具，点「我的状态 → 在用」，就会出现在这里。' };
   }
   if (filter === 'week') {
-    return { title: '最近 7 天没有新收藏。去 GitHub 点 Star，再回来点「同步」。' };
+    const {totalRepos, cardsPending, disconnected} = context ?? {};
+    if (totalRepos === undefined) return {title: '最近 7 天没有新增收藏'};
+    if (totalRepos > 0) return {
+      title: '最近 7 天没有新增收藏',
+      description: cardsPending
+        ? `资料库里共有 ${totalRepos} 个已同步收藏；其中还有 ${cardsPending} 个没有中文说明（未开启整理前不会自动调用 AI）。`
+        : `资料库里共有 ${totalRepos} 个已同步收藏，可随时去资料库搜索或按场景浏览。`,
+      action: '查看全部收藏',
+    };
+    return disconnected ? {
+      title: '先从「收集」开始留住好项目',
+      description: '不用连接 GitHub 账号，把推荐帖或项目链接粘进「收集」即可保存在本机。',
+      action: '去收集',
+    } : {
+      title: '资料库里还没有收藏',
+      description: '点顶栏「同步」拉取你在 GitHub 上的收藏，或先去「收集」保存项目链接。',
+      action: '去「收集」保存链接',
+    };
   }
   return {
     title: '还没有标成「想试」的工具',

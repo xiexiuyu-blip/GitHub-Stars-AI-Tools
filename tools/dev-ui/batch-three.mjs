@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { button, settle } from './flow-helpers.mjs';
+import { runDailyThree } from './three-daily.mjs';
 import { calls } from './library-helpers.mjs';
 
 const focused = locator => locator.evaluate(el => el === document.activeElement);
@@ -32,6 +33,7 @@ export async function runBatchThree(ctx, layoutOnly = false) {
       assert.deepEqual(await calls(p,'set_library_reading'),[{ids:['fixture:1'],group:'in_use'}]);
     },{desktopPlatform});
   }
+  if (!layoutOnly) await runDailyThree(ctx);
   let id=324;
   for (const [w,h] of [[720,560],[1280,820]]) for (const scale of [1,1.25,1.5]) {
     const viewport={width:Math.round(w/scale),height:Math.round(h/scale)};

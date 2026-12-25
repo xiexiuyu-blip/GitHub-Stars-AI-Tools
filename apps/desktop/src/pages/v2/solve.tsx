@@ -49,7 +49,7 @@ import { SolveHitRow } from '@/components/solve/solve-hit-row';
 // README 渲染器比较大，只有用到交接单预览时才加载
 const ReadmeRenderer = lazy(() => import('@/components/readme-renderer').then((module) => ({ default: module.ReadmeRenderer })));
 
-const EXAMPLES = ['做小红书封面', '给公众号文章配图', '短视频加字幕', '做 PPT 和文档', '做电商详情页图片'];
+const EXAMPLES = ['把一段录音转成带时间轴的字幕', '批量压缩图片，保留原图'];
 function failedRerank(): RerankResult {
   return {
     status: 'failed',
@@ -442,7 +442,7 @@ export function SolvePage(props: {
             <input
               className="h-12 w-full min-w-0 rounded-xl border border-input bg-card pr-3 pl-11 text-base text-foreground shadow-[0_1px_2px_rgba(31,35,41,0.05)] outline-none placeholder:text-on-surface-variant focus:border-primary focus:shadow-[0_0_0_3px_rgba(46,107,240,0.14)]"
               value={query}
-              placeholder="你想解决什么？比如：做小红书封面"
+              placeholder="你想解决什么？比如：把一段录音转成带时间轴的字幕"
               aria-label="你想解决什么"
               autoComplete="off"
               autoFocus={!openingQuery}

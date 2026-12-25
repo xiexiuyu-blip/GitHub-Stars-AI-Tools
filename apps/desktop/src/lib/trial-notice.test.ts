@@ -471,3 +471,37 @@ describe('REL-02 本机试用新版提醒', () => {
     expect(calls).not.toHaveBeenCalled();
   });
 });
+
+it('手查等待按轮计时，只有同轮明确回退才显示备用来源，迟到信号不跨轮', async () => {
+  vi.useFakeTimers();
+  try {
+    const pending = [deferred<NoticeReply>(),deferred<NoticeReply>()];
+    let progress: ((s:{checkId:number;fallbackActive:boolean})=>void) | undefined;
+    const notice = createTrialNotice({storage:fixture().storage,now:Date.now,read:async () => config,checkWithProgress:async (id,callback)=>{
+      progress=callback;
+      return pending[Number(id)-1]!.promise;
+    }});
+    const first=notice.check();
+    expect(notice.check()).toBe(first);
+    expect(notice.getSnapshot().waiting).toBe('正在检查适合这台电脑的版本…');
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(notice.getSnapshot().waiting).toBe('正在检查适合这台电脑的版本…');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(notice.getSnapshot().waiting).toBe('检查时间有点长，可以继续使用，或点「查看全部发布」。');
+    const stale=progress;
+    progress?.({checkId:2,fallbackActive:true});
+    expect(notice.getSnapshot().waiting).not.toContain('备用');
+    progress?.({checkId:1,fallbackActive:true});
+    expect(notice.getSnapshot().waiting).toBe('正在尝试备用来源…');
+    pending[0]!.resolve({...config,status:'current',checkId:1,partial:true});
+    await first;
+    expect(notice.getSnapshot().message).toBe('本机为 v2.2.0-fox.9，暂未发现适配本机的更高版本。部分发布信息暂时无法确认，可点「查看全部发布」核对。');
+    const second=notice.check();
+    stale?.({checkId:1,fallbackActive:true});
+    expect(notice.getSnapshot().waiting).toBe('正在检查适合这台电脑的版本…');
+    pending[1]!.resolve({...config,status:'current',currentVersion:''});
+    await second;
+    expect(notice.getSnapshot().message).toBe('暂未发现适配本机的更高版本。');
+    expect(notice.getSnapshot().waiting).toBeUndefined();
+  } finally {vi.useRealTimers();}
+});
