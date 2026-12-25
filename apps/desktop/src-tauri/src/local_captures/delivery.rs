@@ -140,7 +140,7 @@ pub(crate) fn post(
         l.blocked_reason.is_none()
             && post
                 .as_ref()
-                .is_none_or(|p| p.normalized_url != l.normalized_url)
+                .is_none_or(|p| !crate::capture_match::same_link(p, l))
     }) {
         store::link_target(c, &id, &candidates::target(link))?;
     }

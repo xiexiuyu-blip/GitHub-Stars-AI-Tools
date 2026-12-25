@@ -248,7 +248,8 @@ pub fn preview_capture(db_path: &Path, text: &str) -> Result<CapturePreview, Str
     if crate::local_captures::delivery::connected(&connection)?.as_ref() != Some(&account) {
         return Err("请重新连接账号".into());
     }
-    let origin = crate::capture_match::origin(crate::capture_match::first_post(text), text);
+    let origin =
+        crate::capture_match::origin(crate::capture_match::detected_post(text, &links), text);
     let mut rows = Vec::with_capacity(links.len());
     let mut counts = CaptureCounts {
         r#new: 0,

@@ -773,6 +773,54 @@ mod tests {
     }
 
     #[test]
+    fn b2_post_forgery_switch_and_stale_are_atomic() {
+        let db = TestDb::new();
+        let c = open_db(&db.path).unwrap();
+        let x = "https://twitter.com/user/status/123?s=20";
+        let text = format!("我的推荐 https://github.com/demo/fresh\n{x}");
+        let view = crate::inbox_view::preview_capture(&db.path, &text).unwrap();
+        let request = |i: usize| {
+            let row = &view.rows[i];
+            SourceInput {
+                text: text.clone(),
+                source_url: Some(x.to_owned()),
+                idempotency_key: Some("test-selection".into()),
+                selection: Some(selection::Selection {
+                    account_id: "acct".into(),
+                    links_only: false,
+                    stamps: [(row.normalized_url.clone(), row.matched.stamp())].into(),
+                }),
+                ..Default::default()
+            }
+        };
+        let counts = || {
+            c.query_row("SELECT (SELECT count(*) FROM capture_sources)+(SELECT count(*) FROM capture_source_links)+(SELECT count(*) FROM capture_source_receipts)+(SELECT count(*) FROM inbox_items)",[],|r|r.get::<_,i64>(0)).unwrap()
+        };
+        let mut forged = request(0);
+        forged.selection.as_mut().unwrap().stamps.insert(
+            "https://github.com/demo/extra".to_string(),
+            "new:bad".to_string(),
+        );
+        assert!(save_source(&db.path, forged, "paste_batch").is_err());
+        assert!(save_source(&db.path, request(1), "paste_batch").is_err());
+        c.execute_batch("INSERT INTO github_accounts(id, login, token_ref,updated_at) VALUES('two','two','none','2099')").unwrap();
+        assert!(save_source(&db.path, request(0), "paste_batch").is_err());
+        assert_eq!(counts(), 0);
+        c.execute_batch("DELETE FROM github_accounts WHERE id='two'")
+            .unwrap();
+        let row = save_source(&db.path, request(0), "paste_batch").unwrap();
+        assert_eq!(row.report.unwrap().added, 1);
+        let mut stale = request(0);
+        stale.idempotency_key = Some("stale".into());
+        assert!(save_source(&db.path, stale, "paste_batch").is_err());
+        assert_eq!(counts(), 5);
+        let alias = text.replace(x, "https://x.com/other/status/123");
+        let again = crate::inbox_view::preview_capture(&db.path, &alias).unwrap();
+        assert_eq!(again.rows[0].matched.match_state, "same_origin");
+        assert_eq!(get_source(&db.path, &row.source_id).unwrap().body, text);
+    }
+
+    #[test]
     fn skill_candidates_receive_readable_titles() {
         let db = TestDb::new();
         let urls = [

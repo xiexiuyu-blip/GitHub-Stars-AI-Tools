@@ -1,3 +1,4 @@
+import { postId, sameAddress, sourceBody, suggestedSource } from '@/lib/capture-origin';
 import { accountChoices, selection, type OpenExisting } from '@/components/capture/selection';
 import { hasLocalInput, useLocalPreview, LOCAL_HELP, useLocalList, type LocalDraft } from '@/lib/local-captures';
 import type { CaptureEditor } from '@/hooks/use-capture-draft';
@@ -191,43 +192,43 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
 
   const matchedPreview = preview && previewFor === text ? preview : null;
 
-  const sourceText = text.trimStart();
-  const matchedPost = detectSourceXPost(text, matchedPreview?.rows ?? []);
-  const post = local.manualSource ? (local.sourceUrl ? {url:local.sourceUrl} : undefined) : matchedPost?.post;
-  const choices=accountChoices(matchedPreview?.rows ?? []).filter(r=>r.normalizedUrl !== post?.url || matchedPreview?.rows.length===1);
-  const modern=choices.some(r=>r.matchState);
-  if(local.manualSource && modern){
-    for(const row of choices){
-      const target=localPreview.rows.find(t=>t.url===row.normalizedUrl);
-      if(target) Object.assign(row, {matchState:target.matchState,identityKey:target.identityKey,
-        libraryId:target.libraryId,inboxId:target.inboxId,localId:target.localId});
-    }
-  }
+  const rows = matchedPreview?.rows ?? [];
+  const automatic = detectSourceXPost(text, rows)?.post.url ?? local.sourceUrl;
+  const url = (local.manualSource ? local.sourceUrl : automatic).trim();
+  const singleAddress = rows.length === 1 && matchesAddress(text.trim(), rows[0].url);
+  const modern = rows.some(r=>r.matchState);
+  const manualPending = local.manualSource && modern && (localPreview.failed || localPreview.loading);
+  // 手填和清空都以本次原帖字段参与的本机核对为准，不能沿用自动识别时的签名。
+  const verified = new Map(localPreview.rows.map(t=>[t.url,t]));
+  const choices = accountChoices(rows).flatMap((row,index)=>{
+    if (!singleAddress && url && (sameAddress(row.key,url) || sameAddress(rows[index].url,url))) return [];
+    if (!local.manualSource || !modern || row.matchState === 'blocked') return [row];
+    const target = verified.get(row.key);
+    if (!target) return [];
+    return [{...row,matchState:target.matchState,identityKey:target.identityKey,
+      libraryId:target.libraryId,inboxId:target.inboxId,localId:target.localId}];
+  });
   const {selected, stamps}=selection(choices,local.accountPick);
-  const commitReady=Boolean(matchedPreview && (modern ? selected.length : canCommit(matchedPreview)) && !isTooLong(text) &&
-    !(local.manualSource && (localPreview.failed || localPreview.loading)));
-  const singleAddress = matchedPreview?.rows.length === 1 && matchesAddress(text.trim(), matchedPreview.rows[0].url);
+  const commitReady=Boolean(matchedPreview && (modern ? selected.length : canCommit(matchedPreview)) && !isTooLong(text) && !manualPending);
   const previewSettled = Boolean(matchedPreview || previewPhase === 'error' || previewDecision(text) === 'skip');
-  const canSaveSource = Boolean(text.trim() && !isTooLong(text) && previewSettled && !singleAddress);
+  const canSaveSource = Boolean(text.trim() && !isTooLong(text) && previewSettled && !singleAddress && !manualPending);
 
   async function commit(mode: 'links' | 'source') {
     if (submittingRef.current) return;
     if (mode === 'links' ? !commitReady : !canSaveSource) return;
-    const platform = matchedPost ? 'X' : source;
+    const platform = postId(url) ? 'X' : source;
     const context = buildSourceContext(platform, note);
     if (!editor.begin()) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      if (modern || mode === 'source' || (post && singleAddress)) {
-        const body = post && matchedPost?.stripFirstLine
-          ? sourceText.slice(sourceText.indexOf('\n') + 1)
-          : text;
+      if (modern || mode === 'source' || (url && singleAddress)) {
+        const body = sourceBody(text, url);
         const result = await saveCaptureSource({
           idempotencyKey: local.requestId,
           text: mode === 'source' ? body : modern ? text : '',
           selection:modern && session.accountId ? {accountId:session.accountId, stamps,linksOnly:mode==='links'} : undefined,
-          sourceUrl: post?.url,
+          sourceUrl: url || undefined,
           sourcePlatform: SOURCE_PLATFORMS[platform],
           sourceContext: context,
         });
@@ -334,9 +335,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
           note={note}
           disabled={submitting}
           onText={body=>{
-            const first=body.trimStart().split('\n',1)[0].trim();
-            const isPost=/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first);
-            update({body,selected:[],manualPick:false,accountPick:undefined,sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:isPost?first:''});
+            update({body,selected:[],manualPick:false,accountPick:undefined,sourceUrl:local.sourceId||local.manualSource?local.sourceUrl:suggestedSource(body)});
           }}
           onSource={channel=>update({channel})}
           onNote={note=>update({note})}
@@ -348,6 +347,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
           phase={previewPhase}
           error={previewError}
           preview={matchedPreview}
+          modern={modern}
           canCommit={commitReady}
           submitting={submitting}
           onCommit={() => { void commit('links'); }}

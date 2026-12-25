@@ -63,7 +63,7 @@ pub(super) fn preview(c: &Connection, d: &Draft) -> Result<Vec<Target>, String> 
     let mut links = capture::extract_source_links(&d.body);
     links.retain(|l| {
         post.as_ref()
-            .is_none_or(|p| p.normalized_url != l.normalized_url)
+            .is_none_or(|p| !crate::capture_match::same_link(p, l))
     });
     if d.read_later {
         links.extend(post);

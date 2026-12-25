@@ -157,6 +157,20 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
             }
             Value::Null
         }
+        "review_post" => {
+            let mut q=db.prepare("SELECT normalized_url FROM inbox_items WHERE id NOT IN (SELECT source_id FROM capture_sources) ORDER BY normalized_url").unwrap();
+            let targets = q
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            db.query_row("SELECT (SELECT count(*) FROM inbox_items), (SELECT count(*) FROM capture_source_links),
+                (SELECT count(*) FROM capture_source_receipts), (SELECT body FROM capture_sources),
+                (SELECT original_url FROM inbox_items WHERE id IN (SELECT source_id FROM capture_sources))",[],|r|Ok(json!({
+                "inbox":r.get::<_,i64>(0)?, "links":r.get::<_,i64>(1)?, "receipts":r.get::<_,i64>(2)?,
+                "body":r.get::<_,Option<String>>(3)?.unwrap_or_default(),
+                "original":r.get::<_,Option<String>>(4)?.filter(|s|!s.starts_with("capture-text:")).unwrap_or_default(),"targets":targets}))).unwrap()
+        }
         "inbox_count" => json!(db
             .query_row("SELECT count(*) FROM inbox_items", [], |r| r
                 .get::<_, i64>(0))

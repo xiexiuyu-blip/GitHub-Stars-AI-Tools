@@ -38,10 +38,21 @@ pub(super) fn check(
     }
     let mut picks = vec![];
     let mut seen = HashSet::new();
+    let source = input.source_url.as_deref().and_then(source_url_link);
+    let single = source_url_link(&input.text);
     for link in crate::capture::extract_capture_batch_links(&input.text) {
         let Some(stamp) = request.stamps.get(&link.normalized_url) else {
             continue;
         };
+        if source
+            .as_ref()
+            .is_some_and(|s| crate::capture_match::same_link(s, &link))
+            && !single
+                .as_ref()
+                .is_some_and(|s| request.links_only && crate::capture_match::same_link(s, &link))
+        {
+            return Err("原帖不能重复作为候选，请重新预览。".into());
+        }
         let m = classify(c, Some(a), &link, post, None)?;
         if !m.selectable()
             || m.stamp() != *stamp

@@ -17,6 +17,7 @@ export function PreviewCard(props: {
   phase: 'idle' | 'loading' | 'error' | 'too-long';
   error: string | null;
   preview: CapturePreview | null;
+  modern?:boolean;
   choices:Choice[]; picked:string[]; set:(next:string[])=>void; open:OpenExisting;
   canCommit: boolean;
   submitting: boolean;
@@ -83,7 +84,7 @@ export function PreviewCard(props: {
     );
   }
 
-  if (props.choices.some(row => row.matchState)) {
+  if (props.modern || props.choices.some(row => row.matchState)) {
     return <Card className="min-w-0">
       <Choices rows={props.choices} picked={props.picked} set={props.set} busy={props.submitting} open={props.open}/>
       <div className="flex flex-wrap gap-2 p-2">

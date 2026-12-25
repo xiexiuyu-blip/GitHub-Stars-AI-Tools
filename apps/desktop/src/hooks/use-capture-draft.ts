@@ -1,3 +1,4 @@
+import { suggestedSource } from '@/lib/capture-origin';
 import { useRef, useState } from 'react';
 import { hasLocalInput, emptyDraft, type LocalDraft } from '@/lib/local-captures';
 import { describeInvokeError } from '@/lib/api';
@@ -23,8 +24,7 @@ export function useCaptureDraft() {
   function paste(body?:string){
     if(body && body !== draft.body){
       if(hasLocalInput(draft)||draft.title||draft.note) setFailed(old=>[...old,draft]);
-      const first=body.trimStart().split('\n',1)[0].trim();
-      change({...emptyDraft(),body,sourceUrl:/^https:\/\/(?:www\.)?(?:x|twitter)\.com\/[a-z0-9_]+\/status\/[0-9]+(?:\?.*)?$/i.test(first)?first:''});
+      change({...emptyDraft(),body,sourceUrl:suggestedSource(body)});
     }
     inspect(undefined);
     focus(n=>n+1);

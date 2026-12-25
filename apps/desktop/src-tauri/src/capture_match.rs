@@ -46,13 +46,25 @@ pub(crate) fn origin(url: &str, body: &str) -> String {
     let compact = body.split_whitespace().collect::<Vec<_>>().join(" ");
     format!("capture-text:b2-{:x}", Sha256::digest(compact.as_bytes()))
 }
-pub(crate) fn first_post(text: &str) -> &str {
+pub(crate) fn detected_post<'a>(text: &'a str, links: &'a [ExtractedLink]) -> &'a str {
     let first = text.trim_start().lines().next().unwrap_or_default().trim();
     if capture::source_url_link(first).is_some_and(|l| l.kind == "x_post") {
-        first
+        return first;
+    }
+    let mut posts = links
+        .iter()
+        .filter(|l| l.kind == "x_post" && l.blocked_reason.is_none());
+    let Some(post) = posts.next() else { return "" };
+    if posts.all(|p| same_link(p, post)) {
+        &post.url
     } else {
         ""
     }
+}
+pub(crate) fn same_link(a: &ExtractedLink, b: &ExtractedLink) -> bool {
+    a.normalized_url == b.normalized_url
+        || capture::normalized_x_post_id(&a.normalized_url)
+            .is_some_and(|id| Some(id) == capture::normalized_x_post_id(&b.normalized_url))
 }
 fn read_error(_: rusqlite::Error) -> String {
     "无法核对已有收集，请重新预览。".into()

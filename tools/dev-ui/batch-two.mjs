@@ -4,7 +4,7 @@ import { startBackend } from './local-rework.mjs';
 import { button, configure, question, submit, settle } from './flow-helpers.mjs';
 
 // IPC 指向一次性迁移库。AI、GitHub 和系统操作仍由隔离宿主处理。
-function prepare() {
+export function prepare() {
   const api=window.__TAURI_INTERNALS__, raw=api.invoke;
   const real=new Set(['get_library_detail','list_library_view','solve_v2','get_solve_feedback','search_command_palette',
     'get_local_capture_record','star_local_repository','preview_capture','get_capture_source','save_local_capture','list_inbox',

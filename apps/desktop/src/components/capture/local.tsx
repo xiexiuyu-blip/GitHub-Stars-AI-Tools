@@ -60,7 +60,7 @@ export function LocalCapture({ editor, open, preview, busy, setBusy, children, o
           <input disabled={busy} className={field} aria-label="本机标题" value={draft.title} onChange={e=>update({title:e.target.value})}/>
         </label>
         <label className="grid min-w-0 gap-1 text-xs text-on-surface-variant">原帖链接（可选）
-          <input disabled={busy} className={field} aria-label="推荐出处" value={draft.sourceUrl} onChange={e=>update({sourceUrl:e.target.value,manualSource:true,selected:[],manualPick:false,accountPick:undefined})}/>
+          <input disabled={busy} className={field} aria-label="推荐出处" value={draft.sourceUrl} onChange={e=>update({sourceUrl:e.target.value,readLater:false,manualSource:true,selected:[],manualPick:false,accountPick:undefined})}/>
         </label>
         {draft.sourceUrl && <label className="col-span-2 text-xs"><input type="checkbox" checked={draft.readLater} disabled={busy}
           onChange={e=>update({readLater:e.target.checked})}/> 将原帖列为「稍后读」候选</label>}
@@ -88,7 +88,7 @@ export function LocalCapture({ editor, open, preview, busy, setBusy, children, o
         </Button>
         <span className="text-xs text-on-surface-variant">{pickRequired?'勾选要保存的条目后再保存':draft.sourceId?'已关联的工具会保留':'保留原文，不上传，不调用 AI'}</span>
         {draft.sourceId && <Button size="sm" disabled={busy} onClick={()=>{change(emptyDraft());fold(false);}}>取消补充</Button>}
-        {error && <span role="alert" className="text-error">{error}，请重试</span>}
+        {error && <span role="alert" className="text-error">{error.endsWith('。') ? error : error+'，请重试'}</span>}
       </div>
     </div>}
   </>;

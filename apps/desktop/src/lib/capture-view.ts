@@ -1,3 +1,4 @@
+import { postId, sameAddress } from './capture-origin';
 import type { CaptureCommit } from '@/lib/api';
 import type { CapturePreview, CapturePreviewRow, InboxItem, InboxPage, RepoMention } from '@/lib/contracts';
 
@@ -200,7 +201,7 @@ export function inboxContext(sourceContext: string, platform: string): string {
 }
 
 function matchesLineAddress(value: string, url: string): boolean {
-  return value === url || value === url.replace(/^https:\/\//i, '');
+  return sameAddress(value, url) || value === url.replace(/^https:\/\//i, '');
 }
 
 /** 识别粘贴正文附带的单条 X 原帖链接：首行独占直接去首行当正文，含作者/导语时整段保留并回填原帖地址。 */
@@ -216,7 +217,7 @@ export function detectSourceXPost(
   if (firstLinePost) return { post: firstLinePost, stripFirstLine: true };
 
   const xPosts = rows.filter((row) => row.kind === 'x_post' && row.status !== 'blocked');
-  const uniqueUrls = new Set(xPosts.map((row) => row.normalizedUrl));
+  const uniqueUrls = new Set(xPosts.map((row) => postId(row.normalizedUrl) ?? row.normalizedUrl));
   if (uniqueUrls.size === 1 && xPosts[0]) {
     return { post: xPosts[0], stripFirstLine: false };
   }
