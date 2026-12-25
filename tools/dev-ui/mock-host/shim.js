@@ -264,6 +264,10 @@
     clear_reading_cache: function () { return null; },
     read_segments: function () { return []; },
     cancel_reading: function () { return false; },
+    discover_intent: function () { throw Error('本次没有调用 AI（未配置模型）。请确认要公开搜索的关键词。'); },
+    search_public_projects: function () { return {items:[],automatic:false,ticket:''}; },
+    verify_public_projects: function () { return {items:[],ticket:''}; },
+    cancel_discovery: function () { return null; },
     get_solve_feedback: function (args) {
       if (!args.ids.length) throw new Error('请核对候选范围');
       return args.ids.map(function(id){return {id,readingGroup:READING[id]||'unseen',trialNote:trials[id]?.note,archived:false};});

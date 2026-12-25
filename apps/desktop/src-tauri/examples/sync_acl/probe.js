@@ -69,6 +69,12 @@ window.addEventListener('DOMContentLoaded', async () => {
       String(await rejection('read_segments',{request:{items:[],requestId:'',lang:'zh',confirmed:false}})).includes('请先确认'),
       String(await rejection('cancel_reading',{requestId:''})).includes('无效'),
     ];
+    result.publicSearch=[
+      String(await rejection('discover_intent',{text:'',requestId:'',confirmed:false})).includes('确认'),
+      String(await rejection('search_public_projects',{requestId:'',confirmed:false})).includes('确认'),
+      String(await rejection('verify_public_projects',{request:{requestId:'',ticket:'',confirmed:false,older:false}})).includes('无效'),
+      String(await rejection('cancel_discovery',{requestId:''})).includes('无效'),
+    ];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,

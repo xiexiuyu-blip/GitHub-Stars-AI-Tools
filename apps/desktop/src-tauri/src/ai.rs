@@ -2264,7 +2264,7 @@ fn execute_json_post_with(
     body: &str,
     options: &AiCallOptions,
 ) -> Result<HttpResponse, String> {
-    execute_gated_post(url, headers, body, options, &|| Ok(()))
+    execute_gated_post(url, headers, body, options, &|| Ok(()), &|| {})
 }
 
 fn execute_gated_post(
@@ -2273,6 +2273,7 @@ fn execute_gated_post(
     body: &str,
     options: &AiCallOptions,
     live: &dyn Fn() -> Result<(), String>,
+    on_send: &dyn Fn(),
 ) -> Result<HttpResponse, String> {
     #[cfg(test)]
     deadline_trace::mark("client-start");
@@ -2314,6 +2315,7 @@ fn execute_gated_post(
         crate::spend_guard::before_send()?;
         #[cfg(test)]
         deadline_trace::mark("send");
+        on_send();
         let sent_at = Instant::now();
         let response = match request.body(body.to_owned()).send() {
             Ok(response) => response,

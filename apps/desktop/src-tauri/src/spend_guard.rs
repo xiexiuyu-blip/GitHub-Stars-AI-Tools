@@ -167,6 +167,7 @@ impl Policy {
             Policy::Embedding => EMBEDDING_TAG,
             Policy::SolveRerank => SOLVE_RERANK_TAG,
             Policy::Demand(Demand::Read, _) => "read",
+            Policy::Demand(Demand::Search, _) => "search",
         }
     }
 }
@@ -217,6 +218,7 @@ pub(crate) fn check_before_embedding_request(input: &str) -> Result<SpendPermit,
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Demand {
     Read,
+    Search,
 }
 pub(crate) fn on_demand(prompt: &str, purpose: Demand, cap: u32) -> Result<SpendPermit, String> {
     if cap == 0 || probing() || reranking() || PERMIT_DEPTH.with(Cell::get) != 0 {
@@ -442,7 +444,7 @@ fn record_checked(
     let input = i.saturating_add(earlier);
     MAYBE_BILLED.with(|v| v.set(false));
     let now = jobs::now_db_time();
-    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read") {
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
         return ledger::finish(database, &r.id, &now, input, o, true, real.is_none());
     }
     let pending = if real.is_some() {
@@ -474,7 +476,7 @@ pub(crate) fn before_send() -> Result<(), String> {
         };
     };
     let result = before_send_for(&r, EXTRA_TOKENS.with(Cell::get));
-    if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read") {
+    if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
         release_unbilled();
     }
     result
@@ -492,7 +494,7 @@ pub(crate) fn redirect_gate() -> impl Fn() -> Result<(), String> + Send + Sync +
 fn before_send_for(r: &Reservation, earlier: u64) -> Result<(), String> {
     let _active = r.generation.enter()?;
     let now = jobs::now_db_time();
-    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read") {
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
         return ledger::send(&r.database, &r.id, &now);
     }
     jobs::with_paid_control(&jobs::queue_control_path(&r.database), |ctl| {
@@ -667,7 +669,10 @@ fn cancel_reservation(
     unknown_if_sent: bool,
 ) -> Result<(), String> {
     let _active = reservation.generation.enter()?;
-    if matches!(reservation.tag, SOLVE_RERANK_TAG | "probe" | "read") {
+    if matches!(
+        reservation.tag,
+        SOLVE_RERANK_TAG | "probe" | "read" | "search"
+    ) {
         return ledger::finish(
             &reservation.database,
             &reservation.id,

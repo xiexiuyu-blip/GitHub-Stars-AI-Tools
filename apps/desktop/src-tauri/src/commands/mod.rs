@@ -36,4 +36,5 @@ mod windows_open;
 
 #[cfg(test)]
 mod permissions_tests;
+pub(crate) mod public_search;
 pub(crate) mod reading;

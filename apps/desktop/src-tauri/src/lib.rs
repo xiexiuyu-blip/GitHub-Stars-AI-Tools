@@ -16,6 +16,7 @@ mod desktop_lifecycle;
 mod dev_guard;
 mod discover;
 mod discover_feeds;
+mod discover_nl_search;
 mod durable_followups;
 mod embedding;
 mod embedding_state;
@@ -321,6 +322,10 @@ pub fn run() {
             commands::reading::clear_reading_cache,
             commands::reading::read_segments,
             commands::reading::cancel_reading,
+            commands::public_search::discover_intent,
+            commands::public_search::search_public_projects,
+            commands::public_search::verify_public_projects,
+            commands::public_search::cancel_discovery,
         ])
         .build(tauri::generate_context!());
     match built {

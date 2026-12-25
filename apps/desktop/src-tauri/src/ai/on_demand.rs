@@ -9,6 +9,17 @@ pub(crate) fn ask(
     cap: u32,
     live: &dyn Fn() -> Result<(), String>,
 ) -> Result<String, String> {
+    tracked(config, purpose, system, user, cap, live, &|| {})
+}
+pub(crate) fn tracked(
+    config: &AiRequestConfig,
+    purpose: Demand,
+    system: &str,
+    user: &str,
+    cap: u32,
+    live: &dyn Fn() -> Result<(), String>,
+    on_send: &dyn Fn(),
+) -> Result<String, String> {
     let provider = validate_request_config(config)?;
     let anthropic = provider == "anthropic";
     if !anthropic && provider != "openai" {
@@ -31,6 +42,7 @@ pub(crate) fn ask(
         &request.body,
         &options,
         live,
+        on_send,
     )?;
     if !response.status_success {
         return Err("模型请求未成功。".into());

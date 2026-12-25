@@ -169,4 +169,8 @@ commands.allow = [
   "clear_reading_cache",
   "read_segments",
   "cancel_reading",
+  "discover_intent",
+  "search_public_projects",
+  "verify_public_projects",
+  "cancel_discovery",
 ]

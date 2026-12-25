@@ -54,6 +54,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
         && result["reading"] == json!([true, true, true])
         && result["clearReading"] == json!([true])
         && result["translate"] == json!([true, true])
+        && result["publicSearch"] == json!([true, true, true, true])
         && result["feedback"] == json!([true, true])
         && result["trial"] == json!([true, true, true, true])
         && result["inbox"] == json!([0, [], 0])
@@ -161,6 +162,10 @@ pub(super) fn start() {
             commands::reading::clear_reading_cache,
             commands::reading::read_segments,
             commands::reading::cancel_reading,
+            commands::public_search::discover_intent,
+            commands::public_search::search_public_projects,
+            commands::public_search::verify_public_projects,
+            commands::public_search::cancel_discovery,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,

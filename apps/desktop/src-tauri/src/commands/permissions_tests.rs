@@ -179,3 +179,16 @@ fn translate_main_window_only_once() {
         assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
     }
 }
+
+#[test]
+fn public_search_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in [
+        "discover_intent",
+        "search_public_projects",
+        "verify_public_projects",
+        "cancel_discovery",
+    ] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}

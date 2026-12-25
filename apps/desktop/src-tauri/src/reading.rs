@@ -28,6 +28,7 @@ pub(crate) fn generation() -> u64 {
 pub(crate) fn invalidate() {
     GENERATION.fetch_add(1, Ordering::SeqCst);
     source::reset();
+    crate::discover_nl_search::reset();
 }
 
 pub(crate) mod prompts;

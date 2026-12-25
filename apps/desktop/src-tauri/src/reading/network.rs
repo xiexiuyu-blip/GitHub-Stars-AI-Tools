@@ -41,7 +41,18 @@ impl Budget {
                 && (retry.is_some()
                     || left == Some(0)
                     || res.body.to_ascii_lowercase().contains("rate limit")));
-        self.remaining = left;
+        // 同一时间窗的晚回包不能增加余量。旧窗的响应也不能覆盖已开始的新窗。
+        if self.reset > at && reset > 0 && reset < self.reset {
+            return;
+        }
+        self.remaining = if reset > at && reset == self.reset {
+            match (self.remaining, left) {
+                (Some(n), Some(m)) => Some(n.min(m)),
+                _ => left,
+            }
+        } else {
+            left
+        };
         self.reset = reset;
         if limited || left == Some(0) {
             let fallback = 60i64 << self.failures.min(4);
@@ -118,6 +129,14 @@ impl Github {
         }
     }
     pub(crate) fn get(&self, path: &str, etag: Option<&str>) -> Result<HttpResponse, Failure> {
+        self.with_floor(path, etag, 0)
+    }
+    pub(crate) fn with_floor(
+        &self,
+        path: &str,
+        etag: Option<&str>,
+        floor: u32,
+    ) -> Result<HttpResponse, Failure> {
         if !path.starts_with('/') || path.starts_with("//") || path.len() > 4096 {
             return Err(Failure::Invalid);
         }
@@ -131,13 +150,18 @@ impl Github {
         if url.host_str() != Some("api.github.com") || url.fragment().is_some() {
             return Err(Failure::Invalid);
         }
-        LIMITS
-            .lock()
-            .map_err(|_| Failure::Invalid)?
-            .entry((self.key.clone(), resource))
-            .or_default()
-            .admit(now())
-            .map_err(Failure::Wait)?;
+        {
+            let mut limits = LIMITS.lock().map_err(|_| Failure::Invalid)?;
+            let state = limits.entry((self.key.clone(), resource)).or_default();
+            if floor > 0
+                && (!self.authenticated()
+                    || state.remaining.unwrap_or(0) <= floor
+                    || state.reset > 0 && state.reset <= now())
+            {
+                return Err(Failure::Wait(crate::discover_nl_search::remote::LOW.into()));
+            }
+            state.admit(now()).map_err(Failure::Wait)?;
+        }
         let res = transport::api(url, self.token.as_deref(), etag)?;
         let actual = match header(&res, "x-ratelimit-resource") {
             Some("search") => Resource::Search,
@@ -194,6 +218,16 @@ impl PublicApi for Github {
 impl HttpFetcher for Github {
     fn get(&self, raw: &str, headers: &[(&str, &str)]) -> Result<HttpResponse, FetchError> {
         if let Some(path) = raw.strip_prefix("https://api.github.com/") {
+            if self.authenticated()
+                && !headers
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            {
+                return Err(FetchError {
+                    kind: FetchErrorKind::Other,
+                    message: "GitHub 身份已失效，请重新连接。".into(),
+                });
+            }
             let etag = headers
                 .iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case("if-none-match"))
@@ -210,6 +244,26 @@ impl HttpFetcher for Github {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_ip_does_not_gain_remaining_from_older_out_of_order_headers() {
+        let mut budget = Budget::default();
+        for (n, r) in [("101", "200"), ("98", "200"), ("99", "200"), ("125", "175")] {
+            budget.update(
+                &HttpResponse {
+                    status: 200,
+                    headers: vec![
+                        ("x-ratelimit-reset".into(), r.into()),
+                        ("x-ratelimit-remaining".into(), n.into()),
+                    ],
+                    body: String::new(),
+                },
+                100,
+            );
+        }
+        assert_eq!(budget.remaining, Some(98));
+        budget.admit(101).unwrap();
+        assert_eq!(budget.remaining, Some(97));
+    }
     #[test]
     fn separate_quotas_do_not_reset_or_refund_and_seconds_use_the_later_header() {
         let response = |status, remaining: &str, retry: &str| HttpResponse {
