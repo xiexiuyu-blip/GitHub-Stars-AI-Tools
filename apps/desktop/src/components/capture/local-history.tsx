@@ -1,3 +1,4 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import { useState } from 'react';
 import type { CaptureEditor } from '@/hooks/use-capture-draft';
 import { Button, useToast } from '@/components/kit';
@@ -68,6 +69,7 @@ export function LocalHistory({ editor, list, account, onOpenRepository, busy, se
       {row.targets.map(t=><div key={t.id} className="mt-2 flex flex-wrap items-center gap-2">
         <a href={t.url} target="_blank" rel="noreferrer" className="break-all text-primary">{t.kind} · {t.label}</a>
         <Button size="sm" variant="text" onClick={()=>list.origins(t)}>推荐出处 {t.origins} 条</Button>
+        {t.kind==='项目'&&!row.archived&&<ReadLink name={t.label} id={t.repositoryId}/>}
         {account && t.repositoryId && !row.archived && onOpenRepository && <Button variant="text" size="sm" onClick={() => t.repositoryId && onOpenRepository(t.repositoryId)}>查看资料库详情</Button>}
         {account && t.kind==='项目' && !row.archived && <Button size="sm" disabled={busy||done[t.id]} onClick={()=>void star(t.id)}>{done[t.id]?'已在 GitHub 收藏':pending[t.id]?'补本机同步':'在 GitHub 收藏'}</Button>}
       </div>)}

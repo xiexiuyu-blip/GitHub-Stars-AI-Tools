@@ -41,6 +41,7 @@ fn public_source_requires_both_proofs_id_name_and_versioned_path() {
         repo_id: None,
         description_only: false,
         cached_only: false,
+        active_only: false,
     };
     let source = verify(&api, &reference, None).unwrap();
     assert!(source.valid());

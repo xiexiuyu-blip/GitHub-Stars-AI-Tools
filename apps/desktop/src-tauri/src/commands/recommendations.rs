@@ -221,6 +221,7 @@ fn reading_doc(
             repo_id: None,
             description_only: false,
             cached_only: false,
+            active_only: false,
         },
     )
 }

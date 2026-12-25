@@ -15,6 +15,7 @@ pub(crate) fn example() -> (Fake, SourceRef) {
             repo_id: Some("7".into()),
             description_only: false,
             cached_only: false,
+            active_only: false,
         },
     )
 }

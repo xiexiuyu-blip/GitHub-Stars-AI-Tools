@@ -1,4 +1,7 @@
-import { isValidElement, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react';
+import { CodeBlock,Word,textSlots } from '@/features/reading/markdown';
+import { PublicImage } from '@/features/reading/media';
+import { match,type ReadingDocument } from '@/features/reading/types';
+import { memo,isValidElement, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
@@ -6,6 +9,7 @@ import remarkGfm from 'remark-gfm';
 
 type ReadmeRendererProps = {
   markdown: string;
+  document?: ReadingDocument;
   repositoryFullName: string;
   sourcePath: string;
   className?: string;
@@ -16,7 +20,10 @@ type ReadmeRendererProps = {
   singleTilde?: boolean;
 };
 
-export function ReadmeRenderer(props: ReadmeRendererProps) {
+export const ReadmeRenderer=memo(function ReadmeRenderer(props: ReadmeRendererProps) {
+  const doc=props.document;
+  // 原始 Markdown 位置在 HTML 标准化前才可靠。一次性标识仅用于在清洗后识别自建的纯文本节点。
+  const marker=doc?crypto.randomUUID():undefined;
   const sourceDirectory = props.sourcePath.includes('/')
     ? props.sourcePath.split('/').slice(0, -1).join('/')
     : '';
@@ -24,18 +31,39 @@ export function ReadmeRenderer(props: ReadmeRendererProps) {
     ?? 'readme-rendered min-w-0 rounded-lg border border-outline-variant/20 bg-surface-container-lowest/70 p-4 text-on-surface';
   const headingSlugCounts = new Map<string, number>();
   const components: Components = {
-    h1: createHeadingComponent('h1', headingSlugCounts),
-    h2: createHeadingComponent('h2', headingSlugCounts),
-    h3: createHeadingComponent('h3', headingSlugCounts),
-    h4: createHeadingComponent('h4', headingSlugCounts),
-    h5: createHeadingComponent('h5', headingSlugCounts),
-    h6: createHeadingComponent('h6', headingSlugCounts),
+    span({children,node,...attrs}){
+      const [nonce,segment,slot]=String(node?.properties?.title).split(':');
+      return marker&&nonce===marker&&segment&&slot
+        ?<Word segment={segment} slot={slot}>{children}</Word>:<span {...attrs}>{children}</span>
+    },
+    pre({children}){return <CodeBlock code={extractPlainText(children)}>{children}</CodeBlock>},
+    blockquote({children}){
+      const mark=extractPlainText(children).trimStart().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/)?.[1];
+      return <blockquote data-alert={mark}>{children}</blockquote>
+    },
+    p({children,node}){
+      const start=node?.position?.start.offset,end=node?.position?.end.offset;
+      const raw=doc&&start!==undefined&&end!==undefined&&end-start<2048
+        ?doc.originalMarkdown.slice(start,end).trim():'';
+      if(doc&&raw.startsWith('![')&&raw.endsWith(')')&&!raw.includes('\n')&&raw.indexOf('![',2)===-1){
+        const i=raw.indexOf('](');
+        if(i>0)return <PublicImage target={match(doc,raw.slice(i+2,-1))} alt={raw.slice(2,i)}/>
+      }
+      return <p>{children}</p>
+    },
+    source(){return null},
+    h1: createHeadingComponent('h1', headingSlugCounts,doc),
+    h2: createHeadingComponent('h2', headingSlugCounts,doc),
+    h3: createHeadingComponent('h3', headingSlugCounts,doc),
+    h4: createHeadingComponent('h4', headingSlugCounts,doc),
+    h5: createHeadingComponent('h5', headingSlugCounts,doc),
+    h6: createHeadingComponent('h6', headingSlugCounts,doc),
     a({ href, children, node: _node, ...anchorProps }) {
       const resolvedHref = resolveReadmeAssetUrl(
         href,
         props.repositoryFullName,
         sourceDirectory,
-        'link',
+        doc?.ref,
       );
       if (!resolvedHref) {
         return <span {...anchorProps}>{children}</span>;
@@ -57,45 +85,36 @@ export function ReadmeRenderer(props: ReadmeRendererProps) {
         </a>
       );
     },
-    img({ src, alt, node: _node, ...imageProps }) {
-      const resolvedSrc = resolveReadmeAssetUrl(
-        src,
-        props.repositoryFullName,
-        sourceDirectory,
-        'image',
-      );
-      if (!resolvedSrc) {
-        return null;
-      }
-      return <img src={resolvedSrc} alt={alt ?? ''} loading="lazy" {...imageProps} />;
+    img({src,alt}) {
+      return <PublicImage target={doc&&src?match(doc,src):undefined} alt={alt??''}/>;
     },
   };
 
   return (
     <div className={className}>
       <ReactMarkdown
-        remarkPlugins={[[remarkGfm, { singleTilde: props.singleTilde ?? true }]]}
-        rehypePlugins={[rehypeRaw, rehypeSanitize]}
+        remarkPlugins={[[remarkGfm, { singleTilde: props.singleTilde ?? false }]]}
+        rehypePlugins={[...(doc&&marker?[textSlots(doc,marker) as never]:[]),rehypeRaw,rehypeSanitize]}
         components={components}
       >
         {props.markdown}
       </ReactMarkdown>
     </div>
   );
-}
+});
 
 type HeadingTag = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
 
-function createHeadingComponent(tag: HeadingTag, slugCounts: Map<string, number>) {
+function createHeadingComponent(tag: HeadingTag, slugCounts: Map<string, number>,doc?:ReadingDocument) {
   return function ReadmeHeading({
     children,
     node: _node,
     ...headingProps
-  }: ComponentPropsWithoutRef<HeadingTag> & { node?: unknown }) {
+  }: ComponentPropsWithoutRef<HeadingTag> & { node?: {position?:{start:{offset?:number}}} }) {
     const Tag = tag;
-    const id = getUniqueHeadingId(children, slugCounts);
+    const id = doc?.headings.find(h=>h.startUtf16===_node?.position?.start.offset)?.originalSlug ?? getUniqueHeadingId(children, slugCounts);
     return (
-      <Tag id={id} {...headingProps}>
+      <Tag {...headingProps} id={id}>
         {children}
       </Tag>
     );
@@ -115,7 +134,7 @@ function createGithubHeadingSlug(text: string) {
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
@@ -147,22 +166,20 @@ function handleReadmeHashClick(event: MouseEvent<HTMLAnchorElement>, href: strin
   }
 
   event.preventDefault();
-  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  target.scrollIntoView({ behavior: 'instant', block: 'start' });
 }
 
 function findElementById(root: Element, id: string) {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
-    return root.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
-  }
-
-  return Array.from(root.querySelectorAll<HTMLElement>('[id]')).find((element) => element.id === id) ?? null;
+  const key=id.replace(/^user-content-/, '');
+  return Array.from(root.querySelectorAll<HTMLElement>('[id],[name]')).find(el=>
+    [el.id,el.getAttribute('name')].some(s=>s===id||s?.replace(/^(?:user-content-){1,2}/,'')===key))??null;
 }
 
 function resolveReadmeAssetUrl(
   url: string | undefined,
   repositoryFullName: string,
   sourceDirectory: string,
-  mode: 'link' | 'image',
+  gitRef?:string,
 ) {
   const trimmedUrl = url?.trim();
   if (!trimmedUrl) {
@@ -170,7 +187,7 @@ function resolveReadmeAssetUrl(
   }
 
   if (trimmedUrl.startsWith('#')) {
-    return mode === 'link' ? trimmedUrl : undefined;
+    return trimmedUrl;
   }
 
   if (trimmedUrl.startsWith('//')) {
@@ -182,18 +199,15 @@ function resolveReadmeAssetUrl(
     if (scheme === 'http' || scheme === 'https') {
       return trimmedUrl;
     }
-    if (mode === 'link' && scheme === 'mailto') {
+    if (scheme === 'mailto') {
       return trimmedUrl;
     }
     return undefined;
   }
 
   const normalizedPath = normalizeReadmePath(trimmedUrl, sourceDirectory);
-  if (mode === 'image') {
-    return `https://raw.githubusercontent.com/${repositoryFullName}/HEAD/${normalizedPath}`;
-  }
-
-  return `https://github.com/${repositoryFullName}/blob/HEAD/${normalizedPath}`;
+  if(!gitRef||!repositoryFullName)return undefined;
+  return `https://github.com/${repositoryFullName}/blob/${gitRef}/${normalizedPath}`;
 }
 
 function normalizeReadmePath(path: string, sourceDirectory: string) {

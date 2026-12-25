@@ -366,7 +366,7 @@ export function fetchLine(
   if (item.fetchStatus === 'skipped' && item.itemType && REPO_KINDS.has(item.itemType)) {
     return {tone:'gray',text:item.repositoryId?.trim()
       ? '已保存项目链接，点「查看资料库」可读项目说明'
-      : '已保存项目链接（GitHub 项目不重复抓取普通网页摘要）'};
+      : '已保存项目链接，项目说明可在详情查看'};
   }
   if (item.fetchStatus === 'failed') {
     return { tone: 'red', text: plainFetchError(item.fetchError ?? ''), retry: true };

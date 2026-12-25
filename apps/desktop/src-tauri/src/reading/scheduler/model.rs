@@ -50,7 +50,7 @@ pub fn long(repo: &str, s: &Segment) -> String {
         json!({"repo":repo,"segmentId":s.id,"slots":slots}).to_string(),
     ))
 }
-pub fn short(items: &[&Job]) -> String {
+pub(super) fn short(items: &[&Job]) -> String {
     let rows=items.iter().enumerate().map(|(i,j)|json!({"id":format!("b{i}"),"repo":j.doc.source.full_name,"text":j.segment.slots[0].text})).collect::<Vec<_>>();
     prompts::short(&isolated(serde_json::Value::Array(rows).to_string()))
 }
@@ -81,7 +81,7 @@ pub fn checked(segment: &Segment, values: &[String]) -> Option<BTreeMap<String, 
         .map(|(s, v)| Some((s.id.clone(), s.restore(v)?)))
         .collect()
 }
-pub fn parse(items: &[&Job], body: &str, short: bool) -> Result<Vec<Vec<String>>, String> {
+pub(super) fn parse(items: &[&Job], body: &str, short: bool) -> Result<Vec<Vec<String>>, String> {
     if body.len() > 256_000 {
         return Err(FORMAT.into());
     }

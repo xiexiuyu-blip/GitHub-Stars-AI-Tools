@@ -661,7 +661,7 @@ describe('平台展示名与 X 原帖识别', () => {
 
 it('项目不抓网页，按入库状态指路，归档及普通文章不提示', () => {
   const item = {status:'pending',fetchError:'',fetchStatus:'skipped',itemType:'github_repository'} as const;
-  expect(fetchLine(item,false)).toEqual({tone:'gray',text:'已保存项目链接（GitHub 项目不重复抓取普通网页摘要）'});
+  expect(fetchLine(item,false)).toEqual({tone:'gray',text:'已保存项目链接，项目说明可在详情查看'});
   expect(fetchLine({...item,repositoryId:'1:2'},false)?.text).toBe('已保存项目链接，点「查看资料库」可读项目说明');
   expect(fetchLine({...item,status:'archived'},false)).toBeNull();
   expect(fetchLine({...item,itemType:'article'},false)).toBeNull();

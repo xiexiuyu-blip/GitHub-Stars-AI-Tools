@@ -28,6 +28,8 @@ pub(crate) struct SourceRef {
     pub description_only: bool,
     #[serde(default)]
     pub cached_only: bool,
+    #[serde(default)]
+    pub active_only: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,6 +118,7 @@ impl Snapshot {
             repo_id: Some(self.repo_id.clone()),
             description_only: self.source_kind == "description",
             cached_only: false,
+            active_only: false,
         }
     }
     fn version(&self) -> String {
@@ -322,6 +325,25 @@ pub(crate) fn reset() {
 pub(crate) fn open(path: &Path, reference: &SourceRef) -> Result<Arc<Document>, String> {
     reference.validate()?;
     let generation = super::generation();
+    if reference.active_only {
+        let doc = LIVE
+            .lock()
+            .map_err(|_| EXPIRED)?
+            .iter()
+            .rev()
+            .find(|d| {
+                d.database == path
+                    && !d.offline
+                    && d.generation == generation
+                    && d.source
+                        .full_name
+                        .eq_ignore_ascii_case(&reference.full_name)
+                    && d.source.source_kind == reference.kind()
+            })
+            .cloned()
+            .ok_or(EXPIRED)?;
+        return require(path, &doc.document_id, &doc.source.revision);
+    }
     if reference.cached_only {
         return super::cache::load(path, reference, None, generation);
     }

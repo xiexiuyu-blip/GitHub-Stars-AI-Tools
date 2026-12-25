@@ -1,3 +1,4 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import type { DiscoverCardItem } from '@/lib/contracts';
 import type { CandidateStatus } from '@/lib/discover-view';
 import { COPY_EVALUATE_BUTTON, relativeDays, splitRepoName } from '@/lib/item-format';
@@ -69,7 +70,7 @@ export function CandidateCard(props: {
       </div>
 
       <p className="m-0 line-clamp-3 min-h-[3.9em] text-sm leading-[1.55] text-foreground">
-        {description || '（作者没有写简介）'}
+        <Description name={candidate.fullName} text={description || '（作者没有写简介）'}/>
       </p>
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
@@ -85,6 +86,7 @@ export function CandidateCard(props: {
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-muted pt-2.5">
+        <ReadLink name={candidate.fullName}/>
         {status === 'mine' || props.starred ? (
           <span className="inline-flex items-center gap-1 text-[13px] text-on-surface-variant">
             <Icon name="check_circle" size={16} fill className="text-[hsl(148_55%_42%)]" />

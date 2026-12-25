@@ -1,3 +1,4 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import type { MouseEvent } from 'react';
 import type { LibraryItem, ReadingGroup, ScenarioSummary } from '@/lib/contracts';
 import { DROP_HINT, cleanDescription, readingGroupLabel, splitRepoName } from '@/lib/item-format';
@@ -57,7 +58,7 @@ export function ItemRow(props: {
           {owner ? <span className="min-w-0 truncate text-xs text-subtle">{owner}</span> : null}
         </div>
         {text ? (
-          <div className={cn('mt-0.5 line-clamp-2 text-sm leading-[1.55]', props.item.oneLiner ? 'text-foreground' : 'text-on-surface-variant')}>{text}</div>
+          <div className={cn('mt-0.5 line-clamp-2 text-sm leading-[1.55]', props.item.oneLiner ? 'text-foreground' : 'text-on-surface-variant')}><Description name={props.item.fullName} text={text} summary={props.item.oneLiner}/></div>
         ) : null}
         <MatchHint reasons={props.item.matchReasons} stars={props.item.matchStars} />
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">

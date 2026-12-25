@@ -36,6 +36,7 @@ NETWORK_OWNERS = {
     "github/gist_raw.rs": {"reqwest"},  # 独立的匿名 HTTPS 原文读取器，不允许重定向或附带 GitHub 授权。
     "macos_notice/github/network.rs": {"reqwest", "hyper_util"},
     "macos_notice/transport.rs": {"reqwest"},
+    "reading/transport.rs": {"reqwest","hyper_util","to_socket_addrs"},
 }
 # 非抓取器：系统浏览器打开链接、Finder 打开本地目录。按程序和次数放行，不豁免整个文件。
 OPENERS = Counter({("commands/settings.rs", '"' + s + '"'): 1 for s in ("open", "xdg-open")})
@@ -221,6 +222,23 @@ class ProductionBoundary(unittest.TestCase):
     def test_no_process_temp_headers_or_unreviewed_network_source(self):
         problems = [p for path, ts in self.prod.items() for p in concerns(path, ts)]
         self.assertFalse(problems, "\n" + "\n".join(problems))
+
+    def test_public_reading_transport_has_dedicated_auth_and_per_hop_checks(self):
+        ts = self.prod["reading/transport.rs"]
+        checks = {
+            "builder": [".https_only(true)", ".redirect(reqwest::redirect::Policy::none())",
+                        ".retry(reqwest::retry::never())", ".timeout(Duration::from_secs(15))"],
+            "route": ["check(url,api)?", "builder().no_proxy().resolve_to_addrs(host,&peers)"],
+            "send": ["check(&url,api)? != r.host || !api && token.is_some()", ".remote_addr()",
+                     "r.peers.contains(&peer)"],
+            "api": ["send(&route(&url,true)?,url,true,token,etag)?", "read(res,MAX_JSON)?"],
+            "image_with": ["check(&url,false)?", "send(&connect(&url)?,url.clone(),false,None,None)?",
+                           "next.path()!=url.path()||next.host()!=url.host()"],
+        }
+        production = {name: body for name, _, body in functions(ts)}
+        for key, snippets in checks.items():
+            for code in snippets:
+                self.assertTrue(has(production[key],code), key+" 缺少 "+code)
 
     def test_four_production_adapters_and_limits(self):
         for domain, calls in WIRING.items():

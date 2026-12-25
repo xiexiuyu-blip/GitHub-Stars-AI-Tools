@@ -1,3 +1,5 @@
+import {runReadingFour} from './reading-four.mjs';
+import {readingLayout} from './reading-layout.mjs';
 import { runModelsThree } from './three-models.mjs';
 import { runLibraryThree } from './three-library.mjs';
 import { runBatchThree } from './batch-three.mjs';
@@ -37,8 +39,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -142,7 +144,10 @@ try {
     await runBatchThree({run,nav,output},true);
     await runLibraryThree({run,nav,output},true);
     await runModelsThree({run,output},true);
+    await readingLayout({run,output});
   }
+  else if(args[0]==='--b4-layout') await readingLayout({run,output});
+  else if(args[0]==='--b4') await runReadingFour({run,nav,find,output});
   else if (args[0] === '--b3-nav') {
     await runNavigationChecks({run,nav});
     await runMacTrial({run,nav,find,copyButton,output});
@@ -491,6 +496,8 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runBatchThree({run,nav,output});
   await runLibraryThree({run,nav,output});
   await runModelsThree({run,output});
+  await runReadingFour({run,nav,find,output});
+  await readingLayout({run,output});
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });

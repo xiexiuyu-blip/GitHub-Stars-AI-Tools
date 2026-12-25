@@ -1,3 +1,4 @@
+import { LanguageControl, ReadBar } from '@/features/reading/controls';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { ToastDock } from '@/components/kit/toast';
 import { desktop, matchesPaletteShortcut } from '@/lib/desktop-platform';
@@ -128,6 +129,7 @@ export function AppLayout(props: AppLayoutProps) {
           <span className="app-search-label">搜工具、说明或关键词</span>
           <kbd>{desktop.paletteShortcut}</kbd>
         </button>
+        <LanguageControl />
         <div ref={topbarActionsRef} className="app-top-actions">
           <span className="app-sync">
             <span className="app-sync-dot" data-state={syncDotState} aria-hidden="true" />
@@ -204,11 +206,7 @@ export function AppLayout(props: AppLayoutProps) {
             title={props.user?.login ?? '设置'}
             aria-label="打开设置"
           >
-            {props.user?.avatarUrl ? (
-              <img src={props.user.avatarUrl} alt="" />
-            ) : (
-              props.user?.login?.[0]?.toUpperCase() ?? 'F'
-            )}
+            {props.user?.login?.[0]?.toUpperCase() ?? 'F'}
           </button>
         </div>
       </header>
@@ -250,6 +248,7 @@ export function AppLayout(props: AppLayoutProps) {
               />
             </div>
           )}
+          <ReadBar />
           <main className="app-main">{props.children}</main>
           <ToastDock />
         </div>

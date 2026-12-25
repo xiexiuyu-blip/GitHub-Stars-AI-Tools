@@ -5,6 +5,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { TrialNoticeProvider, useTrialNotice } from '@/providers/trial-notice-provider';
 import { TrialNoticeToast } from '@/components/trial-notice';
+import { ReadingProvider } from '@/features/reading/provider';
+import { getAiConfigMessage as readingConfig } from '@/lib/ai-config';
 import { AppLayout } from '@/components/app-layout';
 import { CommandPalette } from '@/components/command-palette';
 import { SubTabs } from '@/components/sub-tabs';
@@ -314,6 +316,8 @@ function AppContent() {
         setSettingsTab(tab);
         setCurrentPage('settings');
       }} />}
+      <ReadingProvider account={inboxSession.accountId} page={currentPage} configured={!readingConfig(settingsHook.settings.ai)}
+        settings={ai=>ai?handleOpenAiSettings():handleOpenOrganize()}>
       <AppLayout
         currentPage={currentPage}
         onNavigate={setCurrentPage}
@@ -350,6 +354,7 @@ function AppContent() {
           {renderPage()}
         </Suspense>
       </AppLayout>
+      </ReadingProvider>
       <TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />
       <CommandPalette
         key={revision}

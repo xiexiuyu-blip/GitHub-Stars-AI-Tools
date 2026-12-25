@@ -36,7 +36,15 @@ impl PublicApi for Public {
                 .rsplit('-')
                 .next()
                 .and_then(|v| v.parse::<u32>().ok())
-                .unwrap_or(7);
+                .unwrap_or(match name.as_str() {
+                    "fixture/cover" => 1,
+                    "fixture/legacy" => 2,
+                    "fixture/archived" => 3,
+                    "fixture/pending" => 4,
+                    "fixture/daily-star" => 5,
+                    "fox/canonical" => 42,
+                    _ => 7,
+                });
             let mut value: Value = serde_json::from_str(&response.body).unwrap();
             value["id"] = json!(number);
             value["description"] = json!(format!("Public tool for project number {number}."));
@@ -134,6 +142,7 @@ fn eight_descriptions_one_request_bad_item_only_and_retry_preserves_the_rest() {
                     repo_id: None,
                     description_only: true,
                     cached_only: false,
+                    active_only: false,
                 },
                 Some(&api),
                 generation(),

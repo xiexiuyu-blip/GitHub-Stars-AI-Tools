@@ -114,11 +114,6 @@ export function releasesUrl(fullName: string): string {
 
 export type PreviewImage = { url: string; alt: string };
 
-const MD_IMAGE = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)/g;
-const HTML_IMAGE = /<img\b[^>]*?>/gi;
-const HTML_SRC = /\bsrc\s*=\s*["']([^"']+)["']/i;
-const HTML_ALT = /\balt\s*=\s*["']([^"']*)["']/i;
-
 /** 徽章、统计图、分隔线之类，不是「这个工具长什么样」。 */
 const NOT_A_PREVIEW =
   /(shields\.io|badge|badgen|travis|codecov|circleci|\/actions\/|\/workflows\/|star-history|trendshift|hits\.seeyoufarm|visitor-badge|komarev|contrib\.rocks|opencollective|capsule-render|readme-stats|api\.star|rainbow|divider|separator|spacer|\/line[._-]|[._-]line\.|emoji|sponsor)/i;
@@ -154,31 +149,55 @@ export function resolveAssetUrl(raw: string, fullName: string): string | null {
 
 type RawImage = { url: string; alt: string; heading: string };
 
-/** 每个位置之前最近的一个 Markdown 小标题（# …）。图片在「Sponsors」之类的小节里就不当截图。 */
-function headingAt(markdown: string, at: number, headings: Array<{ at: number; text: string }>): string {
-  let current = '';
-  for (const heading of headings) {
-    if (heading.at > at) break;
-    current = heading.text;
+/** 按行单向扫描，跳过围栏、行内代码和 HTML 代码区。 */
+export function rawImages(markdown:string):RawImage[]{
+  const found:RawImage[]=[];
+  let heading='',fence='',html=0,ticks=0;
+  const add=(url:string,alt='')=>{if(url&&url.length<=1536)found.push({url,alt,heading})};
+  for(const row of markdown.split('\n')){
+    const line=row.trimStart();
+    const marker=line.match(/^(?:`{3,}|~{3,})/)?.[0];
+    if(fence){if(marker?.startsWith(fence)&&!line.slice(marker.length).trim())fence='';continue}
+    if(marker){fence=marker;ticks=0;continue}
+    if(!line){ticks=0;continue}
+    if(/^#{1,6}\s/.test(line))heading=line;
+    for(let i=0;i<line.length;){
+      if(line[i]==='`'){
+        const start=i;while(line[i]==='`')i++;
+        const n=i-start;if(!ticks||n===ticks)ticks=ticks?0:n;
+        continue
+      }
+      if(ticks){i++;continue}
+      if(line[i]==='<'){
+        const end=line.indexOf('>',i);if(end===-1)break;
+        const tag=line.slice(i+1,end);i=end+1;
+        if(/^(?:code|pre|script|style)\b/i.test(tag))html++;
+        if(/^\/(?:code|pre|script|style)\b/i.test(tag))html=Math.max(0,html-1);
+        if(html||! /^(?:source|img)\s/i.test(tag))continue;
+        const attrs=new Map<string,string>();
+        for(const attr of tag.matchAll(/\s([a-zA-Z]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))
+          attrs.set(attr[1].toLowerCase(),attr[2]??attr[3]);
+        add(attrs.get('src')??'',attrs.get('alt'));
+        for(const src of (attrs.get('srcset')??'').split(','))add(src.trim().split(/\s/,1)[0]);
+        continue
+      }
+      if(html||!line.startsWith('![',i)){i++;continue}
+      const end=line.indexOf(']',i+2);if(end<0)break;
+      const alt=line.slice(i+2,end);i=end+1;if(line[i]!=='(')continue;
+      const start=++i;let depth=1;
+      while(i<line.length&&depth){if(line[i]==='(')depth++;if(line[i]===')')depth--;i++}
+      if(!depth){
+        let url=line.slice(start,i-1).trim();
+        const title=url.indexOf(' "');if(title>=0)url=url.slice(0,title);
+        if(url.startsWith('<')&&url.endsWith('>'))url=url.slice(1,-1);
+        add(url,alt)
+      }
+    }
   }
-  return current;
+  return found
 }
-
-function rawImages(markdown: string): RawImage[] {
-  const headings = Array.from(markdown.matchAll(/^#{1,6}[ \t]+(.+)$/gm), (match) => ({ at: match.index ?? 0, text: match[1] ?? '' }));
-  const found: Array<RawImage & { at: number }> = [];
-  for (const match of markdown.matchAll(MD_IMAGE)) {
-    const at = match.index ?? 0;
-    found.push({ url: match[2], alt: match[1] ?? '', at, heading: headingAt(markdown, at, headings) });
-  }
-  for (const match of markdown.matchAll(HTML_IMAGE)) {
-    const tag = match[0];
-    const src = tag.match(HTML_SRC)?.[1];
-    if (!src) continue;
-    const at = match.index ?? 0;
-    found.push({ url: src, alt: tag.match(HTML_ALT)?.[1] ?? '', at, heading: headingAt(markdown, at, headings) });
-  }
-  return found.sort((a, b) => a.at - b.at).map(({ url, alt, heading }) => ({ url, alt, heading }));
+export function previewPaths(markdown:string){
+  return rawImages(markdown).filter(i=>!NOT_A_PREVIEW.test(i.url)&&!AD_LIKE.test(i.url)&&!AD_LIKE.test(i.alt)&&!AD_HEADING.test(i.heading)).map(i=>i.url);
 }
 
 /** 按 README 里出现的顺序取前几张「像截图的图」。去掉徽章和 svg；一张都没有时才放宽到 logo。 */

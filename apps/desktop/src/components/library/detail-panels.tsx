@@ -229,13 +229,7 @@ function Lightbox(props: { images: PreviewImage[]; index: number; onChange: (ind
   const image = images[index];
   return createPortal(
     <div className="fixed inset-0 z-[80] grid place-items-center bg-black/72 p-6" role="dialog" aria-label="截图预览" onClick={onClose}>
-      <img
-        src={image.url}
-        alt={image.alt}
-        referrerPolicy="no-referrer"
-        className="max-h-[88vh] max-w-[92vw] rounded-lg bg-white object-contain shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-      />
+      <CoverImage src={image.url} seed={image.url.split('/').slice(3,5).join('/')} alt={image.alt} fit="contain" className="w-[85vw] h-[85vh]" />
       <button type="button" className="absolute top-4 right-4 grid size-9 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25" onClick={onClose} aria-label="关闭预览">
         <Icon name="close" size={20} />
       </button>

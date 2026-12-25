@@ -35,3 +35,6 @@ pub(crate) mod protect;
 pub(crate) mod segments;
 
 pub(crate) mod scheduler;
+
+#[cfg(test)]
+pub(crate) mod browser;

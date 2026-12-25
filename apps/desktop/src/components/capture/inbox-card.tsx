@@ -1,3 +1,4 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import { useMemo, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { InboxItem, InboxPage } from '@/lib/contracts';
@@ -222,6 +223,7 @@ function InboxRow(props: RepositoryControls & {
         ) : null}
         {mentions ? (
           <div className="mt-1">
+            {repoName&&<ReadLink name={repoName}/>}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant">
               <button
                 type="button"
@@ -250,6 +252,7 @@ function InboxRow(props: RepositoryControls & {
                     >
                       {mention.fullName}
                     </a>
+                    <ReadLink name={mention.fullName}/>
                     {mention.starred ? (
                       <Tag tone="blue">已收藏</Tag>
                     ) : mention.inInbox ? (

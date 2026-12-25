@@ -1,3 +1,4 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import { useMemo, useState } from 'react';
 import type { LibraryDetail, ReadingGroup, ScenarioSummary } from '@/lib/contracts';
 import {
@@ -185,6 +186,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
             {detail.zhFriendly === true ? <Tag tone="blue">中文友好</Tag> : null}
           </div>
 
+          <ReadLink name={detail.fullName} id={detail.id} />
           <ReadingSegmented className="mt-4" value={detail.readingGroup} onChange={props.onReadingChange} />
 
           {props.progress ? <ProgressPanel view={props.progress} settings={props.onOpenToolbox} /> : null}

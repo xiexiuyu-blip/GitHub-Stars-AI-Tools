@@ -230,6 +230,14 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
                 .unwrap();
             json!(counts)
         }
+        "reader_seed"
+        | "set_library_reading"
+        | "open_reading"
+        | "read_segments"
+        | "load_reading_image"
+        | "cancel_reading"
+        | "clear_reading_cache"
+        | "star_reading_project" => return crate::reading::browser::run(path, cmd, args),
         _ => panic!("unexpected IPC"),
     };
     Ok(value)

@@ -1,3 +1,4 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import type { RerankFit, ScenarioSummary, SolveHit } from '@/lib/contracts';
 import { formLabel } from '@/lib/library-filters';
 import { recommendable, matchBadge, RERANK_FIT_LABEL, whyLine } from '@/lib/solve-view';
@@ -73,6 +74,7 @@ export function SolveHitRow(props: {
           {props.pressed && props.isMain ? <Tag tone="blue">主参考</Tag> : null}
           {props.pressed && props.isMain ? <span className="text-xs text-on-surface-variant">AI 助手会优先用它，其余是备选</span> : null}
           {form ? <Tag>{form}</Tag> : null}
+          <ReadLink name={hit.fullName} id={hit.id}/>
           {hit.hasCard === false ? <Tag>待 AI 整理</Tag> : null}
           {hit.readingGroup === 'in_use' && <span className="inline-flex h-5.5 items-center rounded-sm border border-emerald-500/30 bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">在用</span>}
           {hit.readingGroup === 'tried' && <span className="inline-flex h-5.5 items-center rounded-sm bg-accent px-2 text-[11px] font-medium text-accent-foreground">试过</span>}
@@ -90,7 +92,7 @@ export function SolveHitRow(props: {
         {oneLiner ? (
           <p className={cn('mt-0.5 mb-0 line-clamp-3 text-sm leading-relaxed', hit.hasCard === false ? 'text-on-surface-variant' : 'text-foreground')}>
             {hit.hasCard === false ? <span className="mr-1 text-xs text-subtle">GitHub 原文</span> : null}
-            {oneLiner}
+            <Description name={hit.fullName} text={oneLiner} summary={hit.hasCard===false?null:oneLiner}/>
           </p>
         ) : null}
         {props.ai?.reason ? (

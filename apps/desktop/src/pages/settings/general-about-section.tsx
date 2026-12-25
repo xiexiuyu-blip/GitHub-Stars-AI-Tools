@@ -1,3 +1,4 @@
+import { ReadingCache } from '@/features/reading/controls';
 import { HandoffProfile } from './handoff-profile';
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -172,6 +173,7 @@ export function GeneralAboutSection({
           </div>
         </div>
       </section>
+      <ReadingCache />
 
       <Section icon="keyboard" hue={222} title="快捷键" hint="在桌面界面随时可用的键盘操作。">
         <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">

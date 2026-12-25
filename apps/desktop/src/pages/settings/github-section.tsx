@@ -170,13 +170,9 @@ export function GitHubSettings({
           </div>
           {isConnected && user && (
             <div className="flex max-w-full shrink-0 items-center gap-3 rounded-lg border border-card-border bg-surface-container-low px-4 py-2">
-              {user.avatarUrl ? (
-                <img src={user.avatarUrl} alt={user.login} className="h-6 w-6 shrink-0 rounded-full" />
-              ) : (
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-container/20">
-                  <Icon name="person" size={16} className="text-primary" />
-                </div>
-              )}
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-container/20">
+                <Icon name="person" size={16} className="text-primary" />
+              </div>
               <span className="font-label-sm text-label-sm min-w-0 truncate text-on-surface" title={`@${user.login}`}>
                 @{user.login}
               </span>
