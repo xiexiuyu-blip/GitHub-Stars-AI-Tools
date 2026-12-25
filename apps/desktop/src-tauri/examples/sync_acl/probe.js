@@ -127,11 +127,23 @@ window.addEventListener('DOMContentLoaded', async () => {
     for (let i = 0; i < 100 && (result.stages.length < 6 || result.searchStream.length < 6 || result.searchProgress.length < 4); i++) {
       await new Promise((done) => setTimeout(done, 20));
     }
+    result.noticeSignals = [];
+    await invoke('plugin:event|listen', {
+      event:'trial-notice-progress', target:{kind:'Any'},
+      handler:transformCallback(({payload})=>{
+        if (payload.checkId !== 71) return;
+        const update=payload.update;
+        result.noticeSignals.push(payload.started ? 'started' : payload.fallbackActive ? 'fallback'
+          : update?.checkId === 71 && update.status === 'available' && update.release.tag);
+      }),
+    });
+    await invoke('plugin:event|emit',{event:'sync-notice-ready',payload:null});
     result.noticeConfig = await invoke('macos_update_notice', { mode: 'config' });
     // 仅默认构建能进入 check；即使误传了发布配置，探针也不访问线上清单。
     if (result.noticeConfig.status === 'unconfigured') {
       result.noticeCheck = await invoke('macos_update_notice', { mode: 'check' });
     }
+    for (let i=0; i<100 && result.noticeSignals.length<3; i++) await new Promise(resolve=>setTimeout(resolve,10));
     result.noticeInvalid = await rejection('macos_update_notice', { mode: 'install' });
     result.noticeExtra = await rejection('macos_update_notice', { mode: 'config', url: 'not-a-source' });
   } catch (error) { result.error = String(error); }

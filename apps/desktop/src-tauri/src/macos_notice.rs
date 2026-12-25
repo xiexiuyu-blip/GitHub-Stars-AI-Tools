@@ -35,6 +35,10 @@ enum Status {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Notice {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    check_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partial: Option<bool>,
     status: Status,
     current_version: String,
     architecture: String,
@@ -69,6 +73,8 @@ where
     Fut: Future<Output = NoticeResult<Vec<u8>>>,
 {
     let mut notice = Notice {
+        partial: None,
+        check_id: None,
         status: Status::Unsupported,
         current_version: current.to_owned(),
         architecture: arch.to_owned(),
@@ -105,3 +111,7 @@ pub(crate) async fn macos_update_notice(
 ) -> Result<Notice, &'static str> {
     github::notice(&app, parse_mode(request.body())?).await
 }
+
+#[cfg(test)]
+#[allow(unused_imports)] // 仅 sync_acl 测试进程调用。
+pub(crate) use github::probe_progress;

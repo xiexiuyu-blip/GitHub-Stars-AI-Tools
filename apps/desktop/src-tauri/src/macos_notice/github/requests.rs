@@ -22,6 +22,11 @@ where
         }
     }
 
+    pub(super) fn list_deadline(&self) -> tokio::time::Instant {
+        self.deadline
+            .min(tokio::time::Instant::now() + Duration::from_secs(2))
+    }
+
     pub(super) fn can_read(&self) -> bool {
         self.remaining > 0 && tokio::time::Instant::now() < self.deadline
     }

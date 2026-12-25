@@ -26,6 +26,7 @@ fn notice_passed(result: &Value, version: &str) -> bool {
     result["noticeConfig"]
         == json!({"status":status,"currentVersion":version,"architecture":std::env::consts::ARCH,"sourceKey":key,"release":null})
         && result.get("noticeCheck").is_none()
+        && result["noticeSignals"] == json!(["started", "fallback", "v2.3.0"])
 }
 
 fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
@@ -214,6 +215,8 @@ pub(super) fn start() {
             durable_followups::store::record(&tx,"42",&["42:9".to_owned()],&[],1)?;
             tx.commit()?;
             observe(app, storage.database_path().to_owned());
+            let handle=app.handle().clone();
+            app.once("sync-notice-ready",move |_|macos_notice::probe_progress(handle));
             tauri::WebviewWindowBuilder::new(
                 app,
                 "main",

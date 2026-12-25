@@ -505,3 +505,53 @@ it('手查等待按轮计时，只有同轮明确回退才显示备用来源，�
     expect(notice.getSnapshot().waiting).toBeUndefined();
   } finally {vi.useRealTimers();}
 });
+
+describe('部分结果的同轮补丁', () => {
+  function rounds() {
+    const f = fixture();
+    const replies: Array<(reply: NoticeReply) => void> = [];
+    const checkWithProgress = vi.fn(async (id: number, _progress: unknown, patch: (r: NoticeReply) => void): Promise<NoticeReply> => {
+      replies.push(patch);
+      return { ...config, status: 'current', partial: true, checkId: id };
+    });
+    const notice = createTrialNotice({ ...f, now: () => f.clock.time, checkWithProgress });
+    const update = (checkId: number): NoticeReply => ({ ...config, status: 'available', release, checkId });
+    return { notice, replies, update, checkWithProgress };
+  }
+
+  it('同一轮只提醒一次，快速唤醒不丢续核，错架构、降级和重复通知不入存储', async () => {
+    const { notice, replies, update, checkWithProgress } = rounds();
+    await notice.start();
+    await notice.foreground();
+    const apply = replies[0]!;
+    for (const bad of [
+      update(42), { ...update(1), architecture: 'x86_64' }, { ...update(1), sourceKey: 'unrelated' },
+      { ...update(1), release: { ...release, version: '2.2.0-fox.8' } },
+    ]) apply(bad);
+    expect(notice.getSnapshot().release).toBeNull();
+    apply(update(1));
+    expect(notice.getSnapshot()).toMatchObject({ prompt: true, release });
+    notice.presented(release.version);
+    notice.dismiss();
+    apply({ ...update(1), release: { ...release, version: '3.0.0' } });
+    expect(notice.getSnapshot()).toMatchObject({ prompt: false, release });
+    expect(checkWithProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it('重新手查立即作废旧轮，关闭自动提醒后不被旧后台续核唤醒', async () => {
+    const { notice, replies, update } = rounds();
+    await notice.start();
+    const fresh = notice.check();
+    replies[0]!(update(1));
+    await fresh;
+    replies[0]!(update(1));
+    expect(notice.getSnapshot().release).toBeNull();
+    replies[1]!(update(2));
+    expect(notice.getSnapshot()).toMatchObject({ prompt: false, release });
+    const other = rounds();
+    await other.notice.start();
+    other.notice.setAuto(false);
+    other.replies[0]!(update(1));
+    expect(other.notice.getSnapshot()).toMatchObject({ ...empty, auto: false });
+  });
+});

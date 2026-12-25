@@ -1,4 +1,4 @@
-import { freshNoticeTime, NOTICE_DAY as DAY, noticeKey, openNoticeStorage, type NoticeStorage } from './trial-notice-storage';
+import { newerForReview, reviewRelease, freshNoticeTime, NOTICE_DAY as DAY, noticeKey, openNoticeStorage, type NoticeStorage } from './trial-notice-storage';
 import { desktop, type DesktopPlatform } from './desktop-platform';
 
 export type NoticeMode = 'config' | 'check';
@@ -60,7 +60,7 @@ function availableChoice(choice: NoticeChoice | 'seen' | null, snoozed: boolean)
 }
 
 type Intent = { id:number; manual: boolean; muted: boolean; fallback?: boolean; slow?: ReturnType<typeof setTimeout> };
-type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; checkWithProgress?: (checkId: number, progress: (signal:NoticeProgress)=>void) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage; platform?: DesktopPlatform };
+type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; checkWithProgress?: (checkId: number, progress: (signal:NoticeProgress)=>void, patch:(reply:NoticeReply)=>void) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage; platform?: DesktopPlatform };
 
 export function createTrialNotice({ read, checkWithProgress, now, storage, platform = desktop.platform }: Dependencies) {
   let state: NoticeSnapshot = {
@@ -70,6 +70,7 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
   let scope: ReturnType<typeof openNoticeStorage> | null = null;
   let initialAuto: boolean | undefined;
   let sequence = 0;
+  let waitingForPatch: Intent | null = null;
   let flight: { intent: Intent; done: Promise<void> } | null = null;
   const listeners = new Set<() => void>();
 
@@ -120,6 +121,7 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
   }
   function clearConfig(message: string, supported = state.supported, currentVersion = state.currentVersion) {
     scope?.forgetRelease();
+    waitingForPatch = null;
     scope = null;
     initialAuto = undefined;
     clearResult({ supported, currentVersion, configured: false, ready: true, auto: true, lastCheckedAt: null, message });
@@ -140,6 +142,7 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
     }
     if (scope?.key !== key) {
       scope?.forgetRelease();
+      waitingForPatch = null;
       scope = openNoticeStorage(storage, key, identity, now());
       if (initialAuto !== undefined) scope.save({ auto: initialAuto });
       initialAuto = undefined;
@@ -147,6 +150,20 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
         auto: scope.prefs.auto, lastCheckedAt: scope.prefs.lastCheckedAt });
     }
     return scope;
+  }
+
+  function announce(active: ReturnType<typeof openNoticeStorage>, intent: Intent, r: NoticeRelease) {
+    const choice = active.choice(r.version);
+    const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
+    const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
+    // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
+    const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersions.get(active.key) !== r.version;
+    const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
+    const receivedAt = now();
+    active.remember(details, receivedAt);
+    stamp(receivedAt);
+    const selection = availableChoice(choice, snoozed);
+    publish({ release: details, choice: selection, badge, prompt, message: suppressionNote(selection) || AVAILABLE });
   }
 
   async function run(intent: Intent) {
@@ -177,12 +194,22 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
         clearResult({ message: '无法保存检查时间，请手动检查更新。' });
         return;
       }
+      waitingForPatch = null;
       checking = true;
       clearResult({ lastCheckedAt: at, busy: true });
       const reply = await (checkWithProgress ? checkWithProgress(intent.id, signal => {
         if (flight?.intent !== intent || signal.checkId !== intent.id || signal.fallbackActive !== true) return;
         intent.fallback = true;
         if (intent.manual) publish({waiting:FALLBACK});
+      }, update => {
+        if (waitingForPatch !== intent || scope !== active || update.checkId !== intent.id ||
+            update.status !== 'available' || update.partial || (!intent.manual && intent.muted) ||
+            noticeKey({ ...update, platform }) !== active.key) return;
+        const release = reviewRelease(update.release, { ...update, platform });
+        if (!release || (state.release && !newerForReview(release.version, state.release.version))) return;
+        waitingForPatch = null;
+        announce(active, intent, release);
+        active.flush();
       }) : read('check'));
       if (reply.checkId !== undefined && reply.checkId !== intent.id) {
         clearResult({message:'未能确认新版信息，请稍后重试。'});
@@ -199,6 +226,8 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
         publish({ ...EMPTY, message: '近期发布中未找到本机可用的安装包，可点「查看全部发布」查看。' });
         return;
       }
+      if (reply.partial && reply.checkId === intent.id &&
+          (reply.status === 'current' || reply.status === 'available')) waitingForPatch = intent;
       if (reply.status === 'current') {
         stamp(now());
         publish({ ...EMPTY, message: currentNotice(reply) });
@@ -210,18 +239,9 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
         return;
       }
 
-      const choice = active.choice(r.version);
-      const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
-      const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
-      // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
-      const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersions.get(active.key) !== r.version;
-      const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
-      const receivedAt = now();
-      active.remember(details, receivedAt);
-      stamp(receivedAt);
-      const selection = availableChoice(choice, snoozed);
-      publish({ release: details, choice: selection, badge, prompt, message: suppressionNote(selection) || AVAILABLE });
+      announce(active, intent, r);
     } catch (reason) {
+      waitingForPatch = null;
       if (!checking) clearConfig('暂时无法读取更新设置，请稍后重试。');
       else if (intent.manual || !intent.muted) clearResult({ message: checkError(reason) });
     } finally {
@@ -241,6 +261,7 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
       flight = { intent, done: Promise.resolve().then(() => run(intent)) };
     }
     if (manual) {
+      waitingForPatch = null;
       const {intent} = flight;
       intent.manual = true;
       if (intent.slow === undefined) {
@@ -257,6 +278,7 @@ export function createTrialNotice({ read, checkWithProgress, now, storage, platf
 
   function setAuto(auto: boolean) {
     if (!auto && flight) flight.intent.muted = true;
+    if (!auto && waitingForPatch) waitingForPatch.muted = true;
     if (!scope) {
       if (!state.ready) { initialAuto = auto; publish({ auto }); }
       return;

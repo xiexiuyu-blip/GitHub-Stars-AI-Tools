@@ -15,9 +15,11 @@ use std::{
 };
 use tauri::Manager;
 use url::Url;
+mod followup;
 mod network;
 mod pages;
 mod requests;
+#[cfg(test)]
 use pages::check;
 use requests::Requests;
 #[cfg(test)]
@@ -223,6 +225,8 @@ where
     T: Future<Output = NoticeResult<Option<Pick>>>,
 {
     let mut value = Notice {
+        partial: None,
+        check_id: None,
         status: Status::Unsupported,
         current_version: current.into(),
         architecture: arch.into(),
@@ -237,7 +241,11 @@ where
     if mode == Mode::Config {
         return Ok(value);
     }
-    if let Some(p) = read(target).await? {
+    resolved(value, read(target).await?)
+}
+fn resolved(mut value: Notice, pick: Option<Pick>) -> NoticeResult<Notice> {
+    let current = &value.current_version;
+    if let Some(p) = pick {
         let v = stable(&p.tag).ok_or(ERROR)?;
         if version(v).ok_or(ERROR)? > version(current).ok_or(ERROR)? {
             value.status = Status::Available;
@@ -255,25 +263,65 @@ where
     }
     Ok(value)
 }
+
 pub(super) async fn notice(app: &tauri::AppHandle, mode: Mode) -> NoticeResult<Notice> {
-    for_host(
+    let mut meta = None;
+    let current = app.package_info().version.to_string();
+    let mut value = for_host(
         mode,
         std::env::consts::OS,
         std::env::consts::ARCH,
-        &app.package_info().version.to_string(),
-        |target| async move {
-            let dir = app.path().app_cache_dir().map_err(|_| ERROR)?;
-            fs::create_dir_all(&dir).map_err(|_| ERROR)?;
-            let path = dir.join(target.cache_file);
-            static FLIGHT: Flight = Flight(Mutex::new(Weak::new()));
-            let bytes = FLIGHT
-                .run(|| async {
-                    let pick = check(&path, target.key, network::send).await?;
-                    serde_json::to_vec(&pick).map_err(|_| ERROR)
-                })
-                .await?;
-            serde_json::from_slice(&bytes).map_err(|_| ERROR)
+        &current,
+        |target| {
+            let out = &mut meta;
+            let current = &current;
+            async move {
+                let dir = app.path().app_cache_dir().map_err(|_| ERROR)?;
+                fs::create_dir_all(&dir).map_err(|_| ERROR)?;
+                let path = dir.join(target.cache_file);
+                static FLIGHT: Flight = Flight(Mutex::new(Weak::new()));
+                let bytes = FLIGHT
+                    .run(|| async {
+                        let report = followup::ROUNDS
+                            .start(
+                                path,
+                                target.key,
+                                network::send,
+                                followup::to_main(app.clone(), current.clone()),
+                            )
+                            .await?;
+                        serde_json::to_vec(&report).map_err(|_| ERROR)
+                    })
+                    .await?;
+                let report: followup::Selection =
+                    serde_json::from_slice(&bytes).map_err(|_| ERROR)?;
+                *out = Some((report.id, report.partial));
+                Ok(report.pick)
+            }
         },
     )
-    .await
+    .await?;
+    if let Some((id, partial)) = meta {
+        value.check_id = Some(id);
+        value.partial = partial.then_some(true);
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn probe_progress(app: tauri::AppHandle) {
+    // 隔离主窗口检查实际事件投递，不经过网络。
+    use followup::Stage;
+    let emit = followup::to_main(app, "2.2.2".into());
+    for signal in [
+        Stage::Started,
+        Stage::Fallback,
+        Stage::Patch(Pick {
+            tag: "v2.3.0".into(),
+            date: "2026-12-25".into(),
+        }),
+    ] {
+        emit(71, signal);
+    }
 }

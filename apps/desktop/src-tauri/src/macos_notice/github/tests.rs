@@ -1,5 +1,6 @@
 use super::*;
 use std::{cell::RefCell, future::ready};
+mod followup_cases;
 mod pagination;
 mod win01;
 const MAC: &str = "macos/aarch64";
@@ -12,7 +13,12 @@ where
     F: Fn(Query) -> T,
     T: Future<Output = NoticeResult<Reply>>,
 {
-    web::fallback(platform, &mut Requests::new(get)).await
+    web::fallback(
+        platform,
+        &mut Requests::new(get),
+        &mut followup::Reporter::default(),
+    )
+    .await
 }
 
 fn row(tag: &str, platform: &str) -> serde_json::Value {
