@@ -56,6 +56,7 @@ const OTHER_LANGUAGE_LABEL: &str = "其他";
 pub struct AppStorage {
     database_path: PathBuf,
     generation: DatabaseGeneration,
+    github_session: Option<accounts::GitHubSession>,
     // 老命令还会把裸路径传给独立的 SQLite 读写器。在整个命令期间禁止切换，
     // 而不保留任何 SQLite 锁；纯存储句柄的每次实际读写也独立检查世代。
     _operation: Option<DatabaseUse>,
@@ -69,6 +70,7 @@ impl AppStorage {
         Self {
             database_path,
             generation,
+            github_session: None,
             _operation: None,
         }
     }
@@ -98,6 +100,7 @@ impl AppStorage {
             let storage = Self {
                 database_path: path.clone(),
                 generation: generation.clone(),
+                github_session: None,
                 _operation: None,
             };
             storage.migrate()?;
@@ -135,6 +138,7 @@ impl AppStorage {
         Ok(Self {
             database_path,
             generation,
+            github_session: None,
             _operation: Some(operation),
         })
     }

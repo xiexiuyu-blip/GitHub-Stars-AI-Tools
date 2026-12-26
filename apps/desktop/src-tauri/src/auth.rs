@@ -82,19 +82,6 @@ pub fn can_restore_cached_user_after_auth_error(error: &str) -> bool {
     !(error.contains("Token 无效或权限不足") || error.contains("HTTP 401"))
 }
 
-pub fn save_github_token(token: String) -> Result<GitHubUser, String> {
-    let token = token.trim().to_owned();
-
-    if token.is_empty() {
-        return Err("请输入 GitHub Personal Access Token".to_owned());
-    }
-
-    let user = verify_github_token_for_connect(&token)?;
-    save_github_token_to_secure_store(&token)?;
-
-    Ok(user)
-}
-
 pub fn clear_github_token() -> Result<(), String> {
     delete_github_token_from_secure_store()
 }
@@ -134,7 +121,10 @@ pub fn verify_github_token(token: &str) -> Result<GitHubUser, String> {
         .map_err(|error| format!("GitHub 用户信息解析失败：{error}"))
 }
 
-fn verify_github_token_for_connect(token: &str) -> Result<GitHubUser, String> {
+pub(crate) fn verify_github_token_for_connect(token: &str) -> Result<GitHubUser, String> {
+    if token.is_empty() {
+        return Err("请输入 GitHub 令牌。".into());
+    }
     let body = github_api_get_with_options(
         token,
         GITHUB_USER_API,
@@ -590,7 +580,7 @@ fn read_github_token() -> Result<Option<String>, String> {
     read_password_from_secure_store(credential_service(), GITHUB_TOKEN_ACCOUNT)
 }
 
-fn save_github_token_to_secure_store(token: &str) -> Result<(), String> {
+pub(crate) fn save_github_token_to_secure_store(token: &str) -> Result<(), String> {
     save_password_to_secure_store(credential_service(), GITHUB_TOKEN_ACCOUNT, token)
 }
 

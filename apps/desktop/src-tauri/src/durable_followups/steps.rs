@@ -29,6 +29,7 @@ impl Phase {
 }
 
 pub(super) struct Target<'a> {
+    pub session: Option<&'a crate::storage::AppStorage>,
     pub path: &'a Path,
     pub account: &'a str,
     pub repo: &'a str,
@@ -38,6 +39,9 @@ pub(super) struct Target<'a> {
 
 impl Target<'_> {
     fn load(&self, conn: &Connection) -> Result<Option<Work>, String> {
+        if let Some(s) = self.session {
+            s.check_session_in(conn, Some(self.account))?;
+        }
         if !store::current(conn, self.account)? {
             return Ok(None);
         }

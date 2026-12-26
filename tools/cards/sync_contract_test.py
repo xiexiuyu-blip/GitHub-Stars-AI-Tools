@@ -244,17 +244,27 @@ class SyncWiring(unittest.TestCase):
         command = unit(["async", "fn", SYNC])
         worker = unit(["fn", "sync_github_stars_worker"])
         self.assert_ordered(command, "request_id:Option<u32>",
-                            "sync_github_stars_worker(app_handle,request_id)")
-        self.assert_ordered(worker, "github::star_reconciliation_lock(", "letguard=lock.lock()", "collect_authoritative_star_pages(", "Ok(page_items)})?;",
+                            "sync_handle(AppStorage::from_app_handle(&app_handle)?)?;",
+                            "sync_github_stars_worker(app_handle,request_id,storage)")
+        self.assert_ordered(unit(["fn", "sync_handle"]), "storage.bind_github()")
+        self.assertNotIn("upsert_github_account", worker)
+        self.assert_ordered(worker, "storage.check_github()?;", "auth::require_github_token()",
+                            "verify_github_token_for_required_action(&storage,&token)?",
+                            "ifstorage.check_github()?!=account_id",
+                            "github::star_reconciliation_lock(", "letguard=lock.lock()",
+                            "collect_authoritative_star_pages(", "storage.check_github()?;",
+                            "github::fetch_starred_repositories_page(", "storage.check_github()?;",
+                            "Ok(page_items)})?;", "_active=storage.generation().enter()?;",
                             "repository_snapshot::finish(&storage,account_id.clone(),user.login,request_id,&repositories,",
-                            "|completed|{drop(guard);emit_task_progress(&app_handle,completed)}",
-                            "|created_ids,on_scenarios_changed|{run_post_sync_steps(",
+                            "|completed|{drop(guard);ifstorage.check_github().is_ok(){emit_task_progress(&app_handle,completed)}}",
+                            "|created_ids,on_scenarios_changed|{ifstorage.check_github().is_err(){return;}run_post_sync_steps(",
                             "PostSyncFlow{on_scenarios_changed,storage:&storage,account_id:&account_id,",
-                            "},created_ids,", "app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT,commit)")
+                            "},created_ids,", "ifstorage.check_github().is_ok(){let_=app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT,commit)",
+                            "storage.check_github()?;", "Ok(result)")
         folder = APP / "src/repository_snapshot"
         flow = (folder / "mod.rs").read_text(encoding="utf-8")
         self.assert_ordered(flow.split("fn commit_snapshot(", 1)[1].split("\n}", 1)[0],
-                            "Snapshot::validate(account,rows)?", "store::commit(storage.database_path(),account,&snapshot)")
+                            "Snapshot::validate(account,rows)?", "store::commit(storage,account,&snapshot)")
         self.assert_ordered(flow.split("fn finish(", 1)[1].split("\n}", 1)[0],
                             "letreceipt=commit_snapshot(storage,&account_id,rows)?;",
                             'TaskProgressEvent::succeeded("sync-stars","sync",',
@@ -268,7 +278,9 @@ class SyncWiring(unittest.TestCase):
         self.assert_ordered(store.split("fn store_one(", 1)[1].split("\n}", 1)[0],
                             "Snapshot::validate(", "write_snapshot(tx,account,&snapshot,&previous)")
         self.assert_ordered(store.split("fn commit(", 1)[1].split("\n}", 1)[0],
+                            "_active=storage.generation().enter()?;",
                             "transaction_with_behavior(TransactionBehavior::Immediate)",
+                            "storage.check_session_in(&tx,Some(account))?;",
                             "read_states(&tx,account)", "write_snapshot(&tx,account,snapshot,&previous)",
                             "mark_removed(&tx,", "read_states(&tx,account)",
                             "durable_followups::store::record(&tx,account,&created_ids,&removed,active_count)?;",

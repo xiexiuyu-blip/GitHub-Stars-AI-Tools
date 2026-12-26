@@ -143,3 +143,74 @@ fn authoritative_sync_computes_only_missing_active_repositories() {
 
     assert_eq!(removed_ids, vec!["account:2".to_owned()]);
 }
+
+#[test]
+fn e231_sync_snapshot_rechecks_connection_under_write_lock() {
+    let mut stale = Vec::new();
+    for how in ["normal", "disconnect", "reconnect", "switch", "restore"] {
+        let path = crate::test_scratch::Scratch::database();
+        let db = crate::v2_ops::ensure_ready(&path).unwrap();
+        let s = AppStorage::for_test(path.to_path_buf());
+        let user = |id| auth::GitHubUser {
+            id,
+            login: format!("acct{id}"),
+            name: None,
+            avatar_url: None,
+            html_url: String::new(),
+        };
+        s.upsert_github_account(&user(1)).unwrap();
+        db.execute_batch(
+            "INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at)
+            VALUES('1:1','1','fox','a','fox/a','https://github.com/fox/a','2026-01-01');",
+        )
+        .unwrap();
+        let request = sync_handle(AppStorage::for_test(path.to_path_buf())).unwrap();
+        let rows = collect_authoritative_star_pages(2, |page| {
+            assert_eq!(page, 1);
+            // 最后一页已经在途。写事务必须独立核实连接，不能只依赖分页前的检查。
+            match how {
+                "disconnect" => s.mark_github_accounts_disconnected().unwrap(),
+                "reconnect" | "switch" => {
+                    s.mark_github_accounts_disconnected().unwrap();
+                    s.upsert_github_account(&user(if how == "switch" { 2 } else { 1 }))
+                        .unwrap();
+                }
+                "restore" => {
+                    let mut swap = crate::storage::LibrarySwitch::begin(&path, false).unwrap();
+                    swap.installing().unwrap();
+                    swap.restored();
+                }
+                _ => {}
+            }
+            Ok(Vec::new())
+        })
+        .unwrap();
+        let mut stages = Vec::new();
+        let result = repository_snapshot::finish(
+            &request,
+            "1".to_owned(),
+            "acct1".to_owned(),
+            Some(2),
+            &rows,
+            |progress| stages.push(progress.status),
+            |_, _| {},
+            |_| panic!("未发生场景变化"),
+        );
+        let active = db
+            .query_row(
+                "SELECT sync_status='active' FROM repositories WHERE id='1:1'",
+                [],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap();
+        println!("SYNC change={how} active={active} stages={stages:?}");
+        if how == "normal" {
+            assert!(!active);
+            assert_eq!(result.unwrap().removed_count, 1);
+            assert_eq!(stages, ["succeeded"]);
+        } else if result.is_ok() || !active || !stages.is_empty() {
+            stale.push(how);
+        }
+    }
+    assert!(stale.is_empty(), "旧同步与成功进度仍然写回 {stale:?}");
+}

@@ -25,6 +25,7 @@ impl AppStorage {
             .busy_timeout(Duration::from_secs(5))
             .at("SQLite 设置读取等待失败")?;
         let tx = connection.transaction().at("SQLite 开始读取事务失败")?;
+        self.check_session_in(&tx, None)?;
         let result = read(&tx)?;
         tx.commit().at("SQLite 结束读取事务失败")?;
         Ok(result)
@@ -47,6 +48,7 @@ impl AppStorage {
         let tx = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .at("SQLite 开始写入事务失败")?;
+        self.check_session_in(&tx, None)?;
         let result = write(&tx)?;
         tx.commit().at("SQLite 提交写入事务失败")?;
         Ok(result)

@@ -54,6 +54,7 @@ pub(crate) fn retry(
     }
     let work = s.work.ok_or(STALE)?;
     let target = Target {
+        session: None,
         path,
         account,
         repo: id,

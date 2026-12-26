@@ -23,6 +23,7 @@ enum Mode {
 struct Slot {
     epoch: u64,
     users: usize,
+    github_epoch: u64,
     // 首次成功启动时固定；旧窗口即使仅保存了路径也不能绑定到新库。
     process_epoch: Option<u64>,
     mode: Mode,
@@ -90,6 +91,21 @@ impl DatabaseGeneration {
         let _usage = self.enter()?;
         let mut slots = registry()?;
         slots.get_mut(&self.path).ok_or(UNKNOWN)?.on_retire = Some(wake);
+        Ok(())
+    }
+
+    // 连接代次与资料库绑定。即使同毫秒内同号重登，也不能复用上次授权。
+    pub(crate) fn github_epoch(&self) -> Result<u64, String> {
+        let _active = self.enter()?;
+        let slots = registry()?;
+        Ok(slots.get(&self.path).ok_or(UNKNOWN)?.github_epoch)
+    }
+
+    pub(super) fn advance_github_epoch(&self) -> Result<(), String> {
+        let _active = self.enter()?;
+        let mut slots = registry()?;
+        let slot = slots.get_mut(&self.path).ok_or(UNKNOWN)?;
+        slot.github_epoch = slot.github_epoch.checked_add(1).ok_or(UNKNOWN)?;
         Ok(())
     }
 

@@ -280,7 +280,7 @@ fn known_id_and_identical_duplicates_restore_only_the_receiving_account() {
 #[test]
 fn restore_database_keeps_no_post_rename_protection() {
     use crate::backup::{self, BackupKind};
-    let db = no_posts();
+    let mut db = no_posts();
     let path = db.0.database_path();
     let root = path.parent().unwrap();
     let backups = root.join("backups");
@@ -295,6 +295,8 @@ fn restore_database_keeps_no_post_rename_protection() {
             .unwrap()
             .ok
     );
+    assert!(apply(&db.0, &[repo(9, NAME)]).is_err());
+    db.0 = reopen(&db);
     db.step(&[repo(2, "owner/renamed"), repo(9, NAME)]);
     tagged(&db);
     let before = state(&db);

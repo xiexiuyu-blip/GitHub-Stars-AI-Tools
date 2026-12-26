@@ -4,7 +4,7 @@ use crate::backup::{self, BackupKind};
 
 #[test]
 fn backup_restores_each_identity_and_can_reactivate_either() {
-    let db = Lab::new();
+    let mut db = Lab::new();
     let path = db.0.database_path();
     let root = path.parent().unwrap();
     let backups = root.join("backups");
@@ -18,6 +18,9 @@ fn backup_restores_each_identity_and_can_reactivate_either() {
         .unwrap()
         .unwrap();
     assert!(report.ok);
+    // 恢复后旧窗口的快照不能跨库提交，重新打开才能继续同步。
+    assert!(apply(&db.0, &[repo(2, NAME)]).is_err());
+    db.0 = AppStorage::for_test(path.to_path_buf());
     db.check(&[(NEW, NAME)]);
     db.step(&[repo(2, NAME)]);
     db.check(&[(OLD, NAME)]);
