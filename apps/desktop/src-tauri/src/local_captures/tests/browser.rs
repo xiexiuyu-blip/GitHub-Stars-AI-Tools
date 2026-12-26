@@ -230,6 +230,7 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
                 .unwrap();
             json!(counts)
         }
+        "exclusion_check" => return crate::discover_nl_search::tests::exclusion_browser(args),
         "claim_groups" => crate::discover_nl_search::tests::claims::browser(),
         "claim_qualifiers" => crate::discover_nl_search::tests::claims::scope::browser(),
         "discovery_channels" => return crate::discover_channels::tests::browser(path, args),

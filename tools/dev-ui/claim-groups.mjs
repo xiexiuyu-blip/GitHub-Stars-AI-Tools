@@ -52,6 +52,27 @@ export async function claimGroups({run,nav,output}){
       return {counts,records};
     },{prepare,prepareData:samples[i]});
   }
+    const {plan,result}=await backend('exclusion_check');
+    assert.equal(result.automatic,false);
+    const name='434-explicit-conflict-proof';
+    await run(name,async p=>{
+      await nav(p,'发现');await nav(p,'中文找工具');
+      await p.getByLabel('用中文找工具',{exact:true}).fill('编辑器，排除 Electron');
+      await button(p,'按条件找工具').click();
+      const card=p.locator('article[data-repo="public/tool-1"]');
+      await card.getByText('条件冲突 · 1 项').waitFor();
+      const inspect=button(card,'核验此项目说明');
+      assert.equal(await inspect.count(),1);
+      assert.deepEqual(await p.evaluate(()=>window.manualProof),[]);
+      await inspect.click();
+      await p.waitForFunction(()=>window.manualProof.length>0);
+      const calls=await p.evaluate(()=>window.manualProof);
+      assert.deepEqual(calls,[{repoId:'1',confirmed:true,older:false,requests:['/repositories/1/readme']}]);
+      await card.getByText('条件冲突 · 1 项').click();
+      await card.getByText(/This editor requires Electron/).last().waitFor();
+      await p.screenshot({path:join(output,name+'.png')});
+      return {calls};
+    },{backend,prepare:prepareExclusion,prepareData:{plan,result}});
  }finally{await close()}
 }
 
@@ -112,4 +133,21 @@ export async function qualifierGroups({run,nav,output}){
       },{prepare,prepareData:{plan,items}});
     }
   }finally{await close()}
+}
+
+function prepareExclusion(name,{plan,result}){
+  const api=window.__TAURI_INTERNALS__,raw=api.invoke;
+  window.manualProof=[];
+  api.invoke=async(cmd,args={})=>{
+    if(cmd==='discover_intent')return plan;
+    if(cmd==='search_public_projects')return result;
+    if(cmd==='verify_public_projects'){
+      const {request}=args;
+      const reply=await window.captureIPC('exclusion_check',{request});
+      const {repoId,confirmed,older}=request;
+      window.manualProof.push({repoId,confirmed,older,requests:reply.requests});
+      return reply.result;
+    }
+    return raw(cmd,args);
+  };
 }

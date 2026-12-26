@@ -10,6 +10,7 @@ struct Fake {
     key: String,
     core: AtomicU32,
     search: Option<u32>,
+    first_description: Option<&'static str>,
     history: Mutex<Vec<String>>,
 }
 impl Fake {
@@ -18,6 +19,7 @@ impl Fake {
             key: name.into(),
             core: AtomicU32::new(core),
             search,
+            first_description: None,
             history: Mutex::default(),
         }
     }
@@ -53,6 +55,10 @@ impl PublicApi for Fake {
                     && !path.contains("private")
             );
             let items=(1..=11).map(|i|json!({"full_name":format!("public/tool-{i}"),"id":i,"private":i==9,"visibility":if i==10{"private"}else{"public"},"fork":i==11,"created_at":"2019-01-01T00:00:00Z","pushed_at":"2026-11-01T00:00:00Z"})).collect::<Vec<_>>();
+            let mut items = items;
+            if let Some(description) = self.first_description {
+                items[0]["description"] = json!(description);
+            }
             json!({"items":items})
         } else if path == "/cache" {
             if etag == Some("one") {
@@ -190,3 +196,67 @@ fn paid_cloud_cli_excluded_old_repo_recent_push_unknown_offline() {
 }
 
 pub(crate) mod claims;
+
+fn exclusion_search() -> Conditions {
+    Conditions {
+        github_queries: vec!["editor tool".into()],
+        exclude_terms: vec!["electron".into()],
+        ..Default::default()
+    }
+}
+fn exclusion_api(key: &str, remaining: u32) -> Fake {
+    let mut api = Fake::new(key, remaining, Some(5));
+    api.first_description = Some("This editor requires Electron.");
+    api
+}
+
+#[test]
+fn conflict_only_verified_for_the_explicit_candidate() {
+    let api = exclusion_api("exclude-manual", 400);
+    let result = find(&api, exclusion_search(), "exclusion-search", generation()).unwrap();
+    assert!(result.automatic);
+    assert_eq!(result.items[0].checks[0].state, "conflict");
+    verify(&api, verify_req(&result.ticket)).unwrap();
+    assert_eq!(api.counts(), (1, 5));
+    assert!(!api
+        .history
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|p| p == "/repositories/1/readme"));
+    for (id, confirmed) in [("1", false), ("99", true)] {
+        assert!(verify(
+            &api,
+            Verify {
+                repo_id: Some(id.into()),
+                confirmed,
+                ..verify_req(&result.ticket)
+            }
+        )
+        .is_err());
+    }
+    assert_eq!(api.counts(), (1, 5));
+    let updated = verify(
+        &api,
+        Verify {
+            repo_id: Some("1".into()),
+            ..verify_req(&result.ticket)
+        },
+    )
+    .unwrap();
+    let history = api.history.lock().unwrap();
+    println!("Manual evidence requests: {history:?}");
+    assert_eq!(&history[6..], ["/repositories/1/readme"]);
+    assert_eq!(updated.items[0].checks[0].state, "conflict");
+}
+
+pub(crate) fn exclusion_browser(args: Value) -> Result<Value, String> {
+    let api = exclusion_api("manual-browser", 100);
+    let plan = exclusion_search();
+    let result = if let Some(req) = args.get("request") {
+        verify(&api, serde_json::from_value(req.clone()).unwrap())?
+    } else {
+        find(&api, plan.clone(), "exclusion-browser", generation())?
+    };
+    Ok(json!({"plan":plan,"result":result,"requests":api.history.into_inner().unwrap()}))
+}

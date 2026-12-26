@@ -202,8 +202,11 @@ pub fn verify(api: &dyn Api, req: Verify) -> Result<Results, String> {
     for row in items
         .iter_mut()
         .filter(|r| {
-            repo_id.as_ref().is_none_or(|id| id == &r.repo_id)
-                && !r.checks.iter().any(|v| v.state == "conflict")
+            // 自动补证跳过冲突项。显式核验只访问上面已校验过的本轮单个候选。
+            match &repo_id {
+                Some(id) => id == &r.repo_id,
+                None => !r.checks.iter().any(|v| v.state == "conflict"),
+            }
         })
         .take(5)
     {

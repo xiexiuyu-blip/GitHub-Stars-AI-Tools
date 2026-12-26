@@ -36,7 +36,8 @@ export function Conditions({plan,apply}:{plan:Plan;apply:(p:Plan)=>void}){
 export function Proof({plan,checks,verify,busy}:{plan:Plan;checks:Check[];verify:(older:boolean)=>void;busy:boolean}){
  const status=stateOf(checks),labels=new Map(chips(plan).map(t=>[t.key,t.label]));
  const pending=checks.filter(c=>c.state==='unverified');
- const pkg=pending.find(c=>c.key==='require_installer'||c.key.startsWith('target_'));
+ const review=pending[0]??checks.find(c=>c.state==='conflict');
+ const pkg=(pending.length?pending:checks).find(c=>c.key==='require_installer'||c.key.startsWith('target_'));
  if(!checks.length)return null;
  return <div className={'discovery-evidence rounded-lg border p-2.5 '+(status?'border-dashed border-warning-border bg-warning-soft':'border-success-border bg-success-soft')}>
    <details><summary>{['已核实依据','待确认','条件冲突'][status]} · {checks.length} 项</summary>
@@ -45,6 +46,6 @@ export function Proof({plan,checks,verify,busy}:{plan:Plan;checks:Check[];verify
     <a href={c.href} target="_blank" rel="noreferrer">{c.line}</a>
     <small className="block">{[c.os,c.arch,c.tag].filter(Boolean).join(' · ')} 核对于 {new Date(c.checkedAt*1000).toLocaleString()}{Date.now()/1000-c.checkedAt>3600?' · 证据已过期':''}</small>
    </div>)}</details>
-   {!!pending.length&&<div>{pending[0].line} <button className="cursor-pointer font-medium text-primary" disabled={busy} onClick={()=>verify(!!pkg?.tag)}>{pkg?.tag?'查更早正式版':pkg?'核验此项目安装包':'核验此项目说明'}</button></div>}
+   {review&&<div>{pending[0]?.line} <button className="cursor-pointer font-medium text-primary" disabled={busy} onClick={()=>verify(!!pkg?.tag)}>{pkg?.tag?'查更早正式版':pkg?'核验此项目安装包':'核验此项目说明'}</button></div>}
  </div>
 }

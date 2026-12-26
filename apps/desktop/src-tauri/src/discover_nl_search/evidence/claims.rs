@@ -416,14 +416,16 @@ impl Claim<'_> {
             }
             Self::Exclude(term) => {
                 let phrase = normalize(term);
-                if !s.contains(&phrase) {
-                    return None;
+                let mut result = None;
+                for (i, _) in s.match_indices(&phrase) {
+                    let before = &s[..i];
+                    let after = &s[i + phrase.len()..];
+                    if scope::excluded_property(before, after, term) {
+                        return Some(Signal::No);
+                    }
+                    result = Some(Signal::Mention);
                 }
-                Some(if negated(s, &[&phrase]) {
-                    Signal::Mention
-                } else {
-                    Signal::No
-                })
+                result
             }
         }
     }

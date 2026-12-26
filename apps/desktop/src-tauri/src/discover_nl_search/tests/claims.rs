@@ -205,3 +205,77 @@ fn ignore_document_examples_and_keep_provenance() {
 }
 
 pub(crate) mod scope;
+
+#[test]
+fn exclusions_require_evidence_of_the_excluded_property() {
+    check_cases(&[
+        (
+            "exclude:telemetry",
+            "A 100% telemetry-free alternative to Electron.",
+            "unverified",
+        ),
+        (
+            "exclude:electron",
+            "A 100% telemetry-free alternative to Electron.",
+            "unverified",
+        ),
+        (
+            "exclude:docker",
+            "It uses Podman instead of Docker.",
+            "unverified",
+        ),
+        (
+            "exclude:docker",
+            "Unlike Docker this runs locally.",
+            "unverified",
+        ),
+        ("exclude:docker", "This tool replaces Docker.", "unverified"),
+        ("exclude:docker", "无需 Docker。", "unverified"),
+        ("exclude:docker", "无须 Docker 即可运行。", "unverified"),
+        ("exclude:docker", "不用 Docker。", "unverified"),
+        ("exclude:docker", "免 Docker 安装。", "unverified"),
+        ("exclude:telemetry", "零 telemetry。", "unverified"),
+        (
+            "exclude:tutorial",
+            "See our quick-start tutorial.",
+            "unverified",
+        ),
+        (
+            "exclude:paper",
+            "This tool is based on the paper.",
+            "unverified",
+        ),
+        (
+            "exclude:awesome-list",
+            "See the awesome-list for more examples.",
+            "unverified",
+        ),
+        (
+            "exclude:telemetry",
+            "Telemetry is enabled by default.",
+            "conflict",
+        ),
+        (
+            "exclude:electron",
+            "This editor requires Electron.",
+            "conflict",
+        ),
+        (
+            "exclude:docker",
+            "Uses Docker instead of Podman.",
+            "conflict",
+        ),
+        ("exclude:docker", "必须安装 Docker。", "conflict"),
+        ("exclude:paper", "This is a research paper.", "conflict"),
+        (
+            "exclude:tutorial",
+            "A step-by-step tutorial for beginners.",
+            "conflict",
+        ),
+        (
+            "exclude:awesome-list",
+            "An awesome-list of media editors.",
+            "conflict",
+        ),
+    ])
+}

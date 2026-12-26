@@ -231,3 +231,84 @@ pub(super) fn pending_task(line: &str, parent: &mut Option<usize>) -> bool {
     }
     pending
 }
+
+// 排除词的对象是项目本身。免除依赖、与其他工具比较、引用文档都不能直接判为冲突。
+pub(super) fn excluded_property(before: &str, after: &str, term: &str) -> bool {
+    let prefix = before
+        .strip_suffix(" the")
+        .or_else(|| before.strip_suffix(" an"))
+        .or_else(|| before.strip_suffix(" a"))
+        .unwrap_or(before);
+    if denied(before, after)
+        || after.starts_with("free ")
+        || [
+            " alternative to",
+            " instead of",
+            " unlike",
+            " replace",
+            " replaces",
+            " replacing",
+            " replacement for",
+            " free of",
+            " no need for",
+            " without needing",
+            " does not require",
+            " doesn t require",
+            "无需",
+            "无须",
+            "不用",
+            "不需要",
+            "免",
+            "零",
+            "替代",
+            "不同于",
+        ]
+        .iter()
+        .any(|v| prefix.ends_with(v))
+    {
+        return false;
+    }
+    if matches!(
+        term.to_ascii_lowercase().as_str(),
+        "paper" | "tutorial" | "awesome-list"
+    ) {
+        let subject = before.trim();
+        return [
+            "a",
+            "an",
+            "this",
+            "this is a",
+            "this is an",
+            "this project is a",
+            "this project is an",
+            "this repository is a",
+            "this repository is an",
+        ]
+        .iter()
+        .any(|p| {
+            subject == *p
+                || subject.strip_prefix(p).is_some_and(|s| {
+                    s.starts_with(' ')
+                        && s.split_whitespace().all(|word| {
+                            matches!(
+                                word,
+                                "research"
+                                    | "technical"
+                                    | "step"
+                                    | "by"
+                                    | "practical"
+                                    | "curated"
+                                    | "short"
+                                    | "interactive"
+                                    | "beginner"
+                                    | "only"
+                            )
+                        })
+                })
+        }) || subject.is_empty()
+            && (after.starts_with("only ")
+                || after.starts_with("of ")
+                || after.starts_with("for "));
+    }
+    true
+}
