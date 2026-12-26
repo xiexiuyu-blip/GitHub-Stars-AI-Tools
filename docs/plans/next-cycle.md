@@ -1,6 +1,6 @@
 # Fox Stars Lab 下一轮规划 · Mac 首发、架构专项与 Windows
 
-**当前双端版本为 [v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2)。** 附件包含 Mac arm64 DMG、Windows x64 EXE 及 `SHA256SUMS`。
+**当前双端版本为 [v2.3.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.3.0)。** 附件包含 Mac arm64 DMG、Windows x64 EXE 及 `SHA256SUMS`。
 
 **安装与维护**　[Apple 芯片 Mac](../release/mac-trial-checklist.md) 需 macOS 14 或更高版本，使用临时签名。[Windows 11 x64](../release/windows-x64.md) 安装器未签名。两端都由用户收到提醒后手动下载安装。
 

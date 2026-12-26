@@ -4,15 +4,15 @@
 
 ## 接下来，你能用它做什么
 
-**已经可用**　v2.2.2 提供 [Mac](release/mac-trial-checklist.md) 和 [Windows 11 x64](release/windows-x64.md) 安装包。可先本机收集，连接 GitHub 后整理 Stars，按用途找方案。下表的 v2.3.0 候选功能已进入双端打包与恢复验证，下载仍指向公开版。顺序供参考，具体版本和日期以实际发布为准。
+**已经可用**　[v2.3.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.3.0) 提供 [Mac](release/mac-trial-checklist.md) 和 [Windows 11 x64](release/windows-x64.md) 安装包及 [SHA256SUMS](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.3.0/SHA256SUMS)。可以先在本机收集，连接 GitHub 后整理 Stars，按用途找方案。后续计划会根据试用反馈调整。
 
-| 顺序 | 想解决的事 | 怎么知道有用 |
+| 进度 | 想解决的事 | 怎么知道有用 |
 |---|---|---|
-| Windows 首发后跟进 | [Windows 11 x64](backlog/release.md#b052) 的安装、联网、升级与保留资料 | 托管环境已通过。干净电脑首次安装、桌面缩放和连续收集时的实际体验仍待验证 |
-| 候选 · 控制花费 | [按需 AI 与后台整理分开](backlog/organize.md#b068)，同时支持[记下试用结论](backlog/review.md#b028) | 只想翻译或搜索时无需启动后台整理。试过的工具可以直接写下为什么选它 |
-| 候选 · 中文找工具 | [用一句话搜 GitHub](backlog/explore.md#b055)，先找没收藏过的项目 | 说清想用的系统和硬条件，查看原文、安装包线索和待核实项 |
-| 候选 · 连续阅读 | [中文与原文切换](backlog/explore.md#b056)，支持长文分段阅读 | 翻页能继续读，复制命令不变。已有译文可离线查看 |
-| 候选 · 发现 | [图文卡](backlog/explore.md#b057)、[常用频道](backlog/library.md#b047) | 保持原来的阅读位置，编辑筛选条件后反复使用 |
+| 继续验证 | [Windows 11 x64](backlog/release.md#b052) 的安装、联网、升级与保留资料 | 托管环境已通过安装、模拟升级和重装。干净的 Windows 11 真机首次安装、桌面缩放和连续收集体验仍待验证 |
+| 已发布 · 控制花费 | [按需 AI 与后台整理分开](backlog/organize.md#b068)，同时支持[记下试用结论](backlog/review.md#b028) | 只想翻译或搜索时无需启动后台整理。试过的工具可以直接写下为什么选它 |
+| 已发布 · 中文找工具 | [用一句话搜 GitHub](backlog/explore.md#b055)，可补充或撤销筛选条件 | 说清想用的系统和硬条件，查看原文、安装包线索和待核实项 |
+| 已发布 · 连续阅读 | [中文与原文切换](backlog/explore.md#b056)，支持长文分段阅读 | 可切回原文核对，复制命令不变。已缓存的译文可离线查看 |
+| 已发布 · 发现 | [图文卡](backlog/explore.md#b057)、[常用频道](backlog/library.md#b047) | 保持原来的阅读位置，编辑筛选条件后反复使用 |
 | 后续 · 找回与比较 | [本机统一找回](backlog/library.md#b024)、[按证据筛选](backlog/library.md#b025)、合并收藏与在线结果、跨来源追问 | 不用重复输入全部要求，能对比两三个工具并核对推荐依据 |
 | 评估中 | [本次会话最近看过](backlog/explore.md#b058)、[许可出处](backlog/daily.md#b062)、[应用内更新](backlog/release.md#b067) | 先验证实际需要和升级可靠性 |
 
@@ -24,7 +24,7 @@
 
 这里统一维护排期。[需求池](backlog/README.md)记录状态与证据，[本轮计划](plans/next-cycle.md)划分交付范围，[测试计划](TEST_PLAN.md)按任务号查验收。
 
-**当前双端版本为 [v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2)。** 从 Mac v2.2.1 到本版，主线已合入参数化存储、命令装配拆分、进程内联网和 Windows 适配。双端安装入口见页首。
+**版本沿革**　从 Mac v2.2.1 到 [v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2)，主线合入参数化存储、命令装配拆分、进程内联网和 Windows 适配。v2.3.0 在 043 之后追加费用账本（044）、译文缓存（045）和发现频道（046）。升级前务必保留整库备份，旧版只能配对应的旧库。
 
 ## 从哪里开始
 
@@ -36,7 +36,7 @@
 | #28 · `7a4fa97` | 规划合入，迁移 041 | Step 0 同机改前样本已留存 |
 | #30、#31、#32 · `bfaec25` | 日常体验、Mac 更新、本机收集，迁移 043 | 239 项浏览器基线。Step 4 保留原用例并新增 235 |
 
-先看[接手顺序与当前现场](plans/next-cycle.md#governance)及[项目资料入口](README.md)。发版时附 DMG，使用者按[一分钟说明](release/mac-trial-checklist.md)下载或替换。架构参考见[技术说明](ARCHITECTURE.md)。
+先看[接手顺序与当前现场](plans/next-cycle.md#governance)及[项目资料入口](README.md)。安装与更新请看 [Mac 指南](release/mac-trial-checklist.md)或 [Windows 指南](release/windows-x64.md)。架构参考见[技术说明](ARCHITECTURE.md)。
 
 ## 任务表
 
@@ -59,9 +59,9 @@
 | **首发后 · 架构专项** | 第 1 批分两项：4A 命令装配已合入；4B 按收集、榜单和网页抓取三域验收。存储段已先行合入，前端共享状态、AI 与其余同域测试另排 | 业务路径可独立复验，命令、权限、事件和写入语义不变。各批可单独撤回 |
 | **第 1 批后 · Windows x64（已发布，真机待验）** | WIN-01 两项工程前置均已完成；存储、AI、前端重构均不阻塞。干净安装、升级与恢复须另作真机验证 | Windows 无开发环境也能启动，联网无黑框。Mac 与 Windows 可独立发补丁，分别找到适用包 |
 | **3 · 改善找回和选型** | 日常功能按反馈一次选一项。FIND-01 对齐检索与命中理由，再接 FIND-02 按证据筛选并交接 | 中文印象能找回工具，精确名仍首位。私人词不影响外部结果。没有 Mac 离线或 PSD 证据时不自动勾选 |
-| **4 · 发现、比较与回顾** | DISC-01 来源和涨幅，PICK-01 比较与试用回顾。DISC-02 图文与频道。跨设备收件和 OCR 暂缓 | 能说明更新时间和依据。带 2–3 个候选回原任务，记录试用结论，在「今日」找回 |
+| **4 · 发现、比较与回顾** | DISC-01 来源和涨幅，PICK-01 比较与试用回顾。DISC-02 图文与频道已随 v2.3.0 发布。跨设备收件和 OCR 暂缓 | 能说明更新时间和依据。带 2–3 个候选回原任务，记录试用结论，在「今日」找回 |
 
-**阶段边界。** 单账号业务沿用原有模型。CAP-02 已在 041 后追加本机收集和身份迁移（042、043），本轮不动 001–043。多账号另排。扩展外部读取前补 API-01.4。零额度、无模型仍可完成本机保存和找回。
+**阶段边界。** 单账号业务沿用原有模型。CAP-02 已在 041 后追加本机收集和身份迁移（042、043），v2.3.0 保留 001–043。多账号另排。扩展外部读取前补 API-01.4。零额度、无模型仍可完成本机保存和找回。
 
 ## 分领域任务表
 
@@ -90,11 +90,11 @@
 | LIB-01 | 已合入 #8 · P1 · [本地结果](plans/first-cycle.md#lib-01) | 全局搜索选中具体项目必能落到详情，允许返回旧筛选。修改状态后补齐下一页，换页回来定位原项目 | `28d47e8` 已补齐同步定位、宽窄屏返回、跨页写入和保存中撤销。日常 135/135，统筹浏览器 15/15 和原生临时库复验通过 |
 | ARCH-02 | 已合入 #33 · P2 | 核对旧 Hook 的实际调用方，再清理旧入口与无人使用的全库预取，按需查询，原来的设置计数、失败重试、Gist 和 README 仍有效 | ARCH-01、SYNC-01。[5,001 条对照](SYNC_COMMANDS.md#reads)旧列表从 10,003 行降至 0 行 · [B018](backlog/engineering.md#b018) |
 | ARCH-03 | B022 分期推进 · 存储段 ARCH-03.3 已合入 | 保留 `storage.rs` 入口、排序分页和事务回滚契约。[ARCH-03.4A](TEST_PLAN.md#command-assembly) 验 `lib.rs` ≤ 800 行和 153 个命令契约；[4B 联网专项](TEST_PLAN.md#http-transport)验正文 GET、短链 HEAD、榜单和网页抓取。前端共享状态、AI 与其余同域测试另排 | ARCH-01、ARCH-02。[分批边界](plans/next-cycle.md#after-mac) · [存储验收](TEST_PLAN.md#storage-contract) · [B022](backlog/engineering.md#b022) [B023](backlog/engineering.md#b023) |
-| API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) · v2.3.0 只读自检 [B066](backlog/daily.md#b066) 待验收 |
+| API-01 | [已合入 #14](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/14) · P1 | 本机公开字段检索、轮换和剪藏分权、原生窗口验证 | .1–3、FIND-01.2 本地范围，.4 留后续 · [B021](backlog/engineering.md#b021) · v2.3.0 已提供只读自检 [B066](backlog/daily.md#b066) |
 | FIND-01 | 阶段 3 · P2 | 统一资料库、全局搜索、找方案与只读接口的基础召回，说明命中哪段。本人可找笔记、出处、正文，外部看不到私有命中痕迹 | DATA-01、API-01，先关键词与别名，再评估可选本地向量（2–3） · [B024](backlog/library.md#b024) |
 | FIND-02 | 阶段 3 · P1 | “能否导出 PSD、能否离线在 Mac 用”必须有依据。未知进入待核实，不自动勾选，交接单只含最终选择、引用与限制 | 可先补反例，结合 FIND-01、FLOW-01 接入（2） · [B025](backlog/library.md#b025) |
 | UX-01 | B020 小修已随 v2.2.1 发布 | 设置分类与跳转、详情返回和提示条避让列表。两种窗口复验收集操作 | [B020](backlog/engineering.md#b020)；B044 本机冷、热两轮均未复现，保留未排期 P2 |
-| UX-02 | 已合入 #30–32 · P1 | [11 项体验改进](plans/next-cycle.md)，先统一整理计数和暂停状态，再修连接测试、通用交接单及常用页面 | 按平台、偏好和窄窗验收，检查页移除批量入口 · [B001](backlog/organize.md#b001) [B002](backlog/organize.md#b002) [B003](backlog/organize.md#b003) [B004](backlog/organize.md#b004) [B005](backlog/organize.md#b005) [B006](backlog/release.md#b006) [B007](backlog/organize.md#b007) [B008](backlog/capture.md#b008) [B009](backlog/capture.md#b009) [B010](backlog/library.md#b010) [B011](backlog/release.md#b011) · v2.3.0 B3 待验收 [B065](backlog/daily.md#b065) 空框填入示例 |
+| UX-02 | 已合入 #30–32 · P1 | [11 项体验改进](plans/next-cycle.md)，先统一整理计数和暂停状态，再修连接测试、通用交接单及常用页面 | 按平台、偏好和窄窗验收，检查页移除批量入口 · [B001](backlog/organize.md#b001) [B002](backlog/organize.md#b002) [B003](backlog/organize.md#b003) [B004](backlog/organize.md#b004) [B005](backlog/organize.md#b005) [B006](backlog/release.md#b006) [B007](backlog/organize.md#b007) [B008](backlog/capture.md#b008) [B009](backlog/capture.md#b009) [B010](backlog/library.md#b010) [B011](backlog/release.md#b011) · v2.3.0 已提供 [B065](backlog/daily.md#b065) 空框填入示例 |
 | PERF-01 | 首发同机复测与临时目录回收已合入 #33 · P2 | 同机比较启动、搜索、翻页和同步。回收本轮测试目录 | Step 0 留样，Step 4 在 ARCH-02 后复测 · [B017](backlog/engineering.md#b017) [B019](backlog/engineering.md#b019) |
 
 **B 验收**　对同一组合成资料，用仓库名、中文印象、私人备注、严格格式条件分别找。能追溯命中，找不到时可更换条件，证据不足时不凑答案。只读助手看不到私人备注。前台无需预取整个旧工作区。
@@ -109,21 +109,21 @@
 | IN-01 | 浏览器轻量收集候选 · P2 | 当前只评估主动保存 GitHub 推荐链接和选段，手机离线收件暂缓 | [B029](backlog/capture.md#b029) [B030](backlog/capture.md#b030) |
 | MEDIA-01 | 暂缓 · P2 | 通用截图识别交由独立工具评估，暂不纳入本产品交付 | [B031](backlog/capture.md#b031) |
 | REL-02 | GitHub 来源已合入 #31 · 更新面板小修已随 v2.2.1 发布 | 在最近发布中按系统和架构选最高可用正式版，打开对应的本仓库版本页。保留跳过、稍后、关停和手动入口 | [GUI 系统代理、TUN、条件请求与网页验包](release/macos-trial-notice.md#network) · [B013](backlog/release.md#b013) |
-| REL-01 | 双端 v2.2.2 已发布 · 真机覆盖另验 | Release 提供 Apple Silicon DMG、Windows x64 EXE 与 `SHA256SUMS`，下载后按安装说明核对摘要 | [维护者交接](HANDOFF.md) · [用户安装说明](release/mac-trial-checklist.md) · [B012](backlog/release.md#b012) |
-| WIN-01 | [#41](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/41) 已合入，v2.2.2 已发布，真机待验 · P2 | Windows x64 验证 VC++ 运行库、联网无黑框、凭据、资料恢复及按平台提醒 | 仅依赖 Mac 首发、`lib.rs` 拆分和外部 `curl` 退役。独立于存储与前端重构 · [B052](backlog/release.md#b052) |
+| REL-01 | 双端 v2.3.0 已发布 · 真机覆盖另验 | Release 提供 Apple Silicon DMG、Windows x64 EXE 与 `SHA256SUMS`，下载后按安装说明核对摘要 | [维护者交接](HANDOFF.md) · [Mac](release/mac-trial-checklist.md) · [Windows](release/windows-x64.md) · [B012](backlog/release.md#b012) |
+| WIN-01 | [#41](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/pull/41) 已合入，v2.2.2 首发，v2.3.0 干净真机待验 · P2 | Windows x64 验证 VC++ 运行库、联网无黑框、凭据、资料恢复及按平台提醒 | 仅依赖 Mac 首发、`lib.rs` 拆分和外部 `curl` 退役。独立于存储与前端重构 · [B052](backlog/release.md#b052) |
 
 **C 验收**　把同一工具经不同渠道收两次，只出现一个工具、两条可追溯出处。同仓两个 Skill 可独立选择。断网、无模型、零额度可保存、找回、比较、记试用结果并交接。未排入本批的候选能力单列，不计入已交付。
 
-### 双端体验任务
+### v2.3.0 已发布范围与后续工作
 
 | ID | 体验目标 | 拆分与依赖 | 需求 |
 |---|---|---|---|
-| DESK-01 | Mac 关窗驻留、唤回原窗口与显式退出 | 待原生复核；Windows 维持直接退出 | [B069](backlog/daily.md#b069) |
-| COST-02 | 按需 AI 费用与后台整理独立控制 · 候选 | 044 费用账本，后台暂停不影响已授权的按需请求 | [B068](backlog/organize.md#b068) [B061](backlog/daily.md#b061) |
-| UX-03 | 详情原地写试用结论 | 候选含笔记和个人标签筛选，收集可只选新项目 | [B028](backlog/review.md#b028) [B032](backlog/capture.md#b032) |
-| READ-01 | 全局中文阅读 | 候选含五页阅读和长文分段，保留命令和原文链接 | [B056](backlog/explore.md#b056) |
-| FIND-03 | 中文找项目与追问 | 候选含公开 GitHub 检索、同轮修改与追问。跨来源比较和追问留待后续 | [B055](backlog/explore.md#b055) |
-| DISC-02 | 通过图片和可编辑频道找项目 | 候选含图文卡、手动频道和缓存回看。AI 起草规则另行评估 | [B057](backlog/explore.md#b057) [B047](backlog/library.md#b047) |
+| DESK-01 | Mac 关窗驻留、唤回原窗口与显式退出 | Mac 用 ⌘W 隐藏窗口、⌘Q 退出。Windows 关窗退出 | [B069](backlog/daily.md#b069) |
+| COST-02 | 按需 AI 费用与后台整理独立控制 | 044 费用账本，后台暂停不影响已授权的按需请求 | [B068](backlog/organize.md#b068) [B061](backlog/daily.md#b061) |
+| UX-03 | 详情原地写试用结论 | 支持笔记和个人标签筛选，收集可只选新项目 | [B028](backlog/review.md#b028) [B032](backlog/capture.md#b032) |
+| READ-01 | 全局中文阅读 | 支持五页阅读和长文分段，保留命令和原文链接 | [B056](backlog/explore.md#b056) |
+| FIND-03 | 中文找项目与追问 | 已支持公开 GitHub 检索、同轮修改与追问。跨来源比较和追问留待后续 | [B055](backlog/explore.md#b055) |
+| DISC-02 | 通过图片和可编辑频道找项目 | 支持图文卡、手动设置频道和缓存回看。也可选用 AI 起草筛选条件，按需计费 | [B057](backlog/explore.md#b057) [B047](backlog/library.md#b047) |
 
 ## 取舍与推进方式
 

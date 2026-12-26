@@ -4,7 +4,7 @@
 
 ## 按要解决的问题找资料
 
-双端安装包和校验文件请从 [v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2) 下载。Windows 已在托管环境验证安装与升级，干净 Windows 11 真机体验待补测。
+双端安装包和校验文件请从 [v2.3.0 发布页](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.3.0) 下载。Windows 已在托管环境验证安装与模拟升级，干净 Windows 11 真机体验待补测。
 
 | 要做的事 | 去这里 | 这里维护什么 |
 |---|---|---|
