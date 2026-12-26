@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Button,Card } from '@/components/kit';
 import { chips,Conditions,type Plan,Proof,stateOf } from './conditions';
 import { anchor,fromRemote,Results,type CardActions,type RemoteRow,type View,useAnchor } from './results';
+import {onWithdrawal,withdrawn} from '@/features/reading/types';
 import {useReader} from '@/hooks/use-reading-language';
 
 type Reply={items:RemoteRow[];notice?:string;automatic:boolean;ticket:string};
@@ -34,6 +35,12 @@ export function PublicSearch({actions,visible,view,hide,basic}:Props){
  function interrupt(){
    stop(live.current);live.current='';work('');checking(false);delay(undefined);retry(undefined);warn('');
  }
+ useEffect(()=>onWithdrawal(ref=>{
+   interrupt();
+   const prune=(s:Snapshot)=>({...s,items:s.items.filter(row=>!withdrawn(ref,row))});
+   show(s=>s&&prune(s));
+   remember(list=>list.map(prune));
+ }),[]);
  function snapshot(){
    if(state)remember(prev=>[...prev.slice(-9),{...state,view:actions.view,filter:actions.hideMine,point:anchor(root.current)}])
  }

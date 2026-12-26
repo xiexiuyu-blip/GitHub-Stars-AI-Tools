@@ -68,6 +68,7 @@ pub(super) fn get(
     automatic: bool,
     refresh: bool,
 ) -> Result<(Value, i64), String> {
+    let version = super::public_version();
     let epoch = generation();
     let key = digest(format!("{epoch}:{}:{path}", api.identity()));
     let at = now();
@@ -125,6 +126,10 @@ pub(super) fn get(
     let mut q = CACHE.lock().map_err(|_| FAILED)?;
     if generation() != epoch {
         return Err(super::EXPIRED.into());
+    }
+    // 发布方还会按当前库检查是否撤回。旧回包不能再写进跨请求缓存。
+    if super::check_version(version).is_err() {
+        return Ok(data);
     }
     q.retain(|x| x.key != entry.key);
     q.push_front(entry);

@@ -12,6 +12,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub(crate) mod revoke;
 const ERROR: &str = "读取或保存阅读缓存失败，请重试。";
 pub const SEGMENTATION: &str = "markdown-text-v1";
 use super::prompts::TRANSLATE_PROMPT_VERSION as PROMPT;
@@ -73,6 +74,7 @@ fn load_inner(
     if epoch != generation() {
         return Err(EXPIRED.into());
     }
+    let flight = revoke::watch(path)?;
     let old = stored(path, r)?;
     let verified = if r.cached_only {
         Err(Failure::Offline)
@@ -82,6 +84,7 @@ fn load_inner(
     if epoch != generation() {
         return Err(EXPIRED.into());
     }
+    flight.check()?;
     let data = match verified {
         Ok(s) => {
             if let Some(doc) = prior.filter(|d| d.source.revision == s.revision) {
@@ -97,19 +100,13 @@ fn load_inner(
                 epoch,
             )
         }
-        Err(Failure::Invalid) => {
-            let mut db = open_db(path)?;
-            let tx = db.transaction().map_err(|_| ERROR)?;
-            tx.execute(
-                "DELETE FROM reading_sources WHERE full_name=?1 OR repo_id=?2",
-                params![r.full_name, r.repo_id],
-            )
-            .map_err(|_| ERROR)?;
-            // 已知转私有或稳定身份失效时，一并撤销旧的频道结果。
-            tx.execute("DELETE FROM discover_channel_snapshots WHERE EXISTS(SELECT 1 FROM json_each(items_json) WHERE lower(json_extract(value,'$.fullName'))=lower(?1) OR json_extract(value,'$.repoId')=?2)",params![r.full_name,r.repo_id]).map_err(|_|ERROR)?;
-            tx.commit().map_err(|_| ERROR)?;
-            crate::discover_nl_search::reset();
-            return Err(source::PRIVATE.into());
+        Err(e @ (Failure::Missing | Failure::Revoked)) => {
+            let mut target = r.clone();
+            if target.repo_id.is_none() {
+                target.repo_id = old.as_ref().map(|s| s.repo_id.clone());
+            }
+            revoke::remove(path, &target, matches!(e, Failure::Revoked), &flight, epoch)?;
+            return Err(e.message());
         }
         Err(e) => return Err(e.message()),
     };
@@ -120,6 +117,7 @@ fn load_inner(
     if epoch != generation() {
         return Err(EXPIRED.into());
     }
+    flight.check()?;
     tx.execute("DELETE FROM reading_sources WHERE (repo_id=?1 AND full_name<>?2) OR (full_name=?2 AND repo_id<>?1)",params![data.repo_id,data.full_name]).map_err(|_|ERROR)?;
     tx.execute("INSERT INTO reading_sources(repo_id,full_name,source_kind,source_path,git_ref,revision,markdown,fetched_at,etag)
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
@@ -144,6 +142,7 @@ pub fn save(path: &Path, doc: &Document, hash: &str, json: &str) -> Result<(), S
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| ERROR)?;
     if doc.offline
+        || !source::active(doc)
         || doc.generation != generation()
         || doc.owner != crate::local_captures::delivery::connected(&tx)?
     {

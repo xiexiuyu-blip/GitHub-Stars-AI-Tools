@@ -2,6 +2,7 @@ import { useEffect,useLayoutEffect,useRef,useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Button,useToast } from '@/components/kit';
 import { DISCOVER_FEEDS } from '@/lib/discover-view';
+import { onWithdrawal,withdrawn } from '@/features/reading/types';
 import { useReader } from '@/hooks/use-reading-language';
 import { Results,fromRemote,type CardActions,type RemoteRow } from './results';
 
@@ -89,6 +90,12 @@ export function useChannels(account:string|undefined,actions:CardActions){
    void call(owner,'list').then(r=>{if(seq===version.current)fill(r.channels)}).catch(e=>{if(seq===version.current)warn(message(e))});
    return ()=>{version.current++}
  },[owner]);
+ useEffect(()=>onWithdrawal(ref=>{
+   const seq=++version.current;
+   wait(false);
+   fill(old=>old.map(c=>({...c,items:c.items.filter(row=>!withdrawn(ref,row))})));
+   void call(owner,'list').then(r=>{if(seq===version.current)fill(r.channels)}).catch(e=>{if(seq===version.current)warn(message(e))});
+ }),[owner]);
  function select(key?:string){pick(key);page(0);confirm(false);warn('')}
  function accept(r:Reply){fill(r.channels);select(r.selected);open(undefined)}
  async function apply(op:string,more=false){

@@ -667,6 +667,7 @@ fn lang_qualifier(language: Option<&str>) -> String {
 }
 
 fn replace_feed_cache(
+    flight: &crate::reading::cache::revoke::Flight,
     db_path: &Path,
     feed_key: &str,
     items: &[FeedRepo],
@@ -679,6 +680,7 @@ fn replace_feed_cache(
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("榜单缓存事务开启失败：{error}"))?;
+    flight.check()?;
     let mine = match latest_account_opt(&tx)? {
         Some(account_id) => active_names(&tx, &account_id)?,
         None => HashSet::new(),
@@ -758,6 +760,7 @@ pub fn refresh_discover_feed_with(
     let lang_for_key = if feed_id == "hn_show" { None } else { lang };
     let feed_key = build_feed_key(feed_id, lang_for_key.as_deref());
 
+    let flight = crate::reading::cache::revoke::watch(db_path)?;
     let (items, used_fallback, message, reset_at) = match feed_id {
         "trending_daily" | "trending_weekly" => {
             let period = if feed_id == "trending_weekly" {
@@ -889,6 +892,7 @@ pub fn refresh_discover_feed_with(
     };
 
     let (fetched, skipped_mine) = replace_feed_cache(
+        &flight,
         db_path,
         &feed_key,
         &items,

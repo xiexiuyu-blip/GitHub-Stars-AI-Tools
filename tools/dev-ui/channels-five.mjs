@@ -7,6 +7,9 @@ function prepare(){
  const api=window.__TAURI_INTERNALS__,raw=api.invoke;
  const audit=window.channels={search:0,ai:0,offline:false,ops:[]};
  api.invoke=async(cmd,args)=>{
+   if(cmd==='open_reading'&&args.sourceRef.fullName==='example/media-7'&&!args.sourceRef.activeOnly){
+     return window.captureIPC(cmd,{...args,private:true});
+   }
    if(cmd==='discovery_channels'){
      const op=args.request.op;
      audit.ops.push(op);
@@ -60,7 +63,18 @@ export async function channelsFive({run,nav,output},layoutOnly=false){
     assert.equal((await counts(p)).search,0);
     await nav(p,'刷新当前频道');await p.getByText(/已保留上次快照/).waitFor();assert.equal(await rows(p).count(),12);
     await nav(p,'换一批');assert.equal(await rows(p).count(),8);
-    assert.equal((await counts(p)).search,1);assert.equal((await counts(p)).ai,0)
+    assert.equal((await counts(p)).search,1);assert.equal((await counts(p)).ai,0);
+    await nav(p,'换一批');await nav(p,'从头再看');
+    const seventh=p.locator('article[data-repo="example/media-7"]');
+    await seventh.locator('[data-reading]').first().click();
+    await p.getByText(/项目公开身份已失效/).first().waitFor();await nav(p,'返回列表');
+    await seventh.waitFor({state:'detached'});
+    const names=()=>rows(p).evaluateAll(nodes=>nodes.map(n=>n.dataset.repo));
+    const first=await names();
+    await nav(p,'换一批');
+    assert.deepEqual(first.concat(await names()),Array.from({length:20},(_,i)=>'example/media-'+(i+1)).filter(n=>n!=='example/media-7'));
+    assert.equal((await counts(p)).search,1);assert.equal((await counts(p)).ai,0);
+    await nav(p,'换一批');await nav(p,'从头再看');
   });
   await journey('399-channel-owner',async p=>{
     await create(p,nav);

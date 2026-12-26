@@ -1,3 +1,4 @@
+import {onWithdrawal,withdrawn} from '@/features/reading/types';
 import {useChannels} from '@/features/discovery/channels';
 import {PublicSearch} from '@/features/discovery/search';
 import {Results,markChanged,anchor,restore,type CardActions,type View,type Row} from '@/features/discovery/results';
@@ -87,6 +88,9 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
   const [feedId, setFeedId] = useState<DiscoverFeedId>('trending_daily');
   const [feedLanguage, setFeedLanguage] = useState('');
   const [feedView, setFeedView] = useState<DiscoverFeedView | null>(null);
+  useEffect(()=>onWithdrawal(ref=>{
+    setFeedView(v=>v&&{...v,items:v.items.filter(item=>!withdrawn(ref,item))});
+  }),[]);
   const [feedPhase, setFeedPhase] = useState<Phase>('loading');
   const [feedError, setFeedError] = useState<string | null>(null);
   const [feedUnavailable, setFeedUnavailable] = useState(false);

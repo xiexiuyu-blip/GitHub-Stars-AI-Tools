@@ -38,7 +38,17 @@ pub(crate) fn run(path: &Path, cmd: &str, args: Value) -> Result<Value, String> 
             if args["offline"] == true {
                 r.cached_only = true
             }
-            let d = cache::load(path, &r, Some(&api), generation())?;
+            let hidden = source::tests::Fake {
+                name: r.full_name.clone(),
+                private: true,
+                text: String::new(),
+            };
+            let backend: &dyn super::network::PublicApi = if args["private"] == true {
+                &hidden
+            } else {
+                &api
+            };
+            let d = cache::load(path, &r, Some(backend), generation())?;
             Ok(json!(scheduler::view(path, &d)?))
         }
         "load_reading_image" => {

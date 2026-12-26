@@ -8,7 +8,7 @@ import {ReadmeRenderer} from '@/components/readme-renderer';
 import {getLibraryDetail,setLibraryReading} from '@/lib/api';
 import type {LibraryDetail,ReadingGroup} from '@/lib/contracts';
 import {saveDiscovery} from '@/lib/local-captures';
-import {openDocument,type ReadingDocument,type Ref} from './types';
+import {onWithdrawal,withdrawn,openDocument,type ReadingDocument,type Ref} from './types';
 import {Patches} from './markdown';
 import {coverAsset} from './media';
 import {useTranslation} from './use-translation';
@@ -32,6 +32,12 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
     void openDocument(source).then(v=>{if(live)set(v)},e=>{if(live)warn(String(e))});
     return ()=>{live=false}
   },[source,attempt]);
+  useEffect(()=>onWithdrawal(ref=>{
+    if(withdrawn(ref,source)){
+      set(undefined);
+      warn('项目公开身份已失效，已停止显示原文和译文。');
+    }
+  }),[source]);
   return <dialog ref={dialog} className="reader-dialog" aria-modal="true" aria-label="站内项目说明"
     onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>{
       if(e.key==='Escape'&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();e.stopPropagation();close()}

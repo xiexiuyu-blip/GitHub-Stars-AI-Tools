@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { invoke } from '@tauri-apps/api/core';
 import { type AiSpendSnapshot,readAiSpendSnapshot } from '@/lib/ai-spend';
 import { noticeFor,Reader,useReadingLanguage } from '@/hooks/use-reading-language';
-import { cancel,openDocument,translate,type ReadingDocument,type Ref,type Segment } from './types';
+import { onWithdrawal,withdrawn,cancel,openDocument,translate,type ReadingDocument,type Ref,type Segment } from './types';
 import { ReadingDialog,forgetPositions } from './reading-dialog';
 import './reading.css';
 
@@ -52,6 +52,10 @@ export function ReadingProvider({account,page,configured,settings,children}:{
       }).catch(()=>{});
     }
   },[epoch,names,lang.zh,current,put]);
+  useEffect(()=>onWithdrawal(ref=>{
+    stop();
+    fill(old=>new Map([...old].filter(([fullName])=>!withdrawn(ref,{fullName}))));
+  }),[stop]);
   const missing=names.filter(n=>!translations.has(n));
   async function start(){
     if(busy||!canPay||current)return;

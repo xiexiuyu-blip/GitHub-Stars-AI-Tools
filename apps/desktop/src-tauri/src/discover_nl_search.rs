@@ -54,7 +54,18 @@ const EXPIRED: &str = "搜索已取消或过期，请重新搜索。";
 static CANCELLED: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static SESSIONS: Mutex<VecDeque<Session>> = Mutex::new(VecDeque::new());
+static PUBLIC_VERSION: AtomicU64 = AtomicU64::new(1);
+fn public_version() -> u64 {
+    PUBLIC_VERSION.load(Ordering::SeqCst)
+}
+fn check_version(version: u64) -> Result<(), String> {
+    if public_version() != version {
+        return Err(EXPIRED.into());
+    }
+    Ok(())
+}
 pub fn reset() {
+    PUBLIC_VERSION.fetch_add(1, Ordering::SeqCst);
     remote::clear();
     crate::discover_channels::reset();
     if let Ok(mut sessions) = SESSIONS.lock() {
@@ -101,6 +112,7 @@ fn enough(api: &dyn Api) -> bool {
 }
 pub fn find(api: &dyn Api, plan: Conditions, id: &str, epoch: u64) -> Result<Results, String> {
     plan.validate()?;
+    let version = public_version();
     let known_search = api.remaining(Resource::Search).is_some();
     let (mut items, mut notice) = remote::search(api, plan.queries(), id, epoch)?;
     let mut pending = false;
@@ -124,6 +136,7 @@ pub fn find(api: &dyn Api, plan: Conditions, id: &str, epoch: u64) -> Result<Res
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let mut sessions = SESSIONS.lock().map_err(|_| EXPIRED)?;
+    check_version(version)?;
     sessions.push_front(Session {
         ticket: ticket.clone(),
         epoch,
@@ -161,6 +174,7 @@ pub fn verify(api: &dyn Api, req: Verify) -> Result<Results, String> {
     if !confirmed || ticket.is_empty() || older && repo_id.is_none() {
         return Err(INVALID.into());
     }
+    let version = public_version();
     let (plan, mut items, epoch) = {
         let mut sessions = SESSIONS.lock().map_err(|_| EXPIRED)?;
         let s = sessions
@@ -194,6 +208,7 @@ pub fn verify(api: &dyn Api, req: Verify) -> Result<Results, String> {
         .take(5)
     {
         let mut fetch = |path: &str, ttl: i64| {
+            check_version(version)?;
             live(&request_id, epoch)?;
             if budget == 0 || auto && !enough(api) {
                 return Err(remote::LOW.into());
@@ -210,6 +225,7 @@ pub fn verify(api: &dyn Api, req: Verify) -> Result<Results, String> {
         }
     }
     live(&request_id, epoch)?;
+    check_version(version)?;
     Ok(Results {
         ticket,
         items,

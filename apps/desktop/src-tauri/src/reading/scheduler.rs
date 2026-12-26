@@ -227,6 +227,7 @@ pub fn read(
         match cache::recheck(path, api, &job.doc) {
             Ok(new) if !new.offline && new.source.revision == s.revision => pending.push(job),
             Ok(new) if new.offline => job.ticket.finish(Err(NET.into())),
+            Err(reason) => job.ticket.finish(Err(reason)),
             _ => job.ticket.finish(Err(source::PRIVATE.into())),
         }
     }

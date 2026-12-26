@@ -193,6 +193,8 @@ pub(crate) fn header<'a>(res: &'a HttpResponse, key: &str) -> Option<&'a str> {
 pub(crate) enum Failure {
     Offline,
     Invalid,
+    Missing,
+    Revoked,
     Wait(String),
 }
 impl Failure {
@@ -201,6 +203,8 @@ impl Failure {
             Self::Wait(s) => s,
             Self::Offline => "无法连接 GitHub，请检查网络后再试。".into(),
             Self::Invalid => super::source::PRIVATE.into(),
+            Self::Revoked => format!("项目公开身份已失效。{}", super::source::PRIVATE),
+            Self::Missing => "该项目暂时没有这份公开说明。".into(),
         }
     }
 }

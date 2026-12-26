@@ -103,6 +103,12 @@ impl SourceRef {
         }
         Ok(())
     }
+    pub(crate) fn matches(&self, id: &str, name: &str) -> bool {
+        match self.repo_id.as_deref() {
+            Some(known) if !id.is_empty() => id == known,
+            _ => name.eq_ignore_ascii_case(&self.full_name),
+        }
+    }
     pub fn kind(&self) -> &'static str {
         if self.description_only {
             "description"
@@ -156,18 +162,29 @@ pub(crate) fn verify(
     reference.validate().map_err(|_| Failure::Invalid)?;
     let root = format!("/repos/{}", reference.full_name);
     let info = api.fetch(&root, None)?;
+    if matches!(info.status, 404 | 410) {
+        return Err(Failure::Revoked);
+    }
     if info.status != 200 {
         return Err(Failure::Invalid);
     }
     let json: Value = serde_json::from_str(&info.body).map_err(|_| Failure::Invalid)?;
+    if json["private"] == true
+        || matches!(json["visibility"].as_str(), Some("private" | "internal"))
+        || json["disabled"] == true
+    {
+        return Err(Failure::Revoked);
+    }
+    // 不完整的回包只能停止本次请求，不能据此撤销上次核实的公开身份。
     let (repo_id, name) = public_repo(&json).ok_or(Failure::Invalid)?;
     if !name.eq_ignore_ascii_case(&reference.full_name)
         || reference
             .repo_id
-            .as_ref()
-            .is_some_and(|known| known != &repo_id)
+            .as_deref()
+            .or_else(|| old.map(|s| s.repo_id.as_str()))
+            .is_some_and(|known| known != repo_id)
     {
-        return Err(Failure::Invalid);
+        return Err(Failure::Revoked);
     }
     let branch = json["default_branch"]
         .as_str()
@@ -185,6 +202,12 @@ pub(crate) fn verify(
         etag: None,
     };
     if reference.description_only {
+        if json
+            .get("description")
+            .is_some_and(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()))
+        {
+            return Err(Failure::Missing);
+        }
         snapshot.original_markdown = json["description"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.chars().count() <= 400)
@@ -205,6 +228,9 @@ pub(crate) fn verify(
             let mut cached = known.ok_or(Failure::Invalid)?.clone();
             cached.fetched_at = now();
             return Ok(cached);
+        }
+        if matches!(res.status, 404 | 410) {
+            return Err(Failure::Missing);
         }
         if res.status != 200 {
             return Err(Failure::Invalid);
@@ -312,6 +338,18 @@ pub(crate) fn require(path: &Path, id: &str, revision: &str) -> Result<Arc<Docum
     super::cache::current(&crate::v2_ops::open_db(path)?, &doc.source)?;
     Ok(doc)
 }
+pub(super) fn active(doc: &Document) -> bool {
+    LIVE.lock()
+        .is_ok_and(|docs| docs.iter().any(|v| v.document_id == doc.document_id))
+}
+pub(super) fn retire(path: &Path, r: &SourceRef, whole: bool) -> Result<(), String> {
+    LIVE.lock().map_err(|_| EXPIRED)?.retain(|doc| {
+        doc.database != path
+            || (!whole && doc.source.source_kind != r.kind())
+            || !r.matches(&doc.source.repo_id, &doc.source.full_name)
+    });
+    Ok(())
+}
 pub(crate) fn forget(path: &Path) {
     if let Ok(mut docs) = LIVE.lock() {
         docs.retain(|d| d.database != path);
@@ -334,6 +372,7 @@ pub(crate) fn open(path: &Path, reference: &SourceRef) -> Result<Arc<Document>, 
             .find(|d| {
                 d.database == path
                     && !d.offline
+                    && reference.matches(&d.source.repo_id, &d.source.full_name)
                     && d.generation == generation
                     && d.source
                         .full_name

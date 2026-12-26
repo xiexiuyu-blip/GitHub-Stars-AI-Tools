@@ -157,6 +157,48 @@ fn load(c: &Connection, key: &str) -> Result<Vec<Channel>, String> {
     }
     Ok(result)
 }
+pub(crate) fn remove_project(
+    tx: &rusqlite::Transaction<'_>,
+    target: &crate::reading::source::SourceRef,
+) -> Result<(), String> {
+    let mut q = tx
+        .prepare("SELECT channel_id,items_json FROM discover_channel_snapshots")
+        .map_err(|_| ERROR)?;
+    let rows = q
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|_| ERROR)?;
+    for row in rows {
+        let (id, body) = row.map_err(|_| ERROR)?;
+        // 与 load 一致，旧快照中不认识的字段原样保留。损坏的快照本来就不可读。
+        if body.len() > 300_000 {
+            continue;
+        }
+        let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&body) else {
+            continue;
+        };
+        let count = items.len();
+        items.retain(|v| {
+            !target.matches(
+                v["repoId"].as_str().unwrap_or_default(),
+                v["fullName"].as_str().unwrap_or_default(),
+            )
+        });
+        if count != items.len() {
+            let json = serde_json::to_string(&items).map_err(|_| ERROR)?;
+            tx.execute(
+                "UPDATE discover_channel_snapshots SET items_json=?1 WHERE channel_id=?2",
+                params![json, id],
+            )
+            .map_err(|_| ERROR)?;
+            tx.execute(
+                "UPDATE discover_channels SET revision=revision+1 WHERE id=?1",
+                [id],
+            )
+            .map_err(|_| ERROR)?;
+        }
+    }
+    Ok(())
+}
 fn fetch(
     path: &Path,
     api: Option<&dyn Api>,
@@ -220,6 +262,7 @@ pub fn execute(
     check_epoch(epoch)?;
     let mut db = open_db(path)?;
     let key = owner(&db, &r)?;
+    let flight = crate::reading::cache::revoke::watch(path)?;
     if r.op == "preview" {
         let items = fetch(path, api, r.rules.as_ref().ok_or(INVALID)?, &r.source, 1)?;
         check_epoch(epoch)?;
@@ -228,7 +271,9 @@ pub fn execute(
         if body.len() > 300000 {
             return Err(ERROR.into());
         }
-        *PREVIEW.lock().map_err(|_| ERROR)? = Some(Preview {
+        let mut preview = PREVIEW.lock().map_err(|_| ERROR)?;
+        flight.check()?;
+        *preview = Some(Preview {
             db: path.into(),
             key,
             epoch,
@@ -266,6 +311,7 @@ pub fn execute(
         })
         .map_err(|_| ERROR)?;
     check_epoch(epoch)?;
+    flight.check()?;
     owner(&tx, &r)?;
     let channels = load(&tx, &key)?;
     let pos = channels
