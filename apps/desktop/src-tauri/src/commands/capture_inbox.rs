@@ -41,7 +41,7 @@ pub(crate) async fn star_inbox_repository(
     app_handle: tauri::AppHandle,
     request: StarInboxRepositoryRequest,
 ) -> Result<StarInboxRepositoryResult, String> {
-    run_background_task("收藏收集箱仓库", move || {
+    run_background_task("收藏收集箱项目", move || {
         let storage = AppStorage::from_app_handle(&app_handle)?;
         star_inbox_for_account(&storage, &request, verified_token)
     })
@@ -198,8 +198,8 @@ fn load_star_target(
             }),
         )
         .optional()
-        .map_err(|error| format!("收集箱仓库读取失败：{error}"))?
-        .ok_or_else(|| "当前收集箱中没有这条 GitHub 仓库。".to_owned())
+        .map_err(|error| format!("收集箱项目读取失败：{error}"))?
+        .ok_or_else(|| "当前收集箱中没有这条 GitHub 项目。".to_owned())
 }
 
 mod identity;
@@ -235,27 +235,27 @@ fn reconcile(
     let target = load_star_target(&connection, account, item)?;
     let link = capture::source_url_link(&target.normalized_url)
         .filter(|link| link.kind == "github_repo")
-        .ok_or_else(|| "请选择 GitHub 仓库首页。".to_owned())?;
+        .ok_or_else(|| "请选择 GitHub 项目首页。".to_owned())?;
     if !capture::source_url_link(&target.original_url).is_some_and(|original| {
         original.kind == "github_repo"
             && original
                 .normalized_url
                 .eq_ignore_ascii_case(&link.normalized_url)
     }) {
-        return Err("原始链接不是该 GitHub 仓库的首页。".into());
+        return Err("原始链接不是该 GitHub 项目的首页。".into());
     }
     let name = link
         .normalized_url
         .strip_prefix("https://github.com/")
-        .ok_or_else(|| "GitHub 仓库地址无效。".to_owned())?;
+        .ok_or_else(|| "GitHub 项目地址无效。".to_owned())?;
     let unbound = target.github_id.is_none();
     let inferred = if unbound {
         if target.repository_id.is_some() {
-            return Err("本机条目缺少稳定的 GitHub 仓库 ID。".into());
+            return Err("本机条目缺少稳定的 GitHub 项目 ID。".into());
         }
         let candidate = crate::inbox_identity::candidate(&connection, account, item)?;
         if action == Action::Reconcile && candidate.is_none() {
-            return Err("没有可唯一核实的本机仓库身份，原有资料未改动。".into());
+            return Err("没有可唯一核实的本机项目身份，原有资料未改动。".into());
         }
         candidate
     } else {
@@ -264,7 +264,7 @@ fn reconcile(
     let lookup = match &target.github_id {
         Some(id) => RepositoryLookup::Id(
             id.parse()
-                .map_err(|_| "待同步的 GitHub 仓库 ID 无效。".to_owned())?,
+                .map_err(|_| "待同步的 GitHub 项目 ID 无效。".to_owned())?,
         ),
         None => RepositoryLookup::Name(name),
     };
@@ -310,7 +310,7 @@ fn reconcile(
                         .map_or(true, |stored| stored == *id)
                     && (inferred.is_none() || repository.full_name.eq_ignore_ascii_case(name))
             })
-            .ok_or_else(|| "GitHub 返回的仓库 ID 与要收藏的仓库不一致。".to_owned())?
+            .ok_or_else(|| "GitHub 返回的项目 ID 与要收藏的项目不一致。".to_owned())?
             .to_owned();
         result.github_repository_id = Some(github_id.clone());
         result.full_name = Some(repository.full_name.clone());
@@ -329,7 +329,7 @@ fn reconcile(
                 .full_name
                 .eq_ignore_ascii_case(target.bound_name.as_deref().unwrap_or(name))
         {
-            return Err("仓库名称已变更，未执行收藏。请核对新的仓库首页。".into());
+            return Err("项目名称已变更，未执行收藏。请核对新的项目首页。".into());
         }
         remember_import_target(
             &mut connection,
@@ -375,12 +375,12 @@ fn reconcile(
         if !already_starred {
             let id = github_id
                 .parse()
-                .map_err(|_| "待同步的 GitHub 仓库 ID 无效。".to_owned())?;
+                .map_err(|_| "待同步的 GitHub 项目 ID 无效。".to_owned())?;
             repository = remote.repository(account, RepositoryLookup::Id(id))?;
             if repository.account_id != account
                 || repository.github_repository_id() != Some(github_id.as_str())
             {
-                return Err("GitHub 返回的仓库 ID 与已收藏的仓库不一致。".to_owned());
+                return Err("GitHub 返回的项目 ID 与已收藏的项目不一致。".to_owned());
             }
             result.full_name = Some(repository.full_name.clone());
         }
@@ -451,7 +451,7 @@ fn remember_import_target(
     let tx = write_transaction(connection)?;
     if let Some(expected) = unbound_candidate {
         if crate::inbox_identity::candidate(&tx, account, item)?.as_deref() != expected {
-            return Err("本机仓库身份已变更，请重新核对。".into());
+            return Err("本机项目身份已变更，请重新核对。".into());
         }
     }
     if v2_ops::account_id(&tx)? != account {
@@ -466,9 +466,9 @@ fn remember_import_target(
            AND (repository_id IS NULL OR repository_id = ?2 || ':' || ?1)",
             params![github_id, account, item, will_put],
         )
-        .map_err(|error| format!("待同步仓库保存失败：{error}"))?;
+        .map_err(|error| format!("待同步项目保存失败：{error}"))?;
     if changed != 1 {
-        return Err("收集条目的仓库已变更，请重新打开收集箱。".to_owned());
+        return Err("收集条目的项目已变更，请重新打开收集箱。".to_owned());
     }
     tx.execute(
         "INSERT INTO capture_star_imports(account_id, github_repository_id, state) VALUES (?1, ?2, 'pending')
@@ -549,7 +549,7 @@ fn store_imported_repository(
              WHERE account_id = ?1 AND github_repository_id = ?2",
             params![account, github_id],
         )
-        .map_err(|error| format!("新仓库后续任务保存失败：{error}"))?;
+        .map_err(|error| format!("新项目后续任务保存失败：{error}"))?;
     }
     tx.commit()
         .map_err(|error| format!("单仓入库提交失败：{error}"))?;

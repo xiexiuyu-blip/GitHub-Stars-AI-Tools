@@ -14,6 +14,10 @@ export function readingFixture(name,{fixture=4,guest=false,mode='',limit=300000}
    if(cmd==='get_github_auth_state'&&guest)return {hasToken:false,user:null};
    if(cmd==='list_discover_feed'){
      const result=await raw(cmd,args);
+     if(mode==='origin'){
+       result.items=['fox/canonical','fixture/cover'].map((fullName,i)=>({...result.items[0],fullName,repoId:i?'1':'42',htmlUrl:'https://github.com/'+fullName}));
+       return result;
+     }
      const n=mode==='list'?12:1;
      result.items=Array.from({length:n},(_,i)=>({...result.items[0],fullName:n===1?'fixture/daily-star':'fixture/paper-'+(i+31),description:'Public text for the project.'}));
      return result;
@@ -46,11 +50,21 @@ export function readingFixture(name,{fixture=4,guest=false,mode='',limit=300000}
    if(cmd==='star_reading_project'){
      if(args.repair)r.repairs++;else r.puts++;
      if(!args.confirmed)throw Error('未确认');
+     if(!args.repair&&mode==='timeout')throw '收藏结果未确认，请补本机同步核对。';
+     if(mode==='repeat'&&(!args.repair||r.repairs===1))return {
+       status:'starred_pending_sync',githubStarred:true,githubRepositoryId:'5',
+       error:args.repair?'再次同步失败，请稍后重试。':'首次同步失败，请稍后重试。'
+     };
      if(!args.repair&&mode==='pending')return {status:'starred_pending_sync',githubStarred:true,githubRepositoryId:'5'};
      if(mode==='reject')return {status:'failed',githubStarred:false,error:'收藏未完成，请重试。'};
      const result=await bridge();
      if(r.hold)await new Promise(resolve=>window.releaseReading=resolve);
      return result;
+   }
+   if(mode==='origin'&&cmd==='list_library_view'){
+     const data=await bridge();
+     (r.libraryReads??=[]).push({ids:data.items.map(i=>i.id),tag:args.filters.tag,tags:data.counts?.tags});
+     return data;
    }
    if(['save_trial_record','clear_reading_cache','list_local_captures','cancel_reading','set_library_reading','preview_local_capture','save_local_capture'].includes(cmd)||cmd==='get_library_detail'&&args.id.startsWith('1:'))return bridge();
    return raw(cmd,args);

@@ -7,13 +7,13 @@ pub(super) fn confirm_after_read(
     id: &str,
     name: &str,
 ) -> Result<github::StarredRepository, String> {
-    let number = id.parse().map_err(|_| "仓库 ID 无效。".to_owned())?;
+    let number = id.parse().map_err(|_| "项目 ID 无效。".to_owned())?;
     let repo = remote.repository(account, RepositoryLookup::Id(number))?;
     if repo.account_id != account
         || repo.github_repository_id() != Some(id)
         || !repo.full_name.eq_ignore_ascii_case(name)
     {
-        return Err("核对期间仓库身份或名称已变更，请刷新后重试。".into());
+        return Err("核对期间项目身份或名称已变更，请刷新后重试。".into());
     }
     Ok(repo)
 }

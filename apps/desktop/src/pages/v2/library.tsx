@@ -52,6 +52,11 @@ export function LibraryPage(props: LibraryPageProps) {
   const { items: serverItems, counts, total: resultCount, phase: listPhase, listError, refreshError, loadingMore } = page;
 
   useEffect(() => {
+    window.addEventListener('library-tags-changed', reload);
+    return () => window.removeEventListener('library-tags-changed', reload);
+  }, [reload]);
+
+  useEffect(() => {
     if (layout === 'wide') setFilterOpen(false);
   }, [layout]);
 

@@ -120,7 +120,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
 }
 
 export function LocalSources({ detail, open }: { detail: LibraryDetail; open?: (id:string) => void }) {
-  if (!detail.localCaptureSources?.length || !open) return null;
+  if (!detail.localCaptureSources?.length) return null;
   return <section className="rounded-md border border-border bg-surface-container-low p-3 space-y-2 text-[13px]">
     <strong>本机收集记录</strong>
     {detail.localCaptureSources.map(s => <div key={s.captureId} className="break-all">
@@ -130,7 +130,8 @@ export function LocalSources({ detail, open }: { detail: LibraryDetail; open?: (
         <p className="whitespace-pre-wrap">{s.note}</p>
         {s.originalUrls.map(url => <p key={url} className="text-xs text-on-surface-variant">{url}</p>)}
       </>}
-      <Button size="sm" variant="text" onClick={() => open(s.captureId)}>{s.matchBasis === 'url_hint' ? '本机有相同链接，查看原帖' : '查看原帖'}</Button>
+      {open ? <Button size="sm" variant="text" onClick={() => open(s.captureId)}>{s.matchBasis === 'url_hint' ? '本机有相同链接，查看原帖' : '查看原帖'}</Button>
+        : s.matchBasis === 'url_hint' && <p>本机收集过相同链接，项目身份尚未核实。</p>}
     </div>)}
   </section>;
 }

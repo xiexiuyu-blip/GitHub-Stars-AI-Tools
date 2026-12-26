@@ -30,6 +30,25 @@ pub(crate) fn run(path: &Path, cmd: &str, args: Value) -> Result<Value, String> 
         "reader_seed" => {
             jobs::set_on_demand_budget(&jobs::queue_control_path(path), 300_000)?;
             crate::local_captures::seed_for_restore(path);
+            if args["origin"] == true {
+                crate::local_captures::seed_project(path, "origin", "canonical");
+                let mut c = open_db(path)?;
+                let tx = c.transaction().unwrap();
+                let target: String = tx
+                    .query_row(
+                        "SELECT id FROM local_targets WHERE label='fox/canonical'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                crate::local_captures::confirm_project(
+                    &tx,
+                    &target,
+                    "https://github.com/fox/canonical",
+                    "42",
+                )?;
+                tx.commit().unwrap();
+            }
             Ok(Value::Null)
         }
         "open_reading" => {

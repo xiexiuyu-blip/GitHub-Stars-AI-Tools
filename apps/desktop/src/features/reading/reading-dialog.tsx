@@ -5,7 +5,7 @@ import {Button,CoverImage} from '@/components/kit';
 import {LocalSources,TrialRecord} from '@/components/library/trial-record';
 import {ReadingSegmented} from '@/components/library/reading-segmented';
 import {ReadmeRenderer} from '@/components/readme-renderer';
-import {getLibraryDetail,setLibraryReading} from '@/lib/api';
+import {describeInvokeError,getLibraryDetail,setLibraryReading} from '@/lib/api';
 import type {LibraryDetail,ReadingGroup} from '@/lib/contracts';
 import {saveDiscovery} from '@/lib/local-captures';
 import {onWithdrawal,withdrawn,openDocument,type ReadingDocument,type Ref} from './types';
@@ -47,7 +47,7 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
       <strong className="truncate flex-1">{source.fullName}</strong>
       <LanguageControl/>
     </header>
-    {doc?<DocumentView doc={doc}/>:<div className="p-6 text-sm">{error||'正在读取公开项目说明…'}
+    {doc?<DocumentView key={doc.documentId} doc={doc}/>:<div className="p-6 text-sm">{error||'正在读取公开项目说明…'}
       {error&&<Button size="sm" onClick={()=>retry(n=>n+1)}>重新读取</Button>}</div>}
   </dialog>;
 }
@@ -58,7 +58,9 @@ function DocumentView({doc}:{doc:ReadingDocument}){
   const plan=useTranslation(doc,content);
   const [library,setLibrary]=useState(doc.libraryId);
   const [detail,setDetail]=useState<LibraryDetail>();
-  const [star,state]=useState<'ready'|'confirm'|'pending'|'busy'>('ready');
+  const [star,state]=useState<'ready'|'confirm'|'pending'|'uncertain'>('ready');
+  const [busy,working]=useState(false);
+  const repair=star==='pending'||star==='uncertain';
   const [message,say]=useState('');
   const [added,setAdded]=useState(false);
   const request=useRef(0);
@@ -77,7 +79,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     if(!library)return;
     let live=true;
     void getLibraryDetail(library).then(v=>{
-      if(live&&v.id===library&&v.fullName.toLowerCase()===doc.fullName.toLowerCase()&&v.trial?.accountId===r.account)setDetail(v)
+      if(live&&v.id===library&&v.fullName.toLowerCase()===doc.fullName.toLowerCase()&&v.trial?.accountId===r.account&&v.trial?.repoId===library)setDetail(v)
     }).catch(()=>{if(live)say('本机详情暂未读取，请重新打开项目。')});
     return ()=>{live=false}
   },[library,r.account,doc.fullName]);
@@ -86,10 +88,9 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     catch{say('没能放进收集箱，请重试。')}
   }
   async function save(){
-    if(star==='busy'||!r.account)return;
+    if(busy||!r.account)return;
     const id=++request.current;
-    const repair=star==='pending';
-    state('busy');say('');
+    working(true);say('');
     try{
       const result=await invoke<{status:string;githubStarred:boolean;githubRepositoryId:string;repositoryId?:string;error?:string}>('star_reading_project',{
         documentId:doc.documentId,revision:doc.revision,accountId:r.account,confirmed:true,repair
@@ -98,9 +99,23 @@ function DocumentView({doc}:{doc:ReadingDocument}){
       if(result.githubStarred&&result.githubRepositoryId===doc.repoId){
         if(result.status==='imported'&&result.repositoryId===r.account+':'+doc.repoId){
           setLibrary(result.repositoryId);window.dispatchEvent(new Event('discovery-marks'));state('ready')
-        }else state('pending')
-      }else{state(repair?'pending':'ready');say(result.error||'收藏未完成，请重试。')}
-    }catch(e){if(id===request.current){state(repair?'pending':'ready');say(String(e))}}
+        }else{
+          state('pending');
+          if(result.error)say(describeInvokeError(result.error))
+        }
+      }else{
+        if(!repair||result.status==='unstarred')state('ready');
+        say(result.error?describeInvokeError(result.error):result.status==='unstarred'?'已核实，当前账号尚未收藏这个项目。':'收藏未完成，请重试。')
+      }
+    }catch(e){
+      if(request.current!==id)return;
+      const error=describeInvokeError(e);
+      // 首次写入可能已生效。只提供只读核对，不能提前将远端标成已收藏。
+      if(!repair)state(error.includes('补本机同步')?'uncertain':'ready');
+      say(error)
+    }finally{
+      if(request.current===id)working(false)
+    }
   }
   async function change(group:ReadingGroup){
     if(!detail)return;
@@ -113,9 +128,9 @@ function DocumentView({doc}:{doc:ReadingDocument}){
         <span>公开 GitHub 项目（未在资料库）</span>
         <Button size="sm" disabled={added} onClick={collect}>{added?'已放进收集箱':'先放进收集箱'}</Button>
         {r.account&&!doc.offline&&(star==='confirm'?<>
-          <Button size="sm" onClick={save}>确认收藏</Button><Button variant="text" size="sm" onClick={()=>state('ready')}>取消</Button>
+          <Button size="sm" disabled={busy} onClick={save}>确认收藏</Button><Button variant="text" size="sm" disabled={busy} onClick={()=>state('ready')}>取消</Button>
         </>:<>{star==='pending'&&<span>GitHub 已收藏，本机还没同步完成。</span>}
-          <Button size="sm" disabled={star==='busy'} onClick={()=>star==='pending'?void save():state('confirm')}>{star==='pending'?'补本机同步':'在 GitHub 收藏'}</Button></>)}
+          <Button size="sm" disabled={busy} onClick={()=>repair?void save():state('confirm')}>{repair?'补本机同步':'在 GitHub 收藏'}</Button></>)}
       </>}
       <a href={href} className="ml-auto text-primary" target="_blank" rel="noreferrer">打开 GitHub ↗</a>
       {message&&<span role="status">{message}</span>}
@@ -137,7 +152,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
       <aside className="reader-aside">
         {cover&&<CoverImage asset={cover} seed={doc.fullName} fit="contain" className="rounded-lg w-full h-32 mb-3"/>}
         {detail&&<div className="mb-4"><ReadingSegmented value={detail.readingGroup} onChange={change}/>
-          {detail.trial&&<TrialRecord initial={detail.trial}/>}<LocalSources detail={detail}/></div>}
+          {detail.trial&&<TrialRecord key={detail.id} initial={detail.trial} onTagsSaved={()=>window.dispatchEvent(new Event('library-tags-changed'))}/>}<LocalSources detail={detail}/></div>}
         <nav aria-label="项目说明目录"><b>目录</b>{doc.headings.map(h=><button key={h.id} onClick={()=>content.current?.querySelector('#'+CSS.escape(h.originalSlug))?.scrollIntoView({block:'start'})}>{h.title}</button>)}</nav>
       </aside>
     </div>

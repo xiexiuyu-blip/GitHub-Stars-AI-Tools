@@ -178,3 +178,57 @@ fn reading_star_interrupted_then_repair_without_second_put() {
     assert_eq!(saved.status, ImportStatus::Imported);
     assert_eq!(remote.put_count.load(SeqCst), 1);
 }
+
+#[test]
+fn reading_identity_errors_use_project_language() {
+    let remote = MockGitHub::default();
+    for (id, name, want) in [
+        ("bad", "fox/canonical", "项目 ID 无效。"),
+        (
+            "42",
+            "fox/other",
+            "核对期间项目身份或名称已变更，请刷新后重试。",
+        ),
+    ] {
+        let error = identity::confirm_after_read(&remote, "acct", id, name)
+            .err()
+            .unwrap();
+        assert_eq!(error, want);
+    }
+    for code in [
+        include_str!("../../capture_inbox.rs"),
+        include_str!("../identity.rs"),
+        include_str!("../local.rs"),
+    ] {
+        assert!(!code.contains("仓库"));
+    }
+    assert_eq!(remote.put_count.load(SeqCst), 0);
+}
+
+#[test]
+fn reading_timeout_then_repeated_repair_only_reads_remote() {
+    let db = TestDb::new();
+    let remote = MockGitHub::default();
+    remote.timeout_on_put.store(true, SeqCst);
+    let item = local::bind_identity(db.connection(), "acct", "fox/canonical", "42", None).unwrap();
+    let run = |action| reconcile(action, &db.path, "acct", &item, &remote, |_| Ok(()));
+    assert_eq!(
+        run(Action::Star).unwrap_err(),
+        "收藏结果未确认，请补本机同步核对。"
+    );
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    db.connection().execute_batch("CREATE TRIGGER stop BEFORE INSERT ON repositories BEGIN SELECT raise(ABORT,'stop'); END").unwrap();
+    for _ in 0..2 {
+        let result = run(Action::Reconcile).unwrap();
+        assert_eq!(result.status, ImportStatus::StarredPendingSync);
+        assert!(result.github_starred && result.error.is_some());
+        assert_eq!(remote.put_count.load(SeqCst), 1);
+    }
+    db.connection().execute_batch("DROP TRIGGER stop").unwrap();
+    assert_eq!(
+        run(Action::Reconcile).unwrap().status,
+        ImportStatus::Imported
+    );
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    println!("READING first_put=1 repairs=3 repair_puts=0 final=imported");
+}

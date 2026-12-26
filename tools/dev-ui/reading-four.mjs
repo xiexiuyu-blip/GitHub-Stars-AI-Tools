@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {button,settle} from './flow-helpers.mjs';
 import {startBackend} from './local-rework.mjs';
+import {readingEntry} from './reading-entry.mjs';
 import {verifyReading} from './reading-proof.mjs';
 import {readingFixture} from './reading-fixture.mjs';
 
@@ -30,10 +31,10 @@ const paid=p=>dialog(p).getByText(/^全文已译/).first().waitFor();
 async function first(p){
  await zh(p);await start(p);await article(p).getByText(/公开说明/).first().waitFor();
 }
-export async function runReadingFour({run,nav,find,output},proofOnly=false){
+export async function runReadingFour({run,nav,find,output,entryOnly=false},proofOnly=false){
  const {backend,close}=startBackend();
  const journey=async(name,test,prepareData={})=>{
-   await backend('start',{guest:!!prepareData.guest});await backend('reader_seed');
+   await backend('start',{guest:!!prepareData.guest});await backend('reader_seed',{origin:prepareData.mode==='origin'});
    await run(name,async p=>{
      const outside=[];
      p.on('request',req=>{if(/^https:/.test(req.url()))outside.push(req.url())});
@@ -49,6 +50,8 @@ export async function runReadingFour({run,nav,find,output},proofOnly=false){
  };
  try{
    if(proofOnly)return await verifyReading({journey,open,dialog,article,back,zh,start,paid,info,output});
+   await readingEntry({journey,open,dialog,back,info,nav,output});
+   if(entryOnly)return;
    for(const [i,page] of ['今日','资料库','找方案','收集','发现'].entries()){
      await journey((353+i)+'-read-tail-'+i,async p=>{
        if(i===2)await find(p);
