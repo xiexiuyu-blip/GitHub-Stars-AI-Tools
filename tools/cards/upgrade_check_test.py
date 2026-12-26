@@ -53,3 +53,29 @@ class OfflineCheck(unittest.TestCase):
                     a.execute("DELETE FROM annotations")
                 self.assertFalse(check.compare_table(a,b,"annotations"))
             self.assertEqual(hashes(),before)
+
+    def test_same_schema_046_needs_a_strict_version_pair_and_unchanged_fields(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = [Path(directory) / name for name in ("before.db", "after.db")]
+            with contextlib.closing(sqlite3.connect(before)) as db:
+                for path in sorted((Path(__file__).resolve().parents[2] /
+                                    "packages/storage/migrations/fox").glob("*.sql")):
+                    db.executescript(path.read_text(encoding="utf8"))
+                db.execute("INSERT INTO discover_channels VALUES ('1','local','频道',1,'github',1,'{}',1)")
+                db.commit()
+            shutil.copyfile(before, after)
+            with self.assertRaises(ValueError):
+                check.compare(before, after)
+            versions = ("2.3.0", "2.3.1")
+            self.assertTrue(check.compare(before, after, versions=versions)["ok"])
+            for wrong in [("2.3.0","2.3.0"), ("2.3.1","2.3.0"), ("2.3.0","2.3.1-rc.1"),
+                          ("2.3.0","2.03.1"), ("2.3.0","2.3.1-extra")]:
+                with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                    check.compare(before, after, versions=wrong)
+            with contextlib.closing(sqlite3.connect(after)) as db:
+                db.execute("UPDATE discover_channels SET name='改名'")
+                db.commit()
+            mismatch = check.compare(before, after, versions=versions)
+            self.assertFalse(mismatch["ok"])
+            self.assertFalse(mismatch["checks"]["discover_channels"])

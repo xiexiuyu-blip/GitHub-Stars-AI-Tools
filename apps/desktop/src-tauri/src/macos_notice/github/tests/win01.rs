@@ -4,38 +4,48 @@ const WIN: &str = "windows/x86_64";
 
 #[test]
 fn v230_dual_release_requires_exact_host_asset_and_stops_notifying_after_upgrade() {
-    const MAC_DMG: &str = "Fox-Stars-Lab_2.3.0_aarch64.dmg";
-    const WIN_EXE: &str = "Fox-Stars-Lab_2.3.0_x64-setup.exe";
+    check_dual_release("2.2.2", "2.3.0");
+}
+
+#[test]
+fn v231_dual_release_requires_exact_host_asset_and_stops_notifying_after_upgrade() {
+    check_dual_release("2.3.0", env!("CARGO_PKG_VERSION"));
+}
+
+fn check_dual_release(previous: &str, current: &str) {
+    let mac_dmg = format!("Fox-Stars-Lab_{current}_aarch64.dmg");
+    let win_exe = format!("Fox-Stars-Lab_{current}_x64-setup.exe");
+    let tag = format!("v{current}");
     let asset = |name: &str| {
         serde_json::json!({
             "name": name, "state": "uploaded", "size": 42,
-            "browser_download_url": format!("{ROOT}/download/v2.3.0/{name}")
+            "browser_download_url": format!("{ROOT}/download/{tag}/{name}")
         })
     };
     let release = serde_json::json!({
-        "tag_name": "v2.3.0", "draft": false, "prerelease": false,
-        "published_at": "2026-12-26T12:00:00Z", "html_url": format!("{ROOT}/tag/v2.3.0"),
-        "assets": [asset(MAC_DMG), asset(WIN_EXE), asset("SHA256SUMS")]
+        "tag_name": tag, "draft": false, "prerelease": false,
+        "published_at": "2026-12-26T12:00:00Z", "html_url": format!("{ROOT}/tag/{tag}"),
+        "assets": [asset(&mac_dmg), asset(&win_exe), asset("SHA256SUMS")]
     });
     let body = serde_json::to_vec(&[&release]).unwrap();
     tauri::async_runtime::block_on(async {
         for (os, arch, name, index) in [
-            ("macos", "aarch64", MAC_DMG, 0usize),
-            ("windows", "x86_64", WIN_EXE, 1),
+            ("macos", "aarch64", mac_dmg.as_str(), 0usize),
+            ("windows", "x86_64", win_exe.as_str(), 1),
         ] {
             let read = |target: Target| {
-                assert_eq!(filename(target.key, "v2.3.0").as_deref(), Some(name));
+                assert_eq!(filename(target.key, &tag).as_deref(), Some(name));
                 ready(select(&body, target.key))
             };
-            let update = for_host(Mode::Check, os, arch, "2.2.2", read)
+            let update = for_host(Mode::Check, os, arch, previous, read)
                 .await
                 .unwrap();
             assert!(matches!(update.status, Status::Available));
             let offered = update.release.unwrap();
-            assert_eq!(offered.version, "2.3.0");
-            assert_eq!(offered.tag.as_deref(), Some("v2.3.0"));
+            assert_eq!(offered.version, current);
+            assert_eq!(offered.tag.as_deref(), Some(tag.as_str()));
 
-            let same = for_host(Mode::Check, os, arch, "2.3.0", read)
+            let same = for_host(Mode::Check, os, arch, current, read)
                 .await
                 .unwrap();
             assert!(matches!(same.status, Status::Current));

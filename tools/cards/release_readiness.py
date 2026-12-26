@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 import verify
+import release_target
 
 ROOT = verify.ROOT
 APP = ROOT / "apps/desktop"
@@ -47,11 +48,47 @@ def check_version(candidate):
     require(versions() == {candidate}, "候选版本与仓库声明不一致")
 
 
-def migration(source):
+def migration_rows(source):
     rows = re.findall(r'\bversion: "(\d{3})",\s+name: "(\w+)",', source)
     require(rows and [v for v, _ in rows] == [f"{i+1:03}" for i in range(len(rows))],
             "迁移登记不连续")
-    return rows[-1]
+    return rows
+
+
+def migration(source):
+    return migration_rows(source)[-1]
+
+
+def revision(commit):
+    config = json.loads(git("show", f"{commit}:apps/desktop/src-tauri/tauri.conf.json"))
+    registry = git("show", f"{commit}:{REGISTRY.relative_to(ROOT).as_posix()}")
+    rows = migration_rows(registry)
+    folder = "packages/storage/migrations/fox"
+    paths = re.findall(r'include_str!\(\s*"(?:\.\./)+(' + folder + r'/\d{3}_\w+\.sql)"', registry)
+    files = git("ls-tree", "-r", commit, "--", folder).splitlines()
+    require(len(files) == len(paths) == len(rows), "迁移登记与 SQL 文件数不一致")
+    for (number, _), path, record in zip(rows, paths, files):
+        require(path.startswith(f"{folder}/{number}_") and
+                re.fullmatch(r"100644 blob [0-9a-f]{40}\t" + re.escape(path), record),
+                "迁移路径、类型或顺序与实际引用不一致")
+    return config["version"], rows, files
+
+
+def validate_pair(recovery, candidate):
+    require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (recovery, candidate))
+            and recovery != candidate, "须指定不同的完整提交")
+    git("merge-base", "--is-ancestor", recovery, candidate)
+    old, before, original = revision(recovery)
+    new, after, files = revision(candidate)
+    same = len(before) == len(after)
+    release_target.check_versions(old, new, same_schema=same)
+    require(before == after[:len(before)] and original == files[:len(before)],
+            "旧迁移登记、路径或内容发生变化")
+    if same:
+        require(before[-1][0] == "046" and recovery == release_target.PREVIOUS_COMMIT,
+                "同结构回退必须与已发版提交配对")
+    return dict(sourceVersion=old, targetVersion=new, before=before[-1][0], after=after[-1][0],
+                sourceMigration=before[-1][1], migrationBlobs=len(original), sameSchema=same)
 
 
 def migration_record(sql):
@@ -92,8 +129,7 @@ def isolated(path):
 
 
 def package_stamp(path, expected):
-    require(path.name.lower().endswith((".dmg", ".pkg", ".app.tar.gz", ".zip", ".msi",
-                                       ".exe", ".deb", ".rpm", ".appimage")), "未知包格式")
+    require(path.name in release_target.ASSETS and not path.is_symlink(), "候选包名称或版本不符")
     result = verify.file_stamp(path)
     require(result["bytes"] and result["sha256"] == expected, "安装包为空或摘要不匹配")
     return dict(name=path.name, **result)
@@ -102,6 +138,7 @@ def package_stamp(path, expected):
 def inspect(args):
     require(args.commit == git("rev-parse", "HEAD") and not git("status", "--porcelain"),
             "候选提交不一致或有未提交改动")
+    release_target.candidate(ROOT, git("branch", "--show-current"))
     check_version(args.version)
     check_updates(read(TAURI / "tauri.conf.json")["plugins"]["updater"]["endpoints"],
                   (APP / "src/lib/api.ts").read_text())
@@ -112,11 +149,8 @@ def inspect(args):
             sql[-1].name in registry and migration_record(sql[-1].read_text()) == (number, name),
             "迁移号、登记名称与 SQL 不相符")
     recovery = args.recovery_commit
-    require(re.fullmatch("[0-9a-f]{40}", recovery) and recovery != args.commit, "须指定旧版完整提交")
-    git("merge-base", "--is-ancestor", recovery, args.commit)
-    old_number, old_name = migration(git("show", f"{recovery}:{REGISTRY.relative_to(ROOT).as_posix()}"))
-    require(old_number < number, "本轮恢复基线须早于候选迁移")
-    old_version = json.loads(git("show", f"{recovery}:apps/desktop/src-tauri/tauri.conf.json"))["version"]
+    pair = validate_pair(recovery, args.commit)
+    require((pair["after"], pair["targetVersion"]) == (number, args.version), "候选身份不符")
     stamp = verify.web_artifact(APP / "dist")
     report = read(isolated(args.summary))
     validate_report(report, args.commit, stamp)
@@ -126,8 +160,9 @@ def inspect(args):
     return dict(offline="PASS", releaseReady=False, version=args.version, commit=args.commit,
                 schema=number, migration=name, web=stamp, package=package, updaterEnabled=False,
                 host=report["host"],
-                recovery=dict(commit=recovery, version=old_version, schema=old_number,
-                              migration=old_name, pairedBackupVerified=False),
+                recovery=dict(commit=recovery, version=pair["sourceVersion"], schema=pair["before"],
+                              migration=pair["sourceMigration"], migrationBlobs=pair["migrationBlobs"],
+                              sameSchema=pair["sameSchema"], pairedBackupVerified=False),
                 pending=["目标平台安装与签名", "真机双启动", "升级前配套快照与回退", "新增资料与账本核对"])
 
 
