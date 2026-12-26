@@ -140,10 +140,10 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
         OR EXISTS(SELECT 1 FROM ai_jobs WHERE status='running' OR reserved_tokens<>0)
         OR EXISTS(SELECT 1 FROM jobs WHERE idempotency_key GLOB 'spend-claim:v1:*' AND json_extract(payload_json,'$.closed')=0)",
         [],|r|r.get(0)).map_err(invalid)?;
-    if busy || jobs::spend_blocked_by_unsettled(c)? {
+    if busy || jobs::spend_blocked_by_unsettled(c).map_err(|_| INVALID)? {
         return Err(BUSY.into());
     }
-    let cutoff = jobs::shift_db_time(now, -jobs::DAY_SECS)?;
+    let cutoff = jobs::shift_db_time(now, -jobs::DAY_SECS).map_err(|_| INVALID)?;
     let mut batch = Batch::default();
     let sql=format!("WITH {} SELECT request_id,usage_scope,sent_at,known,amount-known,
         json_array(account_id,status,reserved_tokens,input_tokens,output_tokens,reserved_at,settled_at),

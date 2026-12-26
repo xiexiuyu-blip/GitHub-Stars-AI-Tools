@@ -48,9 +48,8 @@ fn ensure_idle(db: &Connection) -> Result<(), String> {
 
 // 已经记为未知的行并非活跃任务，可安全查看、核对或随保全快照换库；不能无备份销毁。
 fn ensure_disposable(db: &Connection) -> Result<(), String> {
-    if !crate::spend_guard::review::disposable(db)
-        .map_err(|_| "无法确认待核对费用，已保留资料库。")?
-    {
+    // 只有来源可核实的已结束请求能提示用户预览，待落账和异常记录沿用核对时的拒绝原因。
+    if !crate::spend_guard::review::disposable(db)? {
         return Err("资料库有待核对用量，不能清空。可继续查看费用或备份现有资料。".into());
     }
     Ok(())

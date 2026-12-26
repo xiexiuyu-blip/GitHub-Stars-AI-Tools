@@ -25,10 +25,13 @@ export function refusal(reason: unknown): {tab: 'backup' | 'organize' | null; me
   if (text.includes('待完成的恢复') || text.includes('恢复锁') || text.includes('另一个恢复')) {
     return { tab: 'backup', message: '已有待完成的恢复或正在恢复，本次没有清空资料库。请到「设置 → 备份、恢复与导出」查看恢复状态。' };
   }
-  if (text.includes('待核对')) {
+  if (text.includes('资料库有待核对用量')) {
     return { tab: 'organize', message: '资料库有待核对用量，不能清空。未核对的估算超过 24 小时也会保留。可到「设置 → 额度与自动整理」预览已结束的请求，确认是否按预留量结转。' };
   }
-  if (text.includes('结算') || text.includes('在途')) {
+  if (text.includes('待核对')) {
+    return { tab: 'organize', message: '有用量记录无法核实，已保留资料库。请到「设置 → 额度与自动整理」查看用量，必要时先备份资料。' };
+  }
+  if (text.includes('结算') || text.includes('在途') || text.includes('等待落账')) {
     return { tab: 'organize', message: '还有请求正在结算或暂时无法核对费用，已保留资料库。请到「设置 → 额度与自动整理」查看，结算后再试。' };
   }
   if (text.includes('授权') || text.includes('额度') || text.includes('撤权')) {
