@@ -2,6 +2,11 @@ name: WIN-01 Windows x64 NSIS
 
 on:
   workflow_dispatch:
+    inputs:
+      mac_packet:
+        description: '仅限仓库所有者调用本机 mac_packet.py export 生成的合成 046 数据。留空时使用托管 Mac。'
+        required: false
+        type: string
   push:
     branches: [feat/win-01-windows-x64, release/v2.3.0-dual-platform]
 
@@ -15,7 +20,7 @@ concurrency:
 jobs:
   mac_export:
     if: github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && github.ref == 'refs/heads/release/v2.3.0-dual-platform'
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_packet != '' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 60
     outputs:
       run: ${{ steps.exchange.outputs.run }}
@@ -24,20 +29,27 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v6
+        if: runner.os == 'macOS'
         with:
           version: 11.8.0
       - uses: actions/setup-node@v7
+        if: runner.os == 'macOS'
         with:
           node-version: 24
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build:packages
-      - run: pnpm --filter @gsat/desktop build
-      - run: node apps/desktop/scripts/prepare-native-runtime.mjs --bootstrap --target aarch64-apple-darwin
-      - name: Export a synthetic 046 backup with a committed WAL record on Apple Silicon
+        if: runner.os == 'macOS'
+      - if: runner.os == 'macOS'
+        run: pnpm install --frozen-lockfile
+      - if: runner.os == 'macOS'
+        run: pnpm build:packages
+      - if: runner.os == 'macOS'
+        run: pnpm --filter @gsat/desktop build
+      - if: runner.os == 'macOS'
+        run: node apps/desktop/scripts/prepare-native-runtime.mjs --bootstrap --target aarch64-apple-darwin
+      - name: Export on hosted Apple Silicon or receive a local Apple Silicon synthetic backup
         id: exchange
         shell: bash
         env:
@@ -47,6 +59,10 @@ jobs:
           CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: /usr/bin/env DYLD_LIBRARY_PATH=runtime
         run: |
           set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python3 -I -B tools/win-01/mac_packet.py receive
+            exit 0
+          fi
           test "$(uname -m)" = arm64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export ZVEC_LIB_DIR="$PWD/apps/desktop/src-tauri/runtime"
@@ -71,7 +87,7 @@ jobs:
   windows-x64:
     needs: mac_export
     # A skipped handoff must not block verify branches. A failed handoff still runs Windows diagnostics.
-    if: "!cancelled() && github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && (github.ref == 'refs/heads/release/v2.3.0-dual-platform' || github.ref == 'refs/heads/feat/win-01-windows-x64' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))"
+    if: "!cancelled() && (github.event_name != 'workflow_dispatch' || inputs.mac_packet == '' || needs.mac_export.result == 'success') && github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && (github.ref == 'refs/heads/release/v2.3.0-dual-platform' || github.ref == 'refs/heads/feat/win-01-windows-x64' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))"
     runs-on: windows-2022
     env:
       PYTHONIOENCODING: utf-8
@@ -123,6 +139,7 @@ jobs:
       - name: Restore the Mac backup and return a new Windows backup
         if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' && github.ref == 'refs/heads/release/v2.3.0-dual-platform' }}
         env:
+          FSL_MAC_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_packet != '' && 'local-macos-arm64' || 'hosted-macos-arm64' }}
           FSL_MAC_EXPORT_RUN: ${{ needs.mac_export.outputs.run }}
         run: ./tools/win-01/data-016.ps1
       - name: Validate Windows browser layout at multiple sizes and scales

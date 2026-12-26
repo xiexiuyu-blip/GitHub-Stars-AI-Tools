@@ -13,6 +13,14 @@ if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or
 $env:FSL_DATA016_COMMIT = $head
 $env:FSL_DATA016_RUN = $env:FSL_MAC_EXPORT_RUN
 $env:FSL_DATA016_DIR = Join-Path $Evidence 'data-016'
+if ($env:FSL_MAC_SOURCE -eq 'local-macos-arm64') {
+    # 本机导出时 dispatch 尚无 GitHub run id。保留原有运行号检查，并核对传输回执和本机轮次。
+    $origin = & python -I -B (Join-Path $PSScriptRoot 'mac_packet.py') bind
+    if ($LASTEXITCODE -ne 0 -or $origin -notmatch '^[1-9][0-9]{18}-1$') {
+        throw '本机导出与本次运行的 046 交接记录不符。'
+    }
+    $env:FSL_DATA016_RUN = $origin
+}
 $env:FSL_DATA016_STAGE = 'win-relay'
 $case = 'storage::tests::win01_upgrade::exchange::data_016'
 $output = & $exe --exact $case --test-threads=1 --color never
