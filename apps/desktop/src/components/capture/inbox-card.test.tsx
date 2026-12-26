@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { InboxItem, InboxPage } from '@/lib/contracts';
 import type { InboxFilter } from '@/lib/capture-view';
@@ -35,9 +36,11 @@ function render(options: {
   page: InboxPage | null;
   phase?: 'loading' | 'ready' | 'error';
   error?: string;
+  local?: Pick<ComponentProps<typeof InboxCard>, 'localTabActive' | 'localCount' | 'localSearch' | 'archivedScope' | 'onSelectLocalTab'>;
 }): string {
   return renderToStaticMarkup(
     <InboxCard
+      {...options.local}
       accountLogin="synthetic-reader"
       onRepositoryAction={() => {}}
       onOpenRepository={() => {}}
@@ -104,6 +107,23 @@ describe('CAP-01.5 行内操作和持久筛选', () => {
     const html = render({ page: page({ ...repo, itemType: 'webpage' }) });
     expect(html).not.toMatch(/<button[^>]*>(在 GitHub 收藏|补本机同步)<\/button>/);
     expect(textOf(render({ page: null, phase: 'error' }))).not.toMatch(/(待处理|已入库) 0/);
+  });
+});
+
+describe('收集箱本机筛选', () => {
+  const local = { onSelectLocalTab: () => {}, localSearch: { value: '灯塔', onChange: () => {} } };
+
+  it('本机暂存明确显示本页条数', () => {
+    const html = render({ page: null, local: { ...local, localTabActive: true, localCount: 20 } });
+    expect(textOf(html)).toContain('本机暂存 本页 20 条');
+  });
+
+  it('本机归档仍能看见并修改当前关键词，账号归档不展示本机搜索框', () => {
+    const archive = (value: 'local' | 'account') => render({
+      page: null, filter: 'archived', local: { ...local, archivedScope: { value, onChange: () => {} } },
+    });
+    expect(archive('local')).toMatch(/<input[^>]*aria-label="查找本机资料"[^>]*value="灯塔"/);
+    expect(archive('account')).not.toContain('查找本机资料');
   });
 });
 

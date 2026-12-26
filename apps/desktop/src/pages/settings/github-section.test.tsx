@@ -54,7 +54,7 @@ import { useSyncIntervalDraft } from './github-section';
 
 function mountIntervalDraft(
   committedInterval: number,
-  updateSync: (patch: { enableAutoSync?: boolean; autoSyncInterval?: number }) => Promise<void>,
+  updateSync: (patch: { enableAutoSync?: boolean; autoSyncInterval?: number }) => Promise<boolean>,
   onSaved?: () => void,
 ) {
   hookHost.states = [];
@@ -81,7 +81,7 @@ function mountIntervalDraft(
 
 describe('GitHubSettings 同步间隔脏值刷盘', () => {
   it('未触发 blur 直接卸载时刷盘脏间隔；未改动直接卸载不发出多余写入', () => {
-    const updateSync = vi.fn(async () => undefined);
+    const updateSync = vi.fn(async () => true);
     const dirtyHost = mountIntervalDraft(30, updateSync);
     const api = dirtyHost.render();
 
@@ -100,7 +100,7 @@ describe('GitHubSettings 同步间隔脏值刷盘', () => {
   });
 
   it('未失焦直接关闭自动同步开关时先一并刷入脏间隔，随后卸载不重复刷盘', () => {
-    const updateSync = vi.fn(async () => undefined);
+    const updateSync = vi.fn(async () => true);
     const host = mountIntervalDraft(30, updateSync);
     const api = host.render();
 
@@ -112,6 +112,29 @@ describe('GitHubSettings 同步间隔脏值刷盘', () => {
 
     host.unmount();
     expect(updateSync).toHaveBeenCalledTimes(1);
+  });
+
+  it('间隔和开关写入失败均不报已保存，未修改数值再次失焦也可重试', async () => {
+    const updateSync = vi.fn(async () => true).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    const onSaved = vi.fn();
+    const host = mountIntervalDraft(30, updateSync, onSaved);
+    const api = host.render();
+    api.toggleAutoSync(true);
+    await Promise.resolve();
+    api.changeIntervalDraft('15');
+    api.commitIntervalDraft();
+    await Promise.resolve();
+    expect(onSaved).not.toHaveBeenCalled();
+
+    const retry = host.render(15);
+    retry.commitIntervalDraft();
+    await Promise.resolve();
+    expect(updateSync).toHaveBeenCalledTimes(3);
+    expect(updateSync).toHaveBeenLastCalledWith({ autoSyncInterval: 15 });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    retry.commitIntervalDraft();
+    host.unmount();
+    expect(updateSync).toHaveBeenCalledTimes(3);
   });
 
   it('GitHubSettings 将 useSyncIntervalDraft 接入开关与输入框控件', () => {

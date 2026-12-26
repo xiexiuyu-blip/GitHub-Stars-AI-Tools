@@ -30,13 +30,14 @@ export function useSyncIntervalDraft({
   onSaved,
 }: {
   committedInterval: number;
-  updateSync: (patch: { enableAutoSync?: boolean; autoSyncInterval?: number }) => Promise<void>;
+  updateSync: ReturnType<typeof useAppSettings>['updateSync'];
   onSaved?: () => void;
 }) {
   const [intervalDraft, setIntervalDraft] = useState(() => String(committedInterval));
   const draftRef = useRef(intervalDraft);
   const committedRef = useRef(committedInterval);
   const dirtyRef = useRef(false);
+  const retryIntervalRef = useRef<number | null>(null);
   const updateSyncRef = useRef(updateSync);
   const mountedRef = useRef(true);
   updateSyncRef.current = updateSync;
@@ -71,23 +72,36 @@ export function useSyncIntervalDraft({
   }
 
   function takeDirtyInterval(): number | null {
-    if (!dirtyRef.current) return null;
+    if (!dirtyRef.current && retryIntervalRef.current === null) return null;
     dirtyRef.current = false;
     const normalized = normalizeSyncIntervalInput(draftRef.current);
     const nextText = String(normalized);
     draftRef.current = nextText;
     setIntervalDraft(nextText);
-    if (normalized === committedRef.current) return null;
+    // 设置先乐观更新，写入失败后再次失焦仍需允许保存同一个值。
+    const retry = retryIntervalRef.current === normalized;
+    retryIntervalRef.current = null;
+    if (normalized === committedRef.current && !retry) return null;
     committedRef.current = normalized;
     return normalized;
+  }
+
+  function saveSync(patch: { autoSyncInterval?: number; enableAutoSync?: boolean }) {
+    void updateSyncRef.current(patch).then((saved) => {
+      if (!mountedRef.current) return;
+      if (saved) {
+        retryIntervalRef.current = null;
+        onSaved?.();
+      } else if (patch.autoSyncInterval !== undefined) {
+        retryIntervalRef.current = patch.autoSyncInterval;
+      }
+    });
   }
 
   function commitIntervalDraft() {
     const pending = takeDirtyInterval();
     if (pending === null) return;
-    void updateSyncRef.current({ autoSyncInterval: pending }).then(() => {
-      if (mountedRef.current) onSaved?.();
-    });
+    saveSync({ autoSyncInterval: pending });
   }
 
   function toggleAutoSync(checked: boolean) {
@@ -95,9 +109,7 @@ export function useSyncIntervalDraft({
     const patch = pending !== null
       ? { autoSyncInterval: pending, enableAutoSync: checked }
       : { enableAutoSync: checked };
-    void updateSyncRef.current(patch).then(() => {
-      if (mountedRef.current) onSaved?.();
-    });
+    saveSync(patch);
   }
 
   return {
@@ -432,7 +444,7 @@ export function GitHubSettings({
                   className="w-24 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 />
                 <span className="text-sm text-on-surface-variant">分钟</span>
-                {syncSaved ? <span role="status" className="text-xs font-medium text-success">✓ 已保存</span> : null}
+                {syncSaved && !settingsHook.settingsError ? <span role="status" className="text-xs font-medium text-success">✓ 已保存</span> : null}
               </div>
             </div>
           )}

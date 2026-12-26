@@ -485,7 +485,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
           onRetryFetch={(item) => { void runFetch(item.id); }}
           onOpenSource={(id, editOnOpen, trigger) => setOpenSource({ id, editOnOpen, trigger })}
           localTabActive={localTab}
-          localCount={list.archived ? undefined : list.rows.length}
+          localCount={!list.archived && list.rows.length > 0 ? list.rows.length : undefined}
           onSelectLocalTab={selectLocalTab}
           localPanel={localHistoryEl}
           localSearch={{ value: list.keyword, onChange: list.search }}

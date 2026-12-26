@@ -96,7 +96,7 @@ export function InboxCard(props: RepositoryControls & {
                   )}
                 >
                   <span>本机暂存</span>
-                  {typeof props.localCount === 'number' ? <span className="tabular-nums opacity-80">{props.localCount}</span> : null}
+                  {typeof props.localCount === 'number' ? <span className="tabular-nums opacity-80">本页 {props.localCount} 条</span> : null}
                 </button>
               </div>
             ) : (
@@ -107,7 +107,7 @@ export function InboxCard(props: RepositoryControls & {
                 onChange={props.onFilter}
               />
             )}
-            {props.localTabActive && props.localSearch ? (
+            {showingLocal && props.localSearch ? (
               <input
                 type="text"
                 aria-label="查找本机资料"
