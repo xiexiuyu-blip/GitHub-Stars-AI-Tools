@@ -20,13 +20,19 @@ export type AiSpendSnapshot = Record<(typeof counts)[number], number> & {
   pauseAllPaidAi: boolean;
   paused: boolean;
   fullScanActive: boolean;
+  onDemandCarried?: number;
+  backgroundCarried?: number;
 };
 
 function isSnapshot(value: unknown): value is AiSpendSnapshot {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const fields = value as Record<string, unknown>;
   return typeof fields.pauseAllPaidAi === 'boolean' && typeof fields.paused === 'boolean' &&
-    typeof fields.fullScanActive === 'boolean' && counts.every(key => {
+    typeof fields.fullScanActive === 'boolean' &&
+    ['onDemandCarried', 'backgroundCarried'].every(key => {
+      const n = fields[key];
+      return !(key in fields) || (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0);
+    }) && counts.every(key => {
       const n = fields[key];
       return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 &&
         (key !== 'onDemandLimit' || n <= MAX_ON_DEMAND_BUDGET);

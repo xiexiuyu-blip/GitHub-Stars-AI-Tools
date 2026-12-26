@@ -30,6 +30,7 @@ describe('清空本机数据', () => {
   });
 
   it('待核对占额说明持续影响，物理占用不会误导用户操作恢复', () => {
+    expect(refusal('资料库有待核对用量，不能清空。').message).toContain('按预留量结转');
     expect(refusal('资料库有待核对用量，不能清空。')).toMatchObject({tab:'organize', message:expect.stringContaining('超过 24 小时')});
     expect(refusal('当前资料库无法独占或收齐日志，已停止恢复：busy').tab).toBeNull();
   });

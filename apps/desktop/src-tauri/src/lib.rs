@@ -339,6 +339,7 @@ pub fn run() {
             commands::public_search::list_discovery_marks,
             commands::discovery_channels::discovery_channels,
             commands::local_api::check_local_search,
+            commands::spend::review_ai_estimates,
         ])
         .build(tauri::generate_context!());
     match built {

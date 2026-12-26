@@ -155,8 +155,10 @@ export function OnDemandPanel({ state, session, onIntent, say, locked = false }:
   );
 }
 
-function QuotaBar({ used, reserved, limit }: { used: number; reserved: number; limit: number }) {
+function QuotaBar({ used, remaining, limit }: { used: number; remaining: number; limit: number }) {
   if (limit <= 0) return null;
+  // 按后台返回的实际余额画占用段。单独授权的整理也可结转，但不挤占日额。
+  const reserved = Math.max(0, limit - remaining - used);
   const usedPct = Math.min(100, Math.max(0, (used / limit) * 100));
   const reservedPct = Math.min(100 - usedPct, Math.max(0, (reserved / limit) * 100));
   const totalPct = usedPct + reservedPct;
@@ -188,11 +190,13 @@ export function SpendMetrics({ snapshot, model }: { snapshot: AiSpendSnapshot | 
   const breakdown = spendBreakdown(snapshot);
   return (
     <div className={grid}>
-      <Metric {...onDemand} footer={<QuotaBar used={snapshot.onDemandUsed} reserved={snapshot.onDemandReserved} limit={snapshot.onDemandLimit} />} />
-      <Metric {...background} footer={<QuotaBar used={snapshot.backgroundUsed} reserved={snapshot.backgroundReserved} limit={snapshot.backgroundLimit} />} />
+      <Metric {...onDemand} footer={<QuotaBar used={snapshot.onDemandUsed} remaining={snapshot.onDemandRemaining} limit={needsBudgetConfirmation(snapshot.onDemandLimit) ? 0 : snapshot.onDemandLimit} />} />
+      <Metric {...background} footer={<QuotaBar used={snapshot.backgroundUsed} remaining={snapshot.backgroundRemaining} limit={snapshot.backgroundLimit} />} />
       <Metric {...queue} title={model ? `当前模型：${model}` : undefined} />
       <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">预留是发出请求前暂时占用的额度。
         {hasPendingUsage(snapshot) && '还没收到实际用量的请求会继续占用额度，不会重复计入已用。暂时不能清空资料库，可以先备份。'}</p>
+      {Boolean(snapshot.onDemandCarried || snapshot.backgroundCarried) &&
+        <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">结转的估算不计入已用，从原请求起保留 24 小时。后台合计含单独确认的整理和重做，这两项不占每天自动整理额度。</p>}
       {detail && <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">{detail}</p>}
       {breakdown.length > 0 && <ul aria-label="各用途费用明细" className="m-0 list-none space-y-1 p-0 text-xs leading-relaxed text-on-surface-variant min-[700px]:col-span-3">
         {breakdown.map(line => <li key={line}>{line}</li>)}

@@ -30,7 +30,7 @@ def check(executable, modes):
             result.check_returncode()
             row = json.loads((home / f"{mode}.json").read_text())
             assert row["mode"] == mode and row["ui"]["passed"] is True
-            if mode in ("clear", "resume"):
+            if mode in ("clear", "resume", "review"):
                 assert row["ui"]["cycle"] and row["ui"]["reload"] and len(row["ui"]["blocked"]) == 7
             if mode == "guest":
                 assert "EMPTY|" in result.stdout and row["ui"]["welcome"]
@@ -45,5 +45,5 @@ if __name__ == "__main__":
     if sys.platform != "darwin" or not (APP.parent / "dist/index.html").is_file():
         raise SystemExit("请在 Mac 上先执行 tools/cards/run.sh web-build")
     binary = build("clear_flow")
-    for journey in (("restore",), ("unknown",), ("clear", "guest", "again"), ("interrupt", "resume", "guest", "again")):
+    for journey in (("restore",), ("unknown",), ("disconnect",), ("review", "guest", "again"), ("clear", "guest", "again"), ("interrupt", "resume", "guest", "again")):
         check(binary, journey)

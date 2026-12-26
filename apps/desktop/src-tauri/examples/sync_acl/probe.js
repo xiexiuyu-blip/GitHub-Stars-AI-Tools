@@ -31,6 +31,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       }),
     });
     result.ready = (await invoke('get_backend_status')).backend;
+    const review = await invoke('review_ai_estimates', {previewId:null,confirmed:false});
+    result.estimates = [review.previewId, review.onDemand.length, review.background.length,
+      String(await rejection('review_ai_estimates',{previewId:'stale',confirmed:true})).includes('已失效')];
     const original = await invoke('get_ai_spend_snapshot');
     const demand = await invoke('set_ai_on_demand_budget', {tokens:50000});
     const pause = await invoke('set_all_paid_ai_paused', {paused:true});

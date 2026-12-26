@@ -75,6 +75,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
         && result["noticeInvalid"] == "更新检查参数无效。"
         && result["noticeExtra"] == "更新检查参数无效。"
         && result["localScopes"] == true
+        && result["estimates"] == json!([null, 0, 0, true])
         && result["spendScope"] == json!([0, 50000, true, false, 50000, 0])
         && result["star"] == BLOCKED
         && result["reconcile"] == BLOCKED
@@ -177,6 +178,7 @@ pub(super) fn start() {
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,
             commands::spend::set_all_paid_ai_paused,
+            commands::spend::review_ai_estimates,
             commands::jobs::start_full_scan,
             commands::jobs::stop_full_scan,
             macos_notice::macos_update_notice,

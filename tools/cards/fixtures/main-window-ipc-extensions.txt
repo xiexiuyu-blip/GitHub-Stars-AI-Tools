@@ -18,3 +18,4 @@
 #[tauri::command] fn list_discovery_marks(app_handle: tauri::AppHandle, items: Vec<Key>) -> Result<Vec<Mark>,String>
 #[tauri::command] async fn discovery_channels(app_handle: tauri::AppHandle, request: Request) -> Result<Response,String>
 #[tauri::command] async fn check_local_search(app_handle: tauri::AppHandle) -> Result<(),String>
+#[tauri::command] fn review_ai_estimates(app_handle: tauri::AppHandle, preview_id: Option<String>, confirmed: bool) -> Result<Review,String>
