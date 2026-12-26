@@ -108,16 +108,6 @@ jobs:
       - name: Build same-identity predecessor and current x64 installers
         id: build_installers
         run: ./tools/win-01/build.ps1
-      - name: Validate Windows browser layout at multiple sizes and scales
-        env:
-          FSL_BROWSER_CHANNEL: msedge
-          FSL_ACCEPTANCE_OUT: target/verification/win-01/work/packaging/evidence/windows-layout
-        run: |
-          $pw = Join-Path $env:RUNNER_TEMP win01-browser
-          npm install --prefix $pw --no-save --ignore-scripts playwright@1.66.0
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:FSL_PLAYWRIGHT_PATH = Join-Path $pw node_modules/playwright
-          node tools/dev-ui/acceptance.mjs --windows-layout
       - name: Install, open, upgrade, reopen and uninstall on the hosted runner
         if: ${{ !cancelled() && steps.build_installers.outcome == 'success' }}
         run: ./tools/win-01/smoke.ps1
@@ -128,13 +118,26 @@ jobs:
           name: data-016-mac-${{ needs.mac_export.outputs.run }}
           path: target/verification/win-01/work/packaging/evidence/data-016/macos-arm64/
       - name: Run Windows-specific Rust contracts on synthetic data
-        id: native_tests
-        env:
-          FSL_MAC_EXPORT_RUN: ${{ needs.mac_export.outputs.run }}
         if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' }}
         run: ./tools/win-01/rust-tests.ps1
+      - name: Restore the Mac backup and return a new Windows backup
+        if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' && github.ref == 'refs/heads/release/v2.3.0-dual-platform' }}
+        env:
+          FSL_MAC_EXPORT_RUN: ${{ needs.mac_export.outputs.run }}
+        run: ./tools/win-01/data-016.ps1
+      - name: Validate Windows browser layout at multiple sizes and scales
+        if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' }}
+        env:
+          FSL_BROWSER_CHANNEL: msedge
+          FSL_ACCEPTANCE_OUT: target/verification/win-01/work/packaging/evidence/windows-layout
+        run: |
+          $pw = Join-Path $env:RUNNER_TEMP win01-browser
+          npm install --prefix $pw --no-save --ignore-scripts playwright@1.66.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:FSL_PLAYWRIGHT_PATH = Join-Path $pw node_modules/playwright
+          ./tools/win-01/browser-layout.ps1
       - name: Check current-user system proxy selection with a loopback peer
-        if: ${{ !cancelled() && steps.native_tests.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' }}
         run: ./tools/win-01/system-proxy.ps1
 
       - name: Retain isolated candidate artifact after all acceptance checks

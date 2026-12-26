@@ -57,7 +57,8 @@ function Get-Sha([string]$File) {
 
 function Confirm-Win01TestPath([string]$File) {
     $full = [IO.Path]::GetFullPath($File)
-    if (!$full.StartsWith("$ExpectedCargo\", [StringComparison]::OrdinalIgnoreCase) -or
+    $deps = [IO.Path]::Combine($ExpectedCargo, $Target, 'release', 'deps')
+    if (![IO.Path]::IsPathFullyQualified($File) -or [IO.Path]::GetDirectoryName($full) -ne $deps -or
         [IO.Path]::GetFileName($full) -notmatch '^gsat_desktop_lib-[0-9a-f]+\.exe$' -or
         !(Test-Path -LiteralPath $full -PathType Leaf)) { throw '测试程序不在本轮隔离的 Cargo 输出中。' }
     return $full
@@ -76,6 +77,24 @@ function Get-Win01TestExecutable {
     })
     if ($bins.Count -ne 1) { throw "本次 cargo test 返回 $($bins.Count) 个目标测试程序，预期 1 个。" }
     return $bins[0]
+}
+
+# 自同一 Rust 构建回执启动独立诊断。每步重算摘要，拒绝旧文件、不同平台和脚本替代。
+function Get-Win01BoundTest {
+    $receipt = Get-Content -LiteralPath (Join-Path $Kit 'release-test.json') -Raw | ConvertFrom-Json
+    $exe = Confirm-Win01TestPath $receipt.executable
+    if ((Get-Sha $exe) -cne $receipt.sha256) { throw '测试程序与本次 Rust 测试构建不一致。' }
+    return $exe
+}
+
+function Set-Win01TestRuntime([string]$Label) {
+    $scratch = Join-Path $Kit $Label
+    [void][IO.Directory]::CreateDirectory($scratch)
+    $env:TMP = $scratch
+    $env:TEMP = $scratch
+    $env:TMPDIR = $scratch
+    $env:PATH = "$(Join-Path $Tauri 'runtime');$(Join-Path $Tauri 'runtime/win-x64');$env:PATH"
+    $env:TAURI_CONFIG = $VerifyConfig
 }
 
 function Assert-Installer([string]$File, [string]$ExpectedVersion) {
