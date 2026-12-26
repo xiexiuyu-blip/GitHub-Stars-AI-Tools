@@ -276,7 +276,7 @@ describe('收集箱筛选、状态和归档', () => {
   it('空状态：待处理和其他筛选项文案不同，按页签说（待处理 / 失败 / 已归档各一句）', () => {
     expect(emptyInboxCopy('pending')).toEqual({
       title: '没有待处理的链接。',
-      description: '上面粘贴后点「加入收集箱」，新链接会进来',
+      description: '上面粘贴后即可保存到本机或放入收集箱',
     });
     // 内部的 ready 界面上也叫「待处理」，没有单独的页签
     expect(emptyInboxCopy('ready').title).toBe('没有待处理的链接。');

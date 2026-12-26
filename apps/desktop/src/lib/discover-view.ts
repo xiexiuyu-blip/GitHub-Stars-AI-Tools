@@ -62,7 +62,7 @@ const syncHelp = (connected: boolean) => connected ? '点顶栏「同步」更�
 const ALREADY_IN_INBOX = '收集箱里已经有了';
 
 export function addedToInboxToast(created: number, fullName: string, connected = false): { title: string; sub: string } {
-  return { title: created > 0 ? '已放进收集箱。' + syncHelp(connected) : ALREADY_IN_INBOX, sub: fullName };
+  return { title: created > 0 ? (connected ? '已放入收集，可随时前往「收集」一键收藏并同步。' : '已放入收集。' + syncHelp(false)) : ALREADY_IN_INBOX, sub: fullName };
 }
 
 /**

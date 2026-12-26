@@ -3,6 +3,7 @@
 import type { LocalCapabilityInput, PackFormat, PackRequest } from '@/lib/api';
 import type { RerankFit, RerankResult, ScenarioSummary, SolveHit, SolveResult } from '@/lib/contracts';
 import { formatStars, monthDay } from '@/lib/item-format';
+import { maintenanceOf } from '@/lib/maintenance';
 
 export type MatchBadge = { tone: 'blue' | 'gray'; text: string };
 
@@ -45,13 +46,20 @@ export function copyPromptToast(text: string): string {
   return text.includes('请查阅公开资料，调查') ? COPY_FOR_RESEARCH_TOAST : COPY_FOR_CODEX_TOAST;
 }
 
+export const STALE_WARNING = '[注意：该工具疑似停更，使用前请先确认兼容性]';
+
+export function isStaleHit(hit: Pick<SolveHit, 'archived' | 'pushedAt'>, now = new Date()): boolean {
+  return !hit.archived && maintenanceOf(hit.pushedAt, now, false) === 'stale';
+}
+
 export function recommendable(hit:SolveHit) {
   return hit.readingGroup !== 'dropped' && !hit.archived;
 }
 
-/** 默认勾选直接用 preselected，丢掉不在命中里的 id，并保持原顺序。 */
+/** 默认勾选直接用 preselected，丢掉不在命中、不可推荐或疑似停更的 id，并保持原顺序。 */
 export function initialPicks(result: SolveResult): string[] {
-  const known = new Set((result.hits ?? []).filter(recommendable).map((hit) => hit.id));
+  const autoPool = (result.hits ?? []).filter((hit) => recommendable(hit) && !isStaleHit(hit));
+  const known = new Set(autoPool.map((hit) => hit.id));
   const picked: string[] = [];
   const seen = new Set<string>();
   for (const id of result.preselected ?? []) {
@@ -59,9 +67,9 @@ export function initialPicks(result: SolveResult): string[] {
     seen.add(id);
     picked.push(id);
   }
-  // 仅从后端明确允许自动选择的同档候选补位，避免引入仅提及、系统不支持的项目。
+  // 仅从后端明确允许自动选择的同档候选补位，避免引入仅提及、系统不支持或疑似停更的项目。
   if (picked.length < result.preselected.length) {
-    for (const hit of result.hits) {
+    for (const hit of autoPool) {
       if (picked.length >= Math.min(3,result.preselected.length)) break;
       if (hit.autoEligible && known.has(hit.id) && !seen.has(hit.id)) {
         picked.push(hit.id);
@@ -301,11 +309,17 @@ export function buildPackRequest(
   return {
     title: `交接单：${query}`,
     problem: query,
-    items: hits.map((hit, index) => ({
-      repoId: hit.id,
-      role: index === 0 ? 'main' : 'alternative',
-      why: hit.why ?? '',
-    })),
+    items: hits.map((hit, index) => {
+      const baseWhy = hit.why ?? '';
+      const why = isStaleHit(hit) && !baseWhy.includes(STALE_WARNING)
+        ? (baseWhy ? `${baseWhy} ${STALE_WARNING}` : STALE_WARNING)
+        : baseWhy;
+      return {
+        repoId: hit.id,
+        role: index === 0 ? 'main' : 'alternative',
+        why,
+      };
+    }),
     localCapabilities: [...local],
   };
 }
@@ -493,7 +507,7 @@ export function applyRerank(hits: SolveHit[], rerank: RerankResult | null): Solv
 export function rerankPicks(rerank: RerankResult | null, hits: readonly SolveHit[]): string[] | null {
   if (!rerank || !RERANK_USABLE.has(rerank.status)) return null;
   if (rerank.noneFit) return [];
-  const known = new Set(hits.filter(recommendable).map((hit) => hit.id));
+  const known = new Set(hits.filter((hit) => recommendable(hit) && !isStaleHit(hit)).map((hit) => hit.id));
   const picked: string[] = [];
   const seen = new Set<string>();
   const take = (fit: RerankFit) => {

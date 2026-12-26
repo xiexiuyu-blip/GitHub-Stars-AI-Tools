@@ -36,7 +36,7 @@ describe('CAP-01.5 旧链接身份与再收藏核对', () => {
 
   it('A 正对照：真正新链接允许显式 Star，唯一同名候选只允许核对', () => {
     expect(repositoryView(fresh)).toMatchObject({ operation: 'star', repositoryId: null });
-    expect(repositoryView(candidate)).toMatchObject({ operation: 'reconcile', repositoryId: null, message: expect.stringContaining('42') });
+    expect(repositoryView(candidate)).toMatchObject({ operation: 'reconcile', repositoryId: null, detail: expect.stringContaining('42') });
   });
 
   it.each([

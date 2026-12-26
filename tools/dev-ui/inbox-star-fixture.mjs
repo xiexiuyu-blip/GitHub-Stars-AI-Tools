@@ -7,7 +7,7 @@ import { button, settle } from './flow-helpers.mjs';
 const A = '15001', B = '15002', ITEM = 'cap015-item-a', RID = '15001:65001';
 const LOGIN = 'cap015-reader', NAME = 'cap015-lab/lantern', NOTE = '甲的纸灯笔记';
 const STAR = 'star_inbox_repository', CHECK = 'reconcile_inbox_repository';
-const starLabel = '在 GitHub 上 Star', checkLabel = '补本机同步';
+const starLabel = '在 GitHub 收藏', checkLabel = '补本机同步';
 const sources = [
   { id:'cap015-post', title:'纸灯试读帖', originalUrl:'https://x.com/cap015_fixture/status/1', platform:'x' },
   { id:'cap015-article', title:'纸灯测评', originalUrl:'https://review.invalid/cap015/article', platform:'web' },

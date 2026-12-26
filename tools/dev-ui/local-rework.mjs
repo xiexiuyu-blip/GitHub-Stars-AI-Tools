@@ -130,20 +130,20 @@ export async function runRework({run,nav,output}){
       await nav(p,'下一页本机资料');
       await p.getByText('帖子0',{exact:true}).waitFor();
       assert.deepEqual(await titles(p),['帖子0']);
-      await nav(p,'归档本机条目');await button(p,'恢复本机条目').waitFor();
+      await nav(p,'归档');await button(p,'恢复').waitFor();
       await nav(p,'上一页本机资料');await nav(p,'推荐出处 21 条');
-      await nav(p,'下一页本机资料');await button(p,'恢复本机条目').waitFor();
+      await nav(p,'下一页本机资料');await button(p,'恢复').waitFor();
       assert.deepEqual(await titles(p),['帖子0']);
       await p.screenshot({path:join(output,'archived-origin.png')});
-      await nav(p,'恢复本机条目');await button(p,'归档本机条目').waitFor();
+      await nav(p,'恢复');await button(p,'归档').waitFor();
       assert.deepEqual(await titles(p),['帖子0']);
       await nav(p,'返回本机列表');await p.getByText('帖子21',{exact:true}).waitFor();
       return {page1,archivedAndRestored:'帖子0'};
     });
     await journey('224-rediscover-archived',async p=>{
       await nav(p,'发现');await nav(p,'先放进收集箱');await p.getByText('已在本机收集',{exact:false}).first().waitFor();
-      await nav(p,'收集');await nav(p,'补充正文或备注');await box(p,'备注').fill('保留发现备注');await save(p,'edit');
-      await nav(p,'归档本机条目');await button(p,'归档本机条目').waitFor({state:'hidden'});
+      await nav(p,'收集');await nav(p,'编辑备注');await box(p,'备注').fill('保留发现备注');await save(p,'edit');
+      await nav(p,'归档');await button(p,'归档').waitFor({state:'hidden'});
       await p.reload(); // 清掉首次保存的提示，保留同一 SQLite 库
       await nav(p,'发现');await nav(p,'先放进收集箱');
       await p.getByText(/已归档/).first().waitFor();
@@ -163,7 +163,7 @@ export async function runRework({run,nav,output}){
       await input(p).fill('手填示例');await origin.fill(post);await input(p).fill(other+'\n手填保留');
       assert.equal(await origin.inputValue(),post);
       await save(p);
-      await p.locator('article',{hasText:other}).first().getByText('补充正文或备注').click();
+      await p.locator('article',{hasText:other}).first().getByRole('button',{name:'编辑备注',exact:true}).click();
       await input(p).fill('补充原文');assert.equal(await origin.inputValue(),post);await save(p,'edit');
       assert.deepEqual((await backend('list_local_captures',{keyword:'',archived:false,offset:0})).map(r=>[r.body,r.sourceUrl]),[['补充原文',post],['无关教程','']]);
     });

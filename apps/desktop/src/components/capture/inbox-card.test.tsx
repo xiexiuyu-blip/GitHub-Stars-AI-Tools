@@ -79,9 +79,9 @@ describe('CAP-01.5 行内操作和持久筛选', () => {
   const repo = { ...item('row-a'), itemType: 'github_repository', normalizedUrl: url, originalUrl: url };
   const page = (row: InboxItem) => ({ items: [row], totalCount: 1, counts: { ...COUNTS, imported: 3 } });
 
-  it('只在目标行展示明确的首次动作，同时看得见账号和目标全名', () => {
+  it('只在目标行展示明确的首次动作，同时在顶栏看得见账号、行内看得见目标全名', () => {
     const html = render({ page: page(repo) });
-    expect(html).toMatch(/<button[^>]*>在 GitHub 上 Star<\/button>/);
+    expect(html).toMatch(/<button[^>]*>在 GitHub 收藏<\/button>/);
     expect(textOf(html)).toContain('@synthetic-reader');
     expect(textOf(html)).toContain('demo/lantern');
     expect(html).toContain('data-inbox-item-id="row-a"');
@@ -90,7 +90,7 @@ describe('CAP-01.5 行内操作和持久筛选', () => {
   it('重开后按待补投影只给补同步，不因已有本机 ID 显示已完成', () => {
     const html = render({ page: page({ ...repo, starImportState: 'starred_pending_sync', repositoryId: 'local-a' }) });
     expect(html).toMatch(/<button[^>]*>补本机同步<\/button>/);
-    expect(html).not.toMatch(/<button[^>]*>在 GitHub 上 Star<\/button>/);
+    expect(html).not.toMatch(/<button[^>]*>在 GitHub 收藏<\/button>/);
     expect(html).not.toContain('data-inbox-detail-id=');
   });
 
@@ -102,7 +102,7 @@ describe('CAP-01.5 行内操作和持久筛选', () => {
 
   it('普通文章与未读取的计数不会伪装成可操作仓库或零条', () => {
     const html = render({ page: page({ ...repo, itemType: 'webpage' }) });
-    expect(html).not.toMatch(/<button[^>]*>(在 GitHub 上 Star|补本机同步)<\/button>/);
+    expect(html).not.toMatch(/<button[^>]*>(在 GitHub 收藏|补本机同步)<\/button>/);
     expect(textOf(render({ page: null, phase: 'error' }))).not.toMatch(/(待处理|已入库) 0/);
   });
 });
@@ -135,7 +135,7 @@ describe('收集箱：空状态按页签说', () => {
   it('待处理页签：没有待处理的链接。', () => {
     const text = textOf(render({ filter: 'pending', page: empty }));
     expect(text).toContain('没有待处理的链接。');
-    expect(text).toContain('上面粘贴后点「加入收集箱」，新链接会进来');
+    expect(text).toContain('上面粘贴后即可保存到本机或放入收集箱');
   });
 
   it('失败页签：没有失败的链接。', () => {

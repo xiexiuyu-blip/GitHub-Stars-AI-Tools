@@ -337,7 +337,19 @@ export function LibraryPage(props: LibraryPageProps) {
       </div>
       {!emptyWorkspace ? (
         <div className={cn('flex min-h-0 flex-col overflow-hidden bg-card', hideDetail && 'hidden')}>
-          {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} title={shownDetail?.fullName} />}
+          {hideList ? (
+            <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-card">
+              <div className="min-w-0 flex-1">
+                <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} title={shownDetail?.fullName} />
+              </div>
+              {props.onReturn ? (
+                <Button variant="default" size="sm" className="mr-3 shrink-0" onClick={props.onReturn}>
+                  {props.returnLabel && <span aria-hidden="true">← </span>}
+                  {props.returnLabel ?? '返回原列表'}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {offPage && <p className="shrink-0 border-b border-border px-4 py-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
           <ItemDetail
             onOpenLocal={props.onOpenLocal}

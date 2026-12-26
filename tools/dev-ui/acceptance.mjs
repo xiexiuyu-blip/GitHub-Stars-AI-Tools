@@ -327,7 +327,9 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.evaluate(() => { const pending = window.__FSL_ACCEPTANCE__.pendingPacks.pop(); pending.resolve(pending.output); });
     await copyButton(page).click();
     const copied = await page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard);
-    assert.equal(JSON.parse(copied).items.length, 3);
+    // 疑似停更的 fixture/legacy 不再自动预选，仅默认预选 fixture/cover + 手动加入 fixture/archived 共 2 项
+    assert.equal(JSON.parse(copied).items.length, 2);
+    assert.deepEqual(JSON.parse(copied).items.map((item) => item.repoId), ['fixture:1', 'fixture:3']);
     await page.evaluate(() => window.__FSL_ACCEPTANCE__.resolvePacks());
     await copyButton(page).click();
     assert.equal(await page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard), copied, '旧请求不能盖掉当前勾选');
@@ -457,7 +459,8 @@ async function runBaseline({ run, nav, find, copyButton }) {
     assert.equal(await dialog.getByRole('checkbox', { name: /main\/other\/SKILL.md/ }).isChecked(), false);
     await dialog.getByRole('button', { name: '确认所选', exact: true }).click();
     await dialog.getByText('新收 1 条，记录了 1 个出处。').waitFor();
-    assert.equal(await choose.isDisabled(), true);
+    assert.equal(await dialog.getByRole('checkbox', { name: /main\/cover\/SKILL.md/ }).count(), 0);
+    await dialog.locator('[aria-label="已关联"]').waitFor();
     await page.screenshot({ path: path.join(output, 'capture-post-candidates.png'), fullPage: true });
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByText('出处 1 条', { exact: true }).waitFor();

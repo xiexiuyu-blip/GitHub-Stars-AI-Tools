@@ -28,28 +28,61 @@ function DetailButton({ itemId, repositoryId, onOpen }: {
 
 export function RepositoryActions(props: RepositoryControls & {
   item: InboxItem; view: RepositoryView; receipt?: RepositoryReceipt; activity: InboxActivity | null; disabled: boolean;
+  onArchive?: (item: InboxItem) => void;
 }) {
   const { view, receipt, item, accountLogin, onOpenRepository } = props;
   if (!accountLogin) return <p className="m-0 text-xs text-on-surface-variant">尚未确认 GitHub 账号，不能操作收藏。</p>;
   const { operation } = view;
-  const label = operation === 'star' ? '在 GitHub 上 Star' : '补本机同步';
+  const label = operation === 'star' ? '在 GitHub 收藏' : '补本机同步';
   const working = operation != null && props.activity === operation;
+  const titleShowsRepo = (item.title || '').includes(view.fullName);
   return (
     <div className="flex max-w-full flex-col items-start gap-1 md:items-end md:text-right">
-      <p className="m-0 text-xs font-medium wrap-anywhere text-foreground">当前 GitHub 账号 {'@' + accountLogin} · {view.fullName}</p>
       {view.state === 'conflict' ? (
-        <p role="note" data-inbox-feedback className="m-0 flex items-start gap-1 rounded-md border border-warning/25 bg-warning/10 px-2 py-1 text-xs wrap-anywhere text-warning">
-          <Icon name="warning" size={14} className="shrink-0" />
-          {view.message} 本条暂不能收藏或补同步。
-        </p>
-      ) : <p data-inbox-feedback className="m-0 text-xs wrap-anywhere text-on-surface-variant">{view.message}</p>}
-      {view.error ? <p role="alert" className="m-0 text-xs wrap-anywhere text-error">{view.error}</p> : null}
+        <>
+          <p className="m-0 text-xs font-medium wrap-anywhere text-foreground">当前 GitHub 账号 {'@' + accountLogin} · {view.fullName}</p>
+          <div role="note" data-inbox-feedback className="m-0 flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-left text-xs wrap-anywhere text-warning">
+            <span className="flex items-start gap-1">
+              <Icon name="warning" size={14} className="mt-0.5 shrink-0" />
+              <span>{view.message} 本条暂不能收藏或补同步。</span>
+            </span>
+            <span className="text-[11px] opacity-90">待核对地址：{item.originalUrl}</span>
+          </div>
+        </>
+      ) : (
+        <>
+          {!titleShowsRepo ? <p className="m-0 text-[11px] text-on-surface-variant wrap-anywhere">{view.fullName}</p> : null}
+          {view.message ? <p data-inbox-feedback className="m-0 text-xs wrap-anywhere text-on-surface-variant">{view.message}</p> : null}
+        </>
+      )}
+      {view.detail ? (
+        <details className="text-xs text-on-surface-variant">
+          <summary className="cursor-pointer hover:text-foreground">核对详情</summary>
+          <p className="mt-1 mb-0 rounded border border-border bg-surface-container-low px-2 py-1 text-[11px]">{view.detail}</p>
+        </details>
+      ) : null}
+      {view.error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-1.5 text-xs wrap-anywhere text-error md:justify-end">
+          <span>{view.error}</span>
+          {operation && props.onRepositoryAction ? (
+            <button
+              type="button"
+              className="font-medium underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+              disabled={props.disabled}
+              onClick={() => props.onRepositoryAction?.(item, operation, receipt)}
+            >
+              重试
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
         {view.repositoryId && onOpenRepository ? (
           <DetailButton itemId={item.id} repositoryId={view.repositoryId} onOpen={onOpenRepository} />
         ) : null}
         {operation && props.onRepositoryAction ? (
-          <Button size="sm" aria-label={label} loading={working} disabled={props.disabled}
+          <Button size="sm" aria-label={label} title={operation === 'star' ? '写入当前连接账号的 GitHub 收藏' : undefined} loading={working} disabled={props.disabled}
+            className="whitespace-nowrap"
             onClick={() => props.onRepositoryAction?.(item, operation, receipt)}>
             {working ? operation === 'star' ? '收藏中…' : '核对中…' : label}
           </Button>

@@ -9,6 +9,7 @@ export type RepositoryView = {
   operation: RepositoryOperation | null;
   repositoryId: string | null;
   message: string;
+  detail?: string | null;
   error: string | null;
 };
 export type RepositoryReceipt = {
@@ -87,7 +88,8 @@ function projected(item: InboxItem, fullName: string): RepositoryView {
   if (!state && item.candidateGithubId !== undefined) {
     const label = candidateLabel(item.candidateGithubId);
     return { ...base, state: 'known', operation: label ? 'reconcile' : null, repositoryId: null,
-      message: label ? `${label}。请确认是要关联的项目，再补本机同步；不会再次 Star。` : '本机身份无法核实，请先刷新。' };
+      detail: label,
+      message: label ? '资料库已有同名项目，请确认是要关联的项目后再补本机同步，不会再次 Star。' : '本机身份无法核实，请先刷新。' };
   }
   if (state === 'pending' || (item.repositoryId && !item.githubStarred)) {
     return { ...base, state: 'pending', operation: 'reconcile', repositoryId: null, message: '上次收藏结果待核对，不会再次 Star。' };
@@ -95,7 +97,7 @@ function projected(item: InboxItem, fullName: string): RepositoryView {
   if (item.githubStarred) {
     return { ...base, state: 'known', operation: 'reconcile', repositoryId: null, message: '已在 GitHub 收藏，可以补本机同步。' };
   }
-  return { ...base, state: 'fresh', operation: 'star', repositoryId: null, message: '点 Star 会加入此账号的 GitHub 收藏。' };
+  return { ...base, state: 'fresh', operation: 'star', repositoryId: null, message: '' };
 }
 
 // 行内和筛选外回执共用详情资格，不让旧回执把不可靠的本机 ID 带回归档项。
@@ -113,7 +115,7 @@ export function repositoryView(item: InboxItem, receipt?: RepositoryReceipt): Re
   const view = receipt?.id === item.id ? receipt.view : listed;
   if (item.status !== 'archived') return view;
   const label = view.state === 'known' ? candidateLabel(item.candidateGithubId) : null;
-  return { ...archiveSafeDetail(item, listed, view), operation: null, message: label ? `已归档。${label}，尚未关联。` : '已归档。' };
+  return { ...archiveSafeDetail(item, listed, view), operation: null, detail: label, message: label ? '已归档。资料库已有同名项目，尚未关联。' : '已归档。' };
 }
 
 /** 命令拒绝不是成功；结果内带错误时也只保留已经确认的事实。 */

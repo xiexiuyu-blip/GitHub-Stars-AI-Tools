@@ -548,7 +548,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
       const tools = request.items.map((item, n) => ({
         ...item, rank: n + 1, fullName: items.find((i) => i.id === item.repoId)?.fullName,
       }));
-      const body = mode === 'direct' ? '## 先这样做' : tools.map((item) => `${item.rank}. ${item.fullName}`).join('\n');
+      const body = mode === 'direct' ? '## 先这样做' : tools.map((item) => `${item.rank}. ${item.fullName}${item.why ? ` — ${item.why}` : ''}`).join('\n');
       const summary = request.problem.match(/^[^。！？\n]*[。！？]?/u)[0];
       const content = format === 'json'
         ? JSON.stringify({ schema: 'fox-stars-lab.handoff/2', task: { problem: request.problem, mode }, items: tools })

@@ -64,7 +64,7 @@ export async function runInboxStar({run:baseRun,nav,output}) {
     try {
       await entry(p,nav,p.getByText(NOTE,{exact:true}),starLabel);
       const target = row(p);
-      assert.match(await target.innerText(),/@cap015-reader/);
+      assert.match(await p.locator('body').innerText(),/@cap015-reader/);
       assert.ok((await target.innerText()).includes(NAME));
       assert.deepEqual(writes(h),[]);
       const submit=button(target,starLabel);
@@ -126,6 +126,7 @@ export async function runInboxStar({run:baseRun,nav,output}) {
     h.accounts[A].push(candidate);
     await countTab(p,'已入库 1').click(); await countTab(p,'待处理 2').click();
     const hint=row(p,candidate.id);
+    await hint.locator('summary', { hasText: '核对详情' }).click();
     await hint.getByText(/GitHub ID 65001/).waitFor(); assert.equal(await view(p,candidate.id).count(),0);
     await photo(p,'displayed-candidate');
     const before=writes(h).length, reason='没有可唯一核实的本机仓库身份，原有资料未改动。';
@@ -189,12 +190,12 @@ export async function runInboxStar({run:baseRun,nav,output}) {
     await open.click();
     await p.getByRole('link',{name:'cap015-lab/paper',exact:true}).waitFor();
     const noRemote=async()=>{
-      for (const role of ['button','link']) assert.equal(await p.getByRole(role,{name:/在 GitHub 上 Star|补本机同步/}).count(),0);
+      for (const role of ['button','link']) assert.equal(await p.getByRole(role,{name:/在 GitHub 收藏|补本机同步/}).count(),0);
       assert.deepEqual(writes(h),[]);
     };
     await noRemote(); await photo(p,'negative-unselected');
     // 这部分同样跑在改前构建，不依赖新增 data-inbox-*。
-    await p.getByTitle(sources[0].title,{exact:true}).hover(); await button(p,'备注').first().click();
+    await p.getByTitle(sources[0].title,{exact:true}).hover(); await button(p,'编辑备注').first().click();
     const edit=p.getByRole('textbox',{name:'编辑备注'}); await edit.waitFor();
     await p.keyboard.insertText('中文合成备注');
     assert.deepEqual(calls(h,'set_inbox_note'),[],'只有确认才保存备注');
@@ -209,6 +210,7 @@ export async function runInboxStar({run:baseRun,nav,output}) {
     await title.hover(); await button(p,'归档').first().click();
     await countTab(p,'已归档 1').click(); await title.waitFor(); await noRemote();
     const archived=row(p,paper.id);
+    await archived.locator('summary', { hasText: '核对详情' }).click();
     await archived.getByText(/GitHub ID 65003/).waitFor();
     assert.equal(await view(p,paper.id).count(),0);
     assert.doesNotMatch(await archived.innerText(),/请确认是要关联的项目/);

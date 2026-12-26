@@ -243,7 +243,11 @@ describe('发现页的新文案', () => {
 
   it('放进收集箱之后：新放进去的按连接状态提示同步；本来就在收集箱里的只说已经有了', () => {
     expect(addedToInboxToast(1, 'foo/bar')).toEqual({
-      title: '已放进收集箱。连接 GitHub 后可以同步收藏。',
+      title: '已放入收集。连接 GitHub 后可以同步收藏。',
+      sub: 'foo/bar',
+    });
+    expect(addedToInboxToast(1, 'foo/bar', true)).toEqual({
+      title: '已放入收集，可随时前往「收集」一键收藏并同步。',
       sub: 'foo/bar',
     });
     expect(addedToInboxToast(0, 'foo/bar')).toEqual({ title: '收集箱里已经有了', sub: 'foo/bar' });

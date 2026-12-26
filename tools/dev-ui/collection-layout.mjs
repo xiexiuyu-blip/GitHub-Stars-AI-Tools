@@ -17,7 +17,6 @@ export async function captureLayout({run,nav,output,backend,prepare}){
     await run(229+i+'-capture-order',async p=>{
       await backend('seed_posts');
       await nav(p,'收集');
-      await p.locator('article summary').nth(19).waitFor();
       await p.getByText('账号历史记录',{exact:true}).first().waitFor();
       await box(p,'粘贴内容').fill(repo);
       await p.getByLabel('本机候选').getByRole('checkbox').check();
@@ -26,14 +25,15 @@ export async function captureLayout({run,nav,output,backend,prepare}){
       await local.evaluate(el=>el.scrollIntoView({block:'center'}));
       const positions={
         local:await top(local),account:await top(account),
-        localHistory:await top(p.getByText('本机收集箱',{exact:true})),
         accountHistory:await top(p.getByRole('group',{name:'收集箱筛选'})),
       };
       await p.screenshot({path:join(output,'capture-'+size+'.png')});
       await writeFile(join(output,'capture-'+size+'.json'),JSON.stringify(positions));
-      assert.ok(Math.max(positions.local,positions.account)<Math.min(positions.localHistory,positions.accountHistory),JSON.stringify(positions));
+      assert.ok(Math.max(positions.local,positions.account)<positions.accountHistory,JSON.stringify(positions));
       assert.ok(await p.getByLabel('内容预览').getByText(/本机识别/).isVisible());
-      const edit=button(p,'补充正文或备注');
+      await p.getByRole('button',{name:/^本机暂存/}).click();
+      await p.locator('article summary').nth(19).waitFor();
+      const edit=button(p,'编辑备注');
       assert.equal(await edit.isDisabled(),true);
       assert.ok(await edit.evaluate(el=>Number(getComputedStyle(el).opacity)<0.7));
       assert.equal(await p.evaluate(()=>window.writes.length),0);
@@ -51,11 +51,11 @@ export async function captureLayout({run,nav,output,backend,prepare}){
       // 第四个项目在别的原文中已关联，不可用全库出处计数推断本帖的选择。
       await backend('save_local_capture',{request:{body:repo+'-next',title:'另一帖',requestId:'other',selected:[ids[3]]}});
       const read=async()=> (await backend('list_local_captures',options)).find(x=>x.title===request.title);
-      const edit=async()=>p.locator('article',{hasText:'设计资源'}).getByText('补充正文或备注').click();
+      const edit=async()=>p.locator('article',{hasText:'设计资源'}).getByRole('button',{name:'编辑备注',exact:true}).click();
       const candidates=p.getByLabel('本机候选').getByRole('checkbox');
       const state=async()=>candidates.evaluateAll(xs=>xs.map(x=>[x.checked,x.disabled]));
       const locked=[[true,true],[true,true],[true,true]];
-      await nav(p,'收集');await edit();await candidates.nth(3).waitFor();
+      await nav(p,'收集');await p.getByRole('button',{name:/^本机暂存/}).click();await edit();await candidates.nth(3).waitFor();
       await p.screenshot({path:join(output,'edit-'+size+'.png')});
       assert.deepEqual(await state(),[...locked,[false,false]]);
       await p.getByText(/正在补充.*设计资源/).waitFor();
@@ -127,8 +127,11 @@ export async function solveLayout({run,find,copyButton,output}){
       assert.equal(await p.locator('#solve-ai-cost').innerText(),"默认关闭，先显示本地查找结果。开启后，AI 会按你的需求重新排列候选项目，使用按需额度。发送前会先预留额度，实际用量按回执记录，费用以服务商账单为准。关闭只影响后续查找。");
       for(let k=0;k<2;k++){
         const btn=toggles.nth(k);
-        await btn.click();assert.equal(await btn.getAttribute('aria-pressed'),'false');
-        await btn.click();assert.equal(await btn.getAttribute('aria-pressed'),'true');
+        const before=await btn.getAttribute('aria-pressed');
+        // cover 默认预选（true），疑似停更的 legacy 默认不预选（false）
+        assert.equal(before, k===0?'true':'false');
+        await btn.click();assert.equal(await btn.getAttribute('aria-pressed'),before==='true'?'false':'true');
+        await btn.click();assert.equal(await btn.getAttribute('aria-pressed'),before);
       }
       const copy=copyButton(p);
       await copy.scrollIntoViewIfNeeded();
@@ -136,7 +139,12 @@ export async function solveLayout({run,find,copyButton,output}){
       await p.screenshot({path:join(output,'handoff-'+size+'.png')});
       await copy.click();
       await p.waitForFunction(()=>window.__FSL_ACCEPTANCE__.clipboard?.includes('fixture/cover') &&
-        window.__FSL_ACCEPTANCE__.clipboard.includes('fixture/legacy'));
+        !window.__FSL_ACCEPTANCE__.clipboard.includes('fixture/legacy'));
+      await p.getByRole('button',{name:'加入交接单 fixture/legacy',exact:true}).click();
+      await p.waitForFunction(()=>window.__FSL_ACCEPTANCE__.clipboard!==undefined);
+      await copy.click();
+      await p.waitForFunction(()=>window.__FSL_ACCEPTANCE__.clipboard?.includes('fixture/legacy') &&
+        window.__FSL_ACCEPTANCE__.clipboard.includes('注意：该工具疑似停更'));
       return stats;
     },{viewport});
   }

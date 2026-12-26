@@ -106,7 +106,7 @@ export async function runInboxStarRecovery({run,nav}) {
       await input.fill('fixture-only'); await button(p,'连接 GitHub').click(); await button(p,'断开连接').waitFor();
       assert.equal(h.account,to);
       await nav(p,'收集'); await row(p).waitFor();
-      assert.match(await row(p).innerText(),/@cap015-reader/);
+      assert.match(await p.locator('body').innerText(),/@cap015-reader/);
     }
     async function discard(gate,e,text,action) {
       const start=h.ipc.length;

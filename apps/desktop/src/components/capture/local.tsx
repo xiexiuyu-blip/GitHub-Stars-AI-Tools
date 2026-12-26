@@ -66,8 +66,8 @@ export function LocalCapture({ editor, open, preview, busy, setBusy, children, o
           onChange={e=>update({readLater:e.target.checked})}/> 将原帖列为「稍后读」候选</label>}
       </div>}
     </div>
-    {active && !draft.examplePending && <div className="shrink-0 rounded-lg border border-border bg-card text-sm">
-      <div aria-label="本机候选" className="max-h-[28vh] overflow-auto">
+    {active && !draft.examplePending && <div className="shrink-0 overflow-hidden rounded-lg border border-border bg-card text-sm">
+      <div aria-label="本机候选" className="max-h-[min(320px,42vh)] overflow-auto">
         {linked.map(t=><label key={t.id} className="flex items-center gap-2 border-b border-border bg-surface-container-low p-2">
           <input type="checkbox" checked disabled />
           <span className="min-w-0 break-all">{t.kind} · {t.label}</span>
@@ -76,11 +76,11 @@ export function LocalCapture({ editor, open, preview, busy, setBusy, children, o
         {modern ? <Choices rows={choices} picked={selected} open={open} busy={busy} set={items=>update({selected:items,manualPick:true})} /> : candidates.map(t=><label key={t.id} className="flex items-center gap-2 border-b border-border p-2 break-all">
           <input type="checkbox" disabled={busy} checked={selected.includes(t.id)}
             onChange={e=>update({selected:e.target.checked?[...selected,t.id]:selected.filter(id=>id!==t.id)})}/>
-          {t.kind} · {t.label} {t.origins>0 && ' · 将追加推荐出处'}
+          {t.kind} · {t.label} {selected.includes(t.id) && t.origins>0 && ' · 将追加推荐出处'}
         </label>)}
         {preview.failed && <Button size="sm" onClick={preview.retry}>核对原帖地址，重试提取</Button>}
       </div>
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-2 bg-card p-2">
+      <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border bg-card p-2">
         <Button variant="primary" size="sm" disabled={busy||preview.loading||preview.failed||pickRequired} onClick={()=>void save()}>
           {draft.sourceId
             ? selected.length ? '保存补充（新增 '+selected.length+' 项）' : '保存补充'

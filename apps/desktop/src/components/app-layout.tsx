@@ -270,8 +270,8 @@ export function AppLayout(props: AppLayoutProps) {
           )}
           <ReadBar hideSettingsLink={props.hideReadBarSettingsLink} />
           {props.updateNotice}
-          <main className="app-main">{props.children}</main>
           <ToastDock />
+          <main className="app-main">{props.children}</main>
         </div>
       </div>
     </div>
