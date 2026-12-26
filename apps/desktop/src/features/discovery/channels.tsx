@@ -46,7 +46,8 @@ function Editor({initial,owner,close,saved}:{initial:Entry;owner?:string;close:(
  }
  return <dialog className="discovery-modal" ref={ref} aria-label="发现频道表单" onCancel={e=>{e.preventDefault();if(!busy)close()}} onKeyDown={e=>e.stopPropagation()}>
    <header>{id?'编辑频道 · '+initial.name:'新建发现频道'} <small>{owner?'当前账号':'本机'}</small></header>
-   <fieldset className="min-w-0 overflow-auto p-4" disabled={!!busy}>
+   <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain p-4">
+   <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!!busy}>
     <details className="mb-3 rounded-lg bg-surface-container-low p-3">
      <summary className="cursor-pointer">用一句话让 AI 帮我填筛选条件（可选）</summary>
      <input maxLength={500} value={text} onChange={e=>ask(e.target.value)} aria-label="频道主题" placeholder="比如：优先机械臂控制相关，排除纯论文和课程清单"/>
@@ -66,6 +67,7 @@ function Editor({initial,owner,close,saved}:{initial:Entry;owner?:string;close:(
     </div>
     <p className="mt-3 text-xs text-on-surface-variant">搜索来源在预览或刷新时会把筛选词交给 GitHub。榜单来源只筛选本机已保存的榜单。</p>
    </fieldset>
+   </div>
    <footer>
     {error&&<p className="w-full text-error" role="alert">{error}</p>}
     {preview&&<p className="w-full truncate">预览找到 {preview.length} 个项目 · {preview.slice(0,3).map(v=>v.fullName).join('、')}</p>}

@@ -95,6 +95,49 @@ export async function channelsFive({run,nav,output},layoutOnly=false){
     const c=await counts(p);assert.equal(c.ai,1);assert.equal(c.search,1);
   });
  }
+ for(const [i,[width,height]]of [[480,373],[720,560]].entries()){
+   for(const edit of [false,true]){
+     const name=(435+2*i+Number(edit))+'-channel-wheel-'+(edit?'edit-':'new-')+width;
+     await journey(name,async p=>{
+       if(edit){
+         await create(p,nav);await nav(p,'管理频道');await nav(p,'编辑频道');
+       }else await nav(p,'+ 新建频道');
+       const modal=form(p);
+       await modal.locator('summary').click();
+       await modal.getByLabel('频道主题').waitFor();
+       const input=modal.getByLabel('排除词');
+       const measure=()=>input.evaluate(el=>{
+         const field=el.closest('fieldset'),body=field.parentElement.matches('dialog')?field:field.parentElement;
+         const box=body.getBoundingClientRect(),rect=el.getBoundingClientRect();
+         const footer=el.closest('dialog').querySelector('footer'),bar=footer.getBoundingClientRect();
+         const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+         return {scroll:body.scrollTop,top:box.top,base:box.bottom,footer:bar.top,
+           footerSolid:getComputedStyle(footer).backgroundColor!=='rgba(0, 0, 0, 0)',
+           covered:document.elementsFromPoint(x,bar.top+6).some(n=>field.contains(n)),
+           start:rect.top,end:rect.bottom,x,y,hit:document.elementFromPoint(x,y)===el};
+       });
+       const before=await measure();
+       await p.mouse.move(before.x,before.top+32);
+       await p.mouse.wheel(0,1000);
+       await p.waitForFunction(()=>{
+         const field=document.querySelector('.discovery-modal[open] fieldset');
+         return field?.parentElement.scrollTop>0;
+       });
+       await settle(p);
+       const after=await measure();
+       const proof={before,after};
+       assert.ok(before.end>before.footer&&after.scroll>before.scroll,JSON.stringify(proof));
+       assert.ok(after.hit&&after.start>=after.top&&after.end<=after.footer&&after.base<=after.footer+1,JSON.stringify(proof));
+       assert.ok(before.footer===after.footer&&after.footerSolid&&!before.covered&&!after.covered,JSON.stringify(proof));
+       await p.mouse.click(after.x,after.y);
+       assert.equal(await input.evaluate(el=>el===document.activeElement),true);
+       await p.keyboard.type('extra');
+       assert.ok((await input.inputValue()).includes('extra'));
+       await p.evaluate(v=>window.channels.wheel=v,proof);
+       assert.equal((await counts(p)).ai,0);
+     },{width,height});
+   }
+ }
  for(const [i,[width,height]]of [[720,560],[480,373],[853,547]].entries()){
    await journey((401+i)+'-channel-layout-'+width,async p=>{
     await nav(p,'+ 新建频道');await settle(p);

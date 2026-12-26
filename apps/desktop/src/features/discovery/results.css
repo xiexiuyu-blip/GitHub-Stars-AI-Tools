@@ -21,6 +21,5 @@
 .discovery-modal::backdrop{background:#10162460}
 .discovery-modal :is(header,footer){flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--color-border);padding:12px 16px}
 .discovery-modal header{font-weight:600;justify-content:space-between}
-.discovery-modal footer{justify-content:flex-end;border-top:1px solid var(--color-border);border-bottom:0}
+.discovery-modal footer{background:var(--color-card);justify-content:flex-end;border-top:1px solid var(--color-border);border-bottom:0}
 .discovery-modal :is(input,select){width:100%;margin-top:4px;background:var(--color-surface);padding:7px 9px;border:1px solid var(--color-border);border-radius:8px}
-.discovery-modal fieldset{overscroll-behavior:contain;min-height:0}
