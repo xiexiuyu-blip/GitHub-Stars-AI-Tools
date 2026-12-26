@@ -44,8 +44,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--spend-review','--reading-truth','--interaction','--b55','--reading-entry','--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--spend-review|--reading-truth|--interaction|--b55|--reading-entry|--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--spend-review','--reading-truth','--interaction','--reading-handoffs','--b55','--reading-entry','--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--spend-review|--reading-truth|--interaction|--reading-handoffs|--b55|--reading-entry|--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -138,6 +138,7 @@ try {
   const copyButton = (page) => page.getByRole('button', { name: /^(复制交接单给 AI 助手|已复制)$/ });
   if(args[0]==='--spend-review') await (await import('./spend-review.mjs')).runSpendReview({run,nav,output});
   else if(args[0]==='--reading-truth') await (await import('./reading-truth.mjs')).runReadingTruth({run,nav,output});
+  else if(args[0]==='--reading-handoffs') await (await import('./reading-handoffs.mjs')).runHandoffs({run,nav,output});
   else if(args[0]==='--interaction') await (await import('./interaction.mjs')).runInteraction({run,nav,output});
   else if (args[0] === '--clear') {
     await runClearChecks({run,nav,find,copyButton,output});
@@ -537,6 +538,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runB55Checks({ run, nav });
   await (await import('./interaction.mjs')).runInteraction({run,nav,output});
   await (await import('./reading-truth.mjs')).runReadingTruth({run,nav,output});
+  await (await import('./reading-handoffs.mjs')).runHandoffs({run,nav,output});
 }
 
 async function runB55Checks({ run, nav }) {

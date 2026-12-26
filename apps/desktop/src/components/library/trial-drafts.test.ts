@@ -45,6 +45,68 @@ describe('试用草稿的归属和并发', () => {
     expect(store.read(newer,detail)).toMatchObject({baseline:newer,note:'新的输入',error:''});
   });
 
+  it.each(['先取消后失败','先失败后取消'])('%s，保留失败原稿、标签和原有快照供下次重试', order => {
+    const store = started();
+    const first = store.read(initial, reading)!;
+    const finish = store.saving(first, reading)!;
+    const fresh = {...initial,note:'详情页读到的新版', tags:['别的标签']};
+    store.begin(fresh, detail);
+    if (order === '先失败后取消') {
+      store.edit(store.read(fresh,detail)!, {note:'另一份草稿',tag:'另一笔输入'});
+      const newer = store.read(fresh,detail)!;
+      finish('原稿没能保存');
+      expect(store.read(fresh,detail)).toBe(newer);
+      expect(newer).toMatchObject({error:'',tag:'另一笔输入',baseline:fresh});
+      store.discard(newer);
+    } else {
+      store.discard(store.read(fresh,detail)!);
+      expect(store.read(fresh,detail)).toBeNull();
+      finish('原稿没能保存');
+    }
+    const restored = store.read(initial,detail)!;
+    expect(restored).toEqual({...first,error:'原稿没能保存'});
+    expect(restored.baseline).toBe(initial);
+    expect(store.read(initial,reading)).toBe(restored);
+    store.saving(restored,detail)!();
+    expect(store.read(initial,reading)).toBeNull();
+  });
+
+  it.each([true,false])('后开的稿件可以保存，旧请求先失败为 %s，成功回执只处理对应的一份', firstFails => {
+    const store = started();
+    const first = store.read(initial,reading)!;
+    const finishFirst = store.saving(first,reading)!;
+    store.begin(initial,detail);
+    store.edit(store.read(initial,detail)!,{note:'后开的草稿'});
+    if (firstFails) finishFirst('原稿没能保存');
+    const second = store.read(initial,detail)!;
+    expect(second).toMatchObject({note:'后开的草稿',error:''});
+    const finishSecond = store.saving(second,detail)!;
+    finishSecond();
+    if (!firstFails) finishFirst('原稿没能保存');
+    expect(store.read(initial,detail)).toEqual({...first,error:'原稿没能保存'});
+  });
+
+  it.each([true,false])('三份编辑按代次恢复，两个失败回执按发起顺序返回为 %s', inOrder => {
+    const store = started();
+    const first = store.read(initial,reading)!;
+    const finishFirst = store.saving(first,reading)!;
+    store.begin(initial,detail);
+    store.edit(store.read(initial,detail)!, {note:'第二份'});
+    const second = store.read(initial,detail)!;
+    const finishSecond = store.saving(second,detail)!;
+    store.begin(initial,reading);
+    const last = store.read(initial,reading)!;
+    if (inOrder) finishFirst('第一次失败');
+    finishSecond('第二次失败');
+    if (!inOrder) finishFirst('第一次失败');
+    expect(store.read(initial,detail)).toBe(last);
+    store.discard(last);
+    const recovered = store.read(initial,detail)!;
+    expect(recovered).toEqual({...second,error:'第二次失败'});
+    store.discard(recovered);
+    expect(store.read(initial,detail)).toEqual({...first,error:'第一次失败'});
+  });
+
   it('失败恢复同一份草稿，可重试一次成功', () => {
     const store = started();
     const draft = store.read(initial, reading)!;

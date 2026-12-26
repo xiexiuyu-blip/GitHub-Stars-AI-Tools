@@ -53,7 +53,11 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
             return Ok(found);
         }
     }
-    if previous.is_some() {
+    if let Some((previous_hash, source, _)) = previous {
+        // 旧版发现记录只有地址，今天同名的项目可能已换主。即使原文相同，也不补绑身份。
+        if discovery_key.is_some() && source == digest(d.request_id.as_bytes()) {
+            return Err(discovery::unmatched(d, &previous_hash)?);
+        }
         return Err("同一次提交内容已变化，请刷新后重新保存。".into());
     }
     let targets = candidates::preview(&tx, d)?;

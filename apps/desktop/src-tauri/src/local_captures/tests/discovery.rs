@@ -103,7 +103,14 @@ fn d231_discovery_only_replays_canonical_requests_and_no_unproven_legacy_id() {
     let old = request("first/old", None);
     let original = store::save(&p, &old).unwrap();
     assert_eq!(store::save(&p, &old).unwrap(), original);
-    assert!(store::save(&p, &request("first/old", Some("55"))).is_err());
+    let error = store::save(&p, &request("first/old", Some("55"))).unwrap_err();
+    assert!(
+        error.contains("身份") && error.contains("收集") && error.contains("核对"),
+        "{error}"
+    );
+    assert!(!error.contains("重试") && !error.contains("重新保存"));
+    assert_eq!(store::one(&p, &original).unwrap().body, old.body);
+    assert_eq!(store::list(&p, "", false, 0).unwrap().len(), 1);
     let mut c = v2_ops::open_db(&p).unwrap();
     assert!(mark(&c, "first/old", "55")["localId"].is_null());
     let tx = c.transaction().unwrap();

@@ -96,7 +96,12 @@ export function ReadingProvider({account,page,configured,settings,onOpenLocal,ch
     finally{if(turn.current===id){wait(false);active.current='';reload()}}
   }
   function change(zh:boolean,paused=false){if(!zh||paused)stop();lang.change(zh,paused)}
-  return <Reader.Provider value={{...lang,onOpenLocal,remaining:balance?.onDemandRemaining,change,canPay,open:ref=>{stop();show(ref)},account,visible,translations,clear,busy,start,
+  // 从收集页本身进入时页签不会改变，先释放阅读窗的模态焦点再交给原帖。
+  const openLocal = onOpenLocal && ((id: string) => {
+    show(undefined);
+    onOpenLocal(id);
+  });
+  return <Reader.Provider value={{...lang,onOpenLocal:openLocal,remaining:balance?.onDemandRemaining,change,canPay,open:ref=>{stop();show(ref)},account,visible,translations,clear,busy,start,
     count:current?0:missing.length,warning,notice,configure:()=>{show(undefined);settings(!configured&&!balance?.pauseAllPaidAi)},reload}}>
     {children}
     {current&&<ReadingDialog key={account+'-'+current.fullName} source={current} close={()=>show(undefined)} />}

@@ -40,7 +40,7 @@ export function onTrialSaved(listener: TrialListener) {
 export function TrialRecord({ initial }: { initial: TrialSnapshot }) {
   const [latest, setLatest] = useState(initial);
   const generation = useRef(0);
-  const {store, draft} = useTrialDraft(initial, generation);
+  const {store, draft, previousFailed} = useTrialDraft(initial, generation);
   const original = draft?.baseline ?? latest;
   const [discarding, askDiscard] = useState<number | null>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
@@ -132,6 +132,7 @@ export function TrialRecord({ initial }: { initial: TrialSnapshot }) {
         {!draft && !!filled && <Button size="sm" variant="text" className="min-h-7" onClick={() => store.begin(original, generation)}>编辑</Button>}
       </header>
     )}
+    {previousFailed && <p role="alert" className="text-destructive">先前的试用记录没能保存，原稿已保留。保存或取消当前修改后可以继续编辑原稿。</p>}
     {!draft ? filled ? <>
       <Conclusion text={original.note} />
       <div className="flex flex-wrap gap-1">{original.tags.map(t => <Tag key={t} tone="gray">{t}</Tag>)}</div>

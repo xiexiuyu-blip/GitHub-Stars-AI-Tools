@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {describeInvokeError} from '@/lib/api';
 import {Button} from '@/components/kit';
 import {archiveLocal,saveDiscovery,type CaptureReceipt} from '@/lib/local-captures';
 import type {ReadingDocument} from './types';
@@ -21,7 +22,10 @@ export function ReadingCollect({doc,onOpen}:Props){
         if(saved.receipt.archived)return;
       }
       window.dispatchEvent(new Event('discovery-marks'));
-    }catch{warn(receipt?.archived?'恢复失败，请重试。':'没能放进收集箱，请重试。')}
+    }catch(reason){
+      const action=receipt?.archived?'恢复失败':'没能放进收集箱';
+      warn(action+'。'+describeInvokeError(reason));
+    }
     finally{wait(false)}
   }
   return <>

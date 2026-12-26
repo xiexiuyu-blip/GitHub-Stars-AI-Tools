@@ -25,6 +25,14 @@ fn canonical(title: &str, body: &str, id: Option<&str>) -> Result<Draft, String>
     })
 }
 
+pub(super) fn unmatched(d: &Draft, previous_hash: &str) -> Result<String, String> {
+    let old = canonical(&d.title, &d.body, None)?;
+    if store::request_hash(&old)? == previous_hash {
+        return Ok("旧记录缺少项目身份。请到「收集」的「本机暂存」或「已归档」查找原帖，核对项目地址和作者。".into());
+    }
+    Ok("原帖内容或项目身份有变化。请到「收集」核对原帖和当前项目，已保留原记录。".into())
+}
+
 // 同名地址转手时，已有核实结果和发现页原始 ID 都不能被新身份覆盖。
 pub(super) fn check_target(c: &Connection, target: &str, id: &str) -> Result<(), String> {
     let conflict: bool = c

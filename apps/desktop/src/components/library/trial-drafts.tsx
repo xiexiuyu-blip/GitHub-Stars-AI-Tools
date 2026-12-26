@@ -15,18 +15,26 @@ type Draft = {
 
 const keyOf = (scope: Scope) => JSON.stringify([scope.accountId, scope.repoId, scope.connected]);
 
-// 本次资料库和连接共用一个内存容器。换库、清空或切号时撤销旧容器，回执不再广播。
+const empty: readonly Draft[] = [];
+function visible(stack: readonly Draft[], owner: object) {
+  const draft = stack.at(-1);
+  // 保存中的入口继续显示进度，其他入口可以基于自己的快照开始新编辑。
+  return draft && (!draft.saving || draft.owner === owner) ? draft : null;
+}
+
+// 同一仓库按编辑顺序保留在途请求和失败原稿。换库、清空或切号后旧回执失效。
 export function createTrialDrafts() {
-  const rows = new Map<string, Draft>();
+  const rows = new Map<string, readonly Draft[]>();
   const listeners = new Set<() => void>();
   let sequence = 0;
   let active = true;
-  function publish(key: string, next: Draft | null) {
-    if (next) rows.set(key, next);
-    else rows.delete(key);
+  const history = (scope: Scope) => rows.get(keyOf(scope)) ?? empty;
+  function publish(scope: Scope, next: readonly Draft[]) {
+    if (next.length) rows.set(keyOf(scope), next);
+    else rows.delete(keyOf(scope));
     listeners.forEach(notify => notify());
   }
-  const current = (draft: Draft) => active && rows.get(keyOf(draft.baseline)) === draft;
+  const current = (draft: Draft) => active && history(draft.baseline).at(-1) === draft;
   return {
     connect() {
       active = true;
@@ -36,31 +44,36 @@ export function createTrialDrafts() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    history,
     read(scope: Scope, owner: object) {
-      const row = rows.get(keyOf(scope));
-      // 保存回执被阻塞时，其他入口可以基于自己的快照发起下一次编辑。
-      return row && (!row.saving || row.owner === owner) ? row : null;
+      return visible(history(scope), owner);
     },
     begin(baseline: TrialSnapshot, owner: object) {
       if (!active || this.read(baseline, owner)) return;
-      publish(keyOf(baseline), {
+      publish(baseline, [...history(baseline), {
         baseline, generation: ++sequence, owner, note:baseline.note, tags:baseline.tags, tag:'', saving:false, error:'',
-      });
+      }]);
     },
     edit(draft: Draft, fields: Partial<Pick<Draft, 'note' | 'tags' | 'tag' | 'error'>>) {
-      if (!draft.saving && current(draft)) publish(keyOf(draft.baseline), {...draft, error:'', ...fields});
+      if (draft.saving || !current(draft)) return;
+      publish(draft.baseline, [...history(draft.baseline).slice(0,-1), {...draft, error:'', ...fields}]);
     },
     discard(draft: Draft) {
-      if (!draft.saving && current(draft)) publish(keyOf(draft.baseline), null);
+      if (!draft.saving && current(draft)) publish(draft.baseline, history(draft.baseline).slice(0,-1));
     },
     saving(draft: Draft, owner: object) {
       if (draft.saving || !current(draft)) return null;
       const receipt = {...draft, saving:true, owner, error:''};
-      publish(keyOf(draft.baseline), receipt);
+      publish(draft.baseline, [...history(draft.baseline).slice(0,-1), receipt]);
       return (failure?: string) => {
-        if (!active) return false;
-        // 老请求仍可令资料库重读，但只有提交时的编辑代次可以结束或恢复这份草稿。
-        if (current(receipt)) publish(keyOf(draft.baseline), failure ? {...draft, saving:false, error:failure} : null);
+        // 按提交时的对象定位，重试和迟到回执都只能结算各自的请求。
+        const stack = history(draft.baseline);
+        const index = stack.indexOf(receipt);
+        if (!active || index < 0) return false;
+        const next = stack.slice();
+        if (failure) next[index] = {...draft, error:failure};
+        else next.splice(index, 1);
+        publish(draft.baseline, next);
         return true;
       };
     },
@@ -80,6 +93,8 @@ export function TrialDraftProvider({ revision, account, connected, children }: {
 export function useTrialDraft(scope: Scope, owner: object) {
   const store = useContext(Session);
   if (!store) throw new Error('无法读取本次试用草稿');
-  const draft = useSyncExternalStore(store.subscribe, () => store.read(scope, owner));
-  return {store, draft};
+  // 当前编辑不变时，旧稿的失败也必须唤起提醒。
+  const stack = useSyncExternalStore(store.subscribe, () => store.history(scope));
+  const draft = visible(stack, owner);
+  return {store, draft, previousFailed:stack.some(item => item !== draft && !!item.error)};
 }
