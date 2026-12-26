@@ -2,6 +2,62 @@ use super::*;
 
 const WIN: &str = "windows/x86_64";
 
+#[test]
+fn v230_dual_release_requires_exact_host_asset_and_stops_notifying_after_upgrade() {
+    const MAC_DMG: &str = "Fox-Stars-Lab_2.3.0_aarch64.dmg";
+    const WIN_EXE: &str = "Fox-Stars-Lab_2.3.0_x64-setup.exe";
+    let asset = |name: &str| {
+        serde_json::json!({
+            "name": name, "state": "uploaded", "size": 42,
+            "browser_download_url": format!("{ROOT}/download/v2.3.0/{name}")
+        })
+    };
+    let release = serde_json::json!({
+        "tag_name": "v2.3.0", "draft": false, "prerelease": false,
+        "published_at": "2026-12-26T12:00:00Z", "html_url": format!("{ROOT}/tag/v2.3.0"),
+        "assets": [asset(MAC_DMG), asset(WIN_EXE), asset("SHA256SUMS")]
+    });
+    let body = serde_json::to_vec(&[&release]).unwrap();
+    tauri::async_runtime::block_on(async {
+        for (os, arch, name, index) in [
+            ("macos", "aarch64", MAC_DMG, 0usize),
+            ("windows", "x86_64", WIN_EXE, 1),
+        ] {
+            let read = |target: Target| {
+                assert_eq!(filename(target.key, "v2.3.0").as_deref(), Some(name));
+                ready(select(&body, target.key))
+            };
+            let update = for_host(Mode::Check, os, arch, "2.2.2", read)
+                .await
+                .unwrap();
+            assert!(matches!(update.status, Status::Available));
+            let offered = update.release.unwrap();
+            assert_eq!(offered.version, "2.3.0");
+            assert_eq!(offered.tag.as_deref(), Some("v2.3.0"));
+
+            let same = for_host(Mode::Check, os, arch, "2.3.0", read)
+                .await
+                .unwrap();
+            assert!(matches!(same.status, Status::Current));
+            assert!(same.release.is_none());
+
+            // 本机只有 VERIFY 包或附件地址串平台时，不能借另一端的正式包报可更新。
+            let key = format!("{os}/{arch}");
+            let mut bad = release.clone();
+            bad["assets"][index] = asset(&name.replace("Lab_", "Lab-VERIFY_"));
+            assert!(select(&serde_json::to_vec(&[&bad]).unwrap(), &key)
+                .unwrap()
+                .is_none());
+            bad["assets"][index] = release["assets"][index].clone();
+            bad["assets"][index]["browser_download_url"] =
+                release["assets"][1 - index]["browser_download_url"].clone();
+            assert!(select(&serde_json::to_vec(&[bad]).unwrap(), &key)
+                .unwrap()
+                .is_none());
+        }
+    });
+}
+
 // 模拟两个平台独立发版，Latest 固定给另一平台。不能把 Latest 缺包当成本机无包。
 #[test]
 fn fallback_finds_platform_release_even_when_latest_has_no_matching_asset() {

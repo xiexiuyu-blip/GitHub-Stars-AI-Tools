@@ -55,6 +55,39 @@ describe('WIN-01 按系统隔离更新记录', () => {
     },
   );
 
+  it.each([['macos', 'aarch64'], ['windows', 'x86_64']] as const)(
+    '%s 从 2.2.2 升到 2.3.0 后，不再沿用旧缓存显示提醒和徽标',
+    async (platform, architecture) => {
+      const { storage } = fixture();
+      const release = { version: '2.3.0', tag: 'v2.3.0', date: '2026-12-26', summary: '双端更新' };
+      const open = (currentVersion: string) => createTrialNotice({
+        platform, storage, now: () => Date.UTC(2026, 11, 26),
+        read: async (mode): Promise<NoticeReply> => {
+          const identity = { architecture, currentVersion, sourceKey: 'github-releases-v1' };
+          if (mode === 'config') return { ...identity, status: 'configured' };
+          if (currentVersion === release.version) return { ...identity, status: 'current' };
+          return { ...identity, status: 'available', release };
+        },
+      });
+      const old = open('2.2.2');
+      await old.start();
+      expect(old.getSnapshot()).toMatchObject({ prompt: true, badge: true, release });
+      const upgraded = open('2.3.0');
+      const flashed = vi.fn();
+      const stop = upgraded.subscribe(() => {
+        const { badge, prompt, release } = upgraded.getSnapshot();
+        if (badge || prompt || release) flashed();
+      });
+      try {
+        await upgraded.start();
+        expect(upgraded.getSnapshot()).toMatchObject({
+          currentVersion: '2.3.0', prompt: false, badge: false, release: null,
+        });
+        expect(flashed).not.toHaveBeenCalled();
+      } finally { stop(); }
+    },
+  );
+
   it('另一平台缺包，不回显缓存、徽标或下载入口', async () => {
     const f = fixture(), mac = f.open('macos');
     await mac.start();
