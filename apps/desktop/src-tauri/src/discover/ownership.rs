@@ -15,6 +15,7 @@ pub struct Key {
 #[serde(rename_all = "camelCase")]
 pub struct Mark {
     pub local: bool,
+    pub local_id: Option<String>,
     pub inbox: bool,
     pub library: Option<String>,
 }
@@ -31,8 +32,9 @@ pub fn local_urls(c: &Connection) -> Result<HashSet<String>, String> {
     }
     Ok(result)
 }
-const LOCAL:&str="SELECT t.url,t.github_repository_id,NULL FROM local_targets t WHERE t.kind='项目'
- AND EXISTS (SELECT 1 FROM local_origins o JOIN local_captures c ON c.id=o.source_id WHERE o.target_id=t.id AND c.archived=0)";
+const LOCAL: &str = "SELECT t.url,t.github_repository_id,c.id FROM local_targets t
+ JOIN local_origins o ON o.target_id=t.id JOIN local_captures c ON c.id=o.source_id
+ WHERE t.kind='项目' AND c.archived=0 ORDER BY c.rowid";
 type State = HashMap<String, Option<String>>;
 fn read(c: &Connection, sql: &str, account: Option<&str>) -> Result<State, String> {
     let mut q = c.prepare(sql).map_err(|_| IO)?;
@@ -79,7 +81,10 @@ pub fn marks(c: &Connection, keys: Vec<Key>) -> Result<Vec<Mark>, String> {
         return Err(INVALID.into());
     }
     let tx = c.unchecked_transaction().map_err(|_| IO)?;
-    let local = read(&tx, LOCAL, None)?;
+    let mut local = read(&tx, LOCAL, None)?;
+    for (id, source) in crate::local_captures::active_discoveries(&tx)? {
+        local.insert(format!("#{id}"), Some(source));
+    }
     let mut inbox = State::new();
     let mut mine = State::new();
     if let Some(id) = delivery::connected(&tx)? {
@@ -99,8 +104,15 @@ pub fn marks(c: &Connection, keys: Vec<Key>) -> Result<Vec<Mark>, String> {
                 }
                 .cloned()
             };
+            let local_id = match &k.repo_id {
+                Some(id) => local.get(&format!("#{id}")),
+                None => local.get(&name),
+            }
+            .cloned()
+            .flatten();
             Mark {
-                local: get(&local).is_some(),
+                local: local_id.is_some(),
+                local_id,
                 inbox: get(&inbox).is_some(),
                 library: get(&mine).flatten(),
             }
