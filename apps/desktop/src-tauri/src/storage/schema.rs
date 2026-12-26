@@ -49,7 +49,26 @@ const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
         &["channel_id", "captured_at", "page", "items_json"],
     ),
     ("schema_migrations", &["version", "name", "applied_at"]),
-    ("ai_jobs", &["reserved_tokens", "spend_scope"]),
+    (
+        "ai_jobs",
+        &[
+            "id",
+            "input_tokens",
+            "output_tokens",
+            "spend_authorized_until",
+            "reserved_tokens",
+            "spend_scope",
+        ],
+    ),
+    ("capture_sources", &["source_id", "body"]),
+    (
+        "repository_renames",
+        &["receipt_id", "account_id", "repo_id", "old_name"],
+    ),
+    ("local_captures", &["id", "body"]),
+    ("local_origins", &["source_id", "target_id"]),
+    ("local_targets", &["id", "url", "github_repository_id"]),
+    ("local_project_urls", &["url"]),
     (
         "ai_spend_requests",
         &[
@@ -162,6 +181,16 @@ const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "event_outbox",
+        &[
+            "id",
+            "event_type",
+            "payload_json",
+            "delivered_at",
+            "created_at",
+        ],
+    ),
+    (
         "jobs",
         &[
             "id",
@@ -221,7 +250,7 @@ fn missing_schema(detail: &str) -> String {
     )
 }
 
-fn verify_schema(db: &Connection) -> Result<(), String> {
+pub(crate) fn verify_schema(db: &Connection) -> Result<(), String> {
     let latest = crate::db::migrations::latest_migration();
     let count: i64 = db
         .query_row(
@@ -245,12 +274,34 @@ fn verify_schema(db: &Connection) -> Result<(), String> {
             .query_map([table], |row| row.get::<_, String>(0))
             .and_then(|rows| rows.collect::<rusqlite::Result<HashSet<_>>>())
             .map_err(|e| schema_read_error(&format!("SQLite 表结构读取失败（{table}）"), e))?;
-        if columns.is_empty() {
+        if columns.is_empty() || !is_object(db, table, "table")? {
             return Err(missing_schema(&format!("缺少表 {table}")));
         }
         if let Some(column) = required.iter().find(|&&column| !columns.contains(column)) {
             return Err(missing_schema(&format!("缺少列 {table}.{column}")));
         }
     }
+    for (name,columns) in [
+        ("v_public_contract","contract_version,schema_version"),
+        ("v_public_repositories","id,account_id,full_name,description,language,topics_json,html_url,stars_count,starred_at,pushed_at,one_liner_zh,summary_zh,keywords_json,card_json,coverage_status,read_status,rating,note_md,categories_json,tags_json"),
+        ("v_public_tools","id,account_id,name,summary,homepage_url,selection_status,origin,ai_card_json,forms_json,repository_ids_json"),
+        ("v_public_graph_edges","account_id,src_type,src_id,relation,dst_type,dst_id,confidence,status"),
+    ] {
+        if !is_object(db, name, "view")? {
+            return Err(missing_schema(&format!("缺少视图 {name}")));
+        }
+        // 只解析应用声明的固定投影，确保依赖仍可读。不拉取用户记录。
+        db.prepare(&format!("SELECT {columns} FROM main.{name} LIMIT 0"))
+          .map_err(|e|schema_read_error(&format!("视图 {name} 不可读"),e))?;
+    }
     Ok(())
+}
+
+fn is_object(db: &Connection, name: &str, kind: &str) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE name=?1 AND type=?2)",
+        [name, kind],
+        |r| r.get(0),
+    )
+    .map_err(|e| schema_read_error("SQLite 对象类型读取失败", e))
 }

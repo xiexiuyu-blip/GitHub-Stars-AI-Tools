@@ -89,3 +89,26 @@ fn rework_two_processes_never_own_the_same_library() {
     test_child("available");
     assert!(!db.exists());
 }
+
+#[test]
+fn failed_activation_never_exposes_a_broken_library_or_starts_a_retry_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(SQLITE_DATABASE_FILE_NAME);
+    crate::db::migrations::migrate_database(&path).unwrap();
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.execute_batch("ALTER TABLE github_recommendation_candidates RENAME COLUMN rationale_zh TO private_fixture").unwrap();
+    let first = ProcessLibrary::claim(&path).unwrap();
+    let err = crate::AppStorage::bootstrap(&first).unwrap_err();
+    assert!(err.contains("rationale_zh"));
+    assert!(!err.contains("private_fixture"));
+    assert!(first.generation().is_err());
+    assert!(crate::AppStorage::from_owner(&first).is_err());
+    assert!(ProcessLibrary::claim(&path).is_err(), "本进程尚未退出");
+    drop(first);
+
+    c.execute_batch("ALTER TABLE github_recommendation_candidates RENAME COLUMN private_fixture TO rationale_zh").unwrap();
+    drop(c);
+    let next = ProcessLibrary::claim(&path).unwrap();
+    crate::AppStorage::bootstrap(&next).unwrap();
+    assert!(crate::AppStorage::from_owner(&next).is_ok());
+}

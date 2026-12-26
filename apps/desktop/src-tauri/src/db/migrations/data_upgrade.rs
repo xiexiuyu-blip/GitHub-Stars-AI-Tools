@@ -455,5 +455,6 @@ fn data_upgrade_both_v1_formats_empty_and_existing_keep_uncarried_fields() {
     }
 }
 
+mod preflight;
 mod rehearsal;
 mod spend_schema;

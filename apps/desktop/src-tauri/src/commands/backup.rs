@@ -228,13 +228,24 @@ pub(crate) fn apply_pending_restore_at_startup(
 pub(crate) fn show_failed_restore(
     app: &tauri::AppHandle,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    tauri::WebviewWindowBuilder::new(
-        app,
-        "restore-error",
-        tauri::WebviewUrl::App("restore-error.html".into()),
-    )
-    .title("恢复未完成，请查看恢复记录。")
-    .build()?;
+    show_stopped(app, "restore-error.html", "恢复未完成，请查看恢复记录。")
+}
+
+pub(crate) fn show_failed_startup(
+    app: &tauri::AppHandle,
+) -> Result<(), Box<dyn std::error::Error>> {
+    show_stopped(app, "startup-error.html", "本机资料库暂时无法打开")
+}
+
+// 固定本地静态页，不能接收错误原文、文件名或业务 IPC。主窗销毁后关闭提示即可退出。
+fn show_stopped(
+    app: &tauri::AppHandle,
+    page: &'static str,
+    title: &'static str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    tauri::WebviewWindowBuilder::new(app, "restore-error", tauri::WebviewUrl::App(page.into()))
+        .title(title)
+        .build()?;
     if let Some(main) = app.get_webview_window("main") {
         main.destroy()?;
     }

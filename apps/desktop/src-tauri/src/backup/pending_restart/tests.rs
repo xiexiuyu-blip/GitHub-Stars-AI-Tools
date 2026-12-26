@@ -5,13 +5,10 @@ use std::cell::Cell;
 fn fixture() -> (Scratch, String) {
     let dir = Scratch::directory();
     let live = dir.join(DATABASE_FILE_NAME);
-    let conn = Connection::open(&live).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE schema_migrations(version TEXT, name TEXT);
-        INSERT INTO schema_migrations VALUES('029','public_views'); CREATE TABLE marker(v TEXT);
-        INSERT INTO marker VALUES('backup');",
-    )
-    .unwrap();
+    let mut conn = Connection::open(&live).unwrap();
+    crate::db::migrations::seed_migrations(&mut conn, "029");
+    conn.execute_batch("CREATE TABLE marker(v TEXT); INSERT INTO marker VALUES('backup');")
+        .unwrap();
     drop(conn);
     let backup = create_backup(&live, &dir.join("backups"), BackupKind::Manual).unwrap();
     (dir, backup.file_name)

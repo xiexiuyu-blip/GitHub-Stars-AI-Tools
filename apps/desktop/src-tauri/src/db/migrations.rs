@@ -428,13 +428,57 @@ fn read_applied(connection: &Connection) -> Result<Vec<(String, String)>, String
     Ok(applied)
 }
 
-pub(crate) fn validate_restore(conn: &Connection) -> Result<(), String> {
+// 只有在迁移表逐条匹配本版本登记后，才允许按该版本推断账本能力。
+fn registered_version(conn: &Connection) -> Result<&'static str, String> {
     let applied = read_applied(conn)?;
-    refuse_name_mismatch(&applied)?;
-    if let Some((last, _)) = applied.last() {
-        validate_version_columns(conn, last)?;
+    if applied.is_empty()
+        || applied.len() > MIGRATIONS.len()
+        || applied
+            .iter()
+            .zip(MIGRATIONS)
+            .any(|((v, n), m)| v != m.version || n != m.name)
+    {
+        return Err("资料库的迁移记录与本版本不符或不连续，已停止恢复。".into());
+    }
+    let version = MIGRATIONS[applied.len() - 1].version;
+    validate_version_columns(conn, version)?;
+    Ok(version)
+}
+
+pub(crate) fn has_registered_ledger(conn: &Connection) -> Result<bool, String> {
+    let supported = registered_version(conn)? >= "044";
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE name='ai_spend_requests' AND type='table')", [], |r|r.get(0)
+    ).map_err(|_|"无法核对原库费用记录，已停止恢复。")?;
+    if supported != exists {
+        return Err("原库费用记录与迁移版本不符，已停止恢复。".into());
+    }
+    Ok(supported)
+}
+
+pub(crate) fn validate_restore(conn: &Connection) -> Result<(), String> {
+    if registered_version(conn)? == latest_migration().version {
+        crate::storage::schema::verify_schema(conn)?;
     }
     foreign_keys(conn)
+}
+
+// 仅用于备份的独立临时副本。实际装入仍保留原版格式，启动时沿用迁移前快照和回退协议。
+pub(crate) fn preflight_restore_copy(copy: &mut Connection) -> Result<(), String> {
+    let version = registered_version(copy)?;
+    copy.pragma_update(None, "foreign_keys", true)
+        .map_err(|_| "恢复副本无法启用外键。")?;
+    if version != latest_migration().version {
+        foreign_keys(copy)?;
+        let tx = copy.transaction().map_err(|_| "恢复副本无法开始迁移。")?;
+        for migration in MIGRATIONS.iter().filter(|m| m.version > version) {
+            apply_sql(&tx, migration)
+                .map_err(|_| format!("备份无法完成迁移 {}，已保留原资料库。", migration.version))?;
+        }
+        tx.commit().map_err(|_| "恢复副本无法完成迁移。")?;
+    }
+    integrity_check(copy, "恢复副本")?;
+    validate_restore(copy)
 }
 
 fn validate_version_columns(conn: &Connection, version: &str) -> Result<(), String> {
@@ -498,6 +542,13 @@ fn refuse_name_mismatch(applied: &[(String, String)]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn seed_migrations(conn: &mut Connection, version: &str) {
+    for migration in MIGRATIONS.iter().filter(|m| m.version <= version) {
+        apply_one(conn, migration).unwrap();
+    }
 }
 
 #[cfg(test)]

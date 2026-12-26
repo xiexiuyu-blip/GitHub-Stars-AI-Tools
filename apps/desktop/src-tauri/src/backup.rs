@@ -528,7 +528,10 @@ fn validate_backup_file(path: &Path, app_max_schema_version: u32) -> Result<(), 
     }
     let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| e.to_string())?;
-    crate::db::migrations::validate_restore(&c)
+    // 用 SQLite 复制一致视图（包含已提交 WAL）。空文件名由 SQLite 创建私有临时库，关连接即清理。
+    let mut copy = Connection::open("").map_err(|_| "无法为恢复检查创建独立副本。")?;
+    snapshot::copy_pages(&c, &mut copy)?;
+    crate::db::migrations::preflight_restore_copy(&mut copy)
 }
 
 fn integrity_is_ok(path: &Path) -> Result<(), String> {
@@ -905,39 +908,30 @@ mod tests {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("应能创建库目录");
         }
-        let connection = Connection::open(path).expect("应能创建测试库");
-        connection
-            .execute_batch(&format!(
-                "
-                CREATE TABLE schema_migrations(version TEXT, name TEXT);
-                INSERT INTO schema_migrations(version, name) VALUES ('{version}', 'public_views');
-                CREATE TABLE repositories(id TEXT, sync_status TEXT);
-                CREATE TABLE marker(v TEXT);
-                INSERT INTO marker(v) VALUES ('{marker}');
-                "
-            ))
-            .expect("应能写入测试表");
-        for index in 0..active_count {
-            connection
-                .execute(
-                    "INSERT INTO repositories(id, sync_status) VALUES (?1, 'active')",
-                    [format!("active-{index}")],
-                )
-                .expect("应能写入有效仓库");
+        let mut conn = Connection::open(path).unwrap();
+        crate::db::migrations::seed_migrations(&mut conn, version);
+        crate::db::migrations::insert_test_account(path);
+        conn.execute_batch("CREATE TABLE marker(v TEXT)").unwrap();
+        conn.execute("INSERT INTO marker VALUES(?1)", [marker])
+            .unwrap();
+        for i in 0..=active_count {
+            let id = format!("item-{i}");
+            let state = if i == active_count {
+                "removed"
+            } else {
+                "active"
+            };
+            conn.execute("INSERT INTO repositories(id,account_id,owner,name,full_name,html_url,starred_at,sync_status)
+             VALUES (?1,'acct','fox',?1,'fox/'||?1,'https://github.com/fox/'||?1,'2026-01-01',?2)",[id.as_str(),state]).unwrap();
         }
-        connection
-            .execute(
-                "INSERT INTO repositories(id, sync_status) VALUES ('gone', 'removed')",
-                [],
-            )
-            .expect("应能写入已移除仓库");
     }
 
     fn write_wal_db(path: &Path, marker: &str) {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("应能创建库目录");
         }
-        let connection = Connection::open(path).expect("应能创建 WAL 测试库");
+        let mut connection = Connection::open(path).expect("应能创建 WAL 测试库");
+        crate::db::migrations::seed_migrations(&mut connection, "029");
         connection
             .set_db_config(
                 rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
@@ -949,8 +943,6 @@ mod tests {
                 "
                 PRAGMA journal_mode = WAL;
                 PRAGMA wal_autocheckpoint = 0;
-                CREATE TABLE schema_migrations(version TEXT, name TEXT);
-                INSERT INTO schema_migrations(version, name) VALUES ('029', 'public_views');
                 CREATE TABLE marker(v TEXT);
                 INSERT INTO marker(v) VALUES ('{marker}');
                 "
@@ -1996,11 +1988,11 @@ mod tests {
         let name = "manual-20261003-120000.sqlite3";
         write_sample_db(&db, "029", "before", 0);
         let saved = backups.join(name);
-        write_sample_db(&saved, "029", "after", 0);
+        write_sample_db(&saved, "037", "after", 0);
         let conn = Connection::open(&saved).expect("应打开测试备份");
-        conn.execute_batch("CREATE TABLE ai_jobs(spend_authorized_until TEXT); INSERT INTO ai_jobs VALUES ('2999-01-01'); CREATE TRIGGER reject_clear BEFORE UPDATE ON ai_jobs BEGIN SELECT RAISE(ABORT, 'clear failed'); END;").expect("应创建失败场景");
+        conn.execute_batch("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,spend_authorized_until) VALUES('one','acct','repo_card','repository','item-0','queued','2999-01-01'); CREATE TRIGGER reject_clear BEFORE UPDATE ON ai_jobs BEGIN SELECT RAISE(ABORT, 'clear failed'); END;").expect("应创建失败场景");
         drop(conn);
-        write_pending(&data, name, 29);
+        write_pending(&data, name, 37);
         let error = apply_pending_restore(&data, &backups, || panic!("清除失败不应继续重置"))
             .expect_err("清除失败必须阻止启动");
         assert!(error.contains("清除恢复资料中的单张额度授权失败"));

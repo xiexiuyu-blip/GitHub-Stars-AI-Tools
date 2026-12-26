@@ -276,22 +276,41 @@ class SyncWiring(unittest.TestCase):
         setup = ["".join(body) for body in startup_bodies(rust) if "apply_pending_restore_at_startup" in body]
         self.assertEqual(len(setup), 1, "恢复检查未在实际启动路径装配")
         self.assert_ordered(setup[0],
-                            "AppStorage::claim_process(app.handle())?;",
+                            "AppStorage::claim_process(app)?;",
                             "ifstorage::local_clear::PROCESS.resume(",
-                            "AppStorage::database_path_from_app_handle(app.handle())?",
-                            "letrestore_ready=apply_pending_restore_at_startup(app.handle())?;",
-                            "if!restore_ready{returncommands::backup::show_failed_restore(app.handle());}",
-                            "AppStorage::activate_process(app.handle())?;",
-                            "letstorage=AppStorage::from_app_handle(app.handle())?;",
+                            "AppStorage::database_path_from_app_handle(app)?",
+                            "returnOk(Startup::Clearing);",
+                            "letrestore_ready=apply_pending_restore_at_startup(app)?;",
+                            "if!restore_ready{returnOk(Startup::RestoreFailed);}",
+                            "AppStorage::activate_process(app)?;",
+                            "letstorage=AppStorage::from_app_handle(app)?;",
                             "spend_guard::ledger::recover(storage.database_path())?;",
-                            "spend_guard::install(&storage)?;", "start_embedding_maintenance(",
-                            "ifletOk(storage)=AppStorage::from_app_handle(app.handle())",
-                            "jobs::start_worker_for_storage(&storage,",
-                            "ifrestore_ready{durable_followups::start(storage);}")
+                            "spend_guard::install(&storage)?;", "Ok(Startup::Ready(storage))")
         self.assert_ordered(unit(["fn", "run_post_sync_steps"]),
                             "steps.resume_pending()", "steps.refresh_other_readmes(")
         self.assert_ordered(unit(["impl", "PostSyncSteps", "for", "PostSyncFlow"]),
                             "fnresume_pending(", "Some(durable_followups::after_commit(self))")
+
+    def test_startup_error_stops_services_and_has_no_main_window_permissions(self):
+        content = source()
+        bodies = ["".join(body) for body in startup_bodies(content["rust"])]
+        setup, = [body for body in bodies if ".setup(" in body and "prepare_startup(" in body]
+        self.assert_ordered(setup,
+                            ".setup(|app|{", "enforce_dev_data_isolation(app.handle())?;",
+                            "letstorage=matchprepare_startup(app.handle()){",
+                            "Ok(Startup::Ready(storage))=>storage,",
+                            "Ok(Startup::Clearing)=>returnOk(()),",
+                            "Ok(Startup::RestoreFailed)=>{returncommands::backup::show_failed_restore(app.handle())}",
+                            "Err(_)=>returncommands::backup::show_failed_startup(app.handle()),",
+                            "start_embedding_maintenance(", "local_api::start_if_enabled(",
+                            "jobs::start_worker_for_storage(&storage,", "durable_followups::start(storage);",
+                            "start_auto_backup(")
+        for key in ("generated", "capability"):
+            self.assertEqual(content[key]["windows"], ["main"])
+        html = (APP.parent / "public/startup-error.html").read_text(encoding="utf-8")
+        self.assertIn("没有启动同步、AI 任务或本机接口", html)
+        self.assertIn("完全退出", html)
+        self.assertNotRegex(html.lower(), r"<(?:script|a |link|img|iframe|meta[^>]+refresh)|https?:|invoke")
 
     def test_macos_notice_is_a_local_main_window_command(self):
         self.assertIn("macos_update_notice", check(**source()))

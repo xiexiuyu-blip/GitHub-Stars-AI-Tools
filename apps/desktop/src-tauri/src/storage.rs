@@ -18,7 +18,7 @@ pub(crate) use public_vector::with_private_tag_edit;
 mod recommendation_cache;
 mod recommendations;
 mod rows;
-mod schema;
+pub(crate) mod schema;
 mod search;
 mod search_scoring;
 mod snapshots;
