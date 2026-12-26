@@ -1,6 +1,7 @@
 """WIN-01 打包契约。只用合成文件；不下载 DLL、不启动桌面端。"""
 from contextlib import closing
 import json
+import re
 import sqlite3
 import sys
 import tempfile
@@ -32,7 +33,8 @@ class PackagingTests(unittest.TestCase):
             binary = root / "app.exe"
             binary.write_bytes(b"synthetic executable")
             self.assertEqual(check(root, ["/build-fixture"]), 1)
-            for content in ("/build-fixture/source".encode("utf-16le"), b"win01_039_to_043"):
+            for content in ("/build-fixture/source".encode("utf-16le"), b"win01_039_to_043",
+                            b"win01_039_to_044", "win01_046_reopen".encode("utf-16le")):
                 binary.write_bytes(content)
                 with self.assertRaises(ValueError):
                     check(root, ["/build-fixture"])
@@ -130,6 +132,27 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("if: success()", candidate_step)
         for forbidden in ("pull_request_target", "secrets.", "gh release", "contents: write"):
             self.assertNotIn(forbidden, workflow)
+
+    def test_workflow_and_installer_agree_on_exact_candidate_ref(self):
+        from installer_identity import RELEASE_REF, VERIFY_REF
+        workflow = (ROOT / ".github/workflows/win-01.yml").read_text("utf-8")
+        trigger, jobs = workflow.split("jobs:", 1)
+        branches = re.search(r"push:\s+branches:\s*\[([^\]]+)\]", trigger)
+        self.assertIsNotNone(branches)
+        self.assertCountEqual([item.strip() for item in branches[1].split(",")],
+                              [ref.removeprefix("refs/heads/") for ref in (RELEASE_REF, VERIFY_REF)])
+        mac, win = jobs.split("  windows-x64:", 1)
+        official = f"github.ref == '{RELEASE_REF}'"
+        owner = "github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools'"
+        self.assertIn(f"if: {owner} && {official}", mac.split("steps:", 1)[0])
+        win_guard = win.split("steps:", 1)[0]
+        self.assertIn(owner, win_guard)
+        self.assertCountEqual(re.findall(r"github\.ref == '([^']+)'", win_guard),
+                              [RELEASE_REF, VERIFY_REF, "refs/heads/main"])
+        download = win.split("uses: actions/download-artifact@", 1)[0].rsplit("- name:", 1)[1]
+        self.assertIn(f"{official} && needs.mac_export.result == 'success'", download)
+        artifact = win.split("- name: Retain isolated candidate", 1)[1].split("- name:", 1)[0]
+        self.assertIn(f"{official} && 'candidate' || 'verify'", artifact)
 
     def test_nsis_offline_current_user_resources_and_guard(self):
         config = json.loads((TAURI / "tauri.windows.conf.json").read_text("utf-8"))

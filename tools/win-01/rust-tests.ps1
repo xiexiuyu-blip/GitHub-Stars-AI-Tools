@@ -27,11 +27,26 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Windows 专项 Rust 测试退出码 $LASTEXITCODE。" }
     $summary = Select-String -Path $log -Pattern '^test result: ok\. ([1-9]\d*) passed; 0 failed;'
     if (!$summary -or @($summary).Count -ne 1) { throw '未观察到非零通过数的 WIN-01 测试结果。' }
-    foreach ($case in @('win01_windows_drive_unc_and_extended_paths','win01_039_to_043','win01_040_to_043',
-            'win01_041_to_043','win01_043_to_043','twenty_sequential_captures_fetch_and_reopen_without_external_tools')) {
-        if (!(Select-String -LiteralPath $log -Pattern "^test .*::${case} \.\.\. ok$")) { throw "未实际执行 $case。" }
+    $required = @(
+        'win01_039_to_044','win01_040_to_044','win01_041_to_044','win01_042_to_044','win01_043_to_044',
+        'win01_044_to_045','win01_045_reopen','win01_044_to_046','win01_045_to_046','win01_046_reopen',
+        'win01_windows_drive_unc_and_extended_paths','win01_windows_deny_delete_preserves_original_until_unlock',
+        'win01_busy_wal_restore_keeps_old_writes_and_retries','win01_concurrent_backup_names_are_exclusive',
+        'win01_failed_result_publication_keeps_pending_marker','win01_missing_source_is_not_created_by_backup',
+        'win01_refuses_windows_device_and_stream_names_before_io','win01_only_production_release_may_use_the_production_tree',
+        'win01_refresh_uses_native_identity_components_before_io',
+        'twenty_sequential_captures_fetch_and_reopen_without_external_tools',
+        'the_rerank_deadline_covers_slow_headers_and_the_body_together',
+        'the_old_options_give_the_body_its_own_fresh_window'
+    )
+    foreach ($case in $required) {
+        $hits = @(Select-String -LiteralPath $log -Pattern "^test .*::${case} \.\.\. ok$")
+        if ($hits.Count -ne 1) { throw "未观察到 $case 恰好通过一次。" }
     }
-    Save-Json @{ scope = 'full Windows library'; passed = [int]$summary.Matches[0].Groups[1].Value } (Join-Path $Evidence 'rust-win01.json')
+    Save-Json @{
+        scope = 'full Windows library'; passed = [int]$summary.Matches[0].Groups[1].Value
+        checked = $required; rerankDeadlineStrictlyBelowMs = 1500
+    } (Join-Path $Evidence 'rust-win01.json')
     $exe = Get-Win01TestExecutable
     Save-Json @{ executable = $exe; sha256 = Get-Sha $exe } (Join-Path $Kit 'release-test.json')
     $cases = @(
@@ -54,6 +69,27 @@ try {
     & python -B (Join-Path $PSScriptRoot 'no_console_children.py') $exe |
         Tee-Object -FilePath (Join-Path $Evidence 'capture-20-processes.log')
     if ($LASTEXITCODE -ne 0) { throw '连续收集子进程核验失败。' }
+    if ($identity.mode -eq 'candidate') {
+        # 如果只重跑了 Windows，输入仍应绑定本次 run 中实际执行 mac_export 的 attempt。
+        $head = & git rev-parse HEAD
+        if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or
+            $env:FSL_MAC_EXPORT_RUN -notmatch "^$($env:GITHUB_RUN_ID)-[1-9][0-9]*$") {
+            throw 'DATA-01.6 来源提交或运行编号不符。'
+        }
+        $env:FSL_DATA016_COMMIT = $head
+        $env:FSL_DATA016_RUN = $env:FSL_MAC_EXPORT_RUN
+        $env:FSL_DATA016_DIR = Join-Path $Evidence 'data-016'
+        $env:FSL_DATA016_STAGE = 'win-relay'
+        $case = 'storage::tests::win01_upgrade::exchange::data_016'
+        $output = & $exe --exact $case --test-threads=1 --color never
+        $rc = $LASTEXITCODE
+        $output | Tee-Object -FilePath (Join-Path $Evidence 'data-016-relay.log') | Out-Host
+        if ($rc -ne 0 -or $output -notcontains "test $case ... ok" -or
+            !(($output -join "`n") -match '(?m)^test result: ok\. 1 passed; 0 failed;') -or
+            !(Test-Path -LiteralPath (Join-Path $env:FSL_DATA016_DIR 'windows-x64/receipt.json') -PathType Leaf)) {
+            throw 'DATA-01.6 未实际完成 Mac 备份恢复及 Windows 回传。'
+        }
+    }
     Write-Event $stage 'passed'
 } catch {
     Write-Event $stage 'failed'
