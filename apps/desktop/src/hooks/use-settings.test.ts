@@ -115,6 +115,23 @@ describe('useSettings 并发持久化顺序保护', () => {
     expect(host.render().settingsError).toBeNull();
   });
 
+  it('关闭当前设置错误后，下次同一错误仍会提示', async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'get_app_settings') return DEFAULT_SETTINGS;
+      if (command === 'save_app_settings') throw new Error('write failed');
+      return null;
+    });
+    const host = mountSettings();
+    host.render();
+    await vi.waitFor(() => expect(host.render().isLoading).toBe(false));
+    await host.render().updateSync({ autoSyncInterval: 15 });
+    expect(host.render().settingsError).toContain('设置未保存');
+    host.render().dismissSettingsError();
+    expect(host.render().settingsError).toBeNull();
+    await host.render().updateSync({ autoSyncInterval: 15 });
+    expect(host.render().settingsError).toContain('设置未保存');
+  });
+
   it('连续并发修改 theme、ai 与 general 时按顺序合并最新状态，不互相覆盖', async () => {
     const savedSnapshots: Array<Record<string, unknown>> = [];
     const firstLookup = deferred<boolean>();

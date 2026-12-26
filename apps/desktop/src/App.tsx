@@ -339,7 +339,7 @@ function AppContent() {
         statusMessage={workspace.authMessage}
         errorMessage={workspace.error ?? settingsHook.settingsError}
         onDismissStatus={() => workspace.setAuthMessage(null)}
-        onDismissError={() => { workspace.setError(null); }}
+        onDismissError={workspace.error != null ? () => workspace.setError(null) : settingsHook.dismissSettingsError}
         onDismissTask={() => workspace.setTaskProgress(null)}
         updateBadge={trialNotice?.state.badge}
         updateNotice={<TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />}

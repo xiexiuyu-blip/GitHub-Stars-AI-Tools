@@ -490,6 +490,7 @@ export function useSettings() {
     settings,
     isLoading,
     settingsError,
+    dismissSettingsError: () => setSettingsError(null),
     aiKeySaveStatus,
     embeddingKeySaveStatus,
     updateSettings,

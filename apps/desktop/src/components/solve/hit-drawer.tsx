@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import type { ScenarioSummary, SolveHit } from '@/lib/contracts';
 import { confirmLibraryCard, describeInvokeError } from '@/lib/api';
 import type { LibraryReading } from '@/hooks/use-library-reading';
@@ -44,13 +44,14 @@ export function HitDrawer(props: {
     promptNotice: copyPromptToast,
   });
 
+  const closeFromKeyboard = useEffectEvent(props.onClose);
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus({ preventScroll: true });
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
-        props.onClose();
+        closeFromKeyboard();
         return;
       }
       if (event.key !== 'Tab' || !dialogRef.current) return;
@@ -75,7 +76,7 @@ export function HitDrawer(props: {
         opener.focus({ preventScroll: true });
       }
     };
-  }, [props]);
+  }, []);
 
   useLayoutEffect(() => props.reading.subscribe((id, group) => {
     if (id === props.hit.id && group) paintReading(group);

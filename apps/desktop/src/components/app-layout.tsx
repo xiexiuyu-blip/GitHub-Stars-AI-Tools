@@ -1,5 +1,5 @@
 import { LanguageControl, ReadBar } from '@/features/reading/controls';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ToastDock } from '@/components/kit/toast';
 import { desktop, matchesPaletteShortcut } from '@/lib/desktop-platform';
 import { BrandIcon } from '@/components/ui/brand-icon';
@@ -104,11 +104,13 @@ export function AppLayout(props: AppLayoutProps) {
   }, [isQuickActionsOpen, isNotificationOpen]);
 
   const { statusMessage, onDismissStatus } = props;
+  const canDismissStatus = Boolean(onDismissStatus);
+  const dismissStatus = useEffectEvent(() => onDismissStatus?.());
   useEffect(() => {
-    if (!statusMessage || !onDismissStatus) return undefined;
-    const timer = window.setTimeout(onDismissStatus, 4500);
+    if (!statusMessage || !canDismissStatus) return undefined;
+    const timer = window.setTimeout(dismissStatus, 4500);
     return () => window.clearTimeout(timer);
-  }, [statusMessage, onDismissStatus]);
+  }, [statusMessage, canDismissStatus]);
 
   const syncText = props.isSyncing
     ? '正在同步…'
