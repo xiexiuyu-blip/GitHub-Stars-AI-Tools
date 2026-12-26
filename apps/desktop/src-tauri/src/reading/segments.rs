@@ -199,7 +199,8 @@ fn parse_layout(s: &Snapshot, legacy: bool) -> Layout {
         flags.insert(Options::ENABLE_STRIKETHROUGH)
     }
     let mut picture = false;
-    for (ev, span) in Parser::new_ext(source, flags).into_offset_iter() {
+    let mut events = Parser::new_ext(source, flags).into_offset_iter().peekable();
+    while let Some((ev, mut span)) = events.next() {
         match ev {
             Event::Start(Tag::Paragraph)
                 if !legacy
@@ -274,14 +275,32 @@ fn parse_layout(s: &Snapshot, legacy: bool) -> Layout {
                 }
             }
             Event::Text(raw) if protected == 0 && html == 0 => {
-                if let Some((_, v)) = &mut heading {
-                    v.push_str(&raw)
+                let exact = source.get(span.clone()) == Some(raw.as_ref());
+                if exact && !legacy {
+                    // 下划线等字符会让裸地址跨多个文本事件。只合并与原文逐字一致的连续范围，保留转义和其他节点边界。
+                    while let Some((Event::Text(next), range)) = events.peek() {
+                        if range.start != span.end
+                            || source.get(range.clone()) != Some(next.as_ref())
+                        {
+                            break;
+                        }
+                        span.end = range.end;
+                        events.next();
+                    }
                 }
-                if source.get(span.clone()) == Some(raw.as_ref()) {
+                let text = if exact {
+                    &source[span.clone()]
+                } else {
+                    raw.as_ref()
+                };
+                if let Some((_, v)) = &mut heading {
+                    v.push_str(text)
+                }
+                if exact {
                     if legacy {
-                        b.text(&raw, span.start)
+                        b.text(text, span.start)
                     } else {
-                        b.markdown_text(&raw, span.start)
+                        b.markdown_text(text, span.start)
                     }
                 }
             }

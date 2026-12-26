@@ -121,7 +121,7 @@ fn strict_slots_and_linear_single_line_even_with_unclosed_fence() {
 }
 
 // 和浏览器共用原文，分段、翻译与读回走正式路径。
-pub(crate) const SMALL:[&str;11]=[
+pub(crate) const SMALL:[&str;13]=[
     "# Quick Start\n\nA reliable tool for simple tasks.\n",
     "# Quick Start\n\nDownload &amp; install the app.\n",
     "# Guide\n\n~~Do not use the old method~~. Use the new release instead.\n",
@@ -133,6 +133,8 @@ pub(crate) const SMALL:[&str;11]=[
     "# Installation\n\n## Installation-1\n\n## Installation\n\nRead the help page.\n",
     "# Setup\n\nVisit https://example.com/docs to configure the desktop app.\n\nOpen (http://example.org/a(b)), check www.example.net/help! Email dev+read@example.org. Keep ~~obsolete~~ and `run --help`.\n\n~~~sh\ncurl https://example.org/demo\n~~~\n",
     "# Instructions\n\n[^first]: Configure this first.\n\nRead the next step[^first] and continue.\n\nOpen the program now.\n",
+    "# Support\n\nVisit https://example.net/wiki/Guide_(intro), then see more details.[^2]\n\n[^2]: Download the release first.\n\n## Desktop\n\nOpen the terminal and type `echo done` to test.\n",
+    "# Links\n\n🎯 Visit https://example.net/foo_bar to get started.\n\nCheck https://example.org/data_file?use_proxy=yes&mode=safe_test, then read www.example.org/docs_for_users and email first_last+team@example.org for support.\n",
 ];
 #[test]
 fn strike_uses_distinct_text_slots_and_image_paths_are_not_billable() {
@@ -184,6 +186,56 @@ fn bare_links_are_not_translation_slots() {
         );
     }
     assert!(doc("curl https://example.org/file -o output")
+        .segments
+        .is_empty());
+}
+
+#[test]
+fn split_markdown_events_keep_entire_addresses_out_of_prose() {
+    for (raw, expected) in [
+        (
+            SMALL[11],
+            vec![
+                "Support",
+                "Visit",
+                "then see more details.",
+                "Download the release first.",
+                "Desktop",
+                "Open the terminal and type",
+                "to test.",
+            ],
+        ),
+        (
+            SMALL[12],
+            vec![
+                "Links",
+                "🎯 Visit",
+                "to get started.",
+                "Check",
+                "then read",
+                "and email",
+                "for support.",
+            ],
+        ),
+    ] {
+        let layout = doc(raw);
+        let slots = &layout.segments[0].slots;
+        let utf16 = raw.encode_utf16().collect::<Vec<_>>();
+        let actual = slots
+            .iter()
+            .map(|v| v.original.as_str())
+            .collect::<Vec<_>>();
+        println!("ADDRESS slots={actual:?}");
+        assert_eq!(actual, expected);
+        for slot in slots {
+            assert_eq!(&raw[slot.start_byte..slot.end_byte], slot.original);
+            assert_eq!(
+                String::from_utf16(&utf16[slot.start_utf16..slot.end_utf16]).unwrap(),
+                slot.original
+            );
+        }
+    }
+    assert!(doc("curl https://example.net/foo_bar?q=a_b -o output")
         .segments
         .is_empty());
 }

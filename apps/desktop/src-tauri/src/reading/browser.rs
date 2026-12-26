@@ -13,7 +13,7 @@ use std::{path::Path, sync::atomic::Ordering};
 
 pub(crate) fn run(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
     let api = Public {
-        fixture: args["fixture"].as_u64().unwrap_or(0).min(15) as usize,
+        fixture: args["fixture"].as_u64().unwrap_or(0).min(17) as usize,
     };
     let model = Stub {
         broken: args["broken"] == true,

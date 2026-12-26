@@ -61,7 +61,7 @@ export async function verifyReading({journey,open,dialog,article,back,zh,start,p
      assert.equal((await info(p)).sends,sends);
    },{fixture,mode:'proof'});
  }
- for(const [i,name] of ['432-bare-links','433-early-footnote'].entries()){
+ for(const [i,name] of ['432-bare-links','433-early-footnote','444-link-across-events','445-link-query-email'].entries()){
    await journey(name,async p=>{
      await open(p);
      const root=article(p);
@@ -76,7 +76,21 @@ export async function verifyReading({journey,open,dialog,article,back,zh,start,p
        assert.deepEqual(visible.map(([id,text])=>[id,text]).sort(),expected.sort());
        assert.ok(visible.every(([,text,shown])=>shown&&text.includes('公开说明')));
        assert.match(await root.locator('h1').first().innerText(),/公开说明/);
-       if(i){
+       if(i===3){
+         const links=original.filter(x=>x[0]==='A').map(x=>x.slice(2));
+         const query='https://example.org/data_file?use_proxy=yes&mode=safe_test';
+         assert.deepEqual(links,[['https://example.net/foo_bar','https://example.net/foo_bar'],[query,query],['http://www.example.org/docs_for_users','www.example.org/docs_for_users'],['mailto:first_last+team@example.org','first_last+team@example.org']]);
+         assert.equal(visible.length,7);
+         assert.match(await root.locator('p').last().innerText(),/公开说明\d+ https:\S+, 公开说明\d+ www\.\S+ 公开说明\d+ first_last\+team@example\.org 公开说明/);
+       }else if(i){
+         if(i===2){
+           assert.equal(visible.length,7);
+           const address='https://example.net/wiki/Guide_(intro)';
+           assert.ok(original.some(([tag,,href,text])=>tag==='A'&&text===address&&href===address));
+           assert.match(await root.locator('p').first().innerText(),/公开说明\d+ https:\S+_\(intro\), 公开说明/);
+           assert.equal(await root.locator('code').innerText(),'echo done');
+           assert.match(await root.locator('h2').first().innerText(),/公开说明/);
+         }
          assert.match(await root.locator('li[id]').innerText(),/公开说明/);
          assert.match(await root.locator('p').filter({has:p.locator('sup')}).innerText(),/公开说明/);
        }else{
