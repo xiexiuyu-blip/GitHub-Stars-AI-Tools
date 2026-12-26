@@ -56,36 +56,37 @@ function Get-Sha([string]$File) {
 }
 
 function Confirm-Win01TestPath([object]$File) {
-    $errorText = '测试程序不在本轮隔离的 Cargo 输出中。'
     if ($File -isnot [string] -or ![IO.Path]::IsPathFullyQualified($File) -or
-        $File -notmatch '\A[A-Za-z]:[\\/]') { throw $errorText }
-    # Cargo 的路径可能混用两种分隔符。只接受规范路径，禁止借 .. 折返。
-    $full = [IO.Path]::GetFullPath($File)
-    $name = [regex]::Match([IO.Path]::GetFileName($full), '\Agsat_desktop_lib-([0-9a-f]+)\.exe\z')
-    if (!$name.Success -or $File.Replace('/', '\') -cne $full) { throw $errorText }
-    $id = $name.Groups[1].Value
-    $dir = [IO.Path]::GetDirectoryName($full)
-    $deps = [IO.Path]::Combine($ExpectedCargo, $Target, 'release', 'deps')
-    $build = [IO.Path]::Combine($ExpectedCargo, $Target, 'release', 'build')
-    $outDir = [IO.Path]::Combine($build, 'gsat-desktop', $id, 'out')
-    if (!$dir.Equals($deps, [StringComparison]::OrdinalIgnoreCase) -and
-        ($id.Length -ne 16 -or !$dir.Equals($outDir, [StringComparison]::OrdinalIgnoreCase))) {
-        throw $errorText
+        $File -notmatch '\A[A-Za-z]:[\\/]') { throw 'Cargo 测试路径需要本机绝对路径。' }
+    # 固定从当前隔离目录计算相对路径。拒绝折返，不从目录名或日志中猜测程序。
+    $probeRoot = [IO.Path]::GetFullPath($ExpectedCargo.Replace('/', '\'))
+    $probeInput = $File.Replace('/', '\')
+    $probePath = [IO.Path]::GetFullPath($probeInput)
+    if ($probeInput -cne $probePath) { throw 'Cargo 测试路径含非规范路径段。' }
+    $probeRelative = [IO.Path]::GetRelativePath($probeRoot, $probePath).Replace('\', '/')
+    $probeParts = $probeRelative.Split('/')
+    if ($probeParts[0] -cne 'x86_64-pc-windows-msvc' -or $probeParts[0] -cne $Target) {
+        throw 'Cargo 测试程序不属于当前隔离目录下的 Windows x64 目标。'
+    }
+    $depsRule = '\Ax86_64-pc-windows-msvc/release/deps/gsat_desktop_lib-[0-9a-f]+\.exe\z'
+    $buildRule = '\Ax86_64-pc-windows-msvc/release/build/gsat-desktop/([0-9a-f]{16})/out/gsat_desktop_lib-\1\.exe\z'
+    if (![regex]::IsMatch($probeRelative, $depsRule) -and ![regex]::IsMatch($probeRelative, $buildRule)) {
+        throw "Cargo 测试程序布局、名称或构建标识不符（相对路径共 $($probeParts.Count) 段）。"
     }
     # 从受控 Cargo 根逐级检查，禁止借目录联接、符号链接或其他重解析点跳出。
-    $parts = [IO.Path]::GetRelativePath($ExpectedCargo, $full).Split('\')
-    $current = $ExpectedCargo
-    for ($i = 0; $i -le $parts.Count; $i++) {
-        if ($i -gt 0) { $current = [IO.Path]::Combine($current, $parts[$i - 1]) }
-        $attrs = [IO.File]::GetAttributes($current)
-        if (($attrs -band [IO.FileAttributes]::ReparsePoint) -or
-            ($attrs -band [IO.FileAttributes]::Device) -or
-            ([bool]($attrs -band [IO.FileAttributes]::Directory) -ne ($i -lt $parts.Count))) {
-            throw $errorText
+    $probeItem = $probeRoot
+    for ($level = 0; $level -le $probeParts.Count; $level++) {
+        if ($level -gt 0) { $probeItem += '\' + $probeParts[$level - 1] }
+        try { $probeAttrs = [IO.File]::GetAttributes($probeItem) }
+        catch { throw "无法读取 Cargo 测试路径第 $level 层属性。" }
+        if (($probeAttrs -band [IO.FileAttributes]::ReparsePoint) -or
+            ($probeAttrs -band [IO.FileAttributes]::Device) -or
+            ([bool]($probeAttrs -band [IO.FileAttributes]::Directory) -ne ($level -lt $probeParts.Count))) {
+            throw "Cargo 测试路径第 $level 层含重解析点或意外文件类型。"
         }
     }
-    if (!(Test-Path -LiteralPath $full -PathType Leaf)) { throw $errorText }
-    return $full
+    if (!(Test-Path -LiteralPath $probePath -PathType Leaf)) { throw 'Cargo 测试程序不是普通文件。' }
+    return $probePath
 }
 
 function Get-Win01TestExecutable {
