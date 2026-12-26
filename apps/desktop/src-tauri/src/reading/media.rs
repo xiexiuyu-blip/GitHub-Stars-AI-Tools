@@ -115,6 +115,19 @@ fn html(raw: &str, code: &mut bool, add: &mut impl FnMut(&str)) {
     }
 }
 
+// 与站内正文一致，带空格的旧式图链仅接受单行、独立的图片。
+pub(super) fn spaced_image(line: &str) -> Option<&str> {
+    let line = line.trim();
+    if line.len() > 2048 || line.contains(['\n', '\r', '`']) {
+        return None;
+    }
+    let (alt, raw) = line
+        .strip_prefix("![")?
+        .strip_suffix(')')?
+        .split_once("](")?;
+    (!alt.contains(']') && raw.contains(' ') && !raw.contains("](")).then_some(raw)
+}
+
 pub(crate) fn images(s: &Snapshot) -> Vec<ImageRef> {
     if s.source_kind != "readme" {
         return Vec::new();
@@ -143,19 +156,8 @@ pub(crate) fn images(s: &Snapshot) -> Vec<ImageRef> {
                 html(&text, &mut code, &mut add)
             }
             Event::Start(Tag::Paragraph) if !code && !fenced => {
-                // 解析器把含空格的图链拆成多个文本事件。只接受完整的单行独立图片。
-                if let Some((alt, raw)) = s
-                    .original_markdown
-                    .get(span)
-                    .map(str::trim)
-                    .filter(|line| !line.contains(['\n', '\r', '`']))
-                    .and_then(|v| v.strip_prefix("!["))
-                    .and_then(|v| v.strip_suffix(')'))
-                    .and_then(|v| v.split_once("]("))
-                {
-                    if !alt.contains(']') && raw.contains(' ') && !raw.contains("](") {
-                        add(raw);
-                    }
+                if let Some(raw) = s.original_markdown.get(span).and_then(spaced_image) {
+                    add(raw)
                 }
             }
             _ => {}

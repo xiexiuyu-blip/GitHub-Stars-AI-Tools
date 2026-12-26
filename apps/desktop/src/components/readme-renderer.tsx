@@ -45,9 +45,10 @@ export const ReadmeRenderer=memo(function ReadmeRenderer(props: ReadmeRendererPr
       const start=node?.position?.start.offset,end=node?.position?.end.offset;
       const raw=doc&&start!==undefined&&end!==undefined&&end-start<2048
         ?doc.originalMarkdown.slice(start,end).trim():'';
-      if(doc&&raw.startsWith('![')&&raw.endsWith(')')&&!raw.includes('\n')&&raw.indexOf('![',2)===-1){
-        const i=raw.indexOf('](');
-        if(i>0)return <PublicImage target={match(doc,raw.slice(i+2,-1))} alt={raw.slice(2,i)}/>
+      if(doc&&raw.startsWith('![')&&raw.endsWith(')')&&!/[\n\r\x60]/.test(raw)){
+        const i=raw.indexOf(']('),path=raw.slice(i+2,-1);
+        if(i>0&&raw.indexOf(']')===i&&path.includes(' ')&&!path.includes('](')&&new TextEncoder().encode(raw).length<=2048)
+          return <PublicImage target={match(doc,path)} alt={raw.slice(2,i)}/>;
       }
       return <p>{children}</p>
     },

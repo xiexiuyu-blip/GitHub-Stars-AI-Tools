@@ -125,7 +125,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
         {doc.offline&&<div className="reading-info">当前处于离线状态，正在显示本机缓存的项目说明与已译段落。{new Date(doc.fetchedAt*1000).toLocaleString()}</div>}
         {detail?.oneLiner&&<div className="rounded-lg p-3 bg-accent mb-3"><b>中文说明</b> <small>AI 提炼的要点摘要，不等同于完整文档</small><p>{detail.oneLiner}</p></div>}
         <div className="flex flex-wrap gap-2 items-center text-xs text-on-surface-variant">
-          <strong className="text-sm text-foreground">{plan.translated?'项目说明（README）· 中文译文':'项目说明（README）· 原文'}</strong>
+          <strong className="text-sm text-foreground">{plan.translated&&plan.finished?'项目说明（README）· 中文译文':'项目说明（README）· 原文'}</strong>
           <span className="break-all">{doc.sourcePath} · {doc.ref}</span>
         </div>
         {plan.translated&&<Progress doc={doc} plan={plan}/>}
@@ -146,17 +146,19 @@ function DocumentView({doc}:{doc:ReadingDocument}){
 function Progress({doc,plan:p}:{doc:ReadingDocument;plan:ReturnType<typeof useTranslation>}){
   const r=useReader()!,e=doc.estimate,total=doc.segments.length;
   const available=e.availableTokens;
-  if(!total)return null;
+  if(!total||!p.ready)return null;
   return <div className="reader-progress" role="status">
+    {p.blocked>0&&<span>已译 {p.finished} / {total} 段，{p.blocked} 段保留原文（无法对应正文，已跳过翻译）。</span>}
+    {!p.blocked&&Object.keys(p.failures).length>0&&<span>已译 {p.finished} / {total} 段。</span>}
     {p.current?<>正在翻译第 {p.current} / {total} 段，代码、命令和链接保持原样。<Button size="sm" onClick={()=>r.change(true,true)}>暂停翻译</Button></>:
-      !p.queue.length?<>{'全文已译（共 '+total+' 段）'}
+      !p.queue.length?p.finished===total&&!Object.keys(p.failures).length?<>{'全文已译（共 '+total+' 段）'}
         {r.canPay&&!doc.offline&&(p.refresh?<><span>用当前模型重新翻译这篇项目说明？预计使用约 {e.refreshTokens} token，按需额度还剩 {available} token。完成前会保留现在的译文。</span>
-        <Button size="sm" onClick={()=>void p.run(doc.segments[0],true)}>确认重译</Button><Button size="sm" onClick={()=>p.confirm(false)}>取消</Button></>:<Button size="sm" onClick={()=>p.confirm(true)}>重新翻译</Button>)}</>:
+        <Button size="sm" onClick={()=>void p.run(doc.segments[0],true)}>确认重译</Button><Button size="sm" onClick={()=>p.confirm(false)}>取消</Button></>:<Button size="sm" onClick={()=>p.confirm(true)}>重新翻译</Button>)}</>:null:
       doc.offline?'未译段落显示原文。':r.paused?'译文已暂停':r.notice?<>{r.notice[0]}<Button size="sm" onClick={r.configure}>{r.notice[1]}</Button></>:
       !p.started?<><span>还有 {p.queue.length} 段需要翻译，预计使用约 {e.estimatedTokens} token。按需额度还剩 {available} token。按阅读进度分段发送，实际用量以回执为准。</span>
         <Button size="sm" onClick={()=>void p.run()}>开始分段翻译</Button><Button size="sm" variant="text" onClick={()=>p.decline(true)}>只读原文</Button></>:
-      !p.failures[p.queue[0]?.id]&&<Button size="sm" onClick={()=>void p.run()}>继续翻译下文（还剩 {p.queue.length} 段）</Button>}
+      <Button size="sm" onClick={()=>void p.run()}>继续翻译下文（还剩 {p.queue.length} 段）</Button>}
     {doc.segments.filter(s=>p.failures[s.id]).map(s=><div key={s.id}>第 {s.order} 段 · 本段暂显示原文（{p.failures[s.id]}）
-      <Button size="sm" disabled={!r.canPay} onClick={()=>void p.run(s)}>重试本段</Button></div>)}
+      <Button size="sm" disabled={!!p.current||!r.canPay} onClick={()=>void p.run(s)}>重试本段</Button></div>)}
   </div>;
 }

@@ -3,7 +3,7 @@ import type {ReadingDocument,Translated} from './types';
 export const Patches=createContext<Record<string,Translated>>({});
 export function Word({segment,slot,children}:{segment:string;slot:string;children:ReactNode}){
   const patch=useContext(Patches);
-  return <span data-reading-segment={segment}>{patch[segment]?.[slot]??children}</span>
+  return <span data-reading-segment={segment} data-reading-slot={slot}>{patch[segment]?.[slot]??children}</span>
 }
 type Node={type:string;tagName?:string;properties?:Record<string,unknown>;value?:string;children?:Node[];position?:{start:{offset?:number};end:{offset?:number}}};
 // 原文解析和清洗只做一次。按单调位置映射，文字不同或缺节点时整段不替换。

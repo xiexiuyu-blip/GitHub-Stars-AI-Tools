@@ -24,6 +24,10 @@ export function readingFixture(name,{fixture=4,guest=false,mode='',limit=300000}
       if(args.sourceRef.activeOnly)throw Error('无活动引用');
       const doc=await bridge();
       if(!args.sourceRef.descriptionOnly){r.opens++;r.total=doc.segments.length;r.n=doc.originalMarkdown.length;r.slug=doc.headings.map(h=>h.originalSlug)}
+      if(!args.sourceRef.descriptionOnly&&mode.startsWith('proof')){
+        if(mode==='proof-gap')doc.segments[0].slots[0].startUtf16=0;
+        window.readingProof={doc,patches:Object.fromEntries(doc.segments.filter(s=>s.cachedTextBySlot).map(s=>[s.id,s.cachedTextBySlot]))};
+      }
       return doc;
    }
    if(cmd==='load_reading_image'){
@@ -36,6 +40,7 @@ export function readingFixture(name,{fixture=4,guest=false,mode='',limit=300000}
       r.requests.push(args.request.items.length);
       const result=await bridge();r.sends+=result.sends;
       if(r.hold)await new Promise(resolve=>window.releaseReading=resolve);
+      if(window.readingProof)for(const row of result.rows)if(row.textBySlot)window.readingProof.patches[row.id]=row.textBySlot;
       return result.rows;
    }
    if(cmd==='star_reading_project'){

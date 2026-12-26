@@ -2,9 +2,31 @@ import { useLayoutEffect,useRef,useState,type RefObject } from 'react';
 import {useReader} from '@/hooks/use-reading-language';
 import {cancel,translate,type ReadingDocument,type Segment,type Translated} from './types';
 
+// 清洗和图片组件可能会移除已标记的节点。在原文树挂接后逐项核对，整段成功才允许替换或发送。
+function attached(root:HTMLElement,doc:ReadingDocument){
+  const ids=new Map<string,string[]>();
+  for(const node of root.querySelectorAll<HTMLElement>('.reader-text [data-reading-segment][data-reading-slot]')){
+    const id=node.dataset.readingSegment!;
+    let slots=ids.get(id);
+    if(!slots){slots=[];ids.set(id,slots)}
+    slots.push(node.dataset.readingSlot!);
+  }
+  return new Set(doc.segments.filter(s=>{
+    const slots=ids.get(s.id);
+    return slots&&slots.length===s.slots.length&&s.slots.every((slot,i)=>slots[i]===slot.id);
+  }).map(s=>s.id));
+}
+function complete(seg:Segment,patch?:Translated|null):patch is Translated{
+  return !!patch&&seg.slots.every(s=>typeof patch[s.id]==='string'&&!!patch[s.id].trim());
+}
+
 export function useTranslation(doc:ReadingDocument,root:RefObject<HTMLElement|null>){
   const r=useReader()!;
-  const [patches,update]=useState<Record<string,Translated>>(()=>Object.fromEntries(doc.segments.filter(s=>s.cachedTextBySlot).map(s=>[s.id,s.cachedTextBySlot!])));
+  const [mounted,link]=useState<Set<string>>();
+  useLayoutEffect(()=>{
+    if(root.current)link(attached(root.current,doc));
+  },[doc,root]);
+  const [patches,update]=useState<Record<string,Translated>>(()=>Object.fromEntries(doc.segments.filter(s=>complete(s,s.cachedTextBySlot)).map(s=>[s.id,s.cachedTextBySlot!])));
   const [failures,fail]=useState<Record<string,string>>({});
   const [current,setCurrent]=useState(0);
   const [refresh,confirm]=useState(false);
@@ -13,8 +35,12 @@ export function useTranslation(doc:ReadingDocument,root:RefObject<HTMLElement|nu
   const [remaining,rest]=useState<string[]>([]);
   const [raw,decline]=useState(false);
   const token=useRef('');
-  const pending=doc.segments.filter(s=>!patches[s.id]);
-  const queue=remaining.length?doc.segments.filter(s=>remaining.includes(s.id)):pending;
+  const readable=doc.segments.filter(s=>mounted?.has(s.id));
+  const blocked=mounted?doc.segments.length-readable.length:0;
+  const applicable=Object.fromEntries(readable.filter(s=>patches[s.id]).map(s=>[s.id,patches[s.id]]));
+  const finished=Object.keys(applicable).length;
+  const outstanding=new Set(remaining);
+  const queue=readable.filter(s=>!failures[s.id]&&(outstanding.size?outstanding.has(s.id):!patches[s.id]));
   const translated=r.zh&&!raw;
   function halt(){
     const request=token.current;
@@ -27,17 +53,17 @@ export function useTranslation(doc:ReadingDocument,root:RefObject<HTMLElement|nu
     return halt;
   },[r.canPay,r.zh]);
   async function run(seg:Segment=queue[0],again=false){
-    if(!seg||token.current||!r.canPay||doc.offline)return;
+    if(!seg||!mounted?.has(seg.id)||token.current||!r.canPay||doc.offline)return;
     const id=crypto.randomUUID();
     token.current=id;
-    if(again)rest(doc.segments.map(s=>s.id));
+    if(again)rest(readable.map(s=>s.id));
     const replace=again||remaining.includes(seg.id);
     setCurrent(seg.order);begin(true);watch(true);confirm(false);
     fail(old=>{const copy={...old};delete copy[seg.id];return copy});
     try{
       const [result]=await translate(id,[[doc,seg]],replace);
       if(token.current!==id)return;
-      if(result?.id!==seg.id||result.documentId!==doc.documentId||result.hash!==seg.hash||!result.textBySlot){
+      if(result?.id!==seg.id||result.documentId!==doc.documentId||result.hash!==seg.hash||!complete(seg,result.textBySlot)){
         fail(v=>({...v,[seg.id]:result?.reason||'模型返回格式异常，为保护代码与命令准确已回退原文'}));watch(false);return;
       }
       update(old=>({...old,[seg.id]:result.textBySlot!}));
@@ -57,5 +83,5 @@ export function useTranslation(doc:ReadingDocument,root:RefObject<HTMLElement|nu
     observer.observe(target);
     return ()=>observer.disconnect();
   },[queue[0]?.id,current,continuous,translated,r.canPay]);
-  return {patches:translated?patches:{},translated,refresh,confirm,current,started,queue,failures,decline,run};
+  return {patches:translated?applicable:{},ready:!!mounted,finished,blocked,translated,refresh,confirm,current,started,queue,failures,decline,run};
 }

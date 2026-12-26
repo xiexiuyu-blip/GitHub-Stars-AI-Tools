@@ -28,7 +28,12 @@ impl PublicApi for Public {
         let mut response = Fake {
             name: name.clone(),
             private: false,
-            text: FILES[self.fixture].into(),
+            text: FILES
+                .iter()
+                .chain(super::super::segments::tests::SMALL.iter())
+                .nth(self.fixture)
+                .unwrap()
+                .to_string(),
         }
         .fetch(path, etag)?;
         if !path.contains("/readme?") {
@@ -270,4 +275,36 @@ fn reject_removed_reordered_and_duplicated_slots_and_private_source() {
     let result = read(p, req, &api, &m).unwrap();
     assert!(result[0].retryable);
     assert_eq!(m.calls.load(SeqCst), 0);
+}
+
+#[test]
+fn legacy_picture_cache_keeps_only_verified_prose_without_sending() {
+    let dir = Dir::new();
+    let p = dir.path();
+    let (api, r) = cache::tests::example();
+    let api = Fake {
+        text: "Start here.\n\n![Big picture](./docs/big poster.png)\n\nContinue here.".into(),
+        ..api
+    };
+    let doc = cache::load(p, &r, Some(&api), generation()).unwrap();
+    let seg = &doc.layout.segments[0];
+    let prior = seg.previous.as_ref().unwrap();
+    assert!(prior.count > 2);
+    let mut words = vec!["不应出现"; prior.count];
+    words[prior.indices[0]] = "第一句";
+    words[prior.indices[1]] = "第二句";
+    cache::save(p, &doc, &prior.hash, &json!(words).to_string()).unwrap();
+    let reopened = cache::load(p, &r, Some(&api), generation()).unwrap();
+    let v = view(p, &reopened).unwrap();
+    assert_eq!(v.estimate.uncached_segments, 0);
+    assert_eq!(v.estimate.estimated_tokens, 0);
+    assert_eq!(
+        json!(v.segments[0].cached_text_by_slot),
+        json!({"s_0001":"第一句","s_0002":"第二句"})
+    );
+    let model = Stub::default();
+    let req=serde_json::from_value(json!({"items":[{"documentId":reopened.document_id,"revision":reopened.source.revision,"segmentId":seg.id}],"lang":"zh","confirmed":true,"requestId":"old-cache-projection"})).unwrap();
+    let rows = read(p, req, &api, &model).unwrap();
+    assert_eq!(rows[0].text_by_slot, v.segments[0].cached_text_by_slot);
+    assert_eq!(model.calls.load(SeqCst), 0);
 }

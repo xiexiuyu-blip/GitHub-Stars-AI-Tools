@@ -47,6 +47,29 @@ fn restored(s: &Segment, json: &str) -> Option<BTreeMap<String, String>> {
     let data = serde_json::from_str::<Vec<String>>(json).ok()?;
     model::checked(s, &data)
 }
+fn cached_segment(
+    db: &rusqlite::Connection,
+    doc: &Document,
+    seg: &Segment,
+) -> Result<Option<String>, String> {
+    if let Some(raw) = cache::get(db, &doc.source, &seg.hash)? {
+        return Ok(Some(raw));
+    }
+    let Some(prior) = &seg.previous else {
+        return Ok(None);
+    };
+    let Some(raw) = cache::get(db, &doc.source, &prior.hash)? else {
+        return Ok(None);
+    };
+    let Some(words) = serde_json::from_str::<Vec<String>>(&raw)
+        .ok()
+        .filter(|v| v.len() == prior.count)
+    else {
+        return Ok(None);
+    };
+    let selected: Option<Vec<_>> = prior.indices.iter().map(|&i| words.get(i)).collect();
+    Ok(selected.and_then(|v| serde_json::to_string(&v).ok()))
+}
 pub fn view(path: &Path, doc: &Document) -> Result<ReadingView, String> {
     let db = open_db(path)?;
     let mut estimate = Estimate {
@@ -60,7 +83,7 @@ pub fn view(path: &Path, doc: &Document) -> Result<ReadingView, String> {
     };
     let mut segments = vec![];
     for seg in &doc.layout.segments {
-        let cached = cache::get(&db, &doc.source, &seg.hash)?.and_then(|v| restored(seg, &v));
+        let cached = cached_segment(&db, doc, seg)?.and_then(|v| restored(seg, &v));
         let count = spend_guard::estimate_tokens(prompts::SEGMENT_SLOT_SYSTEM_PROMPT)
             + spend_guard::estimate_tokens(&model::long(&doc.source.full_name, seg))
             + seg
@@ -212,7 +235,7 @@ pub fn read(
     for job in jobs.iter().filter(|j| j.ticket.lead) {
         let s = &job.doc.source;
         if !request.refresh {
-            if let Some(data) = cache::get(&db, s, &job.segment.hash)?
+            if let Some(data) = cached_segment(&db, &job.doc, &job.segment)?
                 .filter(|v| restored(&job.segment, v).is_some())
             {
                 job.ticket.finish(Ok(data));

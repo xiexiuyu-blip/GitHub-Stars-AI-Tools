@@ -119,3 +119,39 @@ fn strict_slots_and_linear_single_line_even_with_unclosed_fence() {
     let raw = "👩🏽‍💻Café fox ".repeat(9000);
     assert!(doc(&raw).segments.len() > 30);
 }
+
+// 和浏览器共用原文，分段、翻译与读回走正式路径。
+pub(crate) const SMALL:[&str;9]=[
+    "# Quick Start\n\nA reliable tool for simple tasks.\n",
+    "# Quick Start\n\nDownload &amp; install the app.\n",
+    "# Guide\n\n~~Do not use the old method~~. Use the new release instead.\n",
+    "# Features\n\n- [x] Import supported files\n- [ ] Export selected files\n",
+    "# Overview\n\n|Name|Description|\n|---|---|\n|Cloud|A free optional service|\n",
+    "# Important\n\n> [!NOTE]\n> Download the project and open the application.\n",
+    "# Main\n\nThe installation instructions are available [here](https://example.org).\n\n```sh\necho tool\n```\n",
+    "# Settings\n\nUse the \\*literal\\* markers.\n",
+    "# Installation\n\n## Installation-1\n\n## Installation\n\nRead the help page.\n",
+];
+#[test]
+fn strike_uses_distinct_text_slots_and_image_paths_are_not_billable() {
+    let texts = |source: &str| {
+        doc(source)
+            .segments
+            .into_iter()
+            .flat_map(|s| s.slots.into_iter().map(|v| v.original))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        texts(SMALL[2]),
+        [
+            "Guide",
+            "Do not use the old method",
+            ". Use the new release instead."
+        ]
+    );
+    let third = texts(FILES[2]);
+    assert_eq!(third.len(), 14, "{third:?}");
+    assert!(third
+        .iter()
+        .all(|s| !s.contains("Dark Architecture Flow") && !s.contains("arch diagram")));
+}

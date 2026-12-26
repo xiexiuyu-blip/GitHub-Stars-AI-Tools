@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {button,settle} from './flow-helpers.mjs';
 import {startBackend} from './local-rework.mjs';
+import {verifyReading} from './reading-proof.mjs';
 import {readingFixture} from './reading-fixture.mjs';
 
 const dir=new URL('../../apps/desktop/src/test/reading/',import.meta.url);
@@ -29,7 +30,7 @@ const paid=p=>dialog(p).getByText(/^全文已译/).first().waitFor();
 async function first(p){
  await zh(p);await start(p);await article(p).getByText(/公开说明/).first().waitFor();
 }
-export async function runReadingFour({run,nav,find,output}){
+export async function runReadingFour({run,nav,find,output},proofOnly=false){
  const {backend,close}=startBackend();
  const journey=async(name,test,prepareData={})=>{
    await backend('start',{guest:!!prepareData.guest});await backend('reader_seed');
@@ -47,6 +48,7 @@ export async function runReadingFour({run,nav,find,output}){
    },{backend,permissions:['clipboard-read','clipboard-write'],prepare:readingFixture,prepareData,welcome:!!prepareData.guest});
  };
  try{
+   if(proofOnly)return await verifyReading({journey,open,dialog,article,back,zh,start,paid,info,output});
    for(const [i,page] of ['今日','资料库','找方案','收集','发现'].entries()){
      await journey((353+i)+'-read-tail-'+i,async p=>{
        if(i===2)await find(p);

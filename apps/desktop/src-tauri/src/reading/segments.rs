@@ -16,6 +16,14 @@ pub struct Segment {
     pub order: usize,
     pub hash: String,
     pub slots: Vec<Slot>,
+    #[serde(skip)]
+    pub previous: Option<Previous>,
+}
+#[derive(Debug, Clone)]
+pub struct Previous {
+    pub hash: String,
+    pub count: usize,
+    pub indices: Vec<usize>,
 }
 #[derive(Debug, Default, Clone)]
 pub struct Layout {
@@ -48,6 +56,7 @@ impl Builder<'_> {
             order,
             hash,
             slots,
+            previous: None,
         });
         self.chars = 0;
     }
@@ -84,6 +93,56 @@ impl Builder<'_> {
     }
 }
 pub fn parse(s: &Snapshot) -> Layout {
+    let mut result = parse_layout(s, false);
+    if s.source_kind == "readme"
+        && s.original_markdown
+            .lines()
+            .any(|line| super::media::spaced_image(line).is_some())
+    {
+        // 旧版把图注与路径也作为文字发送。只投影同一原文中可逐字、逐位置确认的整段。
+        let prior = parse_layout(s, true);
+        let mut prior_segments = prior.segments.iter().peekable();
+        for seg in &mut result.segments {
+            let Some(first) = seg.slots.first() else {
+                continue;
+            };
+            while prior_segments.peek().is_some_and(|s| {
+                s.slots
+                    .last()
+                    .is_some_and(|v| v.end_byte <= first.start_byte)
+            }) {
+                prior_segments.next();
+            }
+            let Some(old) = prior_segments.peek() else {
+                break;
+            };
+            if old.hash == seg.hash {
+                continue;
+            }
+            let mut slots = old.slots.iter().enumerate();
+            let positions: Option<Vec<_>> = seg
+                .slots
+                .iter()
+                .map(|v| {
+                    slots
+                        .find(|(_, prev)| {
+                            prev.start_byte == v.start_byte && prev.original == v.original
+                        })
+                        .map(|(i, _)| i)
+                })
+                .collect();
+            if let Some(indices) = positions {
+                seg.previous = Some(Previous {
+                    hash: old.hash.clone(),
+                    count: old.slots.len(),
+                    indices,
+                });
+            }
+        }
+    }
+    result
+}
+fn parse_layout(s: &Snapshot, legacy: bool) -> Layout {
     let source = &s.original_markdown;
     let mut utf16 = 0;
     let mut offsets = vec![0; source.len() + 1];
@@ -108,12 +167,27 @@ pub fn parse(s: &Snapshot) -> Layout {
     let mut heading = None;
     let mut protected = 0usize;
     let mut html = 0usize;
-    let flags = Options::ENABLE_TABLES
+    let mut flags = Options::ENABLE_TABLES
         | Options::ENABLE_GFM
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES;
+    if !legacy {
+        flags.insert(Options::ENABLE_STRIKETHROUGH)
+    }
+    let mut picture = false;
     for (ev, span) in Parser::new_ext(source, flags).into_offset_iter() {
         match ev {
+            Event::Start(Tag::Paragraph)
+                if !legacy
+                    && source
+                        .get(span.clone())
+                        .and_then(super::media::spaced_image)
+                        .is_some() =>
+            {
+                picture = true
+            }
+            Event::End(TagEnd::Paragraph) if picture => picture = false,
+            _ if picture => {}
             Event::Start(Tag::Heading { .. }) => {
                 if b.chars >= 2500 {
                     b.flush()
