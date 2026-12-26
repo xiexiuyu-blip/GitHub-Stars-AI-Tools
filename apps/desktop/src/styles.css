@@ -65,7 +65,11 @@
   --color-error-container: #FDE2E2;
   --color-on-error-container: #C02A26;
   --color-success: #34C724;
+  --color-success-soft: #EDF8EE;
+  --color-success-border: #B7E4BE;
   --color-warning: oklch(0.68 0.16 75);
+  --color-warning-soft: #FFF7E8;
+  --color-warning-border: #F2D29B;
   --color-destructive: #D83931;
 
   /* --- 背景 / 卡片 / 静默（不透明实色） --- */
@@ -186,12 +190,26 @@
   --color-accent-foreground: #8DB2FF;
   --color-border: #2E2E31;
   --color-input: #3A3A3E;
+  --color-success-soft: #15281A;
+  --color-success-border: #2A5B36;
+  --color-warning-soft: #2D2312;
+  --color-warning-border: #6B4D1E;
 }
 
 :root {
   /* 页面局部覆盖 --color-primary 时，仍可继承设置页选择的品牌色。 */
   --gsat-brand-color: var(--color-primary);
   --gsat-brand-foreground: var(--color-on-primary);
+  --reading-scale: 1;
+}
+
+.settings-page {
+  scroll-padding-top: 56px;
+}
+
+.readme-rendered,
+.reader-text {
+  font-size: calc(14px * var(--reading-scale, 1));
 }
 
 /* ===========================================================================

@@ -60,18 +60,18 @@ export function WelcomeShell({ currentStep, onSkip, isCompleting, children }: We
 
   return (
     <div className="welcome-surface fixed inset-0 z-40 overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-[1520px] flex-col px-5 py-5">
-        <header className="welcome-topbar flex items-center justify-between gap-4 border-b border-card-border/70 pb-4">
+      <div className="mx-auto flex min-h-full w-full max-w-[1520px] flex-col px-5 py-3.5 max-[899px]:py-2.5">
+        <header className="welcome-topbar flex items-center justify-between gap-4 border-b border-card-border/70 pb-3">
           <div className="flex min-w-0 items-center gap-3">
             <BrandIcon
               title="Fox Stars Lab 应用图标"
-              className="size-12 rounded-2xl shadow-sm"
+              className="size-10 rounded-xl shadow-sm"
             />
             <div className="min-w-0">
-              <p className="truncate text-lg font-bold leading-tight text-on-surface">
+              <p className="truncate text-base font-bold leading-tight text-on-surface">
                 Fox Stars Lab
               </p>
-              <p className="truncate text-sm text-on-surface-variant">FSL · 收藏资料库</p>
+              <p className="truncate text-xs text-on-surface-variant">个人开源收藏资料库</p>
             </div>
           </div>
           <Button

@@ -46,7 +46,7 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
   const activeTabLabel = TABS.find((tab) => tab.key === activeTab)?.label ?? '设置';
 
   return (
-    <div ref={pageRef} className="settings-page flex h-full min-h-0 flex-col overflow-y-auto p-4 sm:p-5 lg:p-margin-page">
+    <div ref={pageRef} className="settings-page flex h-full min-h-0 flex-col overflow-y-auto p-4 max-[899px]:pb-10 sm:p-5 lg:p-margin-page">
       <header className="mx-auto mb-5 flex w-full max-w-6xl items-baseline justify-between gap-4">
         <div>
           <h2 className="font-headline-md text-headline-md text-on-surface">设置</h2>

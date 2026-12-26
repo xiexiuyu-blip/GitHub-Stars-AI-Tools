@@ -130,7 +130,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
                   {backupKindLabel(item.kind)} · {formatSize(item.bytes)} · {item.repositoryCount === null ? '工具数未知' : `${item.repositoryCount} 个工具`}
                 </span>
               </span>
-              <Button size="sm" disabled={scheduling || restore.state === 'pending' || restore.state === 'unknown'} onClick={() => setConfirmName(item.fileName)}>恢复到这一份…</Button>
+              <Button size="sm" className="border-error/40 text-error hover:bg-error/10" disabled={scheduling || restore.state === 'pending' || restore.state === 'unknown'} onClick={() => setConfirmName(item.fileName)}>恢复到这一份…</Button>
             </li>
           ))}
         </ul>

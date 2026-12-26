@@ -398,7 +398,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
           <span>{spend.error}</span><Button size="sm" onClick={readSettings}>重新读取费用设置</Button>
         </div>
       )}
-      <details className="mb-3 text-xs text-on-surface-variant">
+      <details className="mb-3 border-b border-border pb-3 text-xs text-on-surface-variant">
         <summary className="cursor-pointer hover:text-foreground">查看详细说明</summary>
         <p className="mt-1.5 mb-0 leading-[1.6]">{AUTO_ORGANIZE_DETAIL}</p>
       </details>

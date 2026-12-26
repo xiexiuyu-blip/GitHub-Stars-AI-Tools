@@ -1358,8 +1358,8 @@ describe('backupTimeLine', () => {
   });
 
   it('还没有备份时不编时间', () => {
-    expect(backupTimeLine(null)).toBe('还没有备份。应用开着时，每隔约 20 小时自动备一次。');
-    expect(backupTimeLine('不是时间')).toBe('还没有备份。应用开着时，每隔约 20 小时自动备一次。');
+    expect(backupTimeLine(null)).toBe('还没有自动备份。应用开着时，每隔约 20 小时自动备一次。');
+    expect(backupTimeLine('不是时间')).toBe('还没有自动备份。应用开着时，每隔约 20 小时自动备一次。');
   });
 });
 

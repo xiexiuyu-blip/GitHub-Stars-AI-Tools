@@ -269,7 +269,9 @@ export function GeneralAboutSection({
                 {jobs.slice(0, 8).map((job) => (
                   <li key={job.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-1.5">
                     <span className="text-on-surface-variant">{job.jobType} · {job.status} {job.errorKind ? `· ${job.errorKind}` : ''}</span>
-                    <Button size="sm" variant="text" onClick={() => void invoke('cancel_ai_job', { id: job.id }).then(loadDiagnostics)}>取消</Button>
+                    {job.status === 'queued' || job.status === 'running' ? (
+                      <Button size="sm" variant="text" onClick={() => void invoke('cancel_ai_job', { id: job.id }).then(loadDiagnostics)}>取消</Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>

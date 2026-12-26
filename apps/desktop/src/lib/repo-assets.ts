@@ -116,7 +116,7 @@ export type PreviewImage = { url: string; alt: string };
 
 /** 徽章、统计图、分隔线之类，不是「这个工具长什么样」。 */
 const NOT_A_PREVIEW =
-  /(shields\.io|badge|badgen|travis|codecov|circleci|\/actions\/|\/workflows\/|star-history|trendshift|hits\.seeyoufarm|visitor-badge|komarev|contrib\.rocks|opencollective|capsule-render|readme-stats|api\.star|rainbow|divider|separator|spacer|\/line[._-]|[._-]line\.|emoji|sponsor)/i;
+  /(shields\.io|badge\.fury\.io|\/badge\.png|badge|badgen|coveralls\.io|sonarcloud\.io|snyk\.io|deepsource\.io|codacy\.com|appveyor\.com|travis|codecov|circleci|\/actions\/|\/workflows\/|star-history|star-chart|trendshift|hits\.seeyoufarm|visitor-badge|komarev|contrib\.rocks|opencollective|capsule-render|readme-stats|github-readme-streak-stats|vercel\.app\/api|netlify\.app|repobeats|pepy\.tech|img\.badgesize|api\.star|rainbow|divider|separator|spacer|\/line[._-]|[._-]line\.|emoji|sponsor)/i;
 /** 赞助、赞赏、收款二维码、广告：就算在 README 里，也不是这个工具长什么样。看文件名、alt、链接。 */
 const AD_LIKE =
   /(sponsor|donat|buymeacoffee|buy-me-a-coffee|patreon|ko-fi|kofi|afdian|paypal|alipay|wechatpay|wxpay|reward|coffee|qrcode|qr[-_ ]?code|赞助|赞赏|打赏|捐赠|捐助|收款|支付宝|微信支付|二维码|扫码|proxies|proxy|serpapi|brightdata|bright data|oxylabs|(^|[^a-z])ads?([^a-z]|$))/i;
@@ -149,19 +149,25 @@ export function resolveAssetUrl(raw: string, fullName: string): string | null {
 
 type RawImage = { url: string; alt: string; heading: string };
 
-/** 按行单向扫描，跳过围栏、行内代码和 HTML 代码区。 */
+/** 按行单向扫描，跳过围栏、行内代码、HTML 注释和 HTML 代码区。 */
 export function rawImages(markdown:string):RawImage[]{
   const found:RawImage[]=[];
-  let heading='',fence='',html=0,ticks=0;
+  let heading='',fence='',html=0,ticks=0,inComment=false;
   const add=(url:string,alt='')=>{if(url&&url.length<=1536)found.push({url,alt,heading})};
   for(const row of markdown.split('\n')){
-    const line=row.trimStart();
+    let line=row.trimStart();
+    if(inComment){const end=line.indexOf('-->');if(end<0)continue;inComment=false;line=line.slice(end+3).trimStart();if(!line)continue}
     const marker=line.match(/^(?:`{3,}|~{3,})/)?.[0];
     if(fence){if(marker?.startsWith(fence)&&!line.slice(marker.length).trim())fence='';continue}
     if(marker){fence=marker;ticks=0;continue}
     if(!line){ticks=0;continue}
     if(/^#{1,6}\s/.test(line))heading=line;
     for(let i=0;i<line.length;){
+      if(line.startsWith('<!--',i)){
+        const close=line.indexOf('-->',i+4);
+        if(close<0){inComment=true;break}
+        i=close+3;continue
+      }
       if(line[i]==='`'){
         const start=i;while(line[i]==='`')i++;
         const n=i-start;if(!ticks||n===ticks)ticks=ticks?0:n;

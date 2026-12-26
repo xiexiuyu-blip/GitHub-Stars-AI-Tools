@@ -44,7 +44,7 @@ import {
 } from '@/lib/discover-view';
 import { COPY_FAILED_NOTICE, copiedNotice } from '@/lib/item-format';
 import { scenarioHue } from '@/lib/repo-assets';
-import { Button, Card, EmptyState, PageHeader, Segmented, Spinner, useToast } from '@/components/kit';
+import { Button, Card, EmptyState, Segmented, Spinner, useToast } from '@/components/kit';
 import { ScenarioRow } from '@/components/discover';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
@@ -361,17 +361,19 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
   );
 
   return (
-    <section ref={region} className="flex h-full min-h-0 flex-col gap-3 overflow-hidden px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageHeader title="发现" subtitle="用中文按条件搜公开 GitHub，或按主题频道逛新项目。" />
-        <Segmented<View> ariaLabel="结果视图" options={[{value:'list',label:'紧凑列表'},{value:'cards',label:'图文卡片'}]} value={display} onChange={changeView} />
-        <Segmented ariaLabel="发现模式" options={MODE_OPTIONS} value={mode} onChange={m=>{setMode(m);if(m==='search')toggle(false)}} />
+    <section ref={region} className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden px-5 pt-3 pb-4 max-[899px]:px-4 max-[899px]:pt-2.5 max-[899px]:pb-4">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2.5">
+        <h1 className="m-0 text-lg font-semibold tracking-tight text-foreground">发现</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented<View> ariaLabel="结果视图" options={[{value:'list',label:'紧凑列表'},{value:'cards',label:'图文卡片'}]} value={display} onChange={changeView} />
+          <Segmented ariaLabel="发现模式" options={MODE_OPTIONS} value={mode} onChange={m=>{setMode(m);if(m==='search')toggle(false)}} />
+        </div>
       </div>
 
       <PublicSearch visible={mode==='search'&&!basic} view={choose} actions={{...actions,active:readerActive&&mode==='search'&&!basic}} hide={setHideMine} basic={()=>toggle(true)}/>
       {mode === 'trending' ? (
         <div data-pool className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
-          <Card className="flex flex-col gap-3 p-4">
+          <Card className="flex flex-col gap-2.5 bg-card/95 p-3 backdrop-blur-sm min-[900px]:sticky min-[900px]:top-0 min-[900px]:z-10">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="趋势榜单">
                 {DISCOVER_FEEDS.map((feed) => {

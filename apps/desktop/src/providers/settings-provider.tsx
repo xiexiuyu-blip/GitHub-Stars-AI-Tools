@@ -59,6 +59,8 @@ function applyThemeSettings(settings: AppSettings) {
   if (rootFontSize) {
     root.style.fontSize = rootFontSize;
   }
+  const readingScale = settings.theme.fontSize === 'large' ? '1.15' : settings.theme.fontSize === 'small' ? '0.92' : '1';
+  root.style.setProperty('--reading-scale', readingScale);
 
   applyColorMode();
 

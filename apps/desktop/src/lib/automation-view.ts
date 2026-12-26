@@ -708,9 +708,9 @@ export const EXPORT_SECTION_HINT = '把资料库导成文件，方便存档或�
 /** 本机备份的时间行。没有备份、或时间读不懂，就说还没有。 */
 export function backupTimeLine(lastAutoAt: string | null | undefined): string {
   const tail = '应用开着时，每隔约 20 小时自动备一次。';
-  if (!lastAutoAt) return `还没有备份。${tail}`;
+  if (!lastAutoAt) return `还没有自动备份。${tail}`;
   const when = formatMinute(lastAutoAt);
-  if (when === lastAutoAt) return `还没有备份。${tail}`;
+  if (when === lastAutoAt) return `还没有自动备份。${tail}`;
   return `上次备份：${when}。${tail}`;
 }
 

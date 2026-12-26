@@ -249,6 +249,26 @@ describe('extractPreviewImages：广告、赞助、二维码不当封面', () =>
     ]);
   });
 
+  it('高频徽章域名与多行 HTML 注释内的图片不提取，注释后的真截图保留', () => {
+    const readme = [
+      '![fury](https://badge.fury.io/js/demo.svg)',
+      '![sonar](https://sonarcloud.io/api/project_badges/measure?project=demo)',
+      '![streak](https://github-readme-streak-stats.herokuapp.com/?user=demo)',
+      '![badge](https://example.com/assets/badge.png)',
+      '<!--',
+      '![hidden](docs/hidden.png)',
+      '--> ![real](docs/after-comment.png)',
+      '```md',
+      '![in-code](docs/code-example.png)',
+      '```',
+      '![ok](docs/final.png)',
+    ].join('\n');
+    expect(extractPreviewImages(readme, 'o/r').map((image) => image.url)).toEqual([
+      'https://raw.githubusercontent.com/o/r/HEAD/docs/after-comment.png',
+      'https://raw.githubusercontent.com/o/r/HEAD/docs/final.png',
+    ]);
+  });
+
   it('小标题回到别的小节后，图又算数了', () => {
     const readme = '## Sponsors\n![a](a.png)\n## Features\n![b](b.png)';
     expect(extractPreviewImages(readme, 'o/r').map((image) => image.url)).toEqual([

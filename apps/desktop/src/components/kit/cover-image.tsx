@@ -37,6 +37,12 @@ export function CoverImage(props: {
 
   function settle(element: HTMLImageElement) {
     if (element.naturalHeight <= 0) return;
+    // 小图标/徽章不硬放大糊屏，门槛设为 120×48 以兼容 128×60 正常阅读配图
+    if (element.naturalWidth < 120 || element.naturalHeight < 48) {
+      setState({ src, status: 'failed', ratio: 1.6 });
+      props.onFail?.();
+      return;
+    }
     setState({ src, status: 'loaded', ratio: element.naturalWidth / element.naturalHeight });
   }
 

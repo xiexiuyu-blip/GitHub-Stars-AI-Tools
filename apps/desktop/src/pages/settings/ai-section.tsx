@@ -113,6 +113,22 @@ export function AISettings({
   const [testMessage, setTestMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [modelListMessage, setModelListMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [testDialog, setTestDialog] = useState<AiTestDialogState | null>(null);
+  const [modelDraft, setModelDraft] = useState(ai.model);
+  const [baseUrlDraft, setBaseUrlDraft] = useState(ai.baseUrl);
+  const [fieldSaved, setFieldSaved] = useState<'model' | 'baseUrl' | null>(null);
+  useEffect(() => { setModelDraft(ai.model); }, [ai.model]);
+  useEffect(() => { setBaseUrlDraft(ai.baseUrl); }, [ai.baseUrl]);
+  function flashFieldSaved(field: 'model' | 'baseUrl') {
+    setFieldSaved(field);
+    window.setTimeout(() => setFieldSaved((cur) => (cur === field ? null : cur)), 1600);
+  }
+  function commitModel(value: string, showSaved = false) {
+    void settingsHook.updateAI({ model: value }).then(() => { if (showSaved) flashFieldSaved('model'); });
+  }
+  function commitBaseUrl(value: string, showSaved = false) {
+    // 地址变更涉及密钥归属与防泄，须立即同步（不得防抖滞后）
+    void settingsHook.updateAI({ baseUrl: value }).then(() => { if (showSaved) flashFieldSaved('baseUrl'); });
+  }
   const [moreProvidersOpen, setMoreProvidersOpen] = useState(
     MORE_AI_PROVIDER_PRESETS.some((preset) => preset.id === ai.providerPreset),
   );
@@ -188,7 +204,9 @@ export function AISettings({
       type: 'success',
       text: preset.provider === 'none'
         ? `AI 已关闭，已保存的密钥还留在 ${desktop.credentialLocation}里。`
-        : `已切换到 ${preset.label}，请填写密钥和模型名。`,
+        : ai.model
+          ? `已切换到 ${preset.label}（原模型名「${ai.model}」已清空），请重新填写或获取模型名。`
+          : `已切换到 ${preset.label}，请填写密钥和模型名。`,
     });
     await settingsHook.updateAI({
       provider: preset.provider,
@@ -535,15 +553,21 @@ export function AISettings({
                 autoCorrect="off"
                 spellCheck={false}
                 inputMode="text"
-                value={ai.model}
-                onChange={(e) => void settingsHook.updateAI({ model: e.target.value })}
+                value={modelDraft}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setModelDraft(value);
+                  commitModel(value, false);
+                }}
+                onBlur={() => commitModel(modelDraft, true)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) event.currentTarget.blur();
                 }}
                 placeholder={modelPlaceholder}
                 disabled={!needsRemoteConfig}
                 className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-60"
               />
+              {fieldSaved === 'model' ? <p role="status" className="m-0 text-xs font-medium text-success">✓ 已保存</p> : null}
               {modelListMessage && (
                 <p className={`font-body-md rounded-lg border px-3 py-2 text-xs ${modelListMessage.type === 'success' ? 'border-success/20 bg-success/10 text-success' : 'border-error/20 bg-error/10 text-error'}`}>
                   {modelListMessage.text}
@@ -575,11 +599,20 @@ export function AISettings({
                     autoCorrect="off"
                     spellCheck={false}
                     inputMode="url"
-                    value={ai.baseUrl}
-                    onChange={(e) => void settingsHook.updateAI({ baseUrl: e.target.value })}
+                    value={baseUrlDraft}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setBaseUrlDraft(value);
+                      commitBaseUrl(value, false);
+                    }}
+                    onBlur={() => commitBaseUrl(baseUrlDraft, true)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) event.currentTarget.blur();
+                    }}
                     placeholder={endpointPlaceholder}
                     className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                   />
+                  {fieldSaved === 'baseUrl' ? <p role="status" className="m-0 text-xs font-medium text-success">✓ 已保存</p> : null}
                   <p className="font-body-md text-[12px] text-on-surface-variant">{aiBaseUrlHelp(ai.provider)}</p>
                 </div>
                 <AiRequestDiagnosticsPanel

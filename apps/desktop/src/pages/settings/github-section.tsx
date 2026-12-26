@@ -43,6 +43,23 @@ export function GitHubSettings({
   const [runtimeCheck, setRuntimeCheck] = useState<RuntimeReadinessCheckResult | null>(null);
   const [runtimeCheckCompletedAt, setRuntimeCheckCompletedAt] = useState<string | null>(null);
   const [isCheckingRuntime, setIsCheckingRuntime] = useState(false);
+  const [intervalDraft, setIntervalDraft] = useState(() => String(settingsHook.settings.sync.autoSyncInterval));
+  const [syncSaved, setSyncSaved] = useState(false);
+
+  useEffect(() => {
+    setIntervalDraft(String(settingsHook.settings.sync.autoSyncInterval));
+  }, [settingsHook.settings.sync.autoSyncInterval]);
+
+  function flashSyncSaved() {
+    setSyncSaved(true);
+    window.setTimeout(() => setSyncSaved(false), 1800);
+  }
+
+  function commitIntervalDraft() {
+    const normalized = normalizeSyncIntervalInput(intervalDraft);
+    setIntervalDraft(String(normalized));
+    void settingsHook.updateSync({ autoSyncInterval: normalized }).then(flashSyncSaved);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +161,7 @@ export function GitHubSettings({
     <div className="space-y-6">
       {/* 连接状态卡片 */}
       <section className="glass-panel relative overflow-hidden rounded-xl p-6">
-        <div className="pointer-events-none absolute top-0 right-0 p-6 opacity-10">
+        <div className="pointer-events-none absolute top-0 right-0 p-6 opacity-10 max-[640px]:hidden">
           <Icon name="cloud_sync" size={96} />
         </div>
         <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -201,7 +218,7 @@ export function GitHubSettings({
                   type="button"
                   onClick={() => void workspace.handleClearToken()}
                   disabled={workspace.isClearingToken}
-                  className="font-body-md rounded-lg border border-card-border bg-surface-container-high px-4 py-2 text-on-surface transition-all hover:bg-surface-container-highest"
+                  className="font-body-md rounded-lg border border-error/40 bg-card px-4 py-2 text-error transition-all hover:bg-error/10 disabled:opacity-60"
                 >
                   断开连接
                 </button>
@@ -296,7 +313,7 @@ export function GitHubSettings({
             </div>
             <ToggleSwitch
               checked={settingsHook.settings.sync.enableAutoSync}
-              onChange={(checked) => void settingsHook.updateSync({ enableAutoSync: checked })}
+              onChange={(checked) => void settingsHook.updateSync({ enableAutoSync: checked }).then(flashSyncSaved)}
             />
           </div>
           {settingsHook.settings.sync.enableAutoSync && (
@@ -311,13 +328,18 @@ export function GitHubSettings({
                   min={5}
                   max={1440}
                   step={5}
-                  value={settingsHook.settings.sync.autoSyncInterval}
-                  onChange={(event) =>
-                    void settingsHook.updateSync({ autoSyncInterval: normalizeSyncIntervalInput(event.target.value) })
-                  }
+                  value={intervalDraft}
+                  onChange={(event) => setIntervalDraft(event.target.value)}
+                  onBlur={commitIntervalDraft}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                      event.currentTarget.blur();
+                    }
+                  }}
                   className="w-24 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 />
                 <span className="text-sm text-on-surface-variant">分钟</span>
+                {syncSaved ? <span role="status" className="text-xs font-medium text-success">✓ 已保存</span> : null}
               </div>
             </div>
           )}
