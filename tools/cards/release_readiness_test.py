@@ -180,3 +180,24 @@ class ReadinessTests(unittest.TestCase):
             (self.root / "package.json").write_text(json.dumps({**manifest, **change}), encoding="utf8")
             with self.subTest(field=tuple(change)), self.assertRaises(ValueError):
                 rel.release_target.candidate(self.root, branch)
+
+    def test_formal_readiness_needs_the_full_046_release_even_for_a_valid_045_ancestor(self):
+        from argparse import Namespace
+        import upgrade_rehearsal as rehearsal
+
+        current = "b" * 40
+        heads = {("rev-parse", "HEAD"): current, ("status", "--porcelain"): "",
+                 ("branch", "--show-current"): rel.release_target.BRANCH}
+        valid = dict(sourceVersion="2.3.0", targetVersion="2.3.1", before="046", after="046",
+                     sourceMigration="discover_saved_channels", migrationBlobs=46, sameSchema=True)
+        historical = dict(valid, sourceVersion="2.2.2", before="045", migrationBlobs=45,
+                          sameSchema=False, sourceMigration="reading_translation_cache")
+        old = rel.release_target.PREVIOUS_COMMIT
+        for sha, pair in ((rehearsal.OLD["045"], historical), ("a"*40, valid),
+                          (old, dict(valid, sameSchema=False)), (old, dict(valid, migrationBlobs=45))):
+            args = Namespace(commit=current, version="2.3.1", schema="046", recovery_commit=sha)
+            with self.subTest(previous=sha, pair=pair), patch.object(rel, "git", side_effect=lambda *args: heads[args]), \
+                    patch.object(rel, "validate_pair", return_value=pair), \
+                    patch.object(verify, "web_artifact", side_effect=AssertionError("未核准的基线进入报告核验")), \
+                    self.assertRaisesRegex(ValueError, "已发版"):
+                rel.inspect(args)

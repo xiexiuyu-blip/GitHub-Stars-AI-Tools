@@ -150,6 +150,10 @@ def inspect(args):
             "迁移号、登记名称与 SQL 不相符")
     recovery = args.recovery_commit
     pair = validate_pair(recovery, args.commit)
+    # 历史迁移演练允许更早的版本。正式回退只认实际发出的上一版，逐个比对全部迁移。
+    require(recovery == release_target.PREVIOUS_COMMIT and pair["sourceVersion"] == release_target.PREVIOUS
+            and pair["sameSchema"] is True and pair["before"] == pair["after"] == "046"
+            and pair["migrationBlobs"] == 46, "正式候选必须配对已发版 2.3.0 与完整 046 迁移")
     require((pair["after"], pair["targetVersion"]) == (number, args.version), "候选身份不符")
     stamp = verify.web_artifact(APP / "dist")
     report = read(isolated(args.summary))
