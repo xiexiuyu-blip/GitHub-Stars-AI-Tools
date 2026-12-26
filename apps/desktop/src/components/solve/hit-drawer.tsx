@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import type { ScenarioSummary, SolveHit } from '@/lib/contracts';
 import { confirmLibraryCard, describeInvokeError } from '@/lib/api';
 import type { LibraryReading } from '@/hooks/use-library-reading';
@@ -30,6 +30,8 @@ export function HitDrawer(props: {
   onOpenToolbox?: () => void;
   onOpenAiSettings?: () => void;
 }) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const regenerate = useRegenerate(props.onOpenToolbox);
   const { detail, loading, error, retry, paintReading } = useLibraryDetail(props.hit.id);
@@ -42,13 +44,39 @@ export function HitDrawer(props: {
     promptNotice: copyPromptToast,
   });
 
+  const closeFromKeyboard = useEffectEvent(props.onClose);
   useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus({ preventScroll: true });
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') props.onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeFromKeyboard();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusables = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((el) => el.getClientRects().length > 0);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [props]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (opener && opener.isConnected && opener.getClientRects().length > 0) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useLayoutEffect(() => props.reading.subscribe((id, group) => {
     if (id === props.hit.id && group) paintReading(group);
@@ -57,16 +85,24 @@ export function HitDrawer(props: {
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/25" onClick={props.onClose} role="presentation">
       <aside
-        className="flex h-full w-[min(560px,100vw)] flex-col bg-card shadow-lg"
+        ref={dialogRef}
+        className="relative flex h-full w-[min(560px,100vw)] flex-col bg-card shadow-lg"
         role="dialog"
+        aria-modal="true"
         aria-label={`${props.hit.fullName} 的详情`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2.5">
-          <Button variant="text" onClick={props.onClose} aria-label="关闭详情">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={props.onClose}
+            aria-label="关闭详情"
+            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-sm text-on-surface-variant hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          >
             <Icon name="close" size={18} />
-            关闭
-          </Button>
+            <span className="max-[520px]:hidden">关闭</span>
+          </button>
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{props.hit.fullName}</span>
           {props.picked && !props.isMain ? <Button size="sm" onClick={props.onMakeMain}>设为主参考</Button> : null}
           {props.picked && props.isMain ? <span className="text-xs font-medium text-accent-foreground">主参考</span> : null}

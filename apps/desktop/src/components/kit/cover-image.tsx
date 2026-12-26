@@ -2,7 +2,7 @@ import { useImage } from '@/features/reading/media';
 import type { Asset } from '@/features/reading/types';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { coverGradient, hueOf } from '@/lib/repo-assets';
+import { hueOf } from '@/lib/repo-assets';
 import { splitRepoName } from '@/lib/item-format';
 
 type ImageState = { src: string | null; status: 'loading' | 'loaded' | 'failed'; ratio: number };
@@ -37,18 +37,33 @@ export function CoverImage(props: {
 
   function settle(element: HTMLImageElement) {
     if (element.naturalHeight <= 0) return;
+    // 小图标/徽章不硬放大糊屏，门槛设为 120×48 以兼容 128×60 正常阅读配图
+    if (element.naturalWidth < 120 || element.naturalHeight < 48) {
+      setState({ src, status: 'failed', ratio: 1.6 });
+      props.onFail?.();
+      return;
+    }
     setState({ src, status: 'loaded', ratio: element.naturalWidth / element.naturalHeight });
   }
 
   return (
-    <div ref={ref} className={cn('relative overflow-hidden', props.className)} style={{ background: props.src==='@cover'?undefined:coverGradient(props.seed) }}>
+    <div
+      ref={ref}
+      className={cn('relative overflow-hidden', props.src === '@cover' ? undefined : 'cover-fallback', props.className)}
+      style={props.src === '@cover' ? undefined : ({ '--h': hue } as React.CSSProperties)}
+    >
       {props.letter !== false && !loaded ? (
         <span
-          className="absolute inset-0 grid place-items-center text-[56px] leading-none font-bold select-none"
-          style={{ color: `hsl(${hue} 45% 38% / 0.16)` }}
+          className="absolute inset-0 grid place-items-center select-none"
+          style={{
+            backgroundImage: 'radial-gradient(color-mix(in srgb, var(--color-foreground) 9%, transparent) 1px, transparent 1px)',
+            backgroundSize: '12px 12px',
+          }}
           aria-hidden="true"
         >
-          {splitRepoName(props.seed).initial}
+          <span className="grid size-10 place-items-center rounded-xl border border-border/50 bg-card/65 text-lg font-semibold text-foreground/70 backdrop-blur-[2px]">
+            {splitRepoName(props.seed).initial}
+          </span>
         </span>
       ) : null}
       {loaded && contain && src ? (

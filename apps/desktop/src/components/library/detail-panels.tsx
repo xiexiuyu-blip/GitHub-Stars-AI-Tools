@@ -207,6 +207,11 @@ export function PreviewPanel(props: { detail: LibraryDetail; readme: ReadmeState
             <span className="absolute right-2 bottom-2 hidden size-7 place-items-center rounded-md bg-black/55 text-white group-hover:grid">
               <Icon name="zoom_in" size={16} />
             </span>
+            {image.alt ? (
+              <span className="block truncate border-t border-border bg-card px-2.5 py-1.5 text-xs text-on-surface-variant" title={image.alt}>
+                {image.alt}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -219,12 +224,17 @@ function Lightbox(props: { images: PreviewImage[]; index: number; onChange: (ind
   const { images, index, onChange, onClose } = props;
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        onClose();
+      }
       if (event.key === 'ArrowRight') onChange((index + 1) % images.length);
       if (event.key === 'ArrowLeft') onChange((index - 1 + images.length) % images.length);
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [images.length, index, onChange, onClose]);
   const image = images[index];
   return createPortal(

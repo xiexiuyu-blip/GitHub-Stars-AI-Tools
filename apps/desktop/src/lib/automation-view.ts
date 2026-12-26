@@ -590,6 +590,9 @@ export function formatSyncComplete(summary: SyncCounts): string {
   const active = finiteCount(summary.activeCount);
   const created = finiteCount(summary.createdCount);
   const removed = finiteCount(summary.removedCount);
+  if (removed === 0) {
+    return `同步完成：你现在共收藏 ${active} 个，新增 ${created} 个。`;
+  }
   return `同步完成：你现在共收藏 ${active} 个，新增 ${created} 个，有 ${removed} 个是你在 GitHub 上取消收藏的（已从资料库隐藏）。`;
 }
 
@@ -705,9 +708,9 @@ export const EXPORT_SECTION_HINT = '把资料库导成文件，方便存档或�
 /** 本机备份的时间行。没有备份、或时间读不懂，就说还没有。 */
 export function backupTimeLine(lastAutoAt: string | null | undefined): string {
   const tail = '应用开着时，每隔约 20 小时自动备一次。';
-  if (!lastAutoAt) return `还没有备份。${tail}`;
+  if (!lastAutoAt) return `还没有自动备份。${tail}`;
   const when = formatMinute(lastAutoAt);
-  if (when === lastAutoAt) return `还没有备份。${tail}`;
+  if (when === lastAutoAt) return `还没有自动备份。${tail}`;
   return `上次备份：${when}。${tail}`;
 }
 

@@ -27,7 +27,8 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
   useEffect(() => setActiveTab(initialTab), [initialTab]);
 
   const pageRef = useRef<HTMLDivElement>(null);
-  // 外部入口首次挂载时也把焦点交给目的分类；普通首次进入保留导航焦点。
+  // 外部入口首次挂载时也把焦点交给目的分类；纯鼠标点击切 tab 不滞留蓝框。
+  const clickedTab = useRef(false);
   const previousTab = useRef<SettingsTab | null>(initialTab === 'github' ? activeTab : null);
   useLayoutEffect(() => {
     if (previousTab.current === activeTab) return;
@@ -35,13 +36,17 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
     const page = pageRef.current;
     if (!page) return;
     page.scrollTop = 0;
+    if (clickedTab.current) {
+      clickedTab.current = false;
+      return;
+    }
     page.querySelector<HTMLButtonElement>('nav button[aria-current="page"]')?.focus({ preventScroll: true });
   }, [activeTab]);
 
   const activeTabLabel = TABS.find((tab) => tab.key === activeTab)?.label ?? '设置';
 
   return (
-    <div ref={pageRef} className="settings-page flex h-full min-h-0 flex-col overflow-y-auto p-4 sm:p-5 lg:p-margin-page">
+    <div ref={pageRef} className="settings-page flex h-full min-h-0 flex-col overflow-y-auto p-4 max-[899px]:pb-10 sm:p-5 lg:p-margin-page">
       <header className="mx-auto mb-5 flex w-full max-w-6xl items-baseline justify-between gap-4">
         <div>
           <h2 className="font-headline-md text-headline-md text-on-surface">设置</h2>
@@ -58,18 +63,21 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key)}
+              onClick={(event) => {
+                if (event.detail > 0) clickedTab.current = true;
+                setActiveTab(tab.key);
+              }}
               title={tab.label}
               aria-label={tab.label}
               aria-current={activeTab === tab.key ? 'page' : undefined}
-              className={`flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 lg:gap-2.5 lg:px-3 text-left transition-colors focus:ring-2 focus:ring-primary/35 focus:outline-none lg:justify-start ${
+              className={`flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 lg:gap-2.5 lg:px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary lg:justify-start ${
                 activeTab === tab.key
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
+                  ? 'bg-primary/15 font-semibold text-primary'
+                  : 'font-medium text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
               }`}
             >
               <Icon name={tab.icon} size={18} className="shrink-0" />
-              <span className="font-body-md min-w-0 break-words text-xs font-medium lg:text-sm">{tab.label}</span>
+              <span className="font-body-md min-w-0 break-words text-xs lg:text-sm">{tab.label}</span>
             </button>
           ))}
         </nav>

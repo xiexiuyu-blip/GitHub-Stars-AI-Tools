@@ -88,12 +88,13 @@ export function TokenRow(props: { title: string; hint: string; onCopy: () => voi
   );
 }
 
-export function Metric(props: { label: string; value: string; sub: string; title?: string }) {
+export function Metric(props: { label: string; value: string; sub: string; title?: string; footer?: ReactNode }) {
   return (
-    <div className="rounded-lg bg-surface-container-low px-3.5 py-3" title={props.title}>
+    <div className="flex flex-col rounded-lg bg-surface-container-low px-3.5 py-3" title={props.title}>
       <div className="text-xs text-on-surface-variant">{props.label}</div>
       <div className="mt-0.5 text-lg leading-[1.3] font-bold tracking-tight text-foreground tabular-nums">{props.value}</div>
       <div className="mt-0.5 text-xs leading-[1.5] text-subtle">{props.sub}</div>
+      {props.footer}
     </div>
   );
 }
@@ -117,7 +118,7 @@ export function ToggleSwitch({
         if (disabled) return;
         onChange?.(!checked);
       }}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
         checked ? 'bg-primary' : 'bg-outline-variant'
       } disabled:cursor-not-allowed disabled:opacity-50`}
     >

@@ -56,18 +56,18 @@ describe('FormatPicker：格式选项竖排成单选列表', () => {
     expect(new Set(names).size).toBe(1);
   });
 
-  it('每一项一行：名字 + 一句说明都显示出来', () => {
+  it('横向分段显示三个名字，当前选中项的说明展示在下方', () => {
     const markup = render('markdown');
     for (const option of formatOptions) {
       expect(markup).toContain(option.name);
-      expect(markup).toContain(option.note);
+      expect(markup).toContain(`aria-label="${option.label}"`);
     }
     expect(markup).toContain('Markdown，直接粘给 AI 助手，默认');
-    expect(markup).toContain('AGENTS.md，存成文件放进工作文件夹');
-    expect(markup).toContain('JSON，一般不用选');
+    expect(render('agents')).toContain('AGENTS.md，存成文件放进工作文件夹');
+    expect(render('json')).toContain('JSON，一般不用选');
   });
 
-  it('没有不换行的按钮：不用 button，也没有 whitespace-nowrap，长说明会自己换行', () => {
+  it('不用 button，全部是真正的单选标签，长说明可以换行', () => {
     const markup = render('agents');
     expect(markup).not.toContain('<button');
     expect(markup).not.toContain('whitespace-nowrap');

@@ -118,7 +118,7 @@ export function OnDemandPanel({ state, session, onIntent, say, locked = false }:
         {ON_DEMAND_PRESETS.map(({ tokens, title, hint }) => (
           <button key={tokens} type="button" disabled={busy} aria-pressed={tokens === current}
             className={cn('min-w-0 rounded-lg border px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60',
-              tokens === current ? 'border-primary bg-accent' : tokens === pendingBudget ? 'border-dashed border-primary' : 'border-border bg-card hover:border-input')}
+              tokens === current ? 'border-primary bg-accent' : tokens === pendingBudget ? 'border-primary bg-accent/40' : 'border-border bg-card hover:border-input')}
             onClick={event => { setDraft(null); void choose(tokens, event.currentTarget); }}>
             <b className="block text-sm font-semibold text-foreground">{title}</b>
             <span className="mt-0.5 block text-xs leading-normal text-on-surface-variant">{hint}</span>
@@ -142,13 +142,39 @@ export function OnDemandPanel({ state, session, onIntent, say, locked = false }:
             className="h-8 w-36 rounded-md border border-input bg-card px-2.5 focus:border-primary"
             value={draft ?? String(current)} aria-invalid={Boolean(problem)} aria-describedby={problem ? 'on-demand-error' : undefined}
             onChange={event => { setDraft(event.target.value); setProblem(''); session.cancelBudget(); }}
-            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); chooseCustom(event.currentTarget); } }} />
+            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.preventDefault(); chooseCustom(event.currentTarget); } }} />
           <Button disabled={busy} onClick={event => chooseCustom(event.currentTarget)}>保存</Button>
+          {draft !== null && draft !== String(current) && pendingBudget === null ? (
+            <span role="status" className="text-xs text-warning">修改未保存，请点「保存」</span>
+          ) : null}
         </> : <Button variant="text" disabled={busy} onClick={() => { session.cancelBudget(); setCustomOpen(true); }}>自定义按需额度</Button>}
         {!ON_DEMAND_PRESETS.some(preset => preset.tokens === current) && <span className="text-xs text-subtle">当前按需额度：{formatReadableTokens(current)} token</span>}
         {problem && <p role="alert" id="on-demand-error" className="m-0 w-full text-sm text-error">{problem}</p>}
       </div>
     </section>
+  );
+}
+
+function QuotaBar({ used, reserved, limit }: { used: number; reserved: number; limit: number }) {
+  if (limit <= 0) return null;
+  const usedPct = Math.min(100, Math.max(0, (used / limit) * 100));
+  const reservedPct = Math.min(100 - usedPct, Math.max(0, (reserved / limit) * 100));
+  const totalPct = usedPct + reservedPct;
+  const fill = totalPct >= 95 ? 'bg-error' : totalPct >= 80 ? 'bg-warning' : 'bg-primary';
+  return (
+    <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-surface-container" aria-hidden="true">
+      {usedPct > 0 ? <div className={cn('h-full transition-all', fill)} style={{ width: `${usedPct}%` }} /> : null}
+      {reservedPct > 0 ? (
+        <div
+          className="h-full opacity-55 transition-all"
+          style={{
+            width: `${reservedPct}%`,
+            backgroundImage: 'repeating-linear-gradient(45deg, currentColor 0 3px, transparent 3px 6px)',
+            color: totalPct >= 95 ? 'var(--color-error)' : totalPct >= 80 ? 'var(--color-warning)' : 'var(--color-primary)',
+          }}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -162,8 +188,8 @@ export function SpendMetrics({ snapshot, model }: { snapshot: AiSpendSnapshot | 
   const breakdown = spendBreakdown(snapshot);
   return (
     <div className={grid}>
-      <Metric {...onDemand} />
-      <Metric {...background} />
+      <Metric {...onDemand} footer={<QuotaBar used={snapshot.onDemandUsed} reserved={snapshot.onDemandReserved} limit={snapshot.onDemandLimit} />} />
+      <Metric {...background} footer={<QuotaBar used={snapshot.backgroundUsed} reserved={snapshot.backgroundReserved} limit={snapshot.backgroundLimit} />} />
       <Metric {...queue} title={model ? `当前模型：${model}` : undefined} />
       <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">预留是发出请求前暂时占用的额度。
         {hasPendingUsage(snapshot) && '还没收到实际用量的请求会继续占用额度，不会重复计入已用。暂时不能清空资料库，可以先备份。'}</p>

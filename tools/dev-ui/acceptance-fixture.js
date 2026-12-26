@@ -502,7 +502,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
       return state.retryItem(args);
     },
     get_library_detail: ({ id }) => ({ ...(items.find((item) => item.id === id) ?? state.removed?.find((item) => item.id === id)), whatItIs: state.progress && state.readmeMissing ? '只有 GitHub 简介，没有 README：用于测试的项目' : syncTest ? `详情版本 ${state.readmeVersion} · ${id}` : '隔离验收：用于制作封面和海报。', capabilities: ['批量制作封面'], problemsSolved: ['制作封面'], useWhen: ['准备图文素材'], notFor: ['不支持视频剪辑'], howToTry: '打开演示，导入一张图片。', integratesWith: [], alternativesHint: [], inspirationForFox: null, risks: ['请先用测试素材试用'], license: 'MIT', maturity: null, zhFriendly: true, keywords: ['封面'], topics: ['design'], forksCount: 1, readmeExcerpt: null }),
-    get_repository_detail: () => ({ readme: state.readmeMissing ? null : { rawMarkdown: `# 隔离项目说明\n\nREADME验收版本${state.readmeVersion}\n\n用于制作封面。`, sourcePath: 'README.md' } }),
+    get_repository_detail: () => ({ readme: state.readmeMissing ? null : { rawMarkdown: state.readmeMarkdown ?? `# 隔离项目说明\n\nREADME验收版本${state.readmeVersion}\n\n用于制作封面。`, sourcePath: state.readmeSourcePath ?? 'README.md' } }),
     get_ai_automation: () => ({ enabled: (spend.data.backgroundLimit > 0 || spend.data.fullScanActive) && !spend.data.paused && !spend.data.pauseAllPaidAi, dailyBudgetTokens: spend.data.backgroundLimit, paused: spend.data.paused, pauseReason: null, tokens24h: spend.snapshot().total24h, budgetRemaining: spend.snapshot().backgroundRemaining, queued: spend.data.queued, running: spend.data.running, failed: spend.data.failed, providerConfigured: spend.data.providerConfigured || !!state.progress, model: spend.data.providerConfigured ? 'fixture' : null, unlimited: spend.data.fullScanActive, fullScan: null, lastFullScan: null, activeRepos: 4, needsOrganizing: 1 }),
     get_ai_queue_status: () => ({ succeeded24h: 0 }),
     get_local_api_status: () => ({ enabled: false, host: '127.0.0.1', port: 39217, listening: false, hasToken: false }),
@@ -548,7 +548,7 @@ export function installFixture(testName, desktopPlatform = 'macos') {
       const tools = request.items.map((item, n) => ({
         ...item, rank: n + 1, fullName: items.find((i) => i.id === item.repoId)?.fullName,
       }));
-      const body = mode === 'direct' ? '## 先这样做' : tools.map((item) => `${item.rank}. ${item.fullName}`).join('\n');
+      const body = mode === 'direct' ? '## 先这样做' : tools.map((item) => `${item.rank}. ${item.fullName}${item.why ? ` — ${item.why}` : ''}`).join('\n');
       const summary = request.problem.match(/^[^。！？\n]*[。！？]?/u)[0];
       const content = format === 'json'
         ? JSON.stringify({ schema: 'fox-stars-lab.handoff/2', task: { problem: request.problem, mode }, items: tools })

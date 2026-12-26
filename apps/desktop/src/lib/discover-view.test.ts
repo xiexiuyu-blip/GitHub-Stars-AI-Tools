@@ -87,7 +87,7 @@ describe('scenarioLead', () => {
 
   it('偏少会说偏少；找过的说多久以前', () => {
     const lead = scenarioLead(scenario({ thin: true, myCount: 3, lastFetchedAt: '2026-10-01T12:00:00Z' }), now);
-    expect(lead).toBe('你在这个场景收藏了 3 个，偏少（已收藏不超过 14 个）。上次去 GitHub 找是2 天前。');
+    expect(lead).toBe('你在这个场景收藏了 3 个，偏少（已收藏不超过 14 个 · 重点关注场景）。上次去 GitHub 找是2 天前。');
   });
 });
 
@@ -243,7 +243,11 @@ describe('发现页的新文案', () => {
 
   it('放进收集箱之后：新放进去的按连接状态提示同步；本来就在收集箱里的只说已经有了', () => {
     expect(addedToInboxToast(1, 'foo/bar')).toEqual({
-      title: '已放进收集箱。连接 GitHub 后可以同步收藏。',
+      title: '已放入收集。连接 GitHub 后可以同步收藏。',
+      sub: 'foo/bar',
+    });
+    expect(addedToInboxToast(1, 'foo/bar', true)).toEqual({
+      title: '已放入收集，可随时前往「收集」一键收藏并同步。',
       sub: 'foo/bar',
     });
     expect(addedToInboxToast(0, 'foo/bar')).toEqual({ title: '收集箱里已经有了', sub: 'foo/bar' });

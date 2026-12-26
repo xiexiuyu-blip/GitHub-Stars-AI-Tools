@@ -116,6 +116,8 @@ export async function runFlowChecks({ run, nav, find, copyButton }) {
   await run('48-flow-formats', async (page) => {
     const problem = '剪辑视频。不要上传原片，保留时间轴。';
     await find(page, problem);
+    // B-42：疑似停更的 fixture/legacy 默认不自动预选，显式加入后再测主备顺序与各格式输出。
+    await button(page, '加入交接单 fixture/legacy').click();
     await button(page, '设为主参考').click();
     for (const mode of ['use_tools', 'direct']) {
       if (mode === 'direct') await button(page, '仅交接问题（不带工具）').press('Enter');
@@ -160,11 +162,13 @@ export async function runSameQuestion({ run, find, copyButton }) {
   await run('UI-05', async (page) => {
     // 当前页同题重查，区别于基线第 17 项通过命令面板显式开启新任务。
     await find(page);
-    await page.getByRole('button', { name: '从交接单移除 fixture/legacy', exact: true }).click();
+    // B-42：疑似停更的 fixture/legacy 不自动预选；取消默认项 fixture/cover 并手选 fixture/archived 验证重查保留人工勾选。
+    assert.equal(await page.getByRole('button', { name: '加入交接单 fixture/legacy', exact: true }).count(), 1);
+    await page.getByRole('button', { name: '从交接单移除 fixture/cover', exact: true }).click();
     await page.getByRole('button', { name: '加入交接单 fixture/archived', exact: true }).click();
     await page.locator('label').filter({ has: page.getByRole('radio', { name: /程序用/ }) }).click();
     const copiedIds = async () => JSON.parse(await copyPack(page, copyButton)).items.map((item) => item.repoId);
-    const manual = ['fixture:1', 'fixture:3'];
+    const manual = ['fixture:3'];
     assert.deepEqual(await copiedIds(), manual, '重查前必须已采用人工勾选');
     await submit(page);
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.filter((call) => call.command === 'solve_v2').length === 2);
@@ -182,7 +186,7 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
   const add = (page, name) => button(page, `加入交接单 fixture/${name}`).click();
   const ready = (page) => page.getByRole('button', { name: /交接单 fixture\// }).first().waitFor();
   async function manual(page) {
-    await remove(page, 'legacy');
+    assert.equal(await button(page, '加入交接单 fixture/legacy').count(), 1);
     await add(page, 'archived');
     await button(page, '设为主参考').click();
     await format(page, /程序用/);
@@ -195,8 +199,8 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
 
   await run('50-flow-empty-is-manual', async (page) => {
     await find(page);
+    assert.equal(await button(page, '加入交接单 fixture/legacy').count(), 1);
     await remove(page, 'cover');
-    await remove(page, 'legacy');
     await blocked(page, copyButton);
     await submit(page);
     await ready(page);
@@ -283,7 +287,8 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
     await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('?制作封面');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.calls.filter((c) => c.command === 'solve_v2').length === 2);
-    await checkPack(page, [cover, legacy]);
+    // B-42：疑似停更的 fixture/legacy 不自动预选。
+    await checkPack(page, [cover]);
   });
 
   await run('56-flow-retry-selection', async (page) => {
@@ -309,7 +314,8 @@ async function runSelectionChecks({ run, nav, find, copyButton }) {
   await run('57-flow-default-until-edited', async (page) => {
     await find(page);
     await format(page, /程序用/);
-    await checkPack(page, [cover, legacy]);
+    // B-42：疑似停更的 fixture/legacy 不自动预选。
+    await checkPack(page, [cover]);
     await configure(page, { delayNext: 'solve_rerank_v2', rerankOutput: ai(archived) });
     await button(page, 'AI 精选：关').click();
     await pendingRead(page);

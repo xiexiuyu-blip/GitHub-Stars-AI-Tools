@@ -52,14 +52,15 @@ export function Results({items,actions,child}:{items:Row[];actions:CardActions;c
    }
    return ()=>{live=false}
  },[list,actions.active,version]);
- return <div className={'discovery-results '+actions.view}>
-  {items.map(row=>{
+ const cards=items.map(row=>{
     const key=row.repoId||row.fullName,m=state[key];
     const item=m?{...row,mine:!!m.library,inInbox:m.local||m.inbox}:row;
     const props=actions.propsFor(item);
     if(actions.hideMine&&(props.status==='mine'||props.starred))return null;
     return <CandidateCard key={key} {...props} local={m?.local} accountInbox={m?.inbox} visual={actions.view==='cards'}
        onLibrary={()=>actions.onLibrary(row.fullName,m?.library)} extra={child?.(row)} />
-  })}
- </div>
+  });
+ if(actions.hideMine&&cards.length>0&&cards.every(card=>!card))
+   return <p role="status" className="text-sm text-on-surface-variant">这组项目都已收藏，关闭「只看未收藏」即可查看。</p>;
+ return <div className={'discovery-results '+actions.view}>{cards}</div>
 }

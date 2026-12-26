@@ -113,6 +113,22 @@ export function AISettings({
   const [testMessage, setTestMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [modelListMessage, setModelListMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [testDialog, setTestDialog] = useState<AiTestDialogState | null>(null);
+  const [modelDraft, setModelDraft] = useState(ai.model);
+  const [baseUrlDraft, setBaseUrlDraft] = useState(ai.baseUrl);
+  const [fieldSaved, setFieldSaved] = useState<'model' | 'baseUrl' | null>(null);
+  useEffect(() => { setModelDraft(ai.model); }, [ai.model]);
+  useEffect(() => { setBaseUrlDraft(ai.baseUrl); }, [ai.baseUrl]);
+  function flashFieldSaved(field: 'model' | 'baseUrl') {
+    setFieldSaved(field);
+    window.setTimeout(() => setFieldSaved((cur) => (cur === field ? null : cur)), 1600);
+  }
+  function commitModel(value: string, showSaved = false) {
+    void settingsHook.updateAI({ model: value }).then((saved) => { if (saved && showSaved) flashFieldSaved('model'); });
+  }
+  function commitBaseUrl(value: string, showSaved = false) {
+    // 地址变更涉及密钥归属与防泄，须立即同步（不得防抖滞后）
+    void settingsHook.updateAI({ baseUrl: value }).then((saved) => { if (saved && showSaved) flashFieldSaved('baseUrl'); });
+  }
   const [moreProvidersOpen, setMoreProvidersOpen] = useState(
     MORE_AI_PROVIDER_PRESETS.some((preset) => preset.id === ai.providerPreset),
   );
@@ -188,7 +204,9 @@ export function AISettings({
       type: 'success',
       text: preset.provider === 'none'
         ? `AI 已关闭，已保存的密钥还留在 ${desktop.credentialLocation}里。`
-        : `已切换到 ${preset.label}，请填写密钥和模型名。`,
+        : ai.model
+          ? `已切换到 ${preset.label}（原模型名「${ai.model}」已清空），请重新填写或获取模型名。`
+          : `已切换到 ${preset.label}，请填写密钥和模型名。`,
     });
     await settingsHook.updateAI({
       provider: preset.provider,
@@ -406,7 +424,7 @@ export function AISettings({
               type="button"
               onClick={() => void handleProviderPresetChange(DISABLED_AI_PROVIDER_PRESET.id)}
               aria-pressed={currentPreset.id === DISABLED_AI_PROVIDER_PRESET.id}
-              className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus:ring-2 focus:ring-primary/30 focus:outline-none ${
+              className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
                 currentPreset.id === DISABLED_AI_PROVIDER_PRESET.id
                   ? 'border-warning/35 bg-warning/10 text-on-surface'
                   : 'border-card-border bg-transparent text-on-surface-variant hover:bg-surface-container-low'
@@ -445,7 +463,7 @@ export function AISettings({
                   }
                 }}
                 placeholder={apiKeyPlaceholder}
-                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
               />
               <p className="font-body-md text-[12px] text-on-surface-variant">
                 {aiKeyHelpText({ hasSavedKey: hasSavedApiKey, provider: ai.provider })}
@@ -494,7 +512,7 @@ export function AISettings({
                     if (event.target.value) void settingsHook.updateAI({ model: event.target.value });
                   }}
                   disabled={!needsRemoteConfig || modelOptions.length === 0}
-                  className="font-body-md min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
+                  className="font-body-md min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-60"
                 >
                   <option value="">选择模型</option>
                   {modelOptions.map((model) => (
@@ -535,15 +553,21 @@ export function AISettings({
                 autoCorrect="off"
                 spellCheck={false}
                 inputMode="text"
-                value={ai.model}
-                onChange={(e) => void settingsHook.updateAI({ model: e.target.value })}
+                value={modelDraft}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setModelDraft(value);
+                  commitModel(value, false);
+                }}
+                onBlur={() => commitModel(modelDraft, true)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) event.currentTarget.blur();
                 }}
                 placeholder={modelPlaceholder}
                 disabled={!needsRemoteConfig}
-                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
+                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-60"
               />
+              {!settingsHook.settingsError && fieldSaved === 'model' ? <p role="status" className="m-0 text-xs font-medium text-success">✓ 已保存</p> : null}
               {modelListMessage && (
                 <p className={`font-body-md rounded-lg border px-3 py-2 text-xs ${modelListMessage.type === 'success' ? 'border-success/20 bg-success/10 text-success' : 'border-error/20 bg-error/10 text-error'}`}>
                   {modelListMessage.text}
@@ -575,11 +599,20 @@ export function AISettings({
                     autoCorrect="off"
                     spellCheck={false}
                     inputMode="url"
-                    value={ai.baseUrl}
-                    onChange={(e) => void settingsHook.updateAI({ baseUrl: e.target.value })}
+                    value={baseUrlDraft}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setBaseUrlDraft(value);
+                      commitBaseUrl(value, false);
+                    }}
+                    onBlur={() => commitBaseUrl(baseUrlDraft, true)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) event.currentTarget.blur();
+                    }}
                     placeholder={endpointPlaceholder}
-                    className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                    className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                   />
+                  {!settingsHook.settingsError && fieldSaved === 'baseUrl' ? <p role="status" className="m-0 text-xs font-medium text-success">✓ 已保存</p> : null}
                   <p className="font-body-md text-[12px] text-on-surface-variant">{aiBaseUrlHelp(ai.provider)}</p>
                 </div>
                 <AiRequestDiagnosticsPanel
@@ -645,7 +678,7 @@ function AIProviderOption({
       onClick={onSelect}
       aria-label={preset.label}
       aria-pressed={selected}
-      className={`flex min-h-[74px] min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus:ring-2 focus:ring-primary/30 focus:outline-none ${
+      className={`flex min-h-[74px] min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
         selected
           ? 'border-primary bg-primary/10 text-on-surface'
           : 'border-card-border bg-surface-container-lowest text-on-surface hover:border-primary/35 hover:bg-surface-container-low'

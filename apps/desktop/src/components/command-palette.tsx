@@ -132,13 +132,13 @@ export function CommandPalette(props: {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-24" onClick={props.onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-[min(12vh,72px)] backdrop-blur-[2px]" onClick={props.onClose}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="搜索与快捷操作"
-        className="max-h-[calc(100dvh-7rem)] overflow-y-auto w-[560px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface p-4 shadow-xl"
+        className="max-h-[calc(100dvh-6rem)] w-[560px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-xl"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -209,11 +209,11 @@ export function CommandPalette(props: {
               }
             }}
           />
-          <button type="button" className="rounded-lg px-3 py-2 text-sm hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary" onClick={props.onClose}>关闭</button>
+          <button type="button" aria-label="关闭" title="关闭（Esc）" className="grid size-8 shrink-0 place-items-center rounded-lg border border-border text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary" onClick={props.onClose}>×</button>
         </div>
         <p className="mt-2 text-xs text-on-surface-variant">回车搜索 · ↑↓ 选择 · Esc 关闭</p>
         {message ? <p role="status" className="mt-3 text-sm text-on-surface-variant">{message}</p> : null}
-        <ul id={listId} role="listbox" aria-label={isCommand ? '快捷操作' : '工具搜索结果'} className="mt-3 max-h-80 space-y-1 overflow-auto text-sm">
+        <ul id={listId} role="listbox" aria-label={isCommand ? '快捷操作' : '工具搜索结果'} className="mt-3 max-h-[min(320px,calc(100dvh-200px))] space-y-1 overflow-auto text-sm">
           {isCommand ? COMMANDS.map((command, index) => (
             <li key={command.id} role="presentation">
               <button

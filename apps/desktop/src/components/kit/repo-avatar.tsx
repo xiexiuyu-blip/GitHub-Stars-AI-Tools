@@ -9,14 +9,13 @@ export function RepoAvatar(props: { name: string; size?: keyof typeof SIZE_PX; c
   const hue = hueOf(ownerOf(props.name) || props.name);
   return (
     <span
-      className={cn('relative inline-grid shrink-0 place-items-center overflow-hidden rounded-lg font-semibold select-none', props.className)}
+      className={cn('repo-avatar-fallback relative inline-grid shrink-0 place-items-center overflow-hidden rounded-lg font-semibold select-none', props.className)}
       style={{
         width: px,
         height: px,
-        background: `hsl(${hue} 62% 90%)`,
-        color: `hsl(${hue} 45% 30%)`,
+        '--h': hue,
         fontSize: Math.round(px * 0.42),
-      }}
+      } as React.CSSProperties}
       aria-hidden="true"
     >
       {splitRepoName(props.name).initial}

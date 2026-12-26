@@ -1,7 +1,7 @@
 import { CodeBlock,Word,textSlots } from '@/features/reading/markdown';
 import { PublicImage } from '@/features/reading/media';
 import { match,type ReadingDocument } from '@/features/reading/types';
-import { memo,isValidElement, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react';
+import { cloneElement,memo,isValidElement, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
@@ -19,6 +19,16 @@ type ReadmeRendererProps = {
    */
   singleTilde?: boolean;
 };
+
+const ALERT_LABELS: Record<string, string> = {
+  NOTE: '注意',
+  TIP: '提示',
+  IMPORTANT: '重要',
+  WARNING: '警告',
+  CAUTION: '当心',
+};
+
+const REPO_FULL_NAME_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 
 export const ReadmeRenderer=memo(function ReadmeRenderer(props: ReadmeRendererProps) {
   const doc=props.document;
@@ -38,8 +48,10 @@ export const ReadmeRenderer=memo(function ReadmeRenderer(props: ReadmeRendererPr
     },
     pre({children}){return <CodeBlock code={extractPlainText(children)}>{children}</CodeBlock>},
     blockquote({children}){
-      const mark=extractPlainText(children).trimStart().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/)?.[1];
-      return <blockquote data-alert={mark}>{children}</blockquote>
+      const prefix=extractPlainText(children).match(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/);
+      if(!prefix) return <blockquote>{children}</blockquote>;
+      const mark=prefix[1];
+      return <blockquote data-alert={mark}><span className="reader-alert-badge">{ALERT_LABELS[mark]}</span>{withoutPrefix(children,prefix[0].length)}</blockquote>
     },
     p({children,node}){
       const start=node?.position?.start.offset,end=node?.position?.end.offset;
@@ -64,7 +76,7 @@ export const ReadmeRenderer=memo(function ReadmeRenderer(props: ReadmeRendererPr
         href,
         props.repositoryFullName,
         sourceDirectory,
-        doc?.ref,
+        doc ? doc.ref : 'HEAD',
       );
       if (!resolvedHref) {
         return <span {...anchorProps}>{children}</span>;
@@ -141,6 +153,24 @@ function createGithubHeadingSlug(text: string) {
     .replace(/^-|-$/g, '');
 }
 
+// 只移除提示标记的可见文字，保留格式、原文偏移和译文槽位。
+function withoutPrefix(children: ReactNode, length: number): ReactNode {
+  let left = length;
+  function trim(node: ReactNode): ReactNode {
+    if (!left) return node;
+    if (typeof node === 'string') {
+      const rest = node.slice(left);
+      left = Math.max(0, left - node.length);
+      return rest;
+    }
+    if (Array.isArray(node)) return node.map(trim);
+    if (isValidElement<{children?: ReactNode}>(node) && node.props.children != null)
+      return cloneElement(node, {}, trim(node.props.children));
+    return node;
+  }
+  return trim(children);
+}
+
 function extractPlainText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') {
     return String(node);
@@ -176,11 +206,11 @@ function findElementById(root: Element, id: string) {
     [el.id,el.getAttribute('name')].some(s=>s===id||s?.replace(/^(?:user-content-){1,2}/,'')===key))??null;
 }
 
-function resolveReadmeAssetUrl(
+export function resolveReadmeAssetUrl(
   url: string | undefined,
   repositoryFullName: string,
   sourceDirectory: string,
-  gitRef?:string,
+  gitRef?: string,
 ) {
   const trimmedUrl = url?.trim();
   if (!trimmedUrl) {
@@ -206,9 +236,14 @@ function resolveReadmeAssetUrl(
     return undefined;
   }
 
+  const repo = repositoryFullName.trim();
+  const ref = gitRef?.trim();
+  if (!ref || !repo || !REPO_FULL_NAME_RE.test(repo)) return undefined;
   const normalizedPath = normalizeReadmePath(trimmedUrl, sourceDirectory);
-  if(!gitRef||!repositoryFullName)return undefined;
-  return `https://github.com/${repositoryFullName}/blob/${gitRef}/${normalizedPath}`;
+  if (!normalizedPath) return undefined;
+  const encodedRef = ref.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  if (!encodedRef) return undefined;
+  return `https://github.com/${repo}/blob/${encodedRef}/${normalizedPath}`;
 }
 
 function normalizeReadmePath(path: string, sourceDirectory: string) {

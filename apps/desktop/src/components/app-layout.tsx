@@ -1,5 +1,5 @@
 import { LanguageControl, ReadBar } from '@/features/reading/controls';
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ToastDock } from '@/components/kit/toast';
 import { desktop, matchesPaletteShortcut } from '@/lib/desktop-platform';
 import { BrandIcon } from '@/components/ui/brand-icon';
@@ -28,8 +28,13 @@ type AppLayoutProps = {
   isRetryingTask: boolean;
   statusMessage: string | null;
   errorMessage: string | null;
+  onDismissStatus?: () => void;
+  onDismissError?: () => void;
+  onDismissTask?: () => void;
   notificationOpenSignal: number;
   updateBadge?: boolean;
+  updateNotice?: ReactNode;
+  hideReadBarSettingsLink?: boolean;
   onOpenCommandPalette: () => void;
 };
 
@@ -50,7 +55,7 @@ export function AppLayout(props: AppLayoutProps) {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.keyCode === 229 || document.querySelector('[aria-modal=true]')) return;
+      if (event.keyCode === 229 || document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
       // 搜索框接回焦点后可以继续查找，正在编辑的词和其他输入区保留给用户。
       if (event.target instanceof Element &&
           event.target.closest('textarea,input:not([data-palette-enabled=true]),select,[contenteditable=true]')) return;
@@ -84,7 +89,7 @@ export function AppLayout(props: AppLayoutProps) {
     }
 
     function closeTop(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector('[aria-modal=true]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
       event.preventDefault();
       topbarActionsRef.current?.querySelector<HTMLButtonElement>('button[aria-expanded=true]')?.focus();
       setIsQuickActionsOpen(false);
@@ -98,6 +103,15 @@ export function AppLayout(props: AppLayoutProps) {
     };
   }, [isQuickActionsOpen, isNotificationOpen]);
 
+  const { statusMessage, onDismissStatus } = props;
+  const canDismissStatus = Boolean(onDismissStatus);
+  const dismissStatus = useEffectEvent(() => onDismissStatus?.());
+  useEffect(() => {
+    if (!statusMessage || !canDismissStatus) return undefined;
+    const timer = window.setTimeout(dismissStatus, 4500);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage, canDismissStatus]);
+
   const syncText = props.isSyncing
     ? '正在同步…'
     : props.user
@@ -105,6 +119,9 @@ export function AppLayout(props: AppLayoutProps) {
       : '未连接';
   // 绿点只给「真的有同步时间」：连着账号但还没同步过是灰点
   const syncDotState = props.isSyncing ? 'syncing' : props.user && props.syncedAt ? 'ok' : 'off';
+  const syncButtonTitle = props.user
+    ? '从 GitHub 同步你最新收藏的工具'
+    : '请先连接 GitHub 账号';
 
   return (
     <div className="app-layout flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
@@ -126,7 +143,7 @@ export function AppLayout(props: AppLayoutProps) {
           aria-keyshortcuts={desktop.paletteAriaShortcut}
         >
           <Icon name="search" size={16} />
-          <span className="app-search-label">搜工具、说明或关键词</span>
+          <span className="app-search-label">快速查找或输入命令</span>
           <kbd>{desktop.paletteShortcut}</kbd>
         </button>
         <LanguageControl />
@@ -140,8 +157,9 @@ export function AppLayout(props: AppLayoutProps) {
             className="app-sync-button"
             onClick={() => (props.user ? props.onSyncStars() : props.onNavigate('settings'))}
             disabled={props.isSyncing}
-            title={props.user ? '从 GitHub 同步你最新收藏的工具' : '请先连接 GitHub 账号'}
+            title={syncButtonTitle}
           >
+            <span className="app-sync-dot app-sync-inline-dot" data-state={syncDotState} aria-hidden="true" />
             {props.isSyncing ? '同步中' : '同步'}
           </button>
           <button
@@ -197,16 +215,25 @@ export function AppLayout(props: AppLayoutProps) {
               taskProgress={props.taskProgress}
               statusMessage={props.statusMessage}
               errorMessage={props.errorMessage}
+              onDismissStatus={props.onDismissStatus}
+              onDismissTask={props.taskProgress?.status !== 'running' ? props.onDismissTask : undefined}
             />
           )}
           <button
             type="button"
-            className="app-avatar"
+            className="app-avatar relative"
             onClick={() => props.onNavigate('settings')}
             title={props.user?.login ?? '设置'}
             aria-label="打开设置"
           >
-            {props.user?.login?.[0]?.toUpperCase() ?? 'F'}
+            {props.user?.login ? (
+              <>
+                <span>{props.user.login[0].toUpperCase()}</span>
+                <span className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-card bg-success" aria-hidden="true" />
+              </>
+            ) : (
+              <Icon name="person" size={16} />
+            )}
           </button>
         </div>
       </header>
@@ -236,21 +263,24 @@ export function AppLayout(props: AppLayoutProps) {
             <GlobalStatusBanner
               type={props.errorMessage ? 'error' : 'success'}
               message={props.errorMessage ?? props.statusMessage ?? ''}
+              onDismiss={props.errorMessage ? props.onDismissError : props.onDismissStatus}
             />
           )}
           {props.taskProgress && (
-            <div className="shrink-0 border-b border-border bg-card px-3 py-2 sm:px-4">
+            <div className="shrink-0 border-b border-border bg-card px-3 py-1.5 sm:px-4">
               <TaskProgressCard
                 progress={props.taskProgress}
                 onRetry={props.onRetryTask}
                 retryLabel={props.retryTaskLabel}
                 isRetrying={props.isRetryingTask}
+                onDismiss={props.taskProgress.status !== 'running' ? props.onDismissTask : undefined}
               />
             </div>
           )}
-          <ReadBar />
-          <main className="app-main">{props.children}</main>
+          <ReadBar hideSettingsLink={props.hideReadBarSettingsLink} />
+          {props.updateNotice}
           <ToastDock />
+          <main className="app-main">{props.children}</main>
         </div>
       </div>
     </div>
@@ -276,21 +306,32 @@ function RailButton(props: { item: NavItem; active: boolean; badge?: boolean; on
   );
 }
 
-function GlobalStatusBanner(props: { type: 'success' | 'error'; message: string }) {
+function GlobalStatusBanner(props: { type: 'success' | 'error'; message: string; onDismiss?: () => void }) {
   const isError = props.type === 'error';
 
   return (
-    <div className="shrink-0 border-b border-border bg-card px-3 py-2 sm:px-4">
+    <div className="shrink-0 border-b border-border bg-card px-3 py-1.5 sm:px-4">
       <div
-        className={`flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
+        className={`flex min-w-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${
           isError
             ? 'border-error/25 bg-error/10 text-error'
             : 'border-success/25 bg-success/10 text-success'
         }`}
         role={isError ? 'alert' : 'status'}
       >
-        <Icon name={isError ? 'error' : 'check_circle'} size={18} className="mt-0.5 shrink-0" />
-        <p className="min-w-0 flex-1 break-words font-body-md leading-relaxed">{props.message}</p>
+        <Icon name={isError ? 'error' : 'check_circle'} size={17} className="shrink-0" />
+        <p className="min-w-0 flex-1 break-words font-body-md leading-snug">{props.message}</p>
+        {props.onDismiss && (
+          <button
+            type="button"
+            aria-label="关闭本次提示"
+            title="关闭本次提示"
+            onClick={props.onDismiss}
+            className="grid size-7 shrink-0 place-items-center rounded-md opacity-75 hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
+          >
+            <Icon name="close" size={16} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -374,13 +415,28 @@ function TopbarNotificationPanel(props: {
   taskProgress: TaskProgressEvent | null;
   statusMessage: string | null;
   errorMessage: string | null;
+  onDismissStatus?: () => void;
+  onDismissTask?: () => void;
 }) {
   const hasContent = props.syncSummary || props.taskProgress || props.statusMessage || props.errorMessage;
+  const canClear = Boolean((props.statusMessage && props.onDismissStatus) || (props.taskProgress && props.onDismissTask));
 
   return (
     <div className="fixed right-3 top-[46px] max-h-[calc(100dvh-58px)] overflow-y-auto z-50 w-[calc(100vw-1.5rem)] max-w-sm rounded-lg border border-border bg-card p-3 shadow-lg sm:right-4">
       <div className="mb-2 flex items-center justify-between gap-3">
         <p className="font-body-md text-sm font-semibold text-on-surface">通知和任务</p>
+        {canClear && (
+          <button
+            type="button"
+            className="min-h-7 rounded px-2 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+            onClick={() => {
+              props.onDismissStatus?.();
+              props.onDismissTask?.();
+            }}
+          >
+            全部清空
+          </button>
+        )}
       </div>
       {!hasContent && (
         <div className="rounded-lg border border-outline-variant/25 bg-surface-container-low px-3 py-4 text-center text-sm text-on-surface-variant">
@@ -458,6 +514,7 @@ export function TaskProgressCard(props: {
   onRetry: (() => void) | null;
   retryLabel: string | null;
   isRetrying: boolean;
+  onDismiss?: () => void;
 }) {
   const progress = props.progress;
   const hasKnownProgress = progress.total > 0;
@@ -466,8 +523,8 @@ export function TaskProgressCard(props: {
   const isRunning = progress.status === 'running';
   const isFailed = progress.status === 'failed';
   const isPartial = progress.status === 'partial';
+  const isSucceeded = progress.status === 'succeeded';
   const canRetry = (isFailed || isPartial) && Boolean(props.onRetry);
-  // 「正在做：读取收藏…（第 3 步，共 12 步）」：不再写「阶段：请求数据」「已完成 3/12 批」
   const doingText = taskDoingText(progress);
   const iconName = progress.taskType === 'ai'
     ? 'auto_awesome'
@@ -478,10 +535,10 @@ export function TaskProgressCard(props: {
         : 'sync';
 
   return (
-    <div className="rounded-lg border border-border bg-card p-3">
-      <div className="flex items-start gap-2">
+    <div className={`rounded-lg border border-border bg-card ${isSucceeded ? 'px-3 py-1.5' : 'px-3 py-2'}`}>
+      <div className={`flex gap-2 ${isSucceeded ? 'items-center' : 'items-start'}`}>
         <span
-          className={`mt-0.5 flex size-7 items-center justify-center rounded-lg ${
+          className={`flex size-6 shrink-0 items-center justify-center rounded-md ${
             isFailed
               ? 'bg-error/10 text-error'
               : isPartial
@@ -491,41 +548,51 @@ export function TaskProgressCard(props: {
                   : 'bg-success/10 text-success'
           }`}
         >
-          <Icon name={isRunning ? 'progress_activity' : isPartial ? 'warning' : iconName} size={16} className={isRunning ? 'animate-spin' : ''} />
+          <Icon name={isRunning ? 'progress_activity' : isPartial ? 'warning' : iconName} size={15} className={isRunning ? 'animate-spin' : ''} />
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-semibold text-on-surface">
+        <div className={`min-w-0 flex-1 ${isSucceeded ? 'flex items-center gap-2' : ''}`}>
+          <p className="shrink-0 truncate text-xs font-semibold text-on-surface">
             {isRunning ? '任务执行中' : isFailed ? '任务失败' : isPartial ? '任务部分完成' : '任务完成'}
           </p>
-          <p className={`mt-0.5 text-[11px] leading-snug text-on-surface-variant ${isFailed || isPartial ? 'whitespace-pre-wrap break-words' : 'line-clamp-2'}`}>
+          <p className={`${isSucceeded ? 'min-w-0 flex-1 truncate' : 'mt-0.5'} text-xs leading-snug text-on-surface-variant ${isFailed || isPartial ? 'whitespace-pre-wrap break-words' : 'line-clamp-1'}`}>
             {progress.message}
           </p>
-          {(doingText || progress.repositoryName) && (
-            <div className="mt-2 flex min-w-0 flex-wrap gap-1.5 text-[10px] leading-none text-on-surface-variant/90">
+          {!isSucceeded && (doingText || progress.repositoryName) && (
+            <div className="mt-1.5 flex min-w-0 flex-wrap gap-1.5 text-[11px] leading-none text-on-surface-variant/90">
               {doingText && (
-                <span className="max-w-full rounded-full border border-outline-variant/35 bg-surface-container-low px-2 py-1">
+                <span className="max-w-full rounded-full border border-outline-variant/35 bg-surface-container-low px-2 py-0.5">
                   {doingText}
                 </span>
               )}
               {progress.repositoryName && (
-                <span className="max-w-full truncate rounded-full border border-outline-variant/35 bg-surface-container-low px-2 py-1" title={progress.repositoryName}>
+                <span className="max-w-full truncate rounded-full border border-outline-variant/35 bg-surface-container-low px-2 py-0.5" title={progress.repositoryName}>
                   当前：{progress.repositoryName}
                 </span>
               )}
             </div>
           )}
         </div>
+        {props.onDismiss && !isRunning && (
+          <button
+            type="button"
+            aria-label="关闭任务提示"
+            className="grid size-7 shrink-0 place-items-center rounded-md text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+            onClick={props.onDismiss}
+          >
+            <Icon name="close" size={15} />
+          </button>
+        )}
       </div>
       {isRunning && (
-        <div className="mt-3">
-          <div className="h-1.5 overflow-hidden rounded-full bg-surface-container-high">
+        <div className="mt-2 flex items-center gap-2">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-container-high">
             {hasKnownProgress ? (
               <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percentage}%` }} />
             ) : (
               <div className="task-progress-indeterminate h-full w-1/3 rounded-full bg-primary" />
             )}
           </div>
-          <p className="mt-1 text-right text-[10px] text-on-surface-variant">
+          <p className="shrink-0 text-[11px] text-on-surface-variant tabular-nums">
             {taskPercentText(progress) ?? '正在处理…'}
           </p>
         </div>
@@ -535,7 +602,7 @@ export function TaskProgressCard(props: {
           type="button"
           onClick={props.onRetry ?? undefined}
           disabled={props.isRetrying}
-          className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-60"
+          className="mt-2 inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <Icon name={props.isRetrying ? 'progress_activity' : 'refresh'} size={14} className={props.isRetrying ? 'animate-spin' : ''} />
           {props.isRetrying ? '重试中' : props.retryLabel ?? '重试任务'}

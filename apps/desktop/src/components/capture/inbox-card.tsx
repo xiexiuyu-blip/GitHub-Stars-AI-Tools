@@ -1,6 +1,6 @@
 import { ReadLink, Description } from '@/features/reading/controls';
 import { useMemo, useState } from 'react';
-import type { CSSProperties, KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { InboxItem, InboxPage } from '@/lib/contracts';
 import { Button, Card, CardHeader, EmptyState, RepoAvatar, Segmented, Spinner, Tag } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
@@ -58,46 +58,115 @@ export function InboxCard(props: RepositoryControls & {
   onArchive: (item: InboxItem) => void;
   onOpenSource?: (id: string, editOnOpen: boolean, trigger: HTMLElement) => void;
   onRetryFetch: (item: InboxItem) => void;
+  localTabActive?: boolean;
+  localCount?: number;
+  onSelectLocalTab?: () => void;
+  localPanel?: ReactNode;
+  localSearch?: { value: string; onChange: (value: string) => void };
+  archivedScope?: { value: 'account' | 'local'; onChange: (value: 'account' | 'local') => void };
 }) {
   const options = inboxFilterOptions(props.page?.counts);
-  const hasMore = Boolean(props.page && props.page.items.length < props.page.totalCount);
+  const showingLocal = Boolean(props.localTabActive) || (props.filter === 'archived' && props.archivedScope?.value === 'local');
+  const hasMore = !showingLocal && Boolean(props.page && props.page.items.length < props.page.totalCount);
 
   return (
-    <Card>
+    <Card className="shrink-0 overflow-hidden">
       {/* 标题上不放数字：它只是当前页签里有几条，放在「收集箱」后面像是总数。各页签的个数在页签上。 */}
       <CardHeader
         title="收集箱"
         actions={(
-          <Segmented
-            ariaLabel="收集箱筛选"
-            options={options}
-            value={props.filter}
-            onChange={props.onFilter}
-          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {props.onSelectLocalTab ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Segmented
+                  ariaLabel="收集箱筛选"
+                  options={options}
+                  value={props.localTabActive ? ('__local__' as InboxFilter) : props.filter}
+                  onChange={props.onFilter}
+                />
+                <button
+                  type="button"
+                  aria-pressed={Boolean(props.localTabActive)}
+                  onClick={props.onSelectLocalTab}
+                  className={cn(
+                    'inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs whitespace-nowrap transition-colors',
+                    props.localTabActive
+                      ? 'border-primary/40 bg-accent font-semibold text-accent-foreground'
+                      : 'border-input bg-card text-on-surface-variant hover:bg-surface-container-low hover:text-foreground',
+                  )}
+                >
+                  <span>本机暂存</span>
+                  {typeof props.localCount === 'number' ? <span className="tabular-nums opacity-80">本页 {props.localCount} 条</span> : null}
+                </button>
+              </div>
+            ) : (
+              <Segmented
+                ariaLabel="收集箱筛选"
+                options={options}
+                value={props.filter}
+                onChange={props.onFilter}
+              />
+            )}
+            {showingLocal && props.localSearch ? (
+              <input
+                type="text"
+                aria-label="查找本机资料"
+                placeholder="搜标题、原文、备注或工具"
+                value={props.localSearch.value}
+                onChange={(event) => props.localSearch?.onChange(event.target.value)}
+                className="h-7 w-[190px] rounded-md border border-input bg-card px-2.5 text-xs text-foreground placeholder:text-on-surface-variant focus-visible:border-primary"
+              />
+            ) : null}
+          </div>
         )}
       />
-      {props.filter === 'pending' && props.page && props.page.items.length > 0 ? (
-        <div className="m-0 border-b border-muted bg-surface-container-low px-4 py-2 text-xs leading-[1.6] text-on-surface-variant">
-          <p className="m-0 max-[900px]:hidden">收集箱：链接先放这里，还没有进资料库。</p>
-          <p className="m-0">想收藏 GitHub 项目，先核对项目旁的账号。放进收集箱不会自动 Star；补本机同步也不会重新 Star。</p>
-          <p className="m-0 max-[900px]:hidden">文章 / 帖子：里面提到的 GitHub 项目会列出来，可以一键放进收集箱；没用的点「归档」。</p>
+      {!props.localTabActive && props.filter === 'archived' && props.archivedScope ? (
+        <div className="flex items-center gap-2 border-b border-muted bg-surface-container-low px-4 py-1.5 text-xs">
+          <span className="text-on-surface-variant">查看：</span>
+          <button
+            type="button"
+            aria-pressed={props.archivedScope.value === 'account'}
+            onClick={() => props.archivedScope?.onChange('account')}
+            className={cn('rounded px-2 py-0.5', props.archivedScope.value === 'account' ? 'bg-accent font-medium text-accent-foreground' : 'text-on-surface-variant hover:text-foreground')}
+          >
+            账号已归档
+          </button>
+          <button
+            type="button"
+            aria-pressed={props.archivedScope.value === 'local'}
+            onClick={() => props.archivedScope?.onChange('local')}
+            className={cn('rounded px-2 py-0.5', props.archivedScope.value === 'local' ? 'bg-accent font-medium text-accent-foreground' : 'text-on-surface-variant hover:text-foreground')}
+          >
+            本机已归档
+          </button>
         </div>
       ) : null}
-      {props.phase === 'error' ? (
-        <div role="alert" className="flex flex-col items-center gap-2 px-4 py-3 text-center">
-          <p className="text-sm text-error">{props.error ?? '收集箱没有读出来。'}</p>
-          <Button onClick={props.onRetry}>{props.repositoryReadError ? '重试刷新' : '重试'}</Button>
+      {!showingLocal && props.accountLogin && props.filter === 'pending' ? (
+        <div className="m-0 border-b border-muted bg-surface-container-low px-4 py-2 text-xs leading-[1.5] text-on-surface-variant">
+          当前 GitHub 账号 <strong className="font-medium text-foreground">{'@' + props.accountLogin}</strong> · 点「在 GitHub 收藏」将写入该账号，放进收集箱不会自动 Star。
         </div>
       ) : null}
-      <div data-inbox-receipt-anchor aria-hidden="true" />
-      <RepositoryReceipts receipts={props.receipts} items={props.page?.items} filter={props.filter}
-        accountLogin={props.accountLogin} onOpenRepository={props.onOpenRepository} onFilter={props.onFilter} />
-      {renderBody()}
-      {hasMore ? (
-        <div className="flex justify-center border-t border-muted px-4 py-3">
-          <Button loading={props.loadingMore} disabled={props.repositoryReadError} onClick={props.onLoadMore}>加载更多</Button>
-        </div>
-      ) : null}
+      {showingLocal ? (
+        props.localPanel
+      ) : (
+        <>
+          {props.phase === 'error' ? (
+            <div role="alert" className="flex flex-col items-center gap-2 px-4 py-3 text-center">
+              <p className="text-sm text-error">{props.error ?? '收集箱没有读出来。'}</p>
+              <Button onClick={props.onRetry}>{props.repositoryReadError ? '重试刷新' : '重试'}</Button>
+            </div>
+          ) : null}
+          <div data-inbox-receipt-anchor aria-hidden="true" />
+          <RepositoryReceipts receipts={props.receipts} items={props.page?.items} filter={props.filter}
+            accountLogin={props.accountLogin} onOpenRepository={props.onOpenRepository} onFilter={props.onFilter} />
+          {renderBody()}
+          {hasMore ? (
+            <div className="flex justify-center border-t border-muted px-4 py-3">
+              <Button loading={props.loadingMore} disabled={props.repositoryReadError} onClick={props.onLoadMore}>加载更多</Button>
+            </div>
+          ) : null}
+        </>
+      )}
     </Card>
   );
 
@@ -334,9 +403,10 @@ function InboxRow(props: RepositoryControls & {
           <div className="truncate text-xs text-on-surface-variant" title={props.item.userNote}>{props.item.userNote}</div>
         ) : null}
       </div>
-      <div className={cn('relative flex items-center justify-end', view && 'min-w-0 flex-col items-start gap-2 max-md:col-start-2 md:max-w-80 md:items-end')}>
+      <div className={cn('relative flex shrink-0 items-center justify-end gap-1.5', view && 'min-w-0 flex-col items-start gap-1.5 max-md:col-start-2 md:items-end')}>
         {view ? <RepositoryActions item={props.item} view={view} receipt={props.receipt}
           accountLogin={props.accountLogin} activity={activity} disabled={locked || props.editing}
+          onArchive={props.onArchive}
           onOpenRepository={props.onOpenRepository} onRepositoryAction={props.onRepositoryAction} onRefreshRepository={props.onRefreshRepository} /> : null}
         {props.editing ? (
           <Tag tone={tag.tone}>
@@ -344,28 +414,27 @@ function InboxRow(props: RepositoryControls & {
             {tag.text}
           </Tag>
         ) : (
-          <>
-            <div className={view ? 'hidden' : 'group-hover:invisible group-focus-within:invisible'}>
-              <Tag tone={tag.tone}>
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            {!view ? (
+              <Tag tone={tag.tone} className="mr-1">
                 {tag.spinning ? <Spinner /> : null}
                 {tag.text}
               </Tag>
-            </div>
-            <div className={cn('flex items-center gap-1', !view && 'pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100')}>
-              <Button size="sm" onClick={() => props.onStartNote(props.item)}>备注</Button>
-              <Button size="sm" disabled={locked} onClick={() => props.onArchive(props.item)}>{action.label}</Button>
-              {canOpenUrl(props.item.originalUrl) ? (
-                <a
-                  className="inline-flex h-7 items-center rounded-md border border-input bg-card px-2.5 text-sm whitespace-nowrap text-foreground hover:bg-surface-container-low"
-                  href={props.item.originalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  打开
-                </a>
-              ) : null}
-            </div>
-          </>
+            ) : null}
+            <Button size="sm" className="border-input text-foreground whitespace-nowrap hover:bg-surface-container" onClick={() => props.onStartNote(props.item)}>编辑备注</Button>
+            <Button size="sm" className="border-input text-foreground whitespace-nowrap hover:bg-surface-container" disabled={locked} onClick={() => props.onArchive(props.item)}>{action.label}</Button>
+            {canOpenUrl(props.item.originalUrl) ? (
+              <a
+                className="inline-flex h-7 items-center rounded-md border border-input bg-card px-2 text-xs whitespace-nowrap text-foreground hover:bg-surface-container"
+                href={props.item.originalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="在浏览器打开"
+              >
+                打开
+              </a>
+            ) : null}
+          </div>
         )}
       </div>
     </div>

@@ -18,8 +18,29 @@ export const MATCH_STAR_HINTS: Record<MatchStar, string> = {
 
 const MAX_REASON_LABELS = 4;
 
+const REASON_LABEL_MAP: Record<string, string> = {
+  name: '项目名',
+  full_name: '项目名',
+  fullname: '项目名',
+  description: '简介',
+  one_liner: '中文说明',
+  oneliner: '中文说明',
+  what_it_is: '中文说明',
+  topics: '话题',
+  tags: '个人标签',
+  readme: '项目说明',
+  owner: '作者',
+};
+
+function localizeReason(raw: string): string {
+  const key = raw.toLowerCase();
+  if (key in REASON_LABEL_MAP) return REASON_LABEL_MAP[key];
+  if (/^[a-z0-9_]+$/.test(raw)) return '名称或说明';
+  return raw;
+}
+
 /**
- * 「命中：项目名 / 中文说明」。只留非空字符串，去首尾空白，去重（保持原顺序），最多 4 个。
+ * 「命中：项目名 / 中文说明」。只留非空字符串，去首尾空白，映射原始英文列名并去重（保持原顺序），最多 4 个。
  * 一个有效的都没有就返回 null，调用方什么都不画。
  */
 export function matchReasonsLine(reasons: readonly unknown[] | null | undefined): string | null {
@@ -28,8 +49,10 @@ export function matchReasonsLine(reasons: readonly unknown[] | null | undefined)
   const labels: string[] = [];
   for (const reason of reasons) {
     if (typeof reason !== 'string') continue;
-    const text = reason.trim();
-    if (!text || seen.has(text)) continue;
+    const raw = reason.trim();
+    if (!raw) continue;
+    const text = localizeReason(raw);
+    if (seen.has(text)) continue;
     seen.add(text);
     labels.push(text);
     if (labels.length === MAX_REASON_LABELS) break;

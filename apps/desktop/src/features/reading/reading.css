@@ -12,7 +12,7 @@
 .reader-heading{flex-wrap:nowrap;font-size:15px;padding:12px 16px;position:relative;z-index:4}
 .reader-content{display:grid;grid-template-columns:minmax(0,1fr) 268px;flex:1;min-height:0;align-items:start;overflow:auto;overscroll-behavior:contain}
 .reader-article{padding:20px 24px 52px;min-width:0}
-.reader-aside{position:sticky;top:0;max-height:100%;overflow:auto;border-left:1px solid var(--color-border);padding:16px;font-size:13px}
+.reader-aside{position:sticky;top:0;max-height:100%;overflow:auto;border-left:1px solid var(--color-border);padding:16px 16px 24px;font-size:13px}
 .reader-aside nav button{display:block;text-align:left;width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--color-on-surface-variant);padding:6px 0;cursor:pointer}
 .reader-aside nav button:hover{color:var(--color-primary)}
 .reader-progress{position:sticky;top:0;z-index:2;border-radius:8px;padding:10px 12px;margin-top:12px}
@@ -25,7 +25,8 @@
 .reader-code pre{white-space:pre;overflow:auto;padding-top:36px}
 .reader-code>button{position:absolute;top:6px;right:8px;border-radius:6px;background:var(--color-card);color:var(--color-on-surface);padding:3px 8px;font-size:12px;cursor:pointer}
 .reader-image{display:inline-block;min-width:2px;min-height:2px;max-width:100%}
-.reader-text blockquote[data-alert]{border-left:3px solid var(--alert);padding:8px 14px;background:color-mix(in srgb,var(--alert) 6%,transparent)}
+.reader-text blockquote[data-alert]{border-left:3px solid var(--alert);padding:8px 14px;background:color-mix(in srgb,var(--alert) 6%,transparent);border-radius:0 8px 8px 0}
+.reader-alert-badge{display:inline-flex;align-items:center;margin-right:8px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600;line-height:1.4;color:#fff;background:var(--alert);vertical-align:middle}
 [data-alert=NOTE]{--alert:#3786e0}[data-alert=TIP]{--alert:#219568}[data-alert=IMPORTANT]{--alert:#8950cf}[data-alert=WARNING]{--alert:#c28a22}[data-alert=CAUTION]{--alert:#d3444a}
 @media(max-width:899.98px){
  .reading-language .reading-wide{display:none}

@@ -31,7 +31,7 @@ import {
   noteError,
   previewDecision,
 } from '@/lib/capture-view';
-import { Button, PageHeader, useToast } from '@/components/kit';
+import { Button, Card, useToast } from '@/components/kit';
 import { OriginReader } from '@/components/capture/origin-reader';
 import { InboxCard, PasteCard, PreviewCard } from '@/components/capture';
 
@@ -84,6 +84,9 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
   const [fetching, setFetching] = useState(false);
   const [collectingId, setCollectingId] = useState<string | null>(null);
   const [openSource, setOpenSource] = useState<{ id: string; editOnOpen: boolean; trigger?: HTMLElement } | null>(null);
+  const [localTab, setLocalTab] = useState(false);
+  const [archivedScope, setArchivedScope] = useState<'account' | 'local'>('account');
+  const userPickedTabRef = useRef(false);
 
   const previewGen = useRef(0);
   const submittingRef = useRef(false);
@@ -255,6 +258,11 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
       setDraft('');
       setNoteMessage(null);
       setFilter('pending');
+      if (mode !== 'source' && session.accountId) {
+        userPickedTabRef.current = true;
+        setLocalTab(false);
+        if (list.archived) list.toggle(false);
+      }
       setReloadKey((key) => key + 1);
     } catch (reason: unknown) {
       editor.fail(reason);
@@ -265,11 +273,46 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
   }
 
   function chooseFilter(next: InboxFilter) {
+    userPickedTabRef.current = true;
+    setLocalTab(false);
     setEditingId(null);
     setDraft('');
     setNoteMessage(null);
+    if (next === 'archived') {
+      list.toggle(archivedScope === 'local');
+    } else if (list.archived) {
+      list.toggle(false);
+    }
     setFilter(next);
   }
+
+  function selectLocalTab() {
+    userPickedTabRef.current = true;
+    setLocalTab(true);
+    setEditingId(null);
+    setDraft('');
+    setNoteMessage(null);
+    if (list.archived) list.toggle(false);
+  }
+
+  function chooseArchivedScope(scope: 'account' | 'local') {
+    setArchivedScope(scope);
+    list.toggle(scope === 'local');
+  }
+
+  useEffect(() => {
+    if (!session.accountId || userPickedTabRef.current || inboxPhase !== 'ready' || !inbox) return;
+    if (inbox.counts.pending === 0 && inbox.counts.ready === 0 && !list.archived && list.rows.length > 0) {
+      setLocalTab(true);
+    }
+  }, [session.accountId, inboxPhase, inbox, list.archived, list.rows.length]);
+
+  useEffect(() => {
+    if (list.target && session.accountId) {
+      userPickedTabRef.current = true;
+      setLocalTab(true);
+    }
+  }, [list.target, session.accountId]);
 
   function startNote(item: InboxItem) {
     setEditingId(item.id);
@@ -320,12 +363,30 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
   }
 
   const compact = !text.trim() && !matchedPreview && previewPhase === 'idle' && !previewError;
+  const localHistoryEl = (
+    <LocalHistory
+      hideHeader
+      hideArchiveToggle
+      onOpenRepository={onOpenRepository}
+      editor={editor}
+      list={list}
+      busy={submitting}
+      setBusy={setSubmitting}
+      account={session.accountId}
+      refreshAccount={() => void refreshSilently()}
+      onEdit={() => { if (viewportRef.current) viewportRef.current.scrollTop = 0; }}
+    />
+  );
   return (
-    <section ref={viewportRef} className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5">
-      <PageHeader
-        title="收集"
-        subtitle={local.sourceId ? undefined : session.accountId ? "粘贴链接或整段推荐帖，自动提取项目并留住出处（默认存本机，也可存入下方账号收集箱）。" : LOCAL_HELP}
-      />
+    <section ref={viewportRef} className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-3 pb-5">
+      <header className="flex min-h-9 shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h1 className="m-0 text-lg font-semibold tracking-tight text-foreground">收集</h1>
+        {!local.sourceId ? (
+          <p className="m-0 text-xs text-on-surface-variant">
+            {session.accountId ? '粘贴链接或整段推荐帖，自动提取项目并留住出处（默认存本机，也可存入账号收集箱）。' : LOCAL_HELP}
+          </p>
+        ) : null}
+      </header>
       <LocalCapture preview={localPreview} open={openExisting} editor={editor} busy={submitting} setBusy={setSubmitting}
         onSaved={() => list.origins()}>
         <PasteCard
@@ -359,41 +420,78 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
         />
       </div>}
       {editor.origin && <OriginReader key={editor.origin.kind+editor.origin.id} target={editor.origin} close={() => editor.inspect(undefined)} />}
-      <LocalHistory onOpenRepository={onOpenRepository} editor={editor} list={list} busy={submitting} setBusy={setSubmitting}
-        account={session.accountId} refreshAccount={() => void refreshSilently()}
-        onEdit={() => { if (viewportRef.current) viewportRef.current.scrollTop=0; }} />
-      {session.accountId && <InboxCard
-        accountLogin={session.accountId ? accountLogin?.trim() : undefined}
-        receipts={receipts}
-        writes={session.writes}
-        onRepositoryAction={performRepository}
-        onOpenRepository={onOpenRepository && openRepository}
-        repositoryReadError={repositoryReadError}
-        onRefreshRepository={retryRepositoryRead}
-        filter={filter}
-        page={inbox}
-        phase={inboxPhase}
-        error={inboxError}
-        loadingMore={loadingMore}
-        busyId={busyId}
-        editingId={editingId}
-        draft={draft}
-        noteMessage={noteMessage}
-        savingNote={savingNote}
-        fetching={fetching}
-        collectingId={collectingId}
-        onCollectRepos={(item) => { void collectRepos(item); }}
-        onFilter={chooseFilter}
-        onLoadMore={() => { void loadMore(); }}
-        onRetry={() => { void retryRead(); }}
-        onStartNote={startNote}
-        onDraft={changeDraft}
-        onSaveNote={() => { void saveNote(); }}
-        onCancelNote={cancelNote}
-        onArchive={(item) => { void archive(item, () => { if (editingId === item.id) cancelNote(); }); }}
-        onRetryFetch={(item) => { void runFetch(item.id); }}
-        onOpenSource={(id, editOnOpen, trigger) => setOpenSource({ id, editOnOpen, trigger })}
-      />}
+      {!session.accountId ? (
+        <Card className="shrink-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-muted px-4 py-2.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={!list.archived}
+                onClick={() => list.toggle(false)}
+                className={`h-7 rounded-md px-2.5 text-xs ${!list.archived ? 'bg-accent font-semibold text-accent-foreground' : 'text-on-surface-variant hover:bg-muted'}`}
+              >
+                本机暂存
+              </button>
+              <button
+                type="button"
+                aria-pressed={list.archived}
+                onClick={() => list.toggle(true)}
+                className={`h-7 rounded-md px-2.5 text-xs ${list.archived ? 'bg-accent font-semibold text-accent-foreground' : 'text-on-surface-variant hover:bg-muted'}`}
+              >
+                已归档
+              </button>
+            </div>
+            <input
+              type="text"
+              aria-label="查找本机资料"
+              placeholder="搜标题、原文、备注或工具"
+              value={list.keyword}
+              onChange={(event) => list.search(event.target.value)}
+              className="h-7 min-w-[180px] flex-1 max-w-[260px] rounded-md border border-input bg-card px-2.5 text-xs text-foreground placeholder:text-on-surface-variant"
+            />
+          </div>
+          {localHistoryEl}
+        </Card>
+      ) : (
+        <InboxCard
+          accountLogin={session.accountId ? accountLogin?.trim() : undefined}
+          receipts={receipts}
+          writes={session.writes}
+          onRepositoryAction={performRepository}
+          onOpenRepository={onOpenRepository && openRepository}
+          repositoryReadError={repositoryReadError}
+          onRefreshRepository={retryRepositoryRead}
+          filter={filter}
+          page={inbox}
+          phase={inboxPhase}
+          error={inboxError}
+          loadingMore={loadingMore}
+          busyId={busyId}
+          editingId={editingId}
+          draft={draft}
+          noteMessage={noteMessage}
+          savingNote={savingNote}
+          fetching={fetching}
+          collectingId={collectingId}
+          onCollectRepos={(item) => { void collectRepos(item); }}
+          onFilter={chooseFilter}
+          onLoadMore={() => { void loadMore(); }}
+          onRetry={() => { void retryRead(); }}
+          onStartNote={startNote}
+          onDraft={changeDraft}
+          onSaveNote={() => { void saveNote(); }}
+          onCancelNote={cancelNote}
+          onArchive={(item) => { void archive(item, () => { if (editingId === item.id) cancelNote(); }); }}
+          onRetryFetch={(item) => { void runFetch(item.id); }}
+          onOpenSource={(id, editOnOpen, trigger) => setOpenSource({ id, editOnOpen, trigger })}
+          localTabActive={localTab}
+          localCount={!list.archived && list.rows.length > 0 ? list.rows.length : undefined}
+          onSelectLocalTab={selectLocalTab}
+          localPanel={localHistoryEl}
+          localSearch={{ value: list.keyword, onChange: list.search }}
+          archivedScope={{ value: archivedScope, onChange: chooseArchivedScope }}
+        />
+      )}
       {openSource ? (
         <Suspense fallback={null}>
           <CaptureSourceDialog

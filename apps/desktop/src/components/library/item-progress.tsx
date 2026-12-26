@@ -14,13 +14,26 @@ export function ProgressPanel({ view, settings }: { view: ItemProgressView; sett
     <section aria-label="整理进度" className="mt-3 rounded-lg border border-border px-3 text-[13px]">
       {data ? (
         <button type="button" aria-expanded={open} onClick={() => expand(!open)}
-          className="flex min-h-10 w-full items-center gap-2 py-2 text-left hover:text-primary">
+          className="flex min-h-10 w-full flex-wrap items-center gap-2 py-2 text-left hover:text-primary">
           <Icon
             name={attention ? 'error' : 'check_circle'}
             size={16}
             className={attention ? 'shrink-0 text-destructive' : 'shrink-0 text-primary'}
           />
-          <span aria-live="polite" className="flex-1">已入库 · {summary(data)}</span>
+          <span aria-live="polite" className="min-w-0 flex-1">已入库 · {summary(data)}</span>
+          <span className="hidden items-center gap-1 text-[11px] text-on-surface-variant sm:inline-flex" aria-hidden="true">
+            {[
+              { label: '入库', done: true },
+              { label: '说明', done: data.readme.state === 'done' },
+              { label: '整理', done: data.card.state === 'done' },
+            ].map((node, index) => (
+              <span key={node.label} className="inline-flex items-center gap-1">
+                {index > 0 ? <span className={`h-px w-2.5 ${node.done ? 'bg-primary' : 'bg-border'}`} /> : null}
+                <span className={`size-1.5 rounded-full ${node.done ? 'bg-primary' : 'bg-border'}`} />
+                <span className={node.done ? 'text-foreground' : undefined}>{node.label}</span>
+              </span>
+            ))}
+          </span>
           <span className="text-xs text-on-surface-variant">进度</span>
           <Icon name={open ? 'expand_less' : 'expand_more'} size={16} />
         </button>

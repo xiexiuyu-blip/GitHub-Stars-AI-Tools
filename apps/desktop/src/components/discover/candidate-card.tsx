@@ -34,7 +34,12 @@ export function CandidateCard(props: {
   const { candidate, status } = props;
   const { owner, repo } = splitRepoName(candidate.fullName);
   const description = candidate.description?.trim();
-  const topics = candidate.topics.slice(0, candidate.sourceNote ? 2 : MAX_TOPICS);
+  const visualTypeTag = props.visual
+    ? candidate.topics.find((t) => ['app', 'cli', 'mcp', 'library', 'desktop', 'skill'].includes(t)) ?? '开源项目'
+    : null;
+  const topics = candidate.topics
+    .filter((topic) => !visualTypeTag || topic !== visualTypeTag)
+    .slice(0, candidate.sourceNote ? 2 : MAX_TOPICS);
   const showStars = candidate.starsCount > 0 || !candidate.deltaLabel;
   const rank = candidate.rank;
 
@@ -85,7 +90,7 @@ export function CandidateCard(props: {
       </p>
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
-        {props.visual&&<Tag>{candidate.topics.find(t=>['app','cli','mcp','library','desktop','skill'].includes(t))??'开源项目'}</Tag>}
+        {visualTypeTag ? <Tag>{visualTypeTag}</Tag> : null}
         {props.visual&&!candidate.pushedAt&&<span>最近推送时间待确认</span>}
         {candidate.sourceNote ? <Tag>{candidate.sourceNote}</Tag> : null}
         {topics.map((topic) => (
@@ -112,6 +117,7 @@ export function CandidateCard(props: {
           <span className="inline-flex items-center gap-1 text-[13px] text-on-surface-variant">
             <Icon name="inbox" size={16} fill className="text-primary" />
             {props.local||!props.accountInbox?'已在本机收集':''}
+            {(props.local||!props.accountInbox)&&props.accountInbox?' · ':''}
             {props.accountInbox&&<span>已在账号收集箱</span>}
             {props.onOpenInbox ? (
               <Button variant="text" size="sm" className="h-6 text-xs" onClick={props.onOpenInbox}>去看看</Button>

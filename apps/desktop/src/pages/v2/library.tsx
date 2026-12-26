@@ -13,7 +13,7 @@ import { useLibraryQuery, type LibraryQueryProps } from '@/hooks/use-library-que
 import { useItemCopy } from '@/hooks/use-item-copy';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
-import { Button, Card, EmptyState, Kbd, PageHeader, Segmented, useToast } from '@/components/kit';
+import { Button, EmptyState, Kbd, Segmented, useToast } from '@/components/kit';
 import { DetailBack } from '@/components/library/detail-back';
 import { AutomationBanner, ItemDetail, ItemRow } from '@/components/library';
 import { FilterPanel } from '@/components/library/filter-panel';
@@ -37,6 +37,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const regenerateCard = useRegenerate(props.onOpenToolbox);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [editingSearch, setEditingSearch] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRootRef = useRef<HTMLDivElement>(null);
@@ -75,7 +76,7 @@ export function LibraryPage(props: LibraryPageProps) {
   useEffect(() => {
     // use-list-keys 处理 J/K、T、U、X、C。`/` 在这里补上。
     function onKeyDown(event: KeyboardEvent) {
-      if (event.isComposing || event.keyCode===229 || event.repeat || event.defaultPrevented || document.querySelector('[aria-modal=true]')) return;
+      if (event.isComposing || event.keyCode===229 || event.repeat || event.defaultPrevented || document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
       const element = event.target instanceof Element ? event.target : null;
       const typing = shouldIgnoreKey({
         tagName: element?.tagName,
@@ -155,142 +156,204 @@ export function LibraryPage(props: LibraryPageProps) {
   const totalText = counts && typeof counts.total === 'number' && Number.isFinite(counts.total)
     ? String(counts.total)
     : '…';
-  const subtitle = `已同步的 ${totalText} 个收藏工具，支持按场景、状态、类型与维护活跃度筛选。`;
   const filtersActive = hasActiveFilters(ui);
   // 提示说的是整个资料库还有多少没整理；已经按场景 / 关键词筛窄了，数字对不上，就不提示
   const narrowedDown = Boolean(ui.tag || ui.scenario || ui.reading || ui.form || ui.maintenance || ui.keyword.trim());
   const hint = narrowedDown ? null : automationHint(automation, counts?.cardState?.pending ?? 0);
   const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = layout === 'narrow' && detailOpen;
+  const emptyWorkspace = listPhase !== 'loading' && items.length === 0 && !selectedId && !detailLoading && !shownDetail;
   // 详情栏要比列表宽或一样宽：封面、标签页、项目说明都在这里，太窄会被裁
-  const gridClass = layout === 'wide'
-    ? 'grid-cols-[200px_minmax(320px,1fr)_minmax(440px,560px)]'
-    : layout === 'medium'
-      ? 'grid-cols-[minmax(300px,1fr)_minmax(420px,520px)]'
-      : 'grid-cols-1';
+  const gridClass = emptyWorkspace
+    ? layout === 'wide'
+      ? 'grid-cols-[208px_minmax(0,1fr)]'
+      : 'grid-cols-1'
+    : layout === 'wide'
+      ? 'grid-cols-[208px_minmax(320px,1fr)_minmax(440px,560px)]'
+      : layout === 'medium'
+        ? 'grid-cols-[minmax(300px,1fr)_minmax(420px,520px)]'
+        : 'grid-cols-1';
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
-      {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} />}
-      <PageHeader title="资料库" subtitle={subtitle} />
-      <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-3">
-        <div className="relative w-full min-[900px]:min-w-[240px] min-[900px]:flex-1">
-          <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant" />
-          <input
-            ref={searchRef}
-            id="library-search"
-            type="text"
-            value={keywordDraft}
-            data-palette-enabled={!editingSearch}
-            onBlur={() => setEditingSearch(false)}
-            onChange={(event) => {
-              setEditingSearch(true);
-              editKeyword(event.target.value);
-            }}
-            placeholder="搜工具、说明、关键词"
-            aria-label="搜索资料库"
-            autoComplete="off"
-            className="h-9 w-full rounded-md border border-input bg-card pr-9 pl-9 text-sm text-foreground outline-none placeholder:text-on-surface-variant focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-          />
-          {keywordDraft ? (
+    <section className={cn('grid h-full min-h-0 overflow-hidden bg-background', gridClass)}>
+      {layout === 'wide' ? (
+        <aside className="flex min-h-0 flex-col overflow-hidden border-r border-border bg-surface-container-lowest">
+          {renderFilters()}
+        </aside>
+      ) : null}
+      <div className={cn('flex min-h-0 flex-col overflow-hidden bg-background', !emptyWorkspace && layout !== 'narrow' && 'border-r border-border', hideList && 'hidden')}>
+        <header className="sticky top-0 z-20 flex shrink-0 flex-col gap-2 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur-sm">
+          <div className="flex min-h-7 flex-wrap items-center gap-2">
+            <h1 className="text-[15px] font-semibold tracking-tight text-foreground">资料库</h1>
+            <span className="text-xs text-on-surface-variant tabular-nums">{totalText} 个收藏</span>
+            {props.onReturn ? (
+              <Button variant="default" size="sm" onClick={props.onReturn}>
+                {props.returnLabel && <span aria-hidden="true">← </span>}
+                {props.returnLabel ?? '返回原列表'}
+              </Button>
+            ) : null}
+            <span className="ml-auto text-xs font-medium text-on-surface-variant tabular-nums">
+              {isRelevanceSort(ui) ? '按相关度排序 · ' : null}
+              {resultCount == null ? '…' : resultCount} 个
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1">
+              <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-on-surface-variant" />
+              <input
+                ref={searchRef}
+                id="library-search"
+                type="text"
+                value={keywordDraft}
+                data-palette-enabled={!editingSearch}
+                onBlur={() => setEditingSearch(false)}
+                onChange={(event) => {
+                  setEditingSearch(true);
+                  editKeyword(event.target.value);
+                }}
+                placeholder="搜工具、说明、关键词"
+                aria-label="搜索资料库"
+                autoComplete="off"
+                className="h-8 w-full rounded-md border border-input bg-card pr-8 pl-8 text-[13px] text-foreground outline-none placeholder:text-on-surface-variant focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+              />
+              {keywordDraft ? (
+                <button
+                  type="button"
+                  className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded text-on-surface-variant hover:bg-surface-container-low hover:text-foreground"
+                  aria-label="清除搜索词"
+                  title="清除"
+                  onClick={() => {
+                    editKeyword('');
+                    searchRef.current?.focus();
+                  }}
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              ) : null}
+            </div>
+            {layout !== 'wide' ? (
+              <div ref={filterRootRef} className="relative">
+                <Button
+                  variant="default"
+                  size="sm"
+                  aria-expanded={filterOpen}
+                  aria-controls="library-filters"
+                  className={cn((ui.tag || ui.scenario || ui.reading || ui.form || ui.maintenance) && 'text-accent-foreground')}
+                  onClick={() => setFilterOpen((open) => !open)}
+                >
+                  <Icon name="filter_list" size={15} />
+                  筛选
+                </Button>
+                {filterOpen ? (
+                  <div id="library-filters" className="absolute top-full left-0 z-30 mt-2 w-[240px]">
+                    <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+                      {renderFilters()}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <label className="flex shrink-0 items-center gap-1 text-xs text-on-surface-variant">
+              排序
+              <select
+                className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                aria-label="排序"
+                value={ui.sort}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (value === 'auto' || value === 'stars' || value === 'starred' || value === 'updated')
+                    setUi((prev) => ({ ...prev, sort: value }));
+                }}
+              >
+                <option value="auto">{ui.keyword.trim() ? '相关度' : '自动（最新收藏）'}</option>
+                <option value="starred">最新收藏</option>
+                <option value="stars">星标最多</option>
+                <option value="updated">最近更新</option>
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
+            {filtersActive ? <Button variant="text" size="sm" className="h-7 px-2 text-xs" onClick={clearAll}>清空筛选</Button> : null}
+          </div>
+        </header>
+        {missingTarget && !selectedId && (
+          <p role="status" className="shrink-0 border-b border-border bg-muted/40 px-4 py-2 text-[13px] text-on-surface-variant">
+            这个项目已不在资料库中，请重新搜索。
+          </p>
+        )}
+        {refreshError && (
+          <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-border bg-destructive/5 px-4 py-2 text-[13px] text-destructive">
+            {refreshError}
+            <Button variant="text" size="sm" onClick={reload}>重试刷新</Button>
+          </div>
+        )}
+        {hint ? (
+          <div className="shrink-0 border-b border-border px-3 py-2">
+            <AutomationBanner hint={hint} onAction={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
+          </div>
+        ) : null}
+        {showFallbackHint ? (
+          <p className="shrink-0 border-b border-muted px-4 py-2 text-xs text-on-surface-variant">
+            还没有 AI 整理好的中文说明，先显示全部收藏。
+          </p>
+        ) : null}
+        <div
+          ref={listScrollRef}
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-auto"
+        >
+          {renderListBody()}
+          {hasMore ? (
+            <div className="flex justify-center px-4 py-3">
+              <Button variant="default" loading={loadingMore} disabled={listPhase === 'loading' || Boolean(refreshError)} onClick={() => { void loadMore(); }}>加载更多</Button>
+            </div>
+          ) : null}
+        </div>
+        {!emptyWorkspace ? (
+          <div className="shrink-0 border-t border-border bg-surface-container-lowest px-3 py-1.5 text-xs text-on-surface-variant">
             <button
               type="button"
-              className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-on-surface-variant hover:bg-surface-container-low hover:text-foreground"
-              aria-label="清除搜索词"
-              title="清除"
-              onClick={() => {
-                editKeyword('');
-                searchRef.current?.focus();
-              }}
+              aria-expanded={shortcutsOpen}
+              className="inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs text-on-surface-variant hover:bg-muted hover:text-foreground"
+              onClick={() => setShortcutsOpen((open) => !open)}
             >
-              <Icon name="close" size={16} />
+              <Icon name="keyboard" size={14} />
+              <span>快捷键</span>
+              <Icon name={shortcutsOpen ? 'expand_less' : 'expand_more'} size={14} />
             </button>
-          ) : null}
-        </div>
-        {layout !== 'wide' ? (
-          <div ref={filterRootRef} className="relative">
-            <Button
-              variant="default"
-              aria-expanded={filterOpen}
-              aria-controls="library-filters"
-              className={cn((ui.tag || ui.scenario || ui.reading || ui.form || ui.maintenance) && 'text-accent-foreground')}
-              onClick={() => setFilterOpen((open) => !open)}
-            >
-              <Icon name="filter_list" size={16} />
-              筛选
-            </Button>
-            {filterOpen ? (
-              <div id="library-filters" className="absolute top-full left-0 z-30 mt-2 w-[240px]">
-                <Card className="flex max-h-[70vh] flex-col overflow-hidden shadow-lg">
-                  {renderFilters()}
-                </Card>
+            {shortcutsOpen ? (
+              <div className="mt-1 flex flex-wrap gap-2.5 px-1 pb-1">
+                <span className="inline-flex items-center gap-1"><Kbd>/</Kbd> 搜索</span>
+                <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
+                <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
+                <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
+                <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
+                <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
               </div>
             ) : null}
           </div>
         ) : null}
-        {props.onReturn && <Button variant="default" onClick={props.onReturn}>{props.returnLabel && <span aria-hidden="true">← </span>}{props.returnLabel ?? '返回原列表'}</Button>}
-        <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
-        <label className="flex shrink-0 items-center gap-1 text-xs text-on-surface-variant">
-          排序
-          <select className="h-8 rounded-md border border-input bg-card px-2 text-foreground" aria-label="排序"
-            value={ui.sort} onChange={event=>{
-              const value = event.currentTarget.value;
-              if (value === 'auto' || value === 'stars' || value === 'starred' || value === 'updated')
-                setUi(prev=>({...prev,sort:value}));
-            }}>
-            <option value="auto">{ui.keyword.trim() ? '相关度' : '自动（最新收藏）'}</option>
-            <option value="starred">最新收藏</option>
-            <option value="stars">星标最多</option>
-            <option value="updated">最近更新</option>
-          </select>
-        </label>
-        {filtersActive ? <Button variant="text" onClick={clearAll}>清空筛选</Button> : null}
-        <span className="ml-auto text-xs font-medium text-on-surface-variant">{isRelevanceSort(ui) ? '按相关度排序 · ' : null}{resultCount == null ? '…' : resultCount} 个</span>
       </div>
-      {missingTarget && !selectedId && <p role="status" className="text-sm text-on-surface-variant">这个项目已不在资料库中，请重新搜索。</p>}
-      {refreshError && (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          {refreshError}
-          <Button variant="text" onClick={reload}>重试刷新</Button>
-        </div>
-      )}
-      <AutomationBanner hint={hint} onAction={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
-      <div className={cn('grid min-h-[420px] flex-1 gap-3', gridClass)}>
-        {layout === 'wide' ? (
-          <Card className="flex min-h-0 flex-col overflow-hidden">
-            {renderFilters()}
-          </Card>
-        ) : null}
-        <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideList && 'hidden')}>
-          {showFallbackHint ? (
-            <p className="shrink-0 border-b border-muted px-4 py-2 text-xs text-on-surface-variant">
-              还没有 AI 整理好的中文说明，先显示全部收藏。
-            </p>
-          ) : null}
-          <div
-            ref={listScrollRef}
-            tabIndex={-1}
-            className="min-h-0 flex-1 overflow-auto"
-          >
-            {renderListBody()}
-            {hasMore ? (
-              <div className="flex justify-center px-4 py-3">
-                <Button variant="default" loading={loadingMore} disabled={listPhase === 'loading' || Boolean(refreshError)} onClick={() => { void loadMore(); }}>加载更多</Button>
+      {!emptyWorkspace ? (
+        <div className={cn('flex min-h-0 flex-col overflow-hidden bg-card', hideDetail && 'hidden')}>
+          {hideList ? (
+            <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-card">
+              <div className="min-w-0 flex-1">
+                <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} title={shownDetail?.fullName} />
               </div>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2.5 border-t border-muted px-4 py-2.5 text-xs text-on-surface-variant">
-            <span className="inline-flex items-center gap-1"><Kbd>/</Kbd> 搜索</span>
-            <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
-            <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
-            <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
-            <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
-            <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
-          </div>
-        </Card>
-        <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideDetail && 'hidden')}>
-          {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
-          <ItemDetail onOpenLocal={props.onOpenLocal} onTagsSaved={reload}
+              {props.onReturn ? (
+                <Button variant="default" size="sm" className="mr-3 shrink-0" onClick={props.onReturn}>
+                  {props.returnLabel && <span aria-hidden="true">← </span>}
+                  {props.returnLabel ?? '返回原列表'}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {offPage && <p className="shrink-0 border-b border-border px-4 py-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
+          <ItemDetail
+            onOpenLocal={props.onOpenLocal}
+            onTagsSaved={reload}
             detail={shownDetail}
             progress={progress}
             loading={detailLoading}
@@ -305,8 +368,8 @@ export function LibraryPage(props: LibraryPageProps) {
             {...itemCopy}
             onAddToSolve={shownDetail ? () => addCurrentToSolve(shownDetail) : undefined}
           />
-        </Card>
-      </div>
+        </div>
+      ) : null}
     </section>
   );
 
@@ -323,6 +386,7 @@ export function LibraryPage(props: LibraryPageProps) {
         readingCounts={readingCounts}
         forms={formRows}
         maintenance={maintenanceRows}
+        totalCount={counts?.total}
         countsKnown={counts != null}
         scenario={ui.scenario}
         reading={ui.reading}

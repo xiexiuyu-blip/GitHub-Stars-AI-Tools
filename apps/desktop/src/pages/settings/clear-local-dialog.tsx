@@ -68,7 +68,9 @@ export function ClearLocalDialog({ navigate }: { navigate: (tab: 'backup' | 'org
         {tab && <button ref={action} type="button" onClick={() => { close(); navigate(tab); }} disabled={busy}
           className="rounded-lg bg-primary px-4 py-2 text-on-primary">{tab === 'backup' ? '查看备份、恢复与导出' : '查看额度与自动整理'}</button>}
         <button ref={tab ? undefined : action} type="button" onClick={() => void submit()} disabled={busy}
-          className="rounded-lg bg-error px-4 py-2 text-on-error disabled:opacity-60">
+          className={tab && failure
+            ? 'rounded-lg border border-error/40 bg-card px-4 py-2 text-error disabled:opacity-60'
+            : 'rounded-lg bg-error px-4 py-2 text-on-error disabled:opacity-60'}>
           {busy ? '正在核对' : uncertain ? '重新核对' : failure ? '重试清空' : '确认清空'}
         </button>
       </div>

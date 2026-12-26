@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Choices, accountChoices, type OpenExisting } from './selection';
 import { Dialog } from 'radix-ui';
 import { Button, Spinner, Tag } from '@/components/kit';
+import { Icon } from '@/components/ui/icon';
 import {
   collectCaptureCandidates,
   describeInvokeError,
@@ -111,7 +112,14 @@ export function CaptureSourceDialog(props: {
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <Button variant="text" disabled={Boolean(busy)}>关闭</Button>
+              <button
+                type="button"
+                aria-label="关闭"
+                disabled={Boolean(busy)}
+                className="grid size-8 shrink-0 place-items-center rounded-md text-on-surface-variant hover:bg-muted hover:text-foreground disabled:opacity-50"
+              >
+                <Icon name="close" size={18} />
+              </button>
             </Dialog.Close>
           </div>
           <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">
@@ -124,8 +132,9 @@ export function CaptureSourceDialog(props: {
             ) : (
               <>
                 {canOpenUrl(view.originalUrl) ? (
-                  <a href={view.originalUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-accent-foreground hover:underline">
+                  <a href={view.originalUrl} target="_blank" rel="noopener noreferrer" className="mb-2 inline-flex items-center gap-1 text-sm text-accent-foreground hover:underline">
                     打开原链接
+                    <Icon name="open_in_new" size={14} />
                   </a>
                 ) : null}
                 {edit ? (
@@ -181,19 +190,25 @@ export function CaptureSourceDialog(props: {
                         const selectable = !row.linked && row.status !== 'blocked';
                         return (
                           <li key={row.normalizedUrl} className="flex items-start gap-2.5 px-3 py-2.5">
-                            <input
-                              type="checkbox"
-                              aria-label={`选择 ${label}`}
-                              checked={row.linked || picked.includes(row.normalizedUrl)}
-                              disabled={!selectable || Boolean(busy)}
-                              onChange={(event) => {
-                                const checked = event.target.checked;
-                                setPicked((current) => checked
-                                  ? [...current, row.normalizedUrl]
-                                  : current.filter((url) => url !== row.normalizedUrl));
-                              }}
-                              className="mt-0.5 size-4 shrink-0 accent-primary"
-                            />
+                            {row.linked ? (
+                              <span aria-label="已关联" title="已关联" className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center text-success">
+                                <Icon name="check_circle" size={16} />
+                              </span>
+                            ) : (
+                              <input
+                                type="checkbox"
+                                aria-label={`选择 ${label}`}
+                                checked={picked.includes(row.normalizedUrl)}
+                                disabled={!selectable || Boolean(busy)}
+                                onChange={(event) => {
+                                  const checked = event.target.checked;
+                                  setPicked((current) => checked
+                                    ? [...current, row.normalizedUrl]
+                                    : current.filter((url) => url !== row.normalizedUrl));
+                                }}
+                                className="mt-0.5 size-4 shrink-0 accent-primary"
+                              />
+                            )}
                             <div className="min-w-0 flex-1 text-sm break-all">
                               {row.status !== 'blocked' && canOpenUrl(row.url) ? (
                                 <a href={row.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{label}</a>
@@ -217,7 +232,7 @@ export function CaptureSourceDialog(props: {
           </div>
           {!edit && available.length > 0 ? (
             <div className="flex shrink-0 items-center justify-between gap-2 border-t border-muted px-5 py-3">
-              <span className="text-sm text-on-surface-variant">已选 {picked.length} 项</span>
+              <span className="text-sm text-on-surface-variant">新选 {picked.length} 项</span>
               <Button variant="primary" loading={busy === 'candidates'} disabled={!picked.length} onClick={() => void confirmCandidates()}>
                 确认所选
               </Button>

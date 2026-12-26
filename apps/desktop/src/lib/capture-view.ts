@@ -241,7 +241,7 @@ export function emptyInboxCopy(filter: InboxFilter): { title: string; descriptio
   if (filter === 'archived') return { title: '还没有归档的链接。' };
   return {
     title: '没有待处理的链接。',
-    description: '上面粘贴后点「加入收集箱」，新链接会进来',
+    description: '上面粘贴后即可保存到本机或放入收集箱',
   };
 }
 

@@ -30,54 +30,52 @@ export function PickCard(props: {
   return (
     <div
       className={cn(
-        'group relative mx-3 my-2.5 flex cursor-pointer gap-3.5 rounded-lg border bg-card p-3 transition-all',
+        'group relative flex cursor-pointer gap-3 border-b border-border px-3.5 py-2.5 transition-colors',
         props.selected
-          ? 'border-primary shadow-[inset_0_0_0_1px_var(--color-primary),0_4px_14px_rgba(46,107,240,0.14)]'
-          : 'border-border shadow-xs hover:border-input hover:shadow-md',
+          ? 'bg-primary/10 before:absolute before:top-0 before:bottom-0 before:left-0 before:w-[3px] before:bg-primary'
+          : 'bg-card hover:bg-surface-container-low',
       )}
       data-repo-id={props.item.id}
       onClick={props.onSelect}
       aria-current={props.selected ? 'true' : undefined}
     >
-      <CoverImage src={cover} seed={props.item.fullName} className="h-[100px] w-[140px] shrink-0 rounded-md border border-border" />
+      <CoverImage src={cover} seed={props.item.fullName} className="h-[72px] w-[104px] shrink-0 rounded-md border border-border" />
       <div className="flex min-w-0 flex-1 flex-col">
         {/* 身份：名字、所有者、语言、星数 */}
-        <div className="flex min-w-0 items-baseline gap-2">
-          <b className="min-w-0 shrink truncate text-[15px] leading-[1.35] font-semibold text-foreground">{repo || props.item.fullName}</b>
-          <span className={cn('ml-auto shrink-0 group-hover:invisible', props.selected && 'invisible')}>
+        <div className="flex min-w-0 items-center gap-2">
+          <b className="min-w-0 shrink truncate text-[14px] leading-[1.35] font-semibold text-foreground" title={props.item.fullName}>{repo || props.item.fullName}</b>
+          <span className="ml-auto flex shrink-0 items-center gap-1">
             <StatusTag group={props.item.readingGroup} />
+            <StarCount value={props.item.starsCount} />
           </span>
         </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-subtle">
           {owner ? <span className="min-w-0 truncate">{owner}</span> : null}
           <LangDot language={props.item.language} />
-          <StarCount value={props.item.starsCount} className="ml-auto" />
         </div>
         {/* 内容：一句话 */}
-        {text ? <div className="mt-1.5 line-clamp-2 text-sm leading-[1.55] text-foreground"><Description name={props.item.fullName} text={text} summary={props.item.oneLiner}/></div> : null}
-        {/* 标签 */}
-        {chips.length > 0 ? (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {chips.map((scenario) => (
-              <ScenarioChip key={scenario.id} name={scenario.nameZh} scenarioKey={scenario.slug || scenario.id} />
-            ))}
-          </div>
-        ) : null}
+        {text ? <div className="mt-1 line-clamp-2 text-[13px] leading-[1.5] text-foreground"><Description name={props.item.fullName} text={text} summary={props.item.oneLiner}/></div> : null}
+        {/* 标签 + 非遮挡操作槽 */}
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
+          {chips.map((scenario) => (
+            <ScenarioChip key={scenario.id} name={scenario.nameZh} scenarioKey={scenario.slug || scenario.id} />
+          ))}
+          <span className={cn('ml-auto items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-xs group-hover:flex group-focus-within:flex', props.selected ? 'flex' : 'hidden')}>
+            <HoverIcon label="想试（T）" icon="bookmark_add" onClick={props.onWant} />
+            <HoverIcon label="不要了（X）" title={DROP_HINT} icon="close" onClick={props.onDrop} />
+          </span>
+        </div>
         {props.reason || props.why ? (
-          <div className="why-line mt-auto flex flex-col gap-0.5 pt-2 text-xs leading-[1.5]">
+          <div className="why-line mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-[1.45]">
             {props.reason ? (
-              <div className="flex items-start gap-1 font-medium">
-                <Icon name="lightbulb" size={14} fill className="mt-px shrink-0" />
-                <span className="min-w-0">{props.reason}</span>
-              </div>
+              <span className="inline-flex min-w-0 items-center gap-1 font-medium">
+                <Icon name="lightbulb" size={13} fill className="shrink-0" />
+                <span className="truncate">{props.reason}</span>
+              </span>
             ) : null}
-            {props.why ? <span className="min-w-0 pl-[18px] opacity-90">{props.why}</span> : null}
+            {props.why ? <span className="min-w-0 opacity-90">{props.why}</span> : null}
           </div>
         ) : null}
-      </div>
-      <div className={cn('absolute top-2.5 right-2.5 z-10 items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-sm group-hover:flex', props.selected ? 'flex' : 'hidden')}>
-        <HoverIcon label="想试（T）" icon="bookmark_add" onClick={props.onWant} />
-        <HoverIcon label="不要了（X）" title={DROP_HINT} icon="close" onClick={props.onDrop} />
       </div>
     </div>
   );
@@ -87,7 +85,7 @@ function HoverIcon(props: { label: string; icon: string; title?: string; onClick
   return (
     <button
       type="button"
-      className="inline-grid size-8 place-items-center rounded-md text-on-surface-variant hover:bg-surface-container-low hover:text-foreground"
+      className="inline-grid size-7 place-items-center rounded text-on-surface-variant hover:bg-surface-container-low hover:text-foreground"
       title={props.title ?? props.label}
       aria-label={props.label}
       onClick={(event) => {

@@ -65,7 +65,11 @@
   --color-error-container: #FDE2E2;
   --color-on-error-container: #C02A26;
   --color-success: #34C724;
+  --color-success-soft: #EDF8EE;
+  --color-success-border: #B7E4BE;
   --color-warning: oklch(0.68 0.16 75);
+  --color-warning-soft: #FFF7E8;
+  --color-warning-border: #F2D29B;
   --color-destructive: #D83931;
 
   /* --- 背景 / 卡片 / 静默（不透明实色） --- */
@@ -186,12 +190,21 @@
   --color-accent-foreground: #8DB2FF;
   --color-border: #2E2E31;
   --color-input: #3A3A3E;
+  --color-success-soft: #15281A;
+  --color-success-border: #2A5B36;
+  --color-warning-soft: #2D2312;
+  --color-warning-border: #6B4D1E;
 }
 
 :root {
   /* 页面局部覆盖 --color-primary 时，仍可继承设置页选择的品牌色。 */
   --gsat-brand-color: var(--color-primary);
   --gsat-brand-foreground: var(--color-on-primary);
+  --reading-scale: 1;
+}
+
+.settings-page {
+  scroll-padding-top: 56px;
 }
 
 /* ===========================================================================
@@ -203,9 +216,14 @@
 }
 
 html {
+  color-scheme: light;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 body {
@@ -236,11 +254,11 @@ body {
   textarea {
     font: inherit;
   }
-}
 
-:focus-visible {
-  outline: 2px solid var(--color-ring);
-  outline-offset: 2px;
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
 }
 
 ::selection {
@@ -258,26 +276,30 @@ body {
 
 /* --- 滚动条 --- */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: 4px;
+  background: rgba(31, 35, 41, 0.22);
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(31, 35, 41, 0.38);
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.24);
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 0.22);
+  background: rgb(255 255 255 / 0.38);
+}
+
+.scroll-gutter {
+  scrollbar-gutter: stable;
 }
 
 /* --- 无滚动条工具类 --- */
@@ -327,8 +349,9 @@ body {
 /* ===========================================================================
  * README 渲染
  * =========================================================================*/
+.reader-text,
 .readme-rendered {
-  font-size: 14px;
+  font-size: calc(14px * var(--reading-scale, 1));
   line-height: 1.72;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -340,6 +363,16 @@ body {
 
 .readme-rendered > :last-child {
   margin-bottom: 0;
+}
+
+.readme-rendered h1,
+.readme-rendered h2,
+.readme-rendered h3,
+.readme-rendered h4,
+.readme-rendered h5,
+.readme-rendered h6,
+.readme-rendered [id] {
+  scroll-margin-top: 56px;
 }
 
 .readme-rendered h1,
@@ -466,9 +499,10 @@ body {
   font-weight: 700;
 }
 
-.dark .readme-rendered {
-  background: rgb(11 13 17 / 0.72);
-  border-color: rgb(255 255 255 / 0.1);
+.dark .readme-rendered img:not([src*="avatar"]) {
+  background: rgb(248 250 252 / 0.9);
+  padding: 6px;
+  border-radius: 8px;
 }
 
 .dark .readme-rendered code {
@@ -484,6 +518,15 @@ body {
   border-left: 3px solid var(--color-primary);
   color: var(--color-on-surface-variant);
   padding-left: 0.9rem;
+}
+
+.readme-rendered-zh {
+  line-height: 1.8;
+  letter-spacing: 0.01em;
+}
+
+.readme-rendered-zh p {
+  margin: 0.95rem 0;
 }
 
 .readme-rendered-compact {
@@ -1257,6 +1300,7 @@ body {
 }
 
 .app-sync-button {
+  gap: 5px;
   padding: 0 10px;
   border-color: var(--color-outline);
   background: var(--color-card);
@@ -1264,9 +1308,14 @@ body {
   font-size: 12px;
 }
 
+.app-sync-inline-dot {
+  display: none;
+}
+
 .app-icon-button {
   position: relative;
   width: 32px;
+  height: 32px;
 }
 
 .app-sync-button:hover,
@@ -1428,8 +1477,13 @@ body {
 
 @media (max-width: 900px) {
   .app-brand-name,
+  .app-sync,
   .app-sync-text {
     display: none;
+  }
+
+  .app-sync-inline-dot {
+    display: inline-block;
   }
 
   .app-search {

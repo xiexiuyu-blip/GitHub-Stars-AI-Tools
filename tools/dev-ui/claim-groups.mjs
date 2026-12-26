@@ -8,6 +8,7 @@ function prepare(name,{items,plan}){
   const stats=window.proofCounts={intent:0,search:0,verify:0};
   api.invoke=async(cmd,args={})=>{
     if(cmd==='discover_intent'){stats.intent++;return plan}
+    if(cmd==='list_discovery_marks'&&window.allInLibrary)return args.items.map(({repoId})=>({library:'fixture:'+repoId,local:false,inbox:false}));
     if(cmd==='search_public_projects'){stats.search++;return {items,ticket:name,automatic:false}}
     if(cmd==='verify_public_projects'){stats.verify++;throw Error('不应触发补查')}
     return raw(cmd,args);
@@ -39,6 +40,8 @@ export async function claimGroups({run,nav,output}){
         assert.equal((await detail.locator('b').innerText()).trim(),label+' · '+expected);
         const href=await detail.locator('a').getAttribute('href');
         const quote=await detail.locator('a').innerText();
+        const visible=await card.locator('.discovery-evidence').innerText();
+        assert.equal(visible.split(quote).length-1,1,'展开后同一条证据只能显示一次');
         assert.equal(href,'https://github.com/'+slug+(idx===0?'':'#readme'));
         if(idx!==1||i>0)assert.match(quote,idx===0?/项目简介/:/项目说明/);
         records.push({slug,expected,quote,href});
@@ -49,6 +52,13 @@ export async function claimGroups({run,nav,output}){
       await p.screenshot({path:join(output,name+'.png')});
       await root.locator('article').last().scrollIntoViewIfNeeded();
       await p.screenshot({path:join(output,name+'-detail.png')});
+      await p.evaluate(()=>{window.allInLibrary=true;window.dispatchEvent(new Event('discovery-marks'))});
+      const hide=button(root,'只看未收藏');
+      if(await hide.getAttribute('aria-pressed')!=='true')await hide.click();
+      await root.getByText('这组项目都已收藏，关闭「只看未收藏」即可查看。',{exact:true}).nth(2).waitFor();
+      assert.equal(await root.locator('article[data-repo]').count(),0);
+      await hide.click();
+      await root.locator('article[data-repo]').nth(2).waitFor();
       return {counts,records};
     },{prepare,prepareData:samples[i]});
   }

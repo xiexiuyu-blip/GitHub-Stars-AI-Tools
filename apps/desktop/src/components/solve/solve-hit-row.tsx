@@ -26,6 +26,7 @@ export function SolveHitRow(props: {
   ai?: { fit: RerankFit; reason: string };
 }) {
   const { hit } = props;
+  const cover = useRepoCover(hit.id, hit.fullName);
   const badge = matchBadge(hit, props.intents);
   const oneLiner = hit.oneLiner?.trim() ?? '';
   const related = whyLine(hit);
@@ -38,7 +39,8 @@ export function SolveHitRow(props: {
   return (
     <div
       className={cn(
-        'group grid grid-cols-[32px_40px_minmax(0,1fr)] items-start gap-2 border-t border-muted px-3 py-3 transition-colors first:border-t-0 min-[1000px]:grid-cols-[32px_40px_minmax(0,1fr)_88px]',
+        'group grid grid-cols-[32px_40px_minmax(0,1fr)] items-start gap-2 border-t border-muted px-3 py-2.5 transition-colors first:border-t-0',
+        cover && 'min-[1000px]:grid-cols-[32px_40px_minmax(0,1fr)_88px]',
         props.onOpen && 'cursor-pointer hover:bg-surface-container-low',
         'min-w-0 rounded-md border border-border',
         recommendable(hit) ? 'bg-card' : 'bg-surface-container-low opacity-80',
@@ -91,7 +93,7 @@ export function SolveHitRow(props: {
         {hit.trialNote && <p className="mt-1 line-clamp-1 truncate rounded-r border-l-2 border-primary bg-surface-container-low px-2 py-0.5 text-xs text-foreground">{hit.trialNote}</p>}
         {oneLiner ? (
           <p className={cn('mt-0.5 mb-0 line-clamp-3 text-sm leading-relaxed', hit.hasCard === false ? 'text-on-surface-variant' : 'text-foreground')}>
-            {hit.hasCard === false ? <span className="mr-1 text-xs text-subtle">GitHub 原文</span> : null}
+            {hit.hasCard === false ? <Tag className="mr-1 align-middle">GitHub 原文</Tag> : null}
             <Description name={hit.fullName} text={oneLiner} summary={hit.hasCard===false?null:oneLiner}/>
           </p>
         ) : null}
@@ -114,19 +116,13 @@ export function SolveHitRow(props: {
           </button>
         ) : null}
       </div>
-      <RowCover id={hit.id} fullName={hit.fullName} />
+      {cover ? (
+        <CoverImage
+          src={cover}
+          seed={hit.fullName}
+          className="hidden h-[60px] w-[88px] shrink-0 rounded-md border border-border min-[1000px]:block"
+        />
+      ) : null}
     </div>
-  );
-}
-
-/** 右边的一小张封面（README 里的第一张截图，没有就是渐变底），宽窗口才显示：一眼认出「哪个是做什么的」。 */
-function RowCover(props: { id: string; fullName: string }) {
-  const cover = useRepoCover(props.id, props.fullName);
-  return (
-    <CoverImage
-      src={cover}
-      seed={props.fullName}
-      className="hidden h-[60px] w-[88px] shrink-0 rounded-md border border-border min-[1000px]:block"
-    />
   );
 }

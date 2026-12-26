@@ -1,14 +1,8 @@
 import { LOCAL_HELP } from '@/lib/local-captures';
 import { useEffect, useRef, useState } from 'react';
-import {
-  ChevronRight,
-  Database,
-  Search,
-  Sparkles,
-  type LucideIcon,
-} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Icon } from '@/components/ui/icon';
 import { WelcomeShell, type WelcomeStepId } from '@/components/welcome/welcome-shell';
 import {
   CONNECT_SAVING_KEYCHAIN,
@@ -167,41 +161,41 @@ export function WelcomeFlow(props: WelcomeFlowProps) {
       isCompleting={isCompleting}
     >
       {currentStep === 'welcome' && (
-        <section className="welcome-step-panel welcome-hero grid items-center gap-8 min-[960px]:grid-cols-[minmax(0,1.05fr)_minmax(0,0.9fr)]">
+        <section className="welcome-step-panel welcome-hero grid items-center gap-6 min-[960px]:grid-cols-[minmax(0,1.05fr)_minmax(0,0.9fr)]">
           <div className="welcome-hero-copy min-w-0">
             <StepBadge index={0} />
-            <h1 className="welcome-hero-title mt-5 text-on-surface">
+            <h1 className="welcome-hero-title mt-3 text-on-surface">
               {WELCOME_COPY.titleLines[0]}
               <br className="hidden min-[520px]:block" />
               {WELCOME_COPY.titleLines[1]}
             </h1>
-            <p className="welcome-hero-subtitle mt-5 max-w-[520px] text-on-surface-variant">
+            <p className="welcome-hero-subtitle mt-3 max-w-[520px] text-on-surface-variant">
               {WELCOME_COPY.subtitle}
             </p>
-            <p className="mt-3 text-sm text-on-surface-variant">{LOCAL_HELP}
+            <p className="mt-2 text-sm text-on-surface-variant">{LOCAL_HELP}
               <button type="button" disabled={isCompleting} className="ml-2 font-semibold text-primary" onClick={async () => {
                 if (await completeWelcome()) props.onCapture?.();
               }}>先去收集</button>
             </p>
-            <div className="mt-8 grid gap-4 min-[640px]:grid-cols-3">
-              <FeatureCard icon={Database} title={WELCOME_COPY.features[0].title} description={WELCOME_COPY.features[0].description} />
-              <FeatureCard icon={Search} title={WELCOME_COPY.features[1].title} description={WELCOME_COPY.features[1].description} />
-              <FeatureCard icon={Sparkles} title={WELCOME_COPY.features[2].title} description={WELCOME_COPY.features[2].description} />
+            <div className="mt-5 grid gap-3 min-[640px]:grid-cols-3">
+              <FeatureCard icon="database" title={WELCOME_COPY.features[0].title} description={WELCOME_COPY.features[0].description} />
+              <FeatureCard icon="search" title={WELCOME_COPY.features[1].title} description={WELCOME_COPY.features[1].description} />
+              <FeatureCard icon="auto_awesome" title={WELCOME_COPY.features[2].title} description={WELCOME_COPY.features[2].description} />
             </div>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
               <Button
                 size="lg"
-                className="welcome-cta h-[52px] rounded-[10px] px-6 text-base"
+                className="welcome-cta h-11 rounded-[10px] px-6 text-base"
                 type="button"
                 onClick={() => setCurrentStep('github')}
               >
                 开始设置
-                <ChevronRight className="ml-1 size-5" />
+                <Icon name="chevron_right" size={18} className="ml-1" />
               </Button>
               <Button
                 variant="outline"
                 size="lg"
-                className="h-[52px] rounded-[10px] px-6 text-base"
+                className="h-11 rounded-[10px] px-6 text-base"
                 type="button"
                 disabled={isCompleting}
                 onClick={() => void completeWelcome()}
@@ -210,14 +204,8 @@ export function WelcomeFlow(props: WelcomeFlowProps) {
               </Button>
             </div>
           </div>
-          <div className="welcome-hero-art mt-4 flex justify-center min-[960px]:mt-0 min-[960px]:justify-end">
-            <img
-              src="/onboarding/welcome-knowledge-network.svg"
-              alt=""
-              aria-hidden="true"
-              draggable={false}
-              className="w-[82%] max-w-[300px] select-none min-[720px]:max-w-[340px] min-[960px]:w-full min-[960px]:max-w-[600px]"
-            />
+          <div className="welcome-hero-art mt-2 flex justify-center max-[959px]:hidden min-[960px]:mt-0 min-[960px]:justify-end">
+            <WelcomeHeroArt />
           </div>
         </section>
       )}
@@ -286,7 +274,7 @@ export function WelcomeFlow(props: WelcomeFlowProps) {
             {visibleTaskProgress && (
               <WelcomeTaskProgress progress={visibleTaskProgress} />
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-2.5 sm:grid-cols-2">
               <Button
                 variant="outline"
                 size="lg"
@@ -300,25 +288,25 @@ export function WelcomeFlow(props: WelcomeFlowProps) {
               <Button
                 size="lg"
                 className="welcome-cta rounded-lg"
-                type="submit"
-                aria-busy={isLoading}
-                aria-describedby={connectStatus ? 'welcome-connect-status' : undefined}
-                disabled={!token.trim() || isLoading || isCompleting}
-              >
-                {isCompleting ? '正在进入工作台…' : isLoading ? '正在验证令牌…' : '验证并进入工作台'}
-                <ChevronRight className="ml-1 size-5" />
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                className="rounded-lg sm:col-span-2"
                 type="button"
                 aria-busy={isLoading}
                 aria-describedby={connectStatus ? 'welcome-connect-status' : undefined}
                 disabled={!token.trim() || isLoading || isCompleting}
                 onClick={() => void handleGitHubConnect('sync')}
               >
-                验证并同步收藏
+                {isCompleting ? '正在进入工作台…' : isLoading ? '正在验证令牌…' : '验证并同步收藏'}
+                <Icon name="chevron_right" size={18} className="ml-1" />
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                className="rounded-lg sm:col-span-2"
+                type="submit"
+                aria-busy={isLoading}
+                aria-describedby={connectStatus ? 'welcome-connect-status' : undefined}
+                disabled={!token.trim() || isLoading || isCompleting}
+              >
+                验证并进入工作台
               </Button>
               <Button
                 variant="ghost"
@@ -385,7 +373,7 @@ export function WelcomeFlow(props: WelcomeFlowProps) {
               onClick={handleSync}
             >
               {isLoading ? '同步中…' : '开始同步'}
-              <ChevronRight className="ml-1 size-5" />
+              <Icon name="chevron_right" size={18} className="ml-1" />
             </Button>
           </div>
         </section>
@@ -533,18 +521,78 @@ function StepBadge(props: { index: number }) {
   );
 }
 
-function FeatureCard(props: { icon: LucideIcon; title: string; description: string }) {
-  const Icon = props.icon;
+function FeatureCard(props: { icon: string; title: string; description: string }) {
   return (
-    <div className="welcome-feature-card group flex flex-col gap-3 rounded-xl border border-card-border bg-surface-container-lowest p-4 text-left transition-colors duration-200">
-      <span className="welcome-feature-icon grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary transition-colors">
-        <Icon className="size-5" strokeWidth={1.75} />
+    <div className="welcome-feature-card group flex flex-col gap-2.5 rounded-xl border border-card-border bg-surface-container-lowest p-3.5 text-left transition-colors duration-200">
+      <span className="welcome-feature-icon grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary transition-colors">
+        <Icon name={props.icon} size={20} />
       </span>
       <div className="min-w-0">
         <p className="font-semibold text-on-surface">{props.title}</p>
-        <p className="mt-1 text-sm leading-snug text-on-surface-variant">{props.description}</p>
+        <p className="mt-0.5 text-xs leading-snug text-on-surface-variant">{props.description}</p>
       </div>
     </div>
+  );
+}
+
+function WelcomeHeroArt() {
+  return (
+    <svg
+      viewBox="0 0 420 300"
+      className="w-full max-w-[420px] select-none"
+      role="img"
+      aria-label="从 GitHub 收藏到中文资料库与 AI 交接单的工作流示意图"
+    >
+      <defs>
+        <linearGradient id="wh-line" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="var(--color-primary)" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="var(--color-accent-foreground)" stopOpacity="0.85" />
+        </linearGradient>
+        <linearGradient id="wh-fox" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#173EB5" />
+          <stop offset="100%" stopColor="#3B82F6" />
+        </linearGradient>
+        <linearGradient id="wh-star" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FFE082" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      <circle cx="210" cy="150" r="126" fill="var(--color-accent)" opacity="0.38" />
+      <circle cx="210" cy="150" r="88" fill="none" stroke="var(--color-border)" strokeDasharray="4 6" strokeWidth="1.5" />
+      <path d="M108 82 Q160 112 184 134" fill="none" stroke="url(#wh-line)" strokeWidth="2.2" />
+      <path d="M312 82 Q260 112 236 134" fill="none" stroke="url(#wh-line)" strokeWidth="2.2" />
+      <path d="M108 218 Q160 188 184 166" fill="none" stroke="url(#wh-line)" strokeWidth="2.2" />
+      <path d="M312 218 Q260 188 236 166" fill="none" stroke="url(#wh-line)" strokeWidth="2.2" />
+
+      <g transform="translate(166 106)">
+        <rect width="88" height="88" rx="22" fill="url(#wh-fox)" />
+        <path d="M22 36 L34 45 L44 39 L54 45 L66 36 L60 63 L44 71 L28 63 Z" fill="#FFFFFF" />
+        <path d="M44 39 L54 45 L66 36 L60 63 L44 71 Z" fill="#DCE8FF" opacity="0.88" />
+        <path d="M41 62 L47 62 L44 66 Z" fill="#173EB5" />
+        <path d="M61 16 L63.5 23 L70.5 25.5 L63.5 28 L61 35 L58.5 28 L51.5 25.5 L58.5 23 Z" fill="url(#wh-star)" />
+      </g>
+
+      <g transform="translate(28 52)">
+        <rect width="112" height="44" rx="12" fill="var(--color-card)" stroke="var(--color-border)" strokeWidth="1.2" />
+        <circle cx="20" cy="22" r="6" fill="var(--color-primary)" opacity="0.8" />
+        <text x="34" y="27" fontSize="13" fontWeight="600" fill="var(--color-foreground)">GitHub 收藏</text>
+      </g>
+      <g transform="translate(280 52)">
+        <rect width="112" height="44" rx="12" fill="var(--color-card)" stroke="var(--color-border)" strokeWidth="1.2" />
+        <circle cx="20" cy="22" r="6" fill="#F59E0B" opacity="0.9" />
+        <text x="34" y="27" fontSize="13" fontWeight="600" fill="var(--color-foreground)">中文说明</text>
+      </g>
+      <g transform="translate(28 204)">
+        <rect width="112" height="44" rx="12" fill="var(--color-card)" stroke="var(--color-border)" strokeWidth="1.2" />
+        <circle cx="20" cy="22" r="6" fill="#219568" opacity="0.9" />
+        <text x="34" y="27" fontSize="13" fontWeight="600" fill="var(--color-foreground)">本机资料库</text>
+      </g>
+      <g transform="translate(280 204)">
+        <rect width="112" height="44" rx="12" fill="var(--color-card)" stroke="var(--color-border)" strokeWidth="1.2" />
+        <circle cx="20" cy="22" r="6" fill="#8950CF" opacity="0.88" />
+        <text x="34" y="27" fontSize="13" fontWeight="600" fill="var(--color-foreground)">AI 交接单</text>
+      </g>
+    </svg>
   );
 }
 

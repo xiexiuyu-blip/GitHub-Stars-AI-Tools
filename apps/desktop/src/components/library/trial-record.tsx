@@ -17,7 +17,7 @@ function Conclusion({ text }: { text: string }) {
     return () => observer.disconnect();
   }, [text]);
   return <>
-    <p ref={ref} className={'whitespace-pre-wrap break-words text-[13px] leading-relaxed text-foreground ' + (open ? '' : 'line-clamp-4')}>{text || '还没有写试用结论'}</p>
+    <p ref={ref} className={'whitespace-pre-wrap break-words text-[0.8125rem] leading-relaxed text-foreground ' + (open ? '' : 'line-clamp-4')}>{text || '还没有写试用结论'}</p>
     {long && <Button variant="text" size="sm" aria-expanded={open} onClick={() => expand(!open)}>{open ? '收起' : '展开全部'}</Button>}
   </>;
 }
@@ -34,6 +34,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
   const filled = original.note || original.tags.length;
   const changed = draft && draft.note !== original.note;
   const retagged = draft && JSON.stringify(original.tags) !== JSON.stringify(draft.tags);
+  const canSave = !saving && !tag.trim() && !!(changed || retagged);
 
   function cancel() {
     if (saving) return;
@@ -52,7 +53,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
     warn('');
   }
   async function save() {
-    if (!draft || saving || (!changed && !retagged)) return;
+    if (!draft || !canSave) return;
     if (changed && [...draft.note].length > 2000) return warn('试用结论最多 2000 个字，请精简后再保存');
     const request = {original, note: changed ? draft.note : undefined, tags: retagged ? draft.tags : undefined};
     const serial = ++generation.current;
@@ -70,37 +71,50 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
       if (serial === generation.current) wait(false);
     }
   }
-  return <section aria-label="我的试用记录" className="mt-3 rounded-lg border border-card-border bg-card p-3.5 sm:p-4 shadow-xs space-y-2.5 text-[13px]"
+  return <section aria-label="我的试用记录" className={draft || filled ? 'mt-2.5 space-y-2 rounded-lg border border-card-border bg-card p-3 text-[0.8125rem] shadow-xs' : 'mt-2.5 rounded-lg border border-dashed border-input bg-surface-container-low px-3 py-1.5 text-[0.8125rem]'}
     onKeyDown={event => {
       if (event.key !== 'Escape' || !draft) return;
       event.stopPropagation();
       if (!event.nativeEvent.isComposing && event.keyCode !== 229) cancel();
     }}>
-    <header className="flex flex-wrap items-center gap-1.5">
-      <Icon name="rate_review" /><strong>我的试用记录</strong>
-      <span className="ml-auto text-xs text-on-surface-variant">同步与 AI 重写不会覆盖</span>
-      {!draft && !!filled && <Button size="sm" variant="text" onClick={() => edit(original)}>编辑</Button>}
-    </header>
+    {!draft && !filled ? (
+      <div className="flex min-h-7 flex-wrap items-center gap-2">
+        <button type="button" onClick={() => edit(original)} className="inline-flex min-h-7 items-center gap-1.5 text-left text-xs font-medium text-on-surface-variant hover:text-foreground">
+          <Icon name="rate_review" size={15} />
+          <span>记试用结论 / 加标签</span>
+        </button>
+        <span className="ml-auto text-xs text-subtle">同步与 AI 重写不会覆盖</span>
+      </div>
+    ) : (
+      <header className="flex flex-wrap items-center gap-1.5">
+        <Icon name="rate_review" size={16} /><strong>我的试用记录</strong>
+        <span className="ml-auto text-xs text-on-surface-variant">同步与 AI 重写不会覆盖</span>
+        {!draft && !!filled && <Button size="sm" variant="text" className="min-h-7" onClick={() => edit(original)}>编辑</Button>}
+      </header>
+    )}
     {!draft ? filled ? <>
       <Conclusion text={original.note} />
       <div className="flex flex-wrap gap-1">{original.tags.map(t => <Tag key={t} tone="gray">{t}</Tag>)}</div>
-    </> : <>
-      <p className="text-on-surface-variant">记一句试过的结果或打上个人标签，下次一眼想起为什么留、为什么弃。</p>
-      <Button size="sm" onClick={() => edit(original)}>记试用结论 / 加标签</Button>
-    </> : <fieldset className="min-w-0 space-y-2" disabled={saving}>
+    </> : null : <fieldset className="min-w-0 space-y-2" disabled={saving}>
       <div className="flex flex-wrap items-center justify-between">
         <label htmlFor="trial-note">我的试用结论</label>
-        {draft.note && <Button size="sm" variant="text" onClick={() => edit({...draft,note:''})}>清空结论</Button>}
+        {draft.note && <Button size="sm" variant="text" className="min-h-7" onClick={() => edit({...draft,note:''})}>清空结论</Button>}
       </div>
       <textarea rows={2} id="trial-note" autoFocus aria-label="我的试用结论" value={draft.note} onChange={e => edit({...draft,note:e.target.value})}
-        placeholder="记一句真实试用结果，比如：Mac 版导出中文正常，但需要自备密钥"
-        className="w-full min-h-[76px] resize-y rounded-md border border-input bg-surface-container-low px-2.5 py-2 text-[13px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring" />
+        onKeyDown={e => {
+          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+            void save();
+          }
+        }}
+        placeholder="记一句真实试用结果，比如：Mac 版导出中文正常，但需要自备密钥（⌘/Ctrl+Enter 保存）"
+        className="w-full min-h-[72px] resize-y rounded-md border border-input bg-surface-container-low px-2.5 py-2 text-[0.8125rem] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring" />
       <label htmlFor="trial-tag">个人标签</label>
       <p className="text-xs text-on-surface-variant">仅在本机查找和筛选时使用，不会发给 AI 服务</p>
       <div className="flex flex-wrap gap-1">
-        {draft.tags.map(t => <span key={t} className="inline-flex h-6.5 max-w-full items-center gap-1 rounded-sm border border-border bg-surface-container-low pl-2 pr-1 text-xs text-foreground">
+        {draft.tags.map(t => <span key={t} className="inline-flex h-7 max-w-full items-center gap-1 rounded-sm border border-border bg-surface-container-low pl-2 pr-0.5 text-xs text-foreground">
           <span className="truncate">{t}</span>
-          <button className="size-5" aria-label={'移除标签 ' + t} title="从当前工具移除（不影响其他工具上的同名标签）" onClick={() => edit({...draft,tags:draft.tags.filter(x => x !== t)})}>×</button>
+          <button type="button" className="grid size-6 shrink-0 place-items-center rounded hover:bg-surface-container" aria-label={'移除标签 ' + t} title="从当前工具移除（不影响其他工具上的同名标签）" onClick={() => edit({...draft,tags:draft.tags.filter(x => x !== t)})}>×</button>
         </span>)}
       </div>
       <div className="flex items-center gap-2">
@@ -113,7 +127,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button size="sm" onClick={cancel}>取消</Button>
-        <Button size="sm" variant="primary" disabled={saving || !!tag.trim() || !(changed || retagged)} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button>
+        <Button size="sm" variant="primary" disabled={!canSave} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button>
       </div>
     </fieldset>}
   </section>;
@@ -121,7 +135,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
 
 export function LocalSources({ detail, open }: { detail: LibraryDetail; open?: (id:string) => void }) {
   if (!detail.localCaptureSources?.length) return null;
-  return <section className="rounded-md border border-border bg-surface-container-low p-3 space-y-2 text-[13px]">
+  return <section className="rounded-md border border-border bg-surface-container-low p-3 space-y-2 text-[0.8125rem]">
     <strong>本机收集记录</strong>
     {detail.localCaptureSources.map(s => <div key={s.captureId} className="break-all">
       {s.matchBasis === 'github_id' && <>

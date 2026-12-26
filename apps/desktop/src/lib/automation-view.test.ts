@@ -1032,9 +1032,9 @@ describe('formatSyncStatus', () => {
 });
 
 describe('formatSyncComplete', () => {
-  it('按真实个数写成一句，取消收藏单独说明', () => {
+  it('按真实个数写成一句，0 个取消收藏时不打印冗余括号说明', () => {
     expect(formatSyncComplete({ activeCount: 497, createdCount: 14, removedCount: 0 })).toBe(
-      '同步完成：你现在共收藏 497 个，新增 14 个，有 0 个是你在 GitHub 上取消收藏的（已从资料库隐藏）。',
+      '同步完成：你现在共收藏 497 个，新增 14 个。',
     );
   });
 
@@ -1358,8 +1358,8 @@ describe('backupTimeLine', () => {
   });
 
   it('还没有备份时不编时间', () => {
-    expect(backupTimeLine(null)).toBe('还没有备份。应用开着时，每隔约 20 小时自动备一次。');
-    expect(backupTimeLine('不是时间')).toBe('还没有备份。应用开着时，每隔约 20 小时自动备一次。');
+    expect(backupTimeLine(null)).toBe('还没有自动备份。应用开着时，每隔约 20 小时自动备一次。');
+    expect(backupTimeLine('不是时间')).toBe('还没有自动备份。应用开着时，每隔约 20 小时自动备一次。');
   });
 });
 

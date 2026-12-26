@@ -92,7 +92,7 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
 
   await run('61-flow-account-saved-open', async (page) => {
     await find(page, saved);
-    await button(page, '从交接单移除 fixture/legacy').click();
+    assert.equal(await button(page, '加入交接单 fixture/legacy').count(), 1);
     await programs(page);
     const first = await json(page);
     assert.equal(first.task.problem, saved);
@@ -157,6 +157,8 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
 
   await run('66-flow-same-account', async (page) => {
     await find(page, saved);
+    // B-42：疑似停更的 fixture/legacy 默认不自动预选，显式加入后再验证主备顺序与同步后保持不变。
+    await button(page, '加入交接单 fixture/legacy').click();
     await button(page, '设为主参考').click();
     await programs(page);
     const initial = await json(page);
@@ -250,7 +252,8 @@ export async function runSessionChecks({ run, nav, find, copyButton }) {
     await configure(page, { defaults: ['fixture:3'] });
     await submit(page);
     await programs(page);
-    assert.deepEqual((await json(page)).items.map((item) => item.repoId), ['fixture:1', 'fixture:2']);
+    // B-42：初始预选不含疑似停更的 fixture/legacy。
+    assert.deepEqual((await json(page)).items.map((item) => item.repoId), ['fixture:1']);
   });
 
   await run('75-flow-single-summary', async (page) => {

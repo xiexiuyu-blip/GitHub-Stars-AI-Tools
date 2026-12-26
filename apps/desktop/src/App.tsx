@@ -338,7 +338,12 @@ function AppContent() {
         isRetryingTask={failedTaskRetry?.isRetrying ?? false}
         statusMessage={workspace.authMessage}
         errorMessage={workspace.error ?? settingsHook.settingsError}
+        onDismissStatus={() => workspace.setAuthMessage(null)}
+        onDismissError={workspace.error != null ? () => workspace.setError(null) : settingsHook.dismissSettingsError}
+        onDismissTask={() => workspace.setTaskProgress(null)}
         updateBadge={trialNotice?.state.badge}
+        updateNotice={<TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />}
+        hideReadBarSettingsLink={currentPage === 'settings' && settingsTab === 'organize'}
         notificationOpenSignal={0}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       >
@@ -363,7 +368,6 @@ function AppContent() {
         </Suspense>
       </AppLayout>
       </ReadingProvider>
-      <TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />
       <CommandPalette
         key={revision}
         onCollect={body=>{captureEditor.paste(body);setCurrentPage('capture');}}

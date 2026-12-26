@@ -74,8 +74,9 @@ export async function runInboxRecheck({run, nav, output}) {
       await row.waitFor();
       await row.scrollIntoViewIfNeeded();
       const button = label => row.getByRole('button', {name:label, exact:true});
-      const star = button('在 GitHub 上 Star'), check = button('补本机同步'), detail = button('查看资料库');
+      const star = button('在 GitHub 收藏'), check = button('补本机同步'), detail = button('查看资料库');
       const counts = {star:await star.count(), reconcile:await check.count(), detail:await detail.count()};
+      if (id === 177) await row.locator('summary', { hasText: '核对详情' }).click();
       const message = await row.innerText();
       const before = await page.evaluate(() => window.__reviewCalls);
       const screenshot = id + '-' + name + '.png';
@@ -118,7 +119,7 @@ export async function runInboxRecheck({run, nav, output}) {
           const reconcile = entry.getByRole('button', {name:'补本机同步', exact:true});
           await reconcile.waitFor();
           assert.equal(await entry.getByRole('button', {name:'查看资料库', exact:true}).count(), 0);
-          assert.equal(await entry.getByRole('button', {name:'在 GitHub 上 Star', exact:true}).count(), 0);
+          assert.equal(await entry.getByRole('button', {name:'在 GitHub 收藏', exact:true}).count(), 0);
           const screenshot = '184-retained-sibling.png';
           await other.screenshot({path:join(output, screenshot)});
           assert.deepEqual(await other.evaluate(() => window.__reviewCalls), []);

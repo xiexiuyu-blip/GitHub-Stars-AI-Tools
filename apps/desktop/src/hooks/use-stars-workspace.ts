@@ -293,7 +293,7 @@ export function useStarsWorkspace() {
     const completedProgress = taskProgress;
     const timeoutId = window.setTimeout(() => {
       setTaskProgress((current) => current === completedProgress ? null : current);
-    }, 6000);
+    }, 2500);
     return () => window.clearTimeout(timeoutId);
   }, [taskProgress]);
 
@@ -593,18 +593,25 @@ export function useStarsWorkspace() {
         setError('同步使用的账号已变更，请重新连接 GitHub。');
         return;
       }
-      // 命令返回只补漏收的阶段。两次通知都没收到时，直接读归类后的最终状态。
+      // 命令返回只补漏收的阶段。零增减同步不留常驻双层绿条与任务完成卡。
+      const noChanges = summary.createdCount === 0 && summary.removedCount === 0;
       publishCommit(request, summary.createdCount, summary.scenariosChanged);
       if (!request.progressReceived) {
         request.progressReceived = true;
-        const completed = buildSucceededTaskProgress('sync-stars', 'sync', formatSyncComplete(summary));
-        invalidateRepoReadmesForProgress(completed);
-        setTaskProgress((current) => current?.taskId === 'sync-stars' ? completed : current);
+        if (noChanges) {
+          setTaskProgress((current) => current?.taskId === 'sync-stars' ? null : current);
+        } else {
+          const completed = buildSucceededTaskProgress('sync-stars', 'sync', formatSyncComplete(summary));
+          invalidateRepoReadmesForProgress(completed);
+          setTaskProgress((current) => current?.taskId === 'sync-stars' ? completed : current);
+        }
+      } else if (noChanges) {
+        setTaskProgress((current) => current?.taskId === 'sync-stars' && current.status === 'succeeded' ? null : current);
       }
       setSyncSummary(summary);
       setReadmeSummary(null);
       await refreshRepositoryWorkspace(request.accountId);
-      if (activeSync.current === request) setAuthMessage(formatSyncComplete(summary));
+      if (activeSync.current === request && !noChanges) setAuthMessage(formatSyncComplete(summary));
     } catch (reason) {
       if (activeSync.current !== request) return;
       const message = toErrorMessage(reason);
@@ -1445,7 +1452,10 @@ export function useStarsWorkspace() {
     setNoteDraft,
     setReadingStatusDraft,
     setAiSearchRetryAction,
+    setAuthMessage,
+    setError,
     setSelectedRepositoryId,
+    setTaskProgress,
     setToken,
     showTaskProgress: setTaskProgress,
     status,

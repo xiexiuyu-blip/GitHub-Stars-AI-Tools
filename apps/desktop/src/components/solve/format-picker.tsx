@@ -17,43 +17,41 @@ export function FormatPicker(props: {
   name?: string;
 }) {
   const name = props.name ?? 'pack-format';
+  const current = props.options.find((option) => option.value === props.value);
   return (
-    <div role="radiogroup" aria-label="格式" className="flex shrink-0 flex-col gap-0.5 border-b border-muted px-2 py-1.5">
-      {props.options.map((option) => {
-        const selected = option.value === props.value;
-        return (
-          <label key={option.value} className="block cursor-pointer">
-            <input
-              type="radio"
-              className="peer sr-only"
-              name={name}
-              value={option.value}
-              aria-label={option.label}
-              checked={selected}
-              onChange={() => props.onChange(option.value)}
-            />
-            <span
-              className={cn(
-                'grid grid-cols-[14px_minmax(0,1fr)] items-start gap-x-2 rounded-md px-2.5 py-1.5',
-                'peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-primary',
-                selected ? 'bg-accent' : 'hover:bg-surface-container-low',
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'mt-[3px] size-3.5 rounded-full border-[1.5px]',
-                  selected ? 'border-primary bg-primary shadow-[inset_0_0_0_2.5px_var(--color-accent)]' : 'border-input bg-card',
-                )}
+    <div className="shrink-0 border-b border-muted px-3 py-2">
+      <div role="radiogroup" aria-label="格式" className="grid grid-cols-3 gap-1 rounded-lg bg-surface-container-low p-1">
+        {props.options.map((option) => {
+          const selected = option.value === props.value;
+          return (
+            <label key={option.value} title={option.note} className="block cursor-pointer">
+              <input
+                type="radio"
+                className="peer sr-only"
+                name={name}
+                value={option.value}
+                aria-label={option.label}
+                checked={selected}
+                onChange={() => props.onChange(option.value)}
               />
-              <span className="min-w-0 text-sm leading-5 break-words [overflow-wrap:anywhere]">
-                <span className="font-medium text-foreground">{option.name}</span>
-                <span className="ml-2 text-xs text-on-surface-variant">{option.note}</span>
+              <span
+                className={cn(
+                  'flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium break-words transition-colors',
+                  'peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-primary',
+                  selected ? 'bg-accent font-semibold text-accent-foreground shadow-xs' : 'text-on-surface-variant hover:bg-card/70 hover:text-foreground',
+                )}
+              >
+                {option.name}
               </span>
-            </span>
-          </label>
-        );
-      })}
+            </label>
+          );
+        })}
+      </div>
+      {current ? (
+        <p className="mt-1 mb-0 truncate text-[11px] text-on-surface-variant" title={current.note}>
+          {current.note}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -451,6 +451,8 @@ describe('libraryEmptyNote：列表一个都没有时说什么', () => {
 
   it('场景、类型、「AI 已整理」筛空了，或几个筛选叠在一起：同样说这一类还没有，不当成搜索', () => {
     expect(libraryEmptyNote(state({ scenario: 'xhs' })).title).toBe('这一类还没有。');
+    expect(libraryEmptyNote(state({ tag: 'tag-design' })).title).toBe('这一类还没有。');
+    expect(libraryEmptyNote(state({ tag: 'tag-design', cardState: 'pending' })).title).toBe('这一类还没有。');
     expect(libraryEmptyNote(state({ form: 'skill' })).title).toBe('这一类还没有。');
     expect(libraryEmptyNote(state({ cardState: 'done' })).title).toBe('这一类还没有。');
     // 叠了别的筛选，「都整理好了」就不一定对了（可能只是这个场景里没有待整理的）

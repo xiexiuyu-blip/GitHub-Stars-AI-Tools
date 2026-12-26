@@ -46,6 +46,13 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
       <Button size="sm" variant="text" onClick={close}>返回列表</Button>
       <strong className="truncate flex-1">{source.fullName}</strong>
       <LanguageControl/>
+      <button
+        type="button"
+        aria-label="关闭"
+        title="关闭（Esc）"
+        onClick={close}
+        className="grid size-8 shrink-0 place-items-center rounded-md text-on-surface-variant hover:bg-surface-container hover:text-foreground"
+      >×</button>
     </header>
     {doc?<DocumentView key={doc.documentId} doc={doc}/>:<div className="p-6 text-sm">{error||'正在读取公开项目说明…'}
       {error&&<Button size="sm" onClick={()=>retry(n=>n+1)}>重新读取</Button>}</div>}
@@ -84,7 +91,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     return ()=>{live=false}
   },[library,r.account,doc.fullName]);
   async function collect(){
-    try{await saveDiscovery(doc.fullName,href);setAdded(true);window.dispatchEvent(new Event('discovery-marks'));say('已放进收集箱')}
+    try{await saveDiscovery(doc.fullName,href);setAdded(true);say('');window.dispatchEvent(new Event('discovery-marks'))}
     catch{say('没能放进收集箱，请重试。')}
   }
   async function save(){

@@ -118,7 +118,7 @@ export function PublicSearch({actions,visible,view,hide,basic}:Props){
      {state&&!failed&&<form onSubmit={e=>{e.preventDefault();void submit(follow,true)}} className="flex min-w-0 flex-1 flex-wrap gap-2">
       <input value={follow} className="discovery-input" maxLength={500} onChange={e=>edit(e.target.value)} aria-label="补充要求" placeholder="在此基础上补充要求，比如：只留有现成安装包的"/>
       <Button type="submit" disabled={!!busy||!follow.trim()}>追加条件</Button></form>}
-     {history.length>0&&<Button size="sm" onClick={undo}>撤销上一步条件</Button>}
+     {history.length>0&&<Button size="sm" disabled={!!busy} onClick={undo}>撤销上一步条件</Button>}
      <Button size="sm" disabled={!!busy} onClick={()=>void submit('',false,plan)}>按当前条件重新搜索</Button>
      {failed&&state&&<Button size="sm" onClick={interrupt}>回到上次结果</Button>}
     </div>}

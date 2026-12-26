@@ -130,7 +130,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
                   {backupKindLabel(item.kind)} · {formatSize(item.bytes)} · {item.repositoryCount === null ? '工具数未知' : `${item.repositoryCount} 个工具`}
                 </span>
               </span>
-              <Button size="sm" disabled={scheduling || restore.state === 'pending' || restore.state === 'unknown'} onClick={() => setConfirmName(item.fileName)}>恢复到这一份…</Button>
+              <Button size="sm" className="border-error/40 text-error hover:bg-error/10" disabled={scheduling || restore.state === 'pending' || restore.state === 'unknown'} onClick={() => setConfirmName(item.fileName)}>恢复到这一份…</Button>
             </li>
           ))}
         </ul>
@@ -220,7 +220,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
                 value={workspace.gistIdDraft}
                 onChange={(e) => workspace.setGistIdDraft(e.target.value)}
                 placeholder="粘贴 Gist ID"
-                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
               />
               <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
                 <button

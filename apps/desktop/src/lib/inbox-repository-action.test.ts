@@ -43,11 +43,12 @@ describe('CAP-01.5 收集条目的操作资格', () => {
     expect(repositoryView({ ...row, ...patch })).toMatchObject({ fullName: 'demo/lantern', operation, repositoryId });
   });
 
-  it('未绑定的同名匹配要展示具体 GitHub ID，让用户确认后再补同步，不拿命中的本机 ID 当详情目标', () => {
+  it('未绑定的同名匹配将具体 GitHub ID 收进核对详情，主文案保持简洁，不拿命中的本机 ID 当详情目标', () => {
     const candidate = { ...row, githubStarred: true, repositoryId: id, candidateGithubId: '9007199254740993' };
     const view = repositoryView(candidate);
     expect(view).toMatchObject({ state: 'known', operation: 'reconcile', repositoryId: null });
-    expect(view?.message).toContain('本机匹配到同名项目（GitHub ID 9007199254740993）');
+    expect(view?.detail).toBe('本机匹配到同名项目（GitHub ID 9007199254740993）');
+    expect(view?.message).toContain('资料库已有同名项目');
     expect(view?.message).toContain('请确认是要关联的项目');
     expect(view?.message).toContain('不会再次 Star');
     expect(repositoryView({ ...candidate, status: 'archived' })).toMatchObject({ operation: null, repositoryId: null });
@@ -58,10 +59,10 @@ describe('CAP-01.5 收集条目的操作资格', () => {
   it.each([true, false])('未绑定候选保留字符串身份，归档只读，不取决于本机收藏标志 %s', githubStarred => {
     const candidate = { ...row, candidateGithubId: '9007199254740993', repositoryId: id, githubStarred };
     expect(repositoryView(candidate)).toMatchObject({ operation: 'reconcile', repositoryId: null,
-      message: expect.stringContaining('GitHub ID 9007199254740993') });
+      detail: expect.stringContaining('GitHub ID 9007199254740993') });
     const archived = repositoryView({ ...candidate, status: 'archived' });
     expect(archived).toMatchObject({ operation: null, repositoryId: null,
-      message: expect.stringContaining('GitHub ID 9007199254740993') });
+      detail: expect.stringContaining('GitHub ID 9007199254740993') });
     expect(archived?.message).not.toMatch(/请确认|再补本机同步/);
   });
 

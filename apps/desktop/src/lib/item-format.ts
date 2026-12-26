@@ -278,7 +278,7 @@ export function pickWhyLine(item: { oneLiner?: string | null; highlight?: string
 export function pickReason(scenarioNames: readonly string[]): string | null {
   const name = scenarioNames.map((item) => item.trim()).find(Boolean);
   if (!name) return null;
-  return `它被归在你关心的「${name}」场景，你还没看过`;
+  return `推荐 · 属「${name}」`;
 }
 
 /** 今日页上「不要了」的悬停说明。图标按钮本身的名字仍是「不要了（X）」，这句长的只放在悬停提示里。 */
@@ -340,7 +340,7 @@ export function noScreenshotsNote(downloaded: boolean): { title: string; descrip
  * 规则是「收藏数在 14 个及以下」（后端 `count <= thin_threshold`），所以写「已收藏不超过 14 个」，不写「少于 14 个」（刚好 14 个也算偏少）。
  */
 export const THIN_TAG = '偏少';
-export const THIN_TAG_HINT = '已收藏不超过 14 个';
+export const THIN_TAG_HINT = '已收藏不超过 14 个 · 重点关注场景';
 
 const README_ONLY_PREFIX = '只有 GitHub 简介，没有 README：';
 const README_BASIS = '依据项目说明（README）';

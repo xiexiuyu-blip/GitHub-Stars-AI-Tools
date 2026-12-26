@@ -125,7 +125,7 @@ export function useSettings() {
     return run;
   }
 
-  async function updateSettings(partial: AppSettingsPatch) {
+  async function persistPatch(partial: AppSettingsPatch): Promise<boolean> {
     const epoch = persistEpochRef.current;
     const base = settingsRef.current;
     const partialAiIncludesApiKey = Boolean(
@@ -192,7 +192,7 @@ export function useSettings() {
     const targetEmbedding = optimistic.embedding;
 
     return enqueuePersist(async () => {
-      if (epoch !== persistEpochRef.current) return;
+      if (epoch !== persistEpochRef.current) return false;
       let nextError: string | null = null;
 
       if (needsAiKeyLookup) {
@@ -236,7 +236,7 @@ export function useSettings() {
         }
       }
 
-      if (epoch !== persistEpochRef.current) return;
+      if (epoch !== persistEpochRef.current) return false;
       try {
         if (partialAiIncludesApiKey && !needsAiKeyLookup) {
           try {
@@ -278,22 +278,26 @@ export function useSettings() {
       } catch {
         nextError = mergeSettingsError(nextError, SETTINGS_NOT_SAVED);
       }
-      if (epoch === persistEpochRef.current) {
-        setSettingsError(nextError);
-      }
+      if (epoch !== persistEpochRef.current || retired.current) return false;
+      setSettingsError(nextError);
+      return nextError === null;
     });
+  }
+
+  async function updateSettings(partial: AppSettingsPatch) {
+    await persistPatch(partial);
   }
 
   async function updateTheme(theme: Partial<AppSettings['theme']>) {
     await updateSettings({ theme });
   }
 
-  async function updateSync(sync: Partial<AppSettings['sync']>) {
-    await updateSettings({ sync });
+  function updateSync(sync: Partial<AppSettings['sync']>) {
+    return persistPatch({ sync });
   }
 
-  async function updateAI(ai: Partial<AppSettings['ai']>) {
-    await updateSettings({ ai });
+  function updateAI(ai: Partial<AppSettings['ai']>) {
+    return persistPatch({ ai });
   }
 
   async function updateEmbedding(embedding: Partial<AppSettings['embedding']>) {
@@ -486,6 +490,7 @@ export function useSettings() {
     settings,
     isLoading,
     settingsError,
+    dismissSettingsError: () => setSettingsError(null),
     aiKeySaveStatus,
     embeddingKeySaveStatus,
     updateSettings,

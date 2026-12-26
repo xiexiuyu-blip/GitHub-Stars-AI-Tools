@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { useAppSettings } from '@/providers/settings-provider';
 import type { useWorkspace } from '@/providers/workspace-provider';
@@ -24,6 +24,102 @@ import type { DashboardStats, RuntimeReadinessCheckItem, RuntimeReadinessCheckRe
 import type { RuntimeSelfCheckRecord } from '@/types-settings';
 import { normalizeSyncIntervalInput, ToggleSwitch, toErrorMessage } from './shared';
 
+export function useSyncIntervalDraft({
+  committedInterval,
+  updateSync,
+  onSaved,
+}: {
+  committedInterval: number;
+  updateSync: ReturnType<typeof useAppSettings>['updateSync'];
+  onSaved?: () => void;
+}) {
+  const [intervalDraft, setIntervalDraft] = useState(() => String(committedInterval));
+  const draftRef = useRef(intervalDraft);
+  const committedRef = useRef(committedInterval);
+  const dirtyRef = useRef(false);
+  const retryIntervalRef = useRef<number | null>(null);
+  const updateSyncRef = useRef(updateSync);
+  const mountedRef = useRef(true);
+  updateSyncRef.current = updateSync;
+
+  useEffect(() => {
+    committedRef.current = committedInterval;
+    if (!dirtyRef.current) {
+      const next = String(committedInterval);
+      draftRef.current = next;
+      setIntervalDraft(next);
+    }
+  }, [committedInterval]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (!dirtyRef.current) return;
+      dirtyRef.current = false;
+      const normalized = normalizeSyncIntervalInput(draftRef.current);
+      if (normalized !== committedRef.current) {
+        committedRef.current = normalized;
+        void updateSyncRef.current({ autoSyncInterval: normalized });
+      }
+    };
+  }, []);
+
+  function changeIntervalDraft(value: string) {
+    dirtyRef.current = true;
+    draftRef.current = value;
+    setIntervalDraft(value);
+  }
+
+  function takeDirtyInterval(): number | null {
+    if (!dirtyRef.current && retryIntervalRef.current === null) return null;
+    dirtyRef.current = false;
+    const normalized = normalizeSyncIntervalInput(draftRef.current);
+    const nextText = String(normalized);
+    draftRef.current = nextText;
+    setIntervalDraft(nextText);
+    // 设置先乐观更新，写入失败后再次失焦仍需允许保存同一个值。
+    const retry = retryIntervalRef.current === normalized;
+    retryIntervalRef.current = null;
+    if (normalized === committedRef.current && !retry) return null;
+    committedRef.current = normalized;
+    return normalized;
+  }
+
+  function saveSync(patch: { autoSyncInterval?: number; enableAutoSync?: boolean }) {
+    void updateSyncRef.current(patch).then((saved) => {
+      if (!mountedRef.current) return;
+      if (saved) {
+        retryIntervalRef.current = null;
+        onSaved?.();
+      } else if (patch.autoSyncInterval !== undefined) {
+        retryIntervalRef.current = patch.autoSyncInterval;
+      }
+    });
+  }
+
+  function commitIntervalDraft() {
+    const pending = takeDirtyInterval();
+    if (pending === null) return;
+    saveSync({ autoSyncInterval: pending });
+  }
+
+  function toggleAutoSync(checked: boolean) {
+    const pending = !checked ? takeDirtyInterval() : null;
+    const patch = pending !== null
+      ? { autoSyncInterval: pending, enableAutoSync: checked }
+      : { enableAutoSync: checked };
+    saveSync(patch);
+  }
+
+  return {
+    intervalDraft,
+    changeIntervalDraft,
+    commitIntervalDraft,
+    toggleAutoSync,
+  };
+}
+
 export function GitHubSettings({
   workspace,
   settingsHook,
@@ -43,6 +139,32 @@ export function GitHubSettings({
   const [runtimeCheck, setRuntimeCheck] = useState<RuntimeReadinessCheckResult | null>(null);
   const [runtimeCheckCompletedAt, setRuntimeCheckCompletedAt] = useState<string | null>(null);
   const [isCheckingRuntime, setIsCheckingRuntime] = useState(false);
+  const [syncSaved, setSyncSaved] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+  }, []);
+
+  function flashSyncSaved() {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    setSyncSaved(true);
+    savedTimerRef.current = window.setTimeout(() => {
+      savedTimerRef.current = null;
+      setSyncSaved(false);
+    }, 1800);
+  }
+
+  const {
+    intervalDraft,
+    changeIntervalDraft,
+    commitIntervalDraft,
+    toggleAutoSync,
+  } = useSyncIntervalDraft({
+    committedInterval: settingsHook.settings.sync.autoSyncInterval,
+    updateSync: settingsHook.updateSync,
+    onSaved: flashSyncSaved,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +266,7 @@ export function GitHubSettings({
     <div className="space-y-6">
       {/* 连接状态卡片 */}
       <section className="glass-panel relative overflow-hidden rounded-xl p-6">
-        <div className="pointer-events-none absolute top-0 right-0 p-6 opacity-10">
+        <div className="pointer-events-none absolute top-0 right-0 p-6 opacity-10 max-[640px]:hidden">
           <Icon name="cloud_sync" size={96} />
         </div>
         <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -201,7 +323,7 @@ export function GitHubSettings({
                   type="button"
                   onClick={() => void workspace.handleClearToken()}
                   disabled={workspace.isClearingToken}
-                  className="font-body-md rounded-lg border border-card-border bg-surface-container-high px-4 py-2 text-on-surface transition-all hover:bg-surface-container-highest"
+                  className="font-body-md rounded-lg border border-error/40 bg-card px-4 py-2 text-error transition-all hover:bg-error/10 disabled:opacity-60"
                 >
                   断开连接
                 </button>
@@ -224,7 +346,7 @@ export function GitHubSettings({
                   value={workspace.token}
                   onChange={(e) => workspace.setToken(e.target.value)}
                   placeholder="ghp_xxxxxxxxxxxx"
-                  className="font-label-sm flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                  className="font-label-sm flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 />
                 <button
                   type="submit"
@@ -296,7 +418,7 @@ export function GitHubSettings({
             </div>
             <ToggleSwitch
               checked={settingsHook.settings.sync.enableAutoSync}
-              onChange={(checked) => void settingsHook.updateSync({ enableAutoSync: checked })}
+              onChange={toggleAutoSync}
             />
           </div>
           {settingsHook.settings.sync.enableAutoSync && (
@@ -311,13 +433,18 @@ export function GitHubSettings({
                   min={5}
                   max={1440}
                   step={5}
-                  value={settingsHook.settings.sync.autoSyncInterval}
-                  onChange={(event) =>
-                    void settingsHook.updateSync({ autoSyncInterval: normalizeSyncIntervalInput(event.target.value) })
-                  }
-                  className="w-24 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                  value={intervalDraft}
+                  onChange={(event) => changeIntervalDraft(event.target.value)}
+                  onBlur={commitIntervalDraft}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  className="w-24 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 />
                 <span className="text-sm text-on-surface-variant">分钟</span>
+                {syncSaved && !settingsHook.settingsError ? <span role="status" className="text-xs font-medium text-success">✓ 已保存</span> : null}
               </div>
             </div>
           )}

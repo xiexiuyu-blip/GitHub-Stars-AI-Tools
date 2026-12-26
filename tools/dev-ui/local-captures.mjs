@@ -85,7 +85,7 @@ export async function runLocal({run,nav,output}) {
   },guest);
   await run('209-supplement-skills',async p=>{
     await enter(p);await input(p).fill('https://x.com/example/status/123');await save(p);
-    await nav(p,'补充正文或备注');
+    await nav(p,'编辑备注');
     const links=[repo,repo+'/blob/main/a/SKILL.md',repo+'/blob/main/b/SKILL.md','https://example.org/a','https://example.org/b','https://example.org/no'];
     await input(p).fill(['第一帖',...links].join('\n'));
     assert.equal(await box(p,'推荐出处').inputValue(),'https://x.com/example/status/123');
@@ -96,8 +96,10 @@ export async function runLocal({run,nav,output}) {
     await p.getByRole('link',{name:/Skill/}).last().waitFor();
     assert.equal(await p.getByRole('link',{name:/Skill/}).count(),2);
     assert.equal(await p.getByRole('link',{name:/example.org\/no/}).count(),0);
-    await input(p).fill('第二帖\n'+repo);await p.getByText(/将追加推荐出处/).waitFor();
-    await p.getByRole('checkbox',{name:/项目 · demo/}).check();await save(p,1);
+    await input(p).fill('第二帖\n'+repo);
+    await p.getByRole('checkbox',{name:/项目 · demo/}).check();
+    await p.getByText(/将追加推荐出处/).waitFor();
+    await save(p,1);
     await button(p,'推荐出处 2 条').first().waitFor();
     assert.equal(await button(p,'推荐出处 2 条').count(),2);
     await p.screenshot({path:path.join(output,'two-origins.png')});
@@ -110,7 +112,7 @@ export async function runLocal({run,nav,output}) {
     const writes=await calls(p,'save_local_capture');assert.equal(writes.length,2);assert.deepEqual(writes[0],writes[1]);
   },options);
   await run('211-local-archive-reload',async p=>{
-    await enter(p);await one(p,'归档示例');await nav(p,'归档本机条目');await nav(p,'本机归档');await nav(p,'恢复本机条目');
+    await enter(p);await one(p,'归档示例');await nav(p,'归档');await p.getByRole('button',{name:/^已归档/}).first().click();await p.getByRole('button',{name:'本机已归档',exact:true}).click();await nav(p,'恢复');
     await p.reload();await enter(p);await p.getByText('归档示例',{exact:true}).waitFor();await button(p,'推荐出处 1 条').waitFor();
   },options);
   await run('212-stale-preview',async p=>{

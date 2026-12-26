@@ -44,8 +44,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--reading-entry','--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--reading-entry|--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--b55','--reading-entry','--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--b55|--reading-entry|--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -153,6 +153,7 @@ try {
     await discoveryFive({run,nav,output},true);
     await channelsFive({run,nav,output},true);
   }
+  else if(args[0]==='--b55') await runB55Checks({run,nav});
   else if(args[0]==='--b5-update') await updatesFive({run,nav,output});
   else if(args[0]==='--b5-service') await serviceFive({run,nav,output});
   else if(args[0]==='--b5-channels') await channelsFive({run,nav,output});
@@ -326,7 +327,9 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.evaluate(() => { const pending = window.__FSL_ACCEPTANCE__.pendingPacks.pop(); pending.resolve(pending.output); });
     await copyButton(page).click();
     const copied = await page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard);
-    assert.equal(JSON.parse(copied).items.length, 3);
+    // 疑似停更的 fixture/legacy 不再自动预选，仅默认预选 fixture/cover + 手动加入 fixture/archived 共 2 项
+    assert.equal(JSON.parse(copied).items.length, 2);
+    assert.deepEqual(JSON.parse(copied).items.map((item) => item.repoId), ['fixture:1', 'fixture:3']);
     await page.evaluate(() => window.__FSL_ACCEPTANCE__.resolvePacks());
     await copyButton(page).click();
     assert.equal(await page.evaluate(() => window.__FSL_ACCEPTANCE__.clipboard), copied, '旧请求不能盖掉当前勾选');
@@ -456,7 +459,8 @@ async function runBaseline({ run, nav, find, copyButton }) {
     assert.equal(await dialog.getByRole('checkbox', { name: /main\/other\/SKILL.md/ }).isChecked(), false);
     await dialog.getByRole('button', { name: '确认所选', exact: true }).click();
     await dialog.getByText('新收 1 条，记录了 1 个出处。').waitFor();
-    assert.equal(await choose.isDisabled(), true);
+    assert.equal(await dialog.getByRole('checkbox', { name: /main\/cover\/SKILL.md/ }).count(), 0);
+    await dialog.locator('[aria-label="已关联"]').waitFor();
     await page.screenshot({ path: path.join(output, 'capture-post-candidates.png'), fullPage: true });
     await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByText('出处 1 条', { exact: true }).waitFor();
@@ -525,4 +529,93 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runReadingChecks({ run, nav });
   await runReceiptChecks({ run, nav, find });
   await runFlowChecks({ run, nav, find, copyButton });
+  await runB55Checks({ run, nav });
+}
+
+async function runB55Checks({ run, nav }) {
+  await run('446-readme-relative-links', async (page) => {
+    await nav(page, '资料库');
+    await page.getByRole('tab', { name: /项目说明/ }).click();
+    await page.evaluate(() => {
+      const state = window.__FSL_ACCEPTANCE__;
+      state.readmeSourcePath = 'README.md';
+      state.readmeMarkdown = [
+        '# 相对链接回归',
+        '',
+        '[安装说明](docs/install.md)',
+        '',
+        '[跳到详情](#details-anchor)',
+        '',
+        '[危险脚本](javascript:alert(1))',
+        '',
+        '## details-anchor',
+        '',
+        '> [!NOTE]',
+        '> 注意事项正文。',
+      ].join('\n');
+      state.emit('task-progress', { taskId: 'fetch-readmes', taskType: 'readme', status: 'succeeded', stage: 'readme', current: 4, total: 4, message: '完成', createdAt: new Date().toISOString() });
+    });
+    const install = page.getByRole('link', { name: '安装说明', exact: true });
+    await install.waitFor();
+    assert.equal(await install.getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/docs/install.md');
+    const anchor = page.getByRole('link', { name: '跳到详情', exact: true });
+    assert.equal(await anchor.getAttribute('href'), '#details-anchor');
+    assert.equal(await page.getByRole('link', { name: '危险脚本', exact: true }).count(), 0);
+    assert.equal(await page.locator('.readme-rendered span').filter({ hasText: /^危险脚本$/ }).count(), 1);
+    assert.equal(await page.locator('.readme-rendered blockquote[data-alert="NOTE"] .reader-alert-badge').textContent(), '注意');
+    const quote = await page.locator('.readme-rendered blockquote').innerText();
+    assert.ok(!quote.includes('[!NOTE]') && quote.includes('注意事项正文。'), quote);
+    await page.evaluate(() => {
+      const state = window.__FSL_ACCEPTANCE__;
+      state.readmeSourcePath = 'docs/README.md';
+      state.readmeMarkdown = '# 子目录说明\n\n[同级指南](./guide.md)\n\n[上级日志](../CHANGELOG.md)\n';
+      state.emit('task-progress', { taskId: 'fetch-readmes', taskType: 'readme', status: 'succeeded', stage: 'readme', current: 4, total: 4, message: '完成', createdAt: new Date().toISOString() });
+    });
+    const guide = page.getByRole('link', { name: '同级指南', exact: true });
+    await guide.waitFor();
+    assert.equal(await guide.getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/docs/guide.md');
+    assert.equal(await page.getByRole('link', { name: '上级日志', exact: true }).getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/CHANGELOG.md');
+  });
+  await run('447-large-font-narrow-layout', async (page) => {
+    const selectSize = async (label, scale) => {
+      await nav(page, '设置');
+      await nav(page, '外观与关于');
+      await nav(page, label);
+      await page.waitForFunction(expected => getComputedStyle(document.documentElement)
+        .getPropertyValue('--reading-scale').trim() === expected, scale);
+    };
+    const measure = async () => {
+      await nav(page, '资料库');
+      const row = page.locator('[data-repo-id="fixture:1"]:visible');
+      const tab = page.getByRole('tab', { name: /项目说明/ }).first();
+      await row.or(tab).first().waitFor();
+      if (await row.isVisible()) await row.click();
+      await tab.click();
+      const paragraph = page.locator('.readme-rendered p').first();
+      await paragraph.waitFor();
+      const size = el => el.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+      return {
+        text: await size(paragraph),
+        title: await size(page.getByRole('heading', {name:'cover', exact:true}).first()),
+      };
+    };
+    const normal = await measure();
+    await selectSize('小', '0.92');
+    const small = await measure();
+    await selectSize('大', '1.15');
+    const large = await measure();
+    await page.locator('.readme-rendered p').first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(output, '447-large-font-narrow-layout.png') });
+    for (const key of ['text', 'title']) {
+      assert.ok(small[key] < normal[key] && normal[key] < large[key], JSON.stringify({key, small, normal, large}));
+    }
+    for (const label of ['今日', '资料库', '找方案', '收集', '发现']) {
+      await nav(page, label);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 1, `${label} 在大字号+720×560下横向溢出 ${overflow}px`);
+    }
+    const labelWidth = await page.locator('.app-search-label').evaluate((el) => el.getBoundingClientRect().width);
+    assert.ok(labelWidth >= 42, `窄窗搜索文字宽度不足: ${labelWidth}`);
+    return { small, normal, large, labelWidth };
+  }, { viewport: { width: 720, height: 560 } });
 }

@@ -38,7 +38,7 @@ import { useSolveAiAccess } from '@/hooks/use-solve-ai-access';
 import { readSolveAiPreference, saveSolveAiPreference } from '@/lib/solve-ai';
 import { SolveAiControls } from '@/components/solve/solve-ai-controls';
 import { useCopy } from '@/hooks/use-copy';
-import { Button, Card, CardHeader, EmptyState, PageHeader, Spinner } from '@/components/kit';
+import { Button, Card, CardHeader, EmptyState, Spinner } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { FormatPicker } from '@/components/solve/format-picker';
@@ -411,13 +411,14 @@ export function SolvePage(props: {
 
   // 没有结果时「找」是唯一的主按钮；有结果后改成次要，主按钮只留给「复制交接单给 Codex」。
   const findButton = hasResult ? (
-    <Button type="submit" variant="default" className="h-12 rounded-xl px-6 text-base" disabled={!query.trim()}>找</Button>
+    <Button type="submit" variant="default" className="h-10 shrink-0 rounded-lg px-5 text-sm" disabled={!query.trim()}>找</Button>
   ) : (
-    <Button type="submit" variant="primary" className="h-12 rounded-xl px-6 text-base" disabled={!query.trim()}>找</Button>
+    <Button type="submit" variant="primary" className="h-10 shrink-0 rounded-lg px-5 text-sm" disabled={!query.trim()}>找</Button>
   );
 
   // N 数的是界面上此刻真勾着的（和右边「已选 N 个」同一个数）：AI 精选改勾之后、用户自己改过之后都跟着变。
   const pickNote = result ? pickListNote(result.hits, picked, direct, picksEdited) : null;
+  const allDropped = Boolean(result && result.hits.length > 0 && result.hits.every((hit) => hit.readingGroup === 'dropped') && picked.length === 0);
   // 一个都没勾、又不是用户自己取消的（后端没默认勾，或 AI 精选说都不合适）：右边说一句为什么没替你勾
   const emptyNote = packEmptyNote(result, picksEdited);
   const missingNote = pack ? missingToolsNote(pack.missing.length) : null;
@@ -430,17 +431,17 @@ export function SolvePage(props: {
   );
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
-      <PageHeader
-        title="找方案"
-        subtitle="按手头需求从资料库挑出合适工具，一键生成发给 AI 助手的交接单。"
-      />
-      <Card className="flex shrink-0 flex-col gap-3 p-4">
+    <section className="flex h-full min-h-0 flex-col gap-2.5 overflow-auto px-5 pt-3 pb-4 max-[899px]:px-4 max-[899px]:pt-2.5 max-[899px]:pb-4">
+      <header className="flex min-h-8 shrink-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h1 className="m-0 text-lg font-semibold tracking-tight text-foreground">找方案</h1>
+        <p className="m-0 text-xs text-on-surface-variant">按手头需求从资料库挑出合适工具，一键生成发给 AI 助手的交接单。</p>
+      </header>
+      <Card className="flex shrink-0 flex-col gap-2 p-3">
         <form className="flex gap-2" onSubmit={onSubmit}>
           <div className="relative min-w-0 flex-1">
-            <Icon name="search" size={22} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-on-surface-variant" />
+            <Icon name="search" size={18} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant" />
             <input
-              className="h-12 w-full min-w-0 rounded-xl border border-input bg-card pr-3 pl-11 text-base text-foreground shadow-[0_1px_2px_rgba(31,35,41,0.05)] outline-none placeholder:text-on-surface-variant focus:border-primary focus:shadow-[0_0_0_3px_rgba(46,107,240,0.14)]"
+              className="h-10 w-full min-w-0 rounded-lg border border-input bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(31,35,41,0.05)] outline-none placeholder:text-on-surface-variant focus:border-primary focus:shadow-[0_0_0_3px_rgba(46,107,240,0.14)]"
               value={query}
               placeholder="你想解决什么？比如：把一段录音转成带时间轴的字幕"
               aria-label="你想解决什么"
@@ -451,13 +452,13 @@ export function SolvePage(props: {
           </div>
           {findButton}
         </form>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {EXAMPLES.map((example) => (
             <button
               key={example}
               type="button"
               className={cn(
-                'inline-flex h-8 items-center rounded-full border px-3.5 text-[13px] whitespace-nowrap',
+                'inline-flex h-7 items-center rounded-full border px-3 text-xs whitespace-nowrap',
                 activeQuery === example
                   ? 'border-primary bg-accent text-accent-foreground'
                   : 'border-input bg-card text-on-surface-variant hover:bg-surface-container-low hover:text-foreground',
@@ -470,6 +471,17 @@ export function SolvePage(props: {
               {example}
             </button>
           ))}
+          {result ? (
+            <div className="ml-auto hidden items-center gap-1.5 max-[899px]:flex">
+              <button
+                type="button"
+                className="inline-flex h-7 items-center rounded-full border border-input bg-surface-container-low px-2.5 text-xs text-foreground"
+                onClick={() => document.getElementById('solve-handoff-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              >
+                去交接单（{selectedHits.length}）
+              </button>
+            </div>
+          ) : null}
         </div>
       </Card>
       <div className="grid min-h-[420px] flex-none grid-cols-1 grid-rows-[auto_minmax(460px,auto)] gap-3 min-[900px]:flex-1 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(340px,460px)] min-[900px]:grid-rows-[minmax(0,1fr)]">
@@ -486,6 +498,12 @@ export function SolvePage(props: {
           ) : null}
           <SolveAiControls enabled={aiEnabled} notice={notice} status={rerankStatus} retained={hasPriorRanking} preferenceError={preferenceError}
             onToggle={toggleAi} onOpenAi={props.onOpenAiSettings} onOpenOrganize={props.onOpenToolbox} />
+          {allDropped && result ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-muted bg-accent/50 px-4 py-2 text-xs text-foreground">
+              <span className="min-w-0 flex-1">命中的 {result.hits.length} 个工具都已标为「不要了」，可手动勾选复用，或去「发现」找新替代。</span>
+              <Button variant="text" size="sm" onClick={() => openDiscover(result.suggestedScenarioId)}>去「发现」</Button>
+            </div>
+          ) : null}
           {result ? <GapBanner result={result} onOpenDiscover={openDiscover} /> : null}
           {result ? <NoIntentBanner result={result} /> : null}
           {showNoneFit ? (
@@ -513,7 +531,7 @@ export function SolvePage(props: {
           ) : null}
         </Card>
         <Card className="flex min-h-0 flex-col overflow-hidden">
-          <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2.5 border-b border-muted px-4 py-2">
+          <div id="solve-handoff-panel" className="flex min-h-12 shrink-0 flex-wrap items-center gap-2.5 border-b border-muted px-4 py-2">
             <h3 className="m-0 text-base font-semibold whitespace-nowrap text-foreground">交接单</h3>
             <span className="text-xs font-medium text-on-surface-variant">
               {direct ? '不选工具 · 直接交给 AI 助手' : `已选 ${selectedHits.length} 个`}
