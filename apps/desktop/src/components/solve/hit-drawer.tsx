@@ -129,7 +129,7 @@ export function HitDrawer(props: {
             onConfirm={() => {
               void confirmLibraryCard(props.hit.id)
                 .then(() => toast.show({ title: '已确认' }))
-                .catch((reason: unknown) => toast.show({ title: describeInvokeError(reason) }));
+                .catch((reason: unknown) => toast.show({ tone: 'error', title: describeInvokeError(reason) }));
             }}
             onRegenerate={() => { void regenerate(props.hit.id); }}
             onOpenToolbox={props.onOpenToolbox}

@@ -93,7 +93,7 @@ export function createInboxStatusSession(
       await save(id, status);
     } catch (reason: unknown) {
       if (connection === owner) {
-        show({ title: describeInvokeError(reason), sub: name, undo: Boolean(undoOf),
+        show({ tone: 'error', title: describeInvokeError(reason), sub: name, undo: Boolean(undoOf),
           actions: undoOf ? [undoAction('重试撤销', id, name, status, undoOf)] : undefined });
       }
       return false;

@@ -4,12 +4,12 @@ import { project } from './types';
 import { Button,useToast } from '@/components/kit';
 import { invoke } from '@tauri-apps/api/core';
 
-export function ReadLink({name,id}:{name:string;id?:string|null}){
+export function ReadLink({name,id,label='看项目说明'}:{name:string;id?:string|null;label?:string}){
   const ctx=useReader();
   if(!ctx||!name.includes('/'))return null;
   return <button type="button" title={'在站内阅读 '+name} data-reading={name}
     className="inline-flex shrink-0 items-center h-7 rounded-md px-1.5 text-[13px] font-medium text-primary hover:bg-accent"
-    onClick={e=>{e.stopPropagation();ctx.open(project(name,id))}}>看项目说明</button>;
+    onClick={e=>{e.stopPropagation();ctx.open(project(name,id))}}>{label}</button>;
 }
 export function Description({name,text,summary}:{name:string;text:string;summary?:string|null}){
   const ctx=useReader(),ref=useRef<HTMLSpanElement>(null);
@@ -79,7 +79,7 @@ export function ReadingCache(){
   async function clear(){
     set('busy');
     try{await invoke('clear_reading_cache',{confirmed:true});reader?.clear();toast.show({title:'已清空阅读译文缓存'})}
-    catch{toast.show({title:'清空译文缓存失败，请重试'})}finally{set('ready')}
+    catch{toast.show({tone:'error',title:'清空译文缓存失败，请重试'})}finally{set('ready')}
   }
   return <section className="glass-panel rounded-xl p-6 space-y-3">
     <h3 className="text-base font-semibold">阅读译文缓存</h3>

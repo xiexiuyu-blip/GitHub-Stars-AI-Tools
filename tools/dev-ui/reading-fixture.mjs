@@ -18,12 +18,17 @@ export function readingFixture(name,{fixture=4,guest=false,mode='',limit=300000}
        result.items=['fox/canonical','fixture/cover'].map((fullName,i)=>({...result.items[0],fullName,repoId:i?'1':'42',htmlUrl:'https://github.com/'+fullName}));
        return result;
      }
+     if(mode==='truth'){
+       result.items=[{...result.items[0],fullName:'fixture/daily-star',repoId:'5',htmlUrl:'https://github.com/fixture/daily-star',mine:false,inInbox:false}];
+       return result;
+     }
      const n=mode==='list'?12:1;
      result.items=Array.from({length:n},(_,i)=>({...result.items[0],fullName:n===1?'fixture/daily-star':'fixture/paper-'+(i+31),description:'Public text for the project.'}));
      return result;
    }
    if(cmd==='sync_github_stars'&&mode==='layout')return new Promise(resolve=>window.finishSync=resolve);
    const bridge=()=>window.captureIPC(cmd,{...args,fixture:r.fixture,offline:r.offline,broken:r.broken});
+   if(cmd==='list_discovery_marks'&&mode==='truth')return bridge();
    if(cmd==='open_reading'){
       if(args.sourceRef.activeOnly)throw Error('无活动引用');
       const doc=await bridge();
@@ -77,7 +82,7 @@ export function readingFixture(name,{fixture=4,guest=false,mode='',limit=300000}
      if(item.trial?.note===r.expectTrialReload)r.trialRefreshed=true;
      return item;
    }
-   if(['save_trial_record','clear_reading_cache','list_local_captures','cancel_reading','set_library_reading','preview_local_capture','save_local_capture'].includes(cmd)||cmd==='get_library_detail'&&args.id.startsWith('1:'))return bridge();
+   if(['save_trial_record','clear_reading_cache','archive_local_capture','get_local_capture_record','list_local_captures','cancel_reading','set_library_reading','preview_local_capture','save_local_capture'].includes(cmd)||cmd==='get_library_detail'&&args.id.startsWith('1:'))return bridge();
    return raw(cmd,args);
  }
 }

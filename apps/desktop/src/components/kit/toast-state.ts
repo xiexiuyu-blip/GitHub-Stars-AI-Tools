@@ -35,7 +35,7 @@ export function dedupeToast(items: readonly ToastRecord[], toast: ToastRecord): 
       && !item.actions?.length
       && item.title === toast.title
       && (item.sub ?? '') === (toast.sub ?? '')
-      && (item.tone ?? 'info') === (toast.tone ?? 'info'),
+      && (item.tone ?? 'success') === (toast.tone ?? 'success'),
   );
   if (!match) return { next: pushToast(items, toast), matchedId: null };
   const merged = { ...match, ...toast, id: match.id, count: (match.count ?? 1) + 1 };
@@ -46,8 +46,11 @@ export function dedupeToast(items: readonly ToastRecord[], toast: ToastRecord): 
 export function pushToast(items: readonly ToastRecord[], toast: ToastRecord): ToastRecord[] {
   const next = [...items, toast];
   if (next.length <= TOAST_LIMIT) return next;
-  const firstOrdinary = next.findIndex(item => !item.undo);
-  return removeToast(next, next[Math.max(0, firstOrdinary)].id);
+  const ordinary = next.filter(item => !item.undo && !item.actions?.length);
+  const low = ordinary.find(item => item.tone !== 'error' && item.tone !== 'warning');
+  // 全是动作时允许多一条告警，避免新错误把自己挤掉。所有动作仍按各自的时限退出。
+  const victim = low ?? (ordinary.length > 1 ? ordinary[0] : null);
+  return victim ? removeToast(next, victim.id) : next;
 }
 
 export function removeToast(items: readonly ToastRecord[], id: string): ToastRecord[] {

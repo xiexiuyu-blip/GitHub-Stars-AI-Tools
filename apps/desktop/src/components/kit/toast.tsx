@@ -27,7 +27,7 @@ export function ToastDock({ position = 'page' }: { position?: DockPosition }) {
       ref={ref}
       className={position === 'dialog'
         ? 'pointer-events-none absolute top-12 right-3 left-3 z-[70] empty:hidden'
-        : 'shrink-0 border-b border-border bg-background/95 px-3 py-1.5 empty:hidden'}
+        : 'max-h-[25dvh] shrink-0 overflow-auto overscroll-contain border-b border-border bg-background/95 px-3 py-1.5 empty:hidden'}
     />
   );
 }
@@ -113,13 +113,14 @@ export function ToastProvider(props: { children: ReactNode }) {
           : 'flex flex-wrap items-center justify-end gap-1.5'
         : 'pointer-events-none fixed top-[54px] right-4 z-[70] flex w-max max-w-[min(420px,calc(100vw-1.5rem))] flex-col items-end gap-1.5 max-[900px]:right-3 max-[900px]:left-3 max-[900px]:w-auto max-[900px]:items-stretch'}>
         {visibleItems.map((item) => {
-          const iconName = item.tone === 'error' ? 'error' : item.tone === 'warning' ? 'warning' : 'check_circle';
+          const iconName = item.tone === 'error' ? 'error' : item.tone === 'warning' ? 'warning' : item.tone === 'info' ? 'info' : 'check_circle';
           const iconTone = item.tone === 'error' ? 'text-error' : item.tone === 'warning' ? 'text-warning' : 'text-accent-foreground';
           const borderTone = item.tone === 'error' ? 'border-error/40' : item.tone === 'warning' ? 'border-warning/40' : 'border-border';
           return (
             <div
               key={item.id}
               role="status"
+              data-tone={item.tone ?? 'success'}
               className={`pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border bg-card py-1.5 pr-2 pl-2.5 text-xs text-foreground shadow-sm ${borderTone}`}
               onMouseEnter={() => pause(item.id)}
               onMouseLeave={() => resume(item.id)}

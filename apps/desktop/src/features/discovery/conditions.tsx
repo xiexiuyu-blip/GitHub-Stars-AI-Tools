@@ -18,7 +18,24 @@ export function chips(p:Plan){
  for(const v of p.exclude_terms)rows.push({key:'exclude:'+v,group:2,label:'排除：'+(exclude[v]||v),remove:d=>d.exclude_terms=d.exclude_terms.filter(x=>x!==v)});
  return rows
 }
-export const stateOf=(checks:Check[])=>checks.some(v=>v.state==='conflict')?2:checks.some(v=>v.state==='unverified')?1:0;
+// 偏好只影响排序。核验范围由当前的必需条件和排除条件决定，不能只看返回了几条证据。
+export const requiredKeys=(plan:Plan)=>chips(plan).filter(t=>t.group!==1).map(t=>t.key);
+export function requiredChecks(plan:Plan){
+ const required=requiredKeys(plan);
+ return (evidence:Check[]=[]):Check[]=>{
+  const proof=new Map<string,Check>();
+  for(const item of evidence){
+   const old=proof.get(item.key);
+   if(!old||item.state==='conflict'||(old.state==='satisfied'&&item.state!=='satisfied'))proof.set(item.key,item);
+  }
+  return required.map(key=>proof.get(key)??{key,state:'unverified',line:'暂无这项条件的核验依据'});
+ };
+}
+export function stateOf(checks:Check[]){
+ if(!checks.length)return 3;
+ if(checks.some(v=>v.state==='conflict'))return 2;
+ return checks.every(v=>v.state==='satisfied')?0:1;
+}
 export function Conditions({plan,apply}:{plan:Plan;apply:(p:Plan)=>void}){
  const tokens=chips(plan);
  return <>
@@ -36,7 +53,8 @@ export function Conditions({plan,apply}:{plan:Plan;apply:(p:Plan)=>void}){
 export function Proof({plan,checks,verify,busy}:{plan:Plan;checks:Check[];verify:(older:boolean)=>void;busy:boolean}){
  const status=stateOf(checks),labels=new Map(chips(plan).map(t=>[t.key,t.label]));
  const pending=checks.filter(c=>c.state==='unverified');
- const review=pending[0]??checks.find(c=>c.state==='conflict');
+ const conflict=checks.find(c=>c.state==='conflict');
+ const review=pending[0]??conflict;
  const pkg=(pending.length?pending:checks).find(c=>c.key==='require_installer'||c.key.startsWith('target_'));
  if(!checks.length)return null;
  const tone = status === 2
@@ -48,9 +66,9 @@ export function Proof({plan,checks,verify,busy}:{plan:Plan;checks:Check[];verify
    <details><summary>{['已核实依据','待确认','条件冲突'][status]} · {checks.length} 项</summary>
    {checks.map(c=><div key={c.key} className="mt-2">
     <b>{labels.get(c.key)} · {c.state==='satisfied'?'满足':c.state==='conflict'?'冲突':'待确认'} </b>
-    <a href={c.href} target="_blank" rel="noreferrer">{c.line}</a>
-    <small className="block">{[c.os,c.arch,c.tag].filter(Boolean).join(' · ')} 核对于 {new Date(c.checkedAt*1000).toLocaleString()}{Date.now()/1000-c.checkedAt>3600?' · 证据已过期':''}</small>
+    {c.href?<a href={c.href} target="_blank" rel="noreferrer">{c.line}</a>:c.line}
+    {c.checkedAt!=null&&<small className="block">{[c.os,c.arch,c.tag].filter(Boolean).join(' · ')} 核对于 {new Date(c.checkedAt*1000).toLocaleString()}{Date.now()/1000-c.checkedAt>3600?' · 证据已过期':''}</small>}
    </div>)}</details>
-   {review&&<div><span className="discovery-brief">{pending[0]?.line} </span><button className="cursor-pointer font-medium text-primary disabled:opacity-50" disabled={busy} onClick={()=>verify(!!pkg?.tag)}>{pkg?.tag?'查更早正式版':pkg?'核验此项目安装包':'核验此项目说明'}</button></div>}
+   {review&&<div><span className="discovery-brief">{conflict?labels.get(conflict.key)+' 与要求冲突':review.line} </span><button className="cursor-pointer font-medium text-primary disabled:opacity-50" disabled={busy} onClick={()=>verify(!!pkg?.tag)}>{pkg?.tag?'查更早正式版':pkg?'核验此项目安装包':'核验此项目说明'}</button></div>}
  </div>
 }

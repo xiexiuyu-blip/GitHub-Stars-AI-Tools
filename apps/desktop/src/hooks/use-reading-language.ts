@@ -7,7 +7,7 @@ export const Reader=createContext<null|{
   zh:boolean; paused:boolean;canPay:boolean; change:(zh:boolean,paused?:boolean)=>void;
   open:(ref:Ref)=>void; visible:(name:string,show:boolean)=>void; translations:Map<string,string>;
   count:number; busy:boolean; start:()=>void; warning:string; notice?:[string,string]; configure:()=>void;
-  clear:()=>void; account?:string; reload:()=>void;
+  clear:()=>void; account?:string; onOpenLocal?:(id:string)=>void; remaining?:number; reload:()=>Promise<boolean>;
 }>(null);
 export const useReader=()=>useContext(Reader);
 export function useReadingLanguage(){

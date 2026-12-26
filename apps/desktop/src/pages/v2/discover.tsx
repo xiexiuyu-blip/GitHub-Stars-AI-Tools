@@ -64,7 +64,7 @@ const MODE_OPTIONS: ReadonlyArray<{ value: DiscoverMode; label: string }> = [
  * 2. 自由搜索：按关键词、时间范围、排序和语言实时在 GitHub 找新工具
  * 3. 按场景补缺：围绕自身收藏缺口分批找候选（经典高星 + 近 90 天新锐）
  */
-export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id?:string)=>void; account?: string; initialScenarioId?: string | null; onOpenCapture?: () => void }) {
+export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id?:string)=>void; account?: string; initialScenarioId?: string | null; onOpenCapture?: (id?:string) => void }) {
   const toast = useToast();
   const [display,choose]=useState<View>('list');
   const [basic,toggle]=useState(false);
@@ -81,7 +81,8 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
   const [mode, setMode] = useState<DiscoverMode>(props.initialScenarioId ? 'scenarios' : 'trending');
   const [hideMine, setHideMine] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
-  const [added, setAdded] = useState<ReadonlySet<string>>(() => new Set());
+  const [saved, setSaved] = useState<ReadonlyMap<string,string>>(() => new Map());
+  const added = useMemo(() => new Set(saved.keys()), [saved]);
   const now = new Date();
 
   // ── 热门趋势 state ──
@@ -291,46 +292,53 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
 
   const [pending, setPending] = useState<Record<string,boolean>>({});
   const [starred, setStarred] = useState<Set<string>>(new Set());
-  async function addToInbox(fullName: string, htmlUrl: string, star=false) {
+  async function addToInbox({fullName,htmlUrl,repoId}:Row, star=false) {
     if (adding || (star && !props.account)) return;
-    setAdding(fullName);
+    const key=repoId||fullName;
+    setAdding(key);
     try {
-      const repo=await saveDiscovery(fullName,htmlUrl);
-      if(repo.receipt.archived){
-        toast.show({title:'这条本机资料已归档',actions:[{label:'恢复本机条目',onClick:async()=>{
+      const repo=await saveDiscovery(fullName,htmlUrl,repoId);
+      const {id,archived,duplicate}=repo.receipt;
+      const actions=props.onOpenCapture?[{label:'去看看',onClick:()=>props.onOpenCapture?.(id)}]:undefined;
+      const remember=()=>{
+        setSaved(old=>new Map(old).set(key,id));
+        markChanged();
+      };
+      if(archived){
+        toast.show({tone:'warning',title:'这条本机资料已归档',actions:[{label:'恢复本机条目',onClick:async()=>{
           try{
-            await archiveLocal(repo.receipt.id,false);
-            setAdded(old=>new Set(old).add(fullName));
-            toast.show({title:'已恢复到本机收集箱'});
-          }catch(reason){toast.show({title:describeInvokeError(reason)});}
+            await archiveLocal(id,false);
+            remember();
+            toast.show({title:'已恢复到本机收集箱',actions});
+          }catch(reason){toast.show({tone:'error',title:describeInvokeError(reason)});}
         }}]});
         return;
       }
-      setAdded((currentSet) => new Set(currentSet).add(fullName));
-      let title=repo.receipt.duplicate?'已在本机收集箱':'已保存到本机收集箱';
+      remember();
       if (star && props.account) {
-        const result=await starLocal(props.account,repo.id,!!pending[fullName]);
-        setPending(old=>({...old,[fullName]:result.repair}));
-        if(result.done)setStarred(old=>new Set(old).add(fullName));
-        title=result.message;
-      }
-      markChanged();toast.show({title, actions:props.onOpenCapture?[{label:'去看看',onClick:props.onOpenCapture}]:undefined});
+        const result=await starLocal(props.account,repo.id,!!pending[key]);
+        setPending(old=>({...old,[key]:result.repair}));
+        if(result.done)setStarred(old=>new Set(old).add(key));
+        toast.show({title:result.message,tone:result.done?'success':result.repair?'warning':'error',actions});
+      }else toast.show({title:duplicate?'已在本机收集箱':'已保存到本机收集箱',actions});
     } catch(reason) {
-      toast.show({title:describeInvokeError(reason)});
+      toast.show({tone:'error',title:describeInvokeError(reason)});
     } finally {setAdding(null);}
   }
-  function starAction(item:{fullName:string;htmlUrl:string}) {
-    return props.account ? {
-      onStar:()=>void addToInbox(item.fullName,item.htmlUrl,true),
-      repairing:pending[item.fullName],starred:starred.has(item.fullName)
-    } : {};
-  }
 
-  const actions:CardActions={active:readerActive,hideMine,view:display,onLibrary:props.onLibrary??(()=>{}),propsFor:(row:Row)=>({
-    candidate:row,...starAction(row),status:candidateStatus(row,added),adding:adding===row.fullName,now,
-    onAdd:()=>void addToInbox(row.fullName,row.htmlUrl),onOpenInbox:props.onOpenCapture,
-    onCopyEvaluate:()=>void copyEvaluate(row.fullName,row.htmlUrl)
-  })};
+  const actions:CardActions={active:readerActive,hideMine,view:display,onLibrary:props.onLibrary??(()=>{}),propsFor:(row:Row)=>{
+    const key=row.repoId||row.fullName;
+    const id=row.localId===undefined?saved.get(key):row.localId??undefined;
+    return {
+      candidate:row,now,adding:adding===key,
+      status:candidateStatus(row,added),
+      onStar:props.account?()=>void addToInbox(row,true):undefined,
+      repairing:pending[key],starred:starred.has(key),
+      onAdd:()=>void addToInbox(row),
+      onOpenInbox:props.onOpenCapture?()=>props.onOpenCapture?.(id):undefined,
+      onCopyEvaluate:()=>void copyEvaluate(row.fullName,row.htmlUrl)
+    };
+  }};
   const channels=useChannels(props.account,actions);
   async function copyEvaluate(fullName: string, htmlUrl: string) {
     const text = buildEvaluatePrompt({ fullName, htmlUrl }, mode === 'scenarios' ? current?.nameZh ?? '' : '');
@@ -339,7 +347,7 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
       await navigator.clipboard.writeText(text);
       toast.show({ title: copiedNotice('evaluate') });
     } catch {
-      toast.show({ title: COPY_FAILED_NOTICE });
+      toast.show({ tone:'error',title: COPY_FAILED_NOTICE });
     }
   }
 

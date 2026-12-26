@@ -15,7 +15,7 @@ export function useLibraryReading(revision: number, accountId?: number) {
     let page = 0;
     const queue = createReadingQueue({
       save: (id, group) => setLibraryReading([id], group),
-      failed: (reason) => show({ title: describeInvokeError(reason) }),
+      failed: (reason) => show({ tone: 'error', title: describeInvokeError(reason) }),
       refresh: (id, group) => notify?.(id, group),
       offerUndo(change, canUndoOrReoffer) {
         const { id, label, group, previous } = change;
@@ -26,13 +26,14 @@ export function useLibraryReading(revision: number, accountId?: number) {
               const detail = await getLibraryDetail(id);
               if (!canUndoOrReoffer() || detail.id !== id || detail.readingGroup !== group) return;
             } catch (reason) {
-              if (canUndoOrReoffer()) show({ title: describeInvokeError(reason) });
+              if (canUndoOrReoffer()) show({ tone: 'error', title: describeInvokeError(reason) });
               return;
             }
           }
           void queue.submit({ id, label, previous: group, group: previous, page, undo: true });
         }
         show({
+          undo: true,
           title: `已标为「${readingGroupLabel(group)}」`,
           sub: label,
           actions: [{ label: '撤销', onClick: () => { void undo(); } }],

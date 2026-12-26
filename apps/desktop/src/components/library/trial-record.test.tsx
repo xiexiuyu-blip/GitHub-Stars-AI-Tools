@@ -1,13 +1,17 @@
 import type { ReactElement, ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
+import { createTrialDrafts } from './trial-drafts';
 import { onTrialSaved, TrialRecord } from './trial-record';
 
-const hooks = vi.hoisted(() => ({ index: 0, values: [] as unknown[], invoke: vi.fn(), show: vi.fn() }));
+const hooks = vi.hoisted(() => ({ store: null as ReturnType<typeof createTrialDrafts> | null, index: 0, values: [] as unknown[], invoke: vi.fn(), show: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: hooks.invoke }));
 vi.mock('@/components/kit', () => ({ Button: 'button', Tag: 'span', useToast: () => ({ show: hooks.show }) }));
 vi.mock('react', async () => ({
   ...await vi.importActual<typeof import('react')>('react'),
   useLayoutEffect: vi.fn(),
+  useId: () => '',
+  useContext: () => hooks.store,
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
   useRef: (current: unknown) => ({ current }),
   useState: (initial: unknown) => {
     const i = hooks.index++;
@@ -28,6 +32,7 @@ const initial = { accountId: 'u', repoId: 'r', connected: true, note: '', tags: 
 function openEditor() {
   hooks.index = 0;
   hooks.values = [];
+  hooks.store = createTrialDrafts();
   hooks.show.mockClear();
   hooks.invoke.mockReset();
   const start = elements(TrialRecord({ initial })).find(el => el.type === 'button');

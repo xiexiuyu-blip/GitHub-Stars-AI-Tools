@@ -154,7 +154,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
   ];
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div data-detail-repo-id={detail.id} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         ref={scrollRef}
         onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 120)}
@@ -513,7 +513,15 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
               />
             ) : null}
             {tab === 'preview' ? <PreviewPanel detail={detail} readme={readme} images={images} /> : null}
-            {tab === 'readme' ? <ReadmePanel detail={detail} readme={readme} /> : null}
+            {tab === 'readme' ? <>
+              {images.length > 0 ? (
+                <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-lg bg-accent px-3 py-1 text-xs">
+                  <span>这篇项目说明包含图片</span>
+                  <ReadLink name={detail.fullName} id={detail.id} label="站内阅读图文" />
+                </div>
+              ) : null}
+              <ReadmePanel detail={detail} readme={readme} />
+            </> : null}
             {tab === 'community' ? <CommunityPanel detail={detail} scenarioName={scenarioList[0]?.nameZh ?? null} onCopyPrompt={copyPrompt} /> : null}
           </div>
         </div>

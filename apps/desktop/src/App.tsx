@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { TrialNoticeProvider, useTrialNotice } from '@/providers/trial-notice-provider';
 import { TrialNoticeToast } from '@/components/trial-notice';
+import { TrialDraftProvider } from '@/components/library/trial-drafts';
 import { ReadingProvider } from '@/features/reading/provider';
 import { getAiConfigMessage as readingConfig } from '@/lib/ai-config';
 import { AppLayout } from '@/components/app-layout';
@@ -40,6 +41,10 @@ function AppContent() {
   useEffect(()=>{if(currentPage==='discover')visit(true)},[currentPage]);
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
   const captureEditor = useCaptureDraft();
+  function openLocal(id: string) {
+    captureEditor.inspect({id,kind:'local'});
+    setCurrentPage('capture');
+  }
   const [fromPreview,markPreview] = useState(false);
   const connectedUser = workspace.authState.hasToken ? workspace.authState.user : null;
   const inboxSession = useInboxSession(revision, connectedUser?.id);
@@ -255,7 +260,7 @@ function AppContent() {
         return (
           <V2LibraryPage
             accountId={workspace.authState.user ? String(workspace.authState.user.id) : null}
-            onOpenLocal={id => { captureEditor.inspect({id,kind:'local'}); setCurrentPage('capture'); }}
+            onOpenLocal={openLocal}
             key={library.key + String(workspace.authState.hasToken)}
             drafts={drafts}
             starsRevision={workspace.starsRevision}
@@ -318,7 +323,8 @@ function AppContent() {
         setSettingsTab(tab);
         setCurrentPage('settings');
       }} />}
-      <ReadingProvider account={inboxSession.accountId} page={currentPage} configured={!readingConfig(settingsHook.settings.ai)}
+      <TrialDraftProvider revision={revision} account={workspace.authState.user?.id} connected={workspace.authState.hasToken}>
+      <ReadingProvider onOpenLocal={openLocal} account={inboxSession.accountId} page={currentPage} configured={!readingConfig(settingsHook.settings.ai)}
         settings={ai=>ai?handleOpenAiSettings():handleOpenOrganize()}>
       <AppLayout
         currentPage={currentPage}
@@ -350,7 +356,7 @@ function AppContent() {
         {(currentPage==='discover'||visited)&&<div className="h-full min-h-0" hidden={currentPage!=='discover'}>
          <Suspense fallback={<PageLoadingFallback />}>
           <DiscoverPage account={inboxSession.accountId} active={currentPage==='discover'} key={revision+'-'+inboxSession.accountId}
-           initialScenarioId={discoverScenario} onOpenCapture={()=>setCurrentPage('capture')} onLibrary={library.search}/>
+           initialScenarioId={discoverScenario} onOpenCapture={(id?: string)=>id ? openLocal(id) : setCurrentPage('capture')} onLibrary={library.search}/>
          </Suspense>
         </div>}
         {(currentPage === 'capture' || library.viewingInbox) && (
@@ -368,6 +374,7 @@ function AppContent() {
         </Suspense>
       </AppLayout>
       </ReadingProvider>
+      </TrialDraftProvider>
       <CommandPalette
         key={revision}
         onCollect={body=>{captureEditor.paste(body);setCurrentPage('capture');}}

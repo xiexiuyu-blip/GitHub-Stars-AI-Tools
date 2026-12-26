@@ -6,8 +6,8 @@ import { onWithdrawal,withdrawn,cancel,openDocument,translate,type ReadingDocume
 import { ReadingDialog,forgetPositions } from './reading-dialog';
 import './reading.css';
 
-export function ReadingProvider({account,page,configured,settings,children}:{
-  account?:string;page:string;configured:boolean;settings:(ai:boolean)=>void;children:ReactNode
+export function ReadingProvider({account,page,configured,settings,onOpenLocal,children}:{
+  account?:string;page:string;configured:boolean;settings:(ai:boolean)=>void;onOpenLocal?:(id:string)=>void;children:ReactNode
 }){
   const lang=useReadingLanguage();
   const [current,show]=useState<Ref>();
@@ -19,9 +19,12 @@ export function ReadingProvider({account,page,configured,settings,children}:{
   const turn=useRef(0), sequence=useRef(0), active=useRef(''), reading=useRef(new Map<string,number>());
   const seen=useRef(new Set<string>());
   const [epoch,bump]=useState(0);
-  const reload=useCallback(()=>{
+  const reload=useCallback(async()=>{
     const id=++sequence.current;
-    void invoke('get_ai_spend_snapshot').then(readAiSpendSnapshot).catch(()=>null).then(s=>{if(sequence.current===id)setBalance(s)});
+    const latest=await invoke('get_ai_spend_snapshot').then(readAiSpendSnapshot).catch(()=>null);
+    if(sequence.current!==id)return false;
+    setBalance(latest);
+    return latest!==null;
   },[]);
   const stop=useCallback(()=>{
     turn.current++;seen.current.clear();if(active.current)cancel(active.current);active.current='';wait(false);
@@ -29,7 +32,7 @@ export function ReadingProvider({account,page,configured,settings,children}:{
   const clear=useCallback(()=>{stop();forgetPositions();show(undefined);fill(new Map());seen.current.clear();bump(n=>n+1)},[stop]);
   useLayoutEffect(()=>{clear();return stop},[account,clear,stop]);
   useLayoutEffect(()=>{stop();show(undefined);warn('')},[page,stop]);
-  useEffect(()=>{if(lang.zh)reload()},[lang.zh,account,page,configured,reload]);
+  useEffect(()=>{if(lang.zh)void reload()},[lang.zh,account,page,current,configured,reload]);
   const notice=noticeFor(balance,configured);
   const canPay=lang.zh&&!lang.paused&&!notice;
   const visible=useCallback((name:string,on:boolean)=>{
@@ -93,7 +96,7 @@ export function ReadingProvider({account,page,configured,settings,children}:{
     finally{if(turn.current===id){wait(false);active.current='';reload()}}
   }
   function change(zh:boolean,paused=false){if(!zh||paused)stop();lang.change(zh,paused)}
-  return <Reader.Provider value={{...lang,change,canPay,open:ref=>{stop();show(ref)},account,visible,translations,clear,busy,start,
+  return <Reader.Provider value={{...lang,onOpenLocal,remaining:balance?.onDemandRemaining,change,canPay,open:ref=>{stop();show(ref)},account,visible,translations,clear,busy,start,
     count:current?0:missing.length,warning,notice,configure:()=>{show(undefined);settings(!configured&&!balance?.pauseAllPaidAi)},reload}}>
     {children}
     {current&&<ReadingDialog key={account+'-'+current.fullName} source={current} close={()=>show(undefined)} />}

@@ -50,7 +50,7 @@ export function OriginReader({ target, close }: { target: OriginRef; close: () =
   function copyLink(url: string) {
     navigator.clipboard?.writeText(url)
       .then(() => toast.show({ title: '已复制链接' }))
-      .catch(() => toast.show({ title: '复制失败，请手动复制' }));
+      .catch(() => toast.show({ tone: 'error', title: '复制失败，请手动复制' }));
   }
 
   return (

@@ -18,7 +18,7 @@ export function useRegenerate(onOpenToolbox?: () => void): (id: string) => Promi
       const message = describeInvokeError(reason);
       const failure = regenerateFailureNote(message);
       toast.show({
-        title: message,
+        tone: 'error', title: message,
         actions: failure.actionLabel && onOpenToolbox ? [{ label: failure.actionLabel, onClick: onOpenToolbox }] : undefined,
       });
       return;

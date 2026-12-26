@@ -8,6 +8,7 @@ function prepare(name,{mode=''}={}){
  const result=(which,auto=false)=>({items:Array.from({length:18},(_,i)=>({...project(i,which),checks:[
     {key:'target_os:windows',state:'satisfied',line:'Windows x64',checkedAt:1780000000,href:'https://github.com/public/tool'},
     {key:'require_offline',state:i%2?'satisfied':'unverified',line:'项目说明未明确说明是否支持完全离线运行',checkedAt:1780000000,href:'https://github.com/public/tool'},
+    {key:'exclude:api-only',state:'satisfied',line:'Graphical user interface for editing media',checkedAt:1780000000,href:'https://github.com/public/tool'},
     ...(which==='B'?[{key:'require_installer',state:'unverified',checkedAt:1780000000,href:'https://github.com/public/tool',line:'为节省 GitHub 接口配额未自动批量查附件'}]:[])
  ]})),ticket:which,automatic:auto});
  api.invoke=async(cmd,args={})=>{

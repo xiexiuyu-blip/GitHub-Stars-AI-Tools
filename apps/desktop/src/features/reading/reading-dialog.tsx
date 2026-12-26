@@ -7,7 +7,7 @@ import {ReadingSegmented} from '@/components/library/reading-segmented';
 import {ReadmeRenderer} from '@/components/readme-renderer';
 import {describeInvokeError,getLibraryDetail,setLibraryReading} from '@/lib/api';
 import type {LibraryDetail,ReadingGroup} from '@/lib/contracts';
-import {saveDiscovery} from '@/lib/local-captures';
+import {ReadingCollect} from './reading-collect';
 import {onWithdrawal,withdrawn,openDocument,type ReadingDocument,type Ref} from './types';
 import {Patches} from './markdown';
 import {coverAsset} from './media';
@@ -69,7 +69,6 @@ function DocumentView({doc}:{doc:ReadingDocument}){
   const [busy,working]=useState(false);
   const repair=star==='pending'||star==='uncertain';
   const [message,say]=useState('');
-  const [added,setAdded]=useState(false);
   const request=useRef(0);
   const href='https://github.com/'+doc.fullName;
   const key=(r.account||'')+'|'+doc.revision;
@@ -90,10 +89,6 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     }).catch(()=>{if(live)say('本机详情暂未读取，请重新打开项目。')});
     return ()=>{live=false}
   },[library,r.account,doc.fullName]);
-  async function collect(){
-    try{await saveDiscovery(doc.fullName,href);setAdded(true);say('');window.dispatchEvent(new Event('discovery-marks'))}
-    catch{say('没能放进收集箱，请重试。')}
-  }
   async function save(){
     if(busy||!r.account)return;
     const id=++request.current;
@@ -133,7 +128,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     <div className="reader-meta">
       {library?<strong className="text-primary">已加入资料库</strong>:<>
         <span>公开 GitHub 项目（未在资料库）</span>
-        <Button size="sm" disabled={added} onClick={collect}>{added?'已放进收集箱':'先放进收集箱'}</Button>
+        <ReadingCollect doc={doc} onOpen={r.onOpenLocal}/>
         {r.account&&!doc.offline&&(star==='confirm'?<>
           <Button size="sm" disabled={busy} onClick={save}>确认收藏</Button><Button variant="text" size="sm" disabled={busy} onClick={()=>state('ready')}>取消</Button>
         </>:<>{star==='pending'&&<span>GitHub 已收藏，本机还没同步完成。</span>}
@@ -167,15 +162,24 @@ function DocumentView({doc}:{doc:ReadingDocument}){
 }
 function Progress({doc,plan:p}:{doc:ReadingDocument;plan:ReturnType<typeof useTranslation>}){
   const r=useReader()!,e=doc.estimate,total=doc.segments.length;
-  const available=e.availableTokens;
+  const [checking,wait]=useState(false);
+  async function refresh(){
+    if(checking)return;
+    wait(true);
+    const ready=await r.reload();
+    wait(false);
+    if(ready)p.confirm(true);
+  }
+  const available=r.remaining;
   if(!total||!p.ready)return null;
   return <div className="reader-progress" role="status">
     {p.blocked>0&&<span>已译 {p.finished} / {total} 段，{p.blocked} 段保留原文（无法对应正文，已跳过翻译）。</span>}
     {!p.blocked&&Object.keys(p.failures).length>0&&<span>已译 {p.finished} / {total} 段。</span>}
     {p.current?<>正在翻译第 {p.current} / {total} 段，代码、命令和链接保持原样。<Button size="sm" onClick={()=>r.change(true,true)}>暂停翻译</Button></>:
       !p.queue.length?p.finished===total&&!Object.keys(p.failures).length?<>{'全文已译（共 '+total+' 段）'}
+        {!doc.offline&&r.notice&&<>{r.notice[0]}<Button size="sm" onClick={r.configure}>{r.notice[1]}</Button></>}
         {r.canPay&&!doc.offline&&(p.refresh?<><span>用当前模型重新翻译这篇项目说明？预计使用约 {e.refreshTokens} token，按需额度还剩 {available} token。完成前会保留现在的译文。</span>
-        <Button size="sm" onClick={()=>void p.run(doc.segments[0],true)}>确认重译</Button><Button size="sm" onClick={()=>p.confirm(false)}>取消</Button></>:<Button size="sm" onClick={()=>p.confirm(true)}>重新翻译</Button>)}</>:null:
+        <Button size="sm" onClick={()=>void p.run(doc.segments[0],true)}>确认重译</Button><Button size="sm" onClick={()=>p.confirm(false)}>取消</Button></>:<Button size="sm" disabled={checking} onClick={()=>void refresh()}>{checking?'正在核对额度…':'重新翻译'}</Button>)}</>:null:
       doc.offline?'未译段落显示原文。':r.paused?'译文已暂停':r.notice?<>{r.notice[0]}<Button size="sm" onClick={r.configure}>{r.notice[1]}</Button></>:
       !p.started?<><span>还有 {p.queue.length} 段需要翻译，预计使用约 {e.estimatedTokens} token。按需额度还剩 {available} token。按阅读进度分段发送，实际用量以回执为准。</span>
         <Button size="sm" onClick={()=>void p.run()}>开始分段翻译</Button><Button size="sm" variant="text" onClick={()=>p.decline(true)}>只读原文</Button></>:
