@@ -321,3 +321,4 @@ fn invalid_reference_cannot_clear_another_name() {
     assert!(cache::load(p, &fake, Some(&Docs("private")), generation()).is_err());
     assert!(source::require(p, &saved.document_id, &saved.source.revision).is_ok());
 }
+mod concurrent;

@@ -84,7 +84,13 @@ fn load_inner(
     if epoch != generation() {
         return Err(EXPIRED.into());
     }
-    flight.check()?;
+    let id = verified
+        .as_ref()
+        .ok()
+        .or(old.as_ref())
+        .map(|s| s.repo_id.as_str())
+        .or(r.repo_id.as_deref());
+    flight.check_project(&r.full_name, id)?;
     let data = match verified {
         Ok(s) => {
             if let Some(doc) = prior.filter(|d| d.source.revision == s.revision) {
@@ -98,6 +104,7 @@ fn load_inner(
                 old.ok_or_else(|| Failure::Offline.message())?,
                 true,
                 epoch,
+                &flight,
             )
         }
         Err(e @ (Failure::Missing | Failure::Revoked)) => {
@@ -117,7 +124,7 @@ fn load_inner(
     if epoch != generation() {
         return Err(EXPIRED.into());
     }
-    flight.check()?;
+    flight.check_project(&data.full_name, Some(&data.repo_id))?;
     tx.execute("DELETE FROM reading_sources WHERE (repo_id=?1 AND full_name<>?2) OR (full_name=?2 AND repo_id<>?1)",params![data.repo_id,data.full_name]).map_err(|_|ERROR)?;
     tx.execute("INSERT INTO reading_sources(repo_id,full_name,source_kind,source_path,git_ref,revision,markdown,fetched_at,etag)
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
@@ -126,7 +133,7 @@ fn load_inner(
         params![data.repo_id,data.full_name,data.source_kind,data.source_path,data.git_ref,data.revision,data.original_markdown,data.fetched_at,data.etag]).map_err(|_|ERROR)?;
     tx.execute("DELETE FROM reading_sources WHERE rowid IN (SELECT rowid FROM reading_sources ORDER BY fetched_at DESC,rowid DESC LIMIT -1 OFFSET 128)",[]).map_err(|_|ERROR)?;
     tx.commit().map_err(|_| ERROR)?;
-    source::register(path, data, false, epoch)
+    source::register(path, data, false, epoch, &flight)
 }
 
 pub fn get(db: &Connection, s: &Snapshot, hash: &str) -> Result<Option<String>, String> {

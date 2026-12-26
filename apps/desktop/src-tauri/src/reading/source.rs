@@ -276,6 +276,7 @@ pub(crate) fn register(
     source: Snapshot,
     offline: bool,
     generation: u64,
+    flight: &super::cache::revoke::Flight,
 ) -> Result<Arc<Document>, String> {
     if !source.valid() || generation != super::generation() {
         return Err(EXPIRED.into());
@@ -303,6 +304,7 @@ pub(crate) fn register(
         offline,
     });
     let mut active = LIVE.lock().map_err(|_| EXPIRED)?;
+    flight.check_project(&doc.source.full_name, Some(&doc.source.repo_id))?;
     if generation != super::generation() {
         return Err(EXPIRED.into());
     }
