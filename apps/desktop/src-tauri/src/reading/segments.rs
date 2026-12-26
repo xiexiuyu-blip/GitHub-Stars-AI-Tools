@@ -60,6 +60,30 @@ impl Builder<'_> {
         });
         self.chars = 0;
     }
+    // GFM 会把裸链接拆成独立节点。整枚地址及贴着它的标点留在原文，两侧散文各自对位。
+    fn markdown_text(&mut self, raw: &str, base: usize) {
+        if super::protect::command(raw.trim()) {
+            return;
+        }
+        let mut from = 0;
+        let mut at = 0;
+        for token in raw.split_inclusive(char::is_whitespace) {
+            let end = at + token.trim_end().len();
+            let word = token.to_ascii_lowercase();
+            if word.contains("https://")
+                || word.contains("http://")
+                || word.contains("www.")
+                || word
+                    .split_once('@')
+                    .is_some_and(|(user, host)| !user.is_empty() && host.contains('.'))
+            {
+                self.text(&raw[from..at], base + from);
+                from = end;
+            }
+            at += token.len();
+        }
+        self.text(&raw[from..], base + from);
+    }
     fn text(&mut self, mut raw: &str, mut base: usize) {
         while !raw.is_empty() {
             let mut boundary = raw.len();
@@ -254,7 +278,11 @@ fn parse_layout(s: &Snapshot, legacy: bool) -> Layout {
                     v.push_str(&raw)
                 }
                 if source.get(span.clone()) == Some(raw.as_ref()) {
-                    b.text(&raw, span.start)
+                    if legacy {
+                        b.text(&raw, span.start)
+                    } else {
+                        b.markdown_text(&raw, span.start)
+                    }
                 }
             }
             Event::End(TagEnd::Paragraph) if b.chars >= 2500 => b.flush(),

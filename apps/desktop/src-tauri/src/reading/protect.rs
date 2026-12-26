@@ -16,7 +16,7 @@ pub struct Slot {
     tokens: Vec<String>,
 }
 
-fn command(raw: &str) -> bool {
+pub(super) fn command(raw: &str) -> bool {
     let word = raw.split_whitespace().next().unwrap_or("");
     matches!(
         word,

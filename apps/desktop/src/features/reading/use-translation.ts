@@ -13,7 +13,10 @@ function attached(root:HTMLElement,doc:ReadingDocument){
   }
   return new Set(doc.segments.filter(s=>{
     const slots=ids.get(s.id);
-    return slots&&slots.length===s.slots.length&&s.slots.every((slot,i)=>slots[i]===slot.id);
+    // 脚注会重排。按段和槽位 ID 一一核对，缺失、重复、多出都不允许发送。
+    if(!slots||slots.length!==s.slots.length)return false;
+    const remaining=new Set(slots);
+    return s.slots.every(slot=>remaining.delete(slot.id))&&!remaining.size;
   }).map(s=>s.id));
 }
 function complete(seg:Segment,patch?:Translated|null):patch is Translated{

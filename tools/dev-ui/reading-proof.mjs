@@ -61,7 +61,43 @@ export async function verifyReading({journey,open,dialog,article,back,zh,start,p
      assert.equal((await info(p)).sends,sends);
    },{fixture,mode:'proof'});
  }
- await journey('424-unmapped-keeps-original',async p=>{
+ for(const [i,name] of ['432-bare-links','433-early-footnote'].entries()){
+   await journey(name,async p=>{
+     await open(p);
+     const root=article(p);
+     const structure=()=>root.evaluate(el=>Array.from(el.querySelectorAll('a,pre,code,h1,sup,li[id]'),e=>
+        [e.tagName,e.id,e.getAttribute('href'),e.matches('a,code,pre')?e.textContent:'']));
+     const original=await structure();
+     const check=async()=>{
+       assert.deepEqual(await structure(),original);
+       const visible=await root.evaluate(el=>Array.from(el.querySelectorAll('[data-reading-slot]'),e=>[e.dataset.readingSlot,e.innerText,!!e.getClientRects().length]));
+       const expected=await p.evaluate(()=>Object.entries(window.readingProof.patches.seg_0001));
+       assert.ok(expected.length>=4);
+       assert.deepEqual(visible.map(([id,text])=>[id,text]).sort(),expected.sort());
+       assert.ok(visible.every(([,text,shown])=>shown&&text.includes('公开说明')));
+       assert.match(await root.locator('h1').first().innerText(),/公开说明/);
+       if(i){
+         assert.match(await root.locator('li[id]').innerText(),/公开说明/);
+         assert.match(await root.locator('p').filter({has:p.locator('sup')}).innerText(),/公开说明/);
+       }else{
+         const links=original.filter(x=>x[0]==='A').map(x=>x.slice(2));
+         assert.deepEqual(links,[['https://example.com/docs','https://example.com/docs'],['http://example.org/a(b)','http://example.org/a(b)'],['http://www.example.net/help','www.example.net/help'],['mailto:dev+read@example.org','dev+read@example.org']]);
+         assert.equal(await root.locator('pre').innerText(),'curl https://example.org/demo\n');
+         assert.equal(await root.locator('code').first().innerText(),'run --help');
+         assert.match(await root.locator('p').first().innerText(),/公开说明\d+ https:\/\/example.com\/docs 公开说明/);
+         assert.match(await root.locator('p').nth(1).innerText(),/\(http:\/\/example.org\/a\(b\)\), .*www\.example\.net\/help! .*dev\+read@example\.org\./);
+       }
+       await p.evaluate(data=>Object.assign(window.reader,data),{original,visible});
+     };
+     await zh(p);
+     assert.equal(await dialog(p).getByText(/段保留原文/).count(),0,await dialog(p).locator('.reader-progress').innerText());
+     await start(p);await paid(p);await check();
+     await p.screenshot({path:join(output,name+'-translated.png')});
+     await back(p);await p.evaluate(()=>window.reader.offline=true);await open(p);await paid(p);await check();
+     assert.equal((await info(p)).sends,1);
+   },{fixture:14+i,mode:'proof'});
+ }
+ await journey('424-unmapped-keeps-original' ,async p=>{
    await open(p);await zh(p);
    await dialog(p).getByText(/段保留原文/).first().waitFor();
    assert.equal(await button(dialog(p),'开始分段翻译').count(),0);

@@ -121,7 +121,7 @@ fn strict_slots_and_linear_single_line_even_with_unclosed_fence() {
 }
 
 // 和浏览器共用原文，分段、翻译与读回走正式路径。
-pub(crate) const SMALL:[&str;9]=[
+pub(crate) const SMALL:[&str;11]=[
     "# Quick Start\n\nA reliable tool for simple tasks.\n",
     "# Quick Start\n\nDownload &amp; install the app.\n",
     "# Guide\n\n~~Do not use the old method~~. Use the new release instead.\n",
@@ -131,6 +131,8 @@ pub(crate) const SMALL:[&str;9]=[
     "# Main\n\nThe installation instructions are available [here](https://example.org).\n\n```sh\necho tool\n```\n",
     "# Settings\n\nUse the \\*literal\\* markers.\n",
     "# Installation\n\n## Installation-1\n\n## Installation\n\nRead the help page.\n",
+    "# Setup\n\nVisit https://example.com/docs to configure the desktop app.\n\nOpen (http://example.org/a(b)), check www.example.net/help! Email dev+read@example.org. Keep ~~obsolete~~ and `run --help`.\n\n~~~sh\ncurl https://example.org/demo\n~~~\n",
+    "# Instructions\n\n[^first]: Configure this first.\n\nRead the next step[^first] and continue.\n\nOpen the program now.\n",
 ];
 #[test]
 fn strike_uses_distinct_text_slots_and_image_paths_are_not_billable() {
@@ -154,4 +156,34 @@ fn strike_uses_distinct_text_slots_and_image_paths_are_not_billable() {
     assert!(third
         .iter()
         .all(|s| !s.contains("Dark Architecture Flow") && !s.contains("arch diagram")));
+}
+
+#[test]
+fn bare_links_are_not_translation_slots() {
+    let raw = SMALL[9];
+    let slots = doc(raw)
+        .segments
+        .into_iter()
+        .flat_map(|s| s.slots)
+        .map(|v| v.original)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        slots[..3],
+        ["Setup", "Visit", "to configure the desktop app."]
+    );
+    assert!(slots
+        .iter()
+        .all(|s| !s.contains("example") && !s.contains("run --help")));
+    let text="👩‍💻 Visit HTTPS://example.org/docs?x=2&y=3; write to me@example.net, or use www.example.org.";
+    let utf16 = text.encode_utf16().collect::<Vec<_>>();
+    for slot in doc(text).segments.into_iter().flat_map(|s| s.slots) {
+        assert!(!slot.original.contains("example"), "{}", slot.original);
+        assert_eq!(
+            String::from_utf16(&utf16[slot.start_utf16..slot.end_utf16]).unwrap(),
+            slot.original
+        );
+    }
+    assert!(doc("curl https://example.org/file -o output")
+        .segments
+        .is_empty());
 }
