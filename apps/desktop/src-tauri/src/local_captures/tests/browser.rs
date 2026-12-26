@@ -231,6 +231,7 @@ fn handle(path: &Path, cmd: &str, args: Value) -> Result<Value, String> {
             json!(counts)
         }
         "claim_groups" => crate::discover_nl_search::tests::claims::browser(),
+        "claim_qualifiers" => crate::discover_nl_search::tests::claims::scope::browser(),
         "discovery_channels" => return crate::discover_channels::tests::browser(path, args),
         "list_discovery_marks" => json!(crate::discover::ownership::marks(
             &db,

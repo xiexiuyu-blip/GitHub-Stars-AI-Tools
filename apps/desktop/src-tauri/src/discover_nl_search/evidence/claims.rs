@@ -1,5 +1,7 @@
 //! 每次只核对一个有界分句。提及、计划和矛盾说法不能用来证明已经支持。
 use super::{Check, Project, MAYBE, NO, YES};
+mod scope;
+use scope::{asserted, negated};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Signal {
@@ -12,6 +14,7 @@ enum Signal {
 pub(super) struct Clause<'a> {
     raw: &'a str,
     words: String,
+    pending: bool,
     readme: bool,
     at: i64,
 }
@@ -63,6 +66,7 @@ pub(super) fn sources<'a>(row: &'a Project, doc: Option<&'a (String, i64)>) -> V
     let mut clauses = Vec::new();
     let mut add = |text: &'a str, readme, at| {
         let mut fence = None;
+        let mut task_indent = None;
         for line in text.lines().take(2400) {
             let clean = line.trim_start();
             if readme {
@@ -80,6 +84,21 @@ pub(super) fn sources<'a>(row: &'a Project, doc: Option<&'a (String, i64)>) -> V
             if line.len() > 1600 {
                 continue;
             }
+            let pending = scope::pending_task(line, &mut task_indent);
+            // 待办保留原行，避免把编号后的正文、逗号后的要求误当成独立事实。
+            if pending {
+                let raw = line.trim();
+                if raw.chars().count() <= 240 {
+                    clauses.push(Clause {
+                        raw,
+                        words: normalize(raw),
+                        pending,
+                        readme,
+                        at,
+                    });
+                }
+                continue;
+            }
             for part in line
                 .split_inclusive(['.', '。', '!', '！', '?', '？', ';', '；', ',', '，'])
                 .flat_map(contrast)
@@ -93,6 +112,7 @@ pub(super) fn sources<'a>(row: &'a Project, doc: Option<&'a (String, i64)>) -> V
                     clauses.push(Clause {
                         raw,
                         words,
+                        pending,
                         readme,
                         at,
                     })
@@ -158,53 +178,8 @@ fn tentative(s: &str) -> bool {
         ],
     )
 }
-fn negated(s: &str) -> bool {
-    any(
-        s,
-        &[
-            " not ",
-            " no ",
-            " without ",
-            " cannot ",
-            " can t ",
-            " doesn t ",
-            " don t ",
-            " isn t ",
-            " hasn t ",
-            " won t ",
-            " unsupported ",
-            " unavailable ",
-            " lack ",
-            " lacks ",
-            " never ",
-            " removed ",
-            " is missing ",
-            " no longer ",
-            "无离线",
-            "未实现",
-            "无 gui ",
-            "不支持",
-            "尚未",
-            "不提供",
-            "未提供",
-            "无法",
-            "没有",
-            "不兼容",
-            "不能",
-            "不具备",
-            "不包含",
-            "暂不",
-            "不可",
-            "未支持",
-            "并非",
-            "不适用",
-            "不再",
-            "不含",
-        ],
-    )
-}
 fn gui(s: &str) -> Option<Signal> {
-    if any(
+    if asserted(
         s,
         &[
             " cli only ",
@@ -213,26 +188,23 @@ fn gui(s: &str) -> Option<Signal> {
             "仅命令行",
             "纯命令行",
             "仅支持命令行",
-            "无图形界面",
         ],
     ) {
         return Some(Signal::No);
     }
-    if !any(
-        s,
-        &[
-            " gui ",
-            " graphical user interface ",
-            " desktop app ",
-            " desktop application ",
-            "图形界面",
-            "图形用户界面",
-            "桌面应用",
-        ],
-    ) {
+    let names = &[
+        " gui ",
+        " graphical user interface ",
+        " desktop app ",
+        " desktop application ",
+        "图形界面",
+        "图形用户界面",
+        "桌面应用",
+    ];
+    if !any(s, names) {
         return None;
     }
-    if negated(s) {
+    if negated(s, names) {
         return Some(Signal::No);
     }
     let yes = any(
@@ -275,21 +247,17 @@ fn gui(s: &str) -> Option<Signal> {
     Some(if yes { Signal::Yes } else { Signal::Mention })
 }
 fn offline(s: &str) -> Option<Signal> {
-    if any(
-        s,
-        &[" without internet ", " without an internet connection "],
-    ) && any(
-        s,
-        &[
-            " cannot ",
-            " can t ",
-            " doesn t ",
-            " not work ",
-            " won t ",
-            " fails ",
-        ],
-    ) {
+    let names = &[" offline ", "离线"];
+    if negated(s, names)
+        || negated(
+            s,
+            &[" without internet ", " without an internet connection "],
+        )
+    {
         return Some(Signal::No);
+    }
+    if let Some(required) = scope::needs_internet(s) {
+        return Some(if required { Signal::No } else { Signal::Yes });
     }
     if any(
         s,
@@ -298,18 +266,15 @@ fn offline(s: &str) -> Option<Signal> {
             "无需网络",
             "不需要联网",
             "不需要网络",
-            " no internet required ",
-            " no internet connection required ",
             " does not require internet ",
             " works without an internet connection ",
             " works without internet ",
             " runs without internet ",
-            " no network connection required ",
         ],
     ) {
         return Some(Signal::Yes);
     }
-    if any(
+    if asserted(
         s,
         &[
             " cloud only ",
@@ -318,8 +283,6 @@ fn offline(s: &str) -> Option<Signal> {
             " requires an internet connection ",
             " requires a permanent connection ",
             " connection is required ",
-            " internet required ",
-            " internet is required ",
             " must be online ",
             " online only ",
             "仅云端",
@@ -338,11 +301,8 @@ fn offline(s: &str) -> Option<Signal> {
     ) {
         return Some(Signal::No);
     }
-    if !any(s, &[" offline ", "离线"]) {
+    if !any(s, names) {
         return None;
-    }
-    if negated(s) || any(s, &["不离线", "禁止离线"]) {
-        return Some(Signal::No);
     }
     let yes = any(
         s,
@@ -389,29 +349,7 @@ impl Platform {
             for (i, _) in s.match_indices(name) {
                 let before = &s[..i];
                 let after = &s[i + name.len()..];
-                if any(
-                    after,
-                    &[
-                        "not supported",
-                        "unsupported",
-                        "not available",
-                        "no longer supported",
-                    ],
-                ) || [
-                    " no",
-                    " not",
-                    " without",
-                    " excluding",
-                    "不支持",
-                    "不兼容",
-                    "无法运行于",
-                ]
-                .iter()
-                .any(|v| before.ends_with(v))
-                {
-                    return Some(Signal::No);
-                }
-                if negated(s) {
+                if scope::denied(before, after) {
                     return Some(Signal::No);
                 }
                 let yes = [
@@ -470,7 +408,7 @@ impl Claim<'_> {
             Self::Target(_) => platform?.check(s),
             Self::Exclude("cli-only") => gui(s),
             Self::Exclude("cloud-paid-only") => offline(s),
-            Self::Exclude("api-only") if any(s, &[" api only ", "纯接口", "仅提供接口"]) => {
+            Self::Exclude("api-only") if asserted(s, &[" api only ", "纯接口", "仅提供接口"]) => {
                 Some(Signal::No)
             }
             Self::Exclude("api-only") => {
@@ -481,7 +419,7 @@ impl Claim<'_> {
                 if !s.contains(&phrase) {
                     return None;
                 }
-                Some(if negated(s) {
+                Some(if negated(s, &[&phrase]) {
                     Signal::Mention
                 } else {
                     Signal::No
@@ -504,11 +442,16 @@ pub(super) fn check(
         None
     };
     let (mut yes, mut no, mut unclear, mut mention) = (None, None, None, None);
+    let mut task = None;
     for clause in clauses {
         let s = &clause.words;
         let Some(mut signal) = claim.signal(s, platform.as_ref()) else {
             continue;
         };
+        if clause.pending {
+            task.get_or_insert(clause);
+            continue;
+        }
         if clause.raw.ends_with(['?', '？']) || tentative(s) {
             signal = Signal::Uncertain
         }
@@ -527,6 +470,7 @@ pub(super) fn check(
         (_, Some(n), _) => (NO, Some(n), ""),
         (_, _, Some(u)) => (MAYBE, Some(u), "尚不能确认当前支持。"),
         (Some(y), _, _) => (YES, Some(y), ""),
+        _ if task.is_some() => (MAYBE, task, "待办事项尚未完成。"),
         _ => (MAYBE, mention, "仅有提及，尚未核实。"),
     };
     // 无有效断言也保留本次实际查过的来源和时间，避免引导读者到无关字段。

@@ -203,3 +203,5 @@ fn ignore_document_examples_and_keep_provenance() {
         "unverified"
     );
 }
+
+pub(crate) mod scope;

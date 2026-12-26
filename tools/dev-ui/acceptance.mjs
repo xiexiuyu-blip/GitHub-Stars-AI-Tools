@@ -2,7 +2,7 @@ import {updatesFive} from './updates-five.mjs';
 import {serviceFive} from './service-five.mjs';
 import {channelsFive} from './channels-five.mjs';
 import {discoveryFive} from './discovery-five.mjs';
-import {claimGroups} from './claim-groups.mjs';
+import {claimGroups,qualifierGroups} from './claim-groups.mjs';
 import {runReadingFour} from './reading-four.mjs';
 import {readingLayout} from './reading-layout.mjs';
 import { runModelsThree } from './three-models.mjs';
@@ -44,8 +44,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -158,6 +158,7 @@ try {
   else if(args[0]==='--b5-channels') await channelsFive({run,nav,output});
   else if(args[0]==='--b5') await discoveryFive({run,nav,output});
   else if(args[0]==='--b4-layout') await readingLayout({run,output});
+  else if(args[0]==='--claim-qualifiers') await qualifierGroups({run,nav,output});
   else if(args[0]==='--claim-groups') await claimGroups({run,nav,output});
   else if(args[0]==='--reading-proof') await runReadingFour({run,nav,find,output},true);
   else if(args[0]==='--b4') await runReadingFour({run,nav,find,output});
@@ -517,6 +518,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await updatesFive({run,nav,output});
   await runReadingFour({run,nav,find,output},true);
   await claimGroups({run,nav,output});
+  await qualifierGroups({run,nav,output});
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });
