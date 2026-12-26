@@ -1,6 +1,6 @@
 # REL-01 / REL-02 · GitHub 发布与 Mac 更新
 
-**双端正式版 [v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2)**　附件为 Apple 芯片 DMG、Windows x64 EXE 和 `SHA256SUMS`。沿用[原许可](../../LICENSE)。
+**双端正式版 [v2.3.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.3.0)**　附件为 Apple 芯片 DMG、Windows x64 EXE 和 `SHA256SUMS`。沿用[原许可](../../LICENSE)。
 
 ## v2.3.0 候选核对
 

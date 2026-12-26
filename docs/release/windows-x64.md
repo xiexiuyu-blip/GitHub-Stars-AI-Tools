@@ -1,13 +1,20 @@
 # Fox Stars Lab · Windows 11 x64 安装与更新
 
-**[下载 Windows v2.2.2](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.2.2/Fox-Stars-Lab_2.2.2_x64-setup.exe)** · [发布说明和校验文件](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.2.2)
+**[下载 Windows v2.3.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.3.0/Fox-Stars-Lab_2.3.0_x64-setup.exe)** · [发布说明](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.3.0) · [SHA256SUMS](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.3.0/SHA256SUMS)
 
-请使用 Windows 11 x64。暂不支持 Windows ARM64。干净的 Windows 11 真机安装和可见桌面交互仍待验证。上方链接指向编写这份指南时的公开版。已经拿到 v2.3.0 候选包的用户请核对同批次的校验文件，无需下载旧版本。
+适用于 Windows 11 x64，暂不支持 Windows ARM64。已在托管的 Windows Server 2022 环境验证安装、模拟升级和重装。干净的 Windows 11 真机安装和桌面交互仍待验证。已安装 v2.2.2 的用户请先看[升级步骤](#从-v222-升级)。
 
-1. **核对来源。** 在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath '.\Fox-Stars-Lab_2.2.2_x64-setup.exe'`，与 `SHA256SUMS` 中同名文件核对。安装其他版本时换成实际文件名。摘要不一致请停止安装。
-2. **安装。** 双击安装程序，按提示为当前用户安装。安装程序未签名，可能出现「未知发布者」或 SmartScreen 提醒。不要关闭系统防护，遇到组织策略拦截请联系管理员。安装包已包含离线 WebView2 安装器和必要运行库。主应用无需开发工具，只有可选的 MCP 服务需要 Node.js。
+1. **核对来源。** 在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath '.\Fox-Stars-Lab_2.3.0_x64-setup.exe'`，把结果与上方 `SHA256SUMS` 中同名文件的摘要逐位核对。不一致时请停止安装。
+2. **安装。** 双击安装程序，按提示为当前用户安装。安装程序和应用均未签名，可能出现「未知发布者」或 SmartScreen 提醒。不要关闭系统防护，遇到组织策略拦截请联系管理员。安装包已包含离线 WebView2 安装器和必要运行库。主应用无需开发工具，只有可选的 MCP 服务需要 Node.js。
 3. **开始使用。** 从开始菜单打开 Fox Stars Lab。可以先在「收集」粘贴一条链接，无需登录。要同步收藏，请在设置中连接 GitHub。调用自己配置的 AI 服务可能产生费用。
-4. **以后更新。** 先在「设置 → 备份与导出」点「现在备份」，完成后退出应用。v2.3.0 的入口叫「备份、恢复与导出」。下载新版 Windows 安装包并核对摘要，覆盖安装时保留用户资料。请勿拿带有 `VERIFY` 标记的测试包更新日常版本，两者使用不同的资料目录。
+
+## 从 v2.2.2 升级
+
+1. 在 v2.2.2 打开「设置 → 备份与导出」，点「现在备份」。等整库备份完成后退出应用。
+2. 用本页顶部的 v2.3.0 安装包覆盖安装，保留用户资料。请勿使用带有 `VERIFY` 标记的测试包更新日常版本，两者使用不同的资料目录。
+3. 首次启动会把资料库从 043 升到 046。请核对收藏、笔记和标签。原有后台整理额度保留，新增的按需额度默认关闭，可在「设置 → 额度与自动整理」中调整。新版备份入口叫「备份、恢复与导出」。
+
+如需回退，先退出应用，保留升级后的完整资料和费用记录。旧程序只能配升级前对应的整库备份，不要直接打开新版资料库。缺少配套备份时先联系维护者。
 
 反馈问题时请注明 Windows 版本、显示缩放比例、操作步骤和错误提示，先遮住账号、路径、密钥和私人资料。
 
