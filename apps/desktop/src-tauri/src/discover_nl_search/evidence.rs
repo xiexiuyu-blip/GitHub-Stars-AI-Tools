@@ -3,7 +3,9 @@ use super::{
     conditions::Conditions,
     Check, Project,
 };
+mod claims;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use claims::Claim;
 use serde_json::Value;
 
 pub fn needs_doc(p: &Conditions) -> bool {
@@ -148,52 +150,8 @@ pub fn check(
     if h.require_installer {
         checks.push(package("require_installer"))
     }
-    let mut sources = vec![(
-        row.description.as_deref().unwrap_or(""),
-        false,
-        row.fetched_at,
-    )];
-    if let Some((d, at)) = doc {
-        sources.extend(
-            d.lines()
-                .take(2400)
-                .filter(|v| v.len() < 1600)
-                .map(|v| (v, true, *at)),
-        )
-    }
-    let words = sources
-        .into_iter()
-        .map(|(v, d, t)| (v, v.to_ascii_lowercase(), d, t))
-        .collect::<Vec<_>>();
-    let quote = |key: &str, positive: &[&str], negative: &[&str], unknown: &str| {
-        for (phrases, state) in [(negative, NO), (positive, YES)] {
-            for (raw, line, readme, t) in &words {
-                if let Some(index) = phrases.iter().filter_map(|v| line.find(v)).min() {
-                    let start = raw.ceil_char_boundary(index.saturating_sub(55));
-                    let text = raw[start..].chars().take(135).collect::<String>();
-                    let mut c = meta(
-                        key,
-                        state,
-                        format!(
-                            "{}提及：「{}」",
-                            if *readme {
-                                "项目说明"
-                            } else {
-                                "项目简介"
-                            },
-                            text.trim()
-                        ),
-                    );
-                    if *readme {
-                        c.href = format!("{url}#readme")
-                    }
-                    c.checked_at = *t;
-                    return c;
-                }
-            }
-        }
-        meta(key, MAYBE, unknown.into())
-    };
+    let clauses = claims::sources(row, doc);
+    let quote = |key: &str, claim, unknown: &str| claims::check(row, &clauses, key, claim, unknown);
     for (key, targets) in [("target_os", &h.target_os), ("target_arch", &h.target_arch)] {
         for v in targets {
             let k = format!("{key}:{v}");
@@ -206,105 +164,36 @@ pub fn check(
                     .as_deref()
                     .is_some_and(|a| a == v || a == "universal")
             };
+            let hit = quote(&k, Claim::Target(v), &format!("尚未核实是否支持 {v}"));
             if !right {
-                let options: &[&str] = match v.as_str() {
-                    "macos" => &["macos", "mac os x"],
-                    "x64" => &["x64", "amd64", "x86_64"],
-                    "arm64" => &["arm64", "aarch64"],
-                    _ => &[v],
-                };
-                let hit = quote(
-                    &k,
-                    options,
-                    &[
-                        &format!("no {v} support"),
-                        &format!("does not support {v}"),
-                        &format!("{v} is not supported"),
-                    ],
-                    &format!("尚未核实是否支持 {v}"),
-                );
-                if hit.state != MAYBE || !h.require_installer {
-                    found = hit
+                if hit.state != MAYBE || !h.require_installer || hit.href.ends_with("#readme") {
+                    found = hit;
                 } else {
-                    found.state = MAYBE.into()
+                    found.state = MAYBE.into();
                 }
+            } else if hit.state == NO {
+                found.state = MAYBE.into();
+                found.line = format!("附件与公开说明不一致，请确认。{} {}", found.line, hit.line);
             }
             checks.push(found);
         }
     }
-    let cloud = [
-        "cloud only",
-        "cloud-only",
-        "paid api only",
-        "requires internet",
-        "no offline",
-        "not offline",
-        "does not work offline",
-        "仅云端",
-        "需要联网",
-        "不支持离线",
-    ];
-    let cli = [
-        "cli only",
-        "cli-only",
-        "command-line only",
-        "no gui",
-        "without a gui",
-        "仅命令行",
-        "纯命令行",
-        "无图形界面",
-    ];
     if h.require_offline {
         checks.push(quote(
             "require_offline",
-            &[
-                "works offline",
-                "runs offline",
-                "fully offline",
-                "offline mode",
-                "offline-first",
-                "无需联网",
-                "离线运行",
-                "完全离线",
-            ],
-            &cloud,
+            Claim::Offline,
             "项目说明未明确说明是否支持完全离线运行",
         ))
     }
     if h.require_gui {
-        checks.push(quote(
-            "require_gui",
-            &[
-                "graphical user interface",
-                " gui",
-                "desktop app",
-                "图形界面",
-                "桌面应用",
-            ],
-            &cli,
-            "尚未核实图形界面",
-        ))
+        checks.push(quote("require_gui", Claim::Gui, "尚未核实图形界面"))
     }
     for term in &p.exclude_terms {
-        let (yes, no): (&[&str], &[&str]) = match term.as_str() {
-            "cli-only" => (&[" gui", "graphical user interface", "图形界面"], &cli),
-            "cloud-paid-only" => (
-                &["fully offline", "works offline", "完全离线", "runs offline"],
-                &cloud,
-            ),
-            "api-only" => (
-                &["desktop app", " gui", "图形界面"],
-                &["api only", "api-only", "纯接口", "仅提供接口"],
-            ),
-            "awesome-list" => (&[], &["awesome list", "awesome-"]),
-            _ => (&[], &[term.as_str()]),
-        };
-        let mut item = quote(&format!("exclude:{term}"), yes, no, "未发现排除词");
-        if item.state == MAYBE && yes.is_empty() {
-            item.state = YES.into();
-            item.line = format!("已查公开字段未发现「{term}」")
-        }
-        checks.push(item)
+        checks.push(quote(
+            &format!("exclude:{term}"),
+            Claim::Exclude(term),
+            &format!("尚未核实能否排除「{term}」"),
+        ));
     }
     row.checks = checks;
 }

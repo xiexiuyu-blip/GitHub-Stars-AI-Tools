@@ -234,4 +234,4 @@ pub fn verify(api: &dyn Api, req: Verify) -> Result<Results, String> {
     })
 }
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

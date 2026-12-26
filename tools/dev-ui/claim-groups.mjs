@@ -1,0 +1,56 @@
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {button} from './flow-helpers.mjs';
+import {startBackend} from './local-rework.mjs';
+
+function prepare(name,{items,plan}){
+  const api=window.__TAURI_INTERNALS__,raw=api.invoke;
+  const stats=window.proofCounts={intent:0,search:0,verify:0};
+  api.invoke=async(cmd,args={})=>{
+    if(cmd==='discover_intent'){stats.intent++;return plan}
+    if(cmd==='search_public_projects'){stats.search++;return {items,ticket:name,automatic:false}}
+    if(cmd==='verify_public_projects'){stats.verify++;throw Error('不应触发补查')}
+    return raw(cmd,args);
+  };
+}
+export async function claimGroups({run,nav,output}){
+ const {backend,close}=startBackend();
+ try{
+  await backend('start',{guest:false});
+  const samples=await backend('claim_groups');
+  for(const [i,label] of ['图形界面','离线可用','系统：Windows'].entries()){
+    const name=(426+i)+'-claim-'+i;
+    await run(name,async p=>{
+      await nav(p,'发现');await nav(p,'中文找工具');
+      await p.getByLabel('用中文找工具',{exact:true}).fill('寻找媒体编辑工具，要求'+label);
+      await button(p,'按条件找工具').click();
+      const root=p.locator('[data-public-search]');
+      await root.getByText('公开 GitHub · 满足 1 · 待确认 1 · 冲突 1').waitFor();
+      const records=[];
+      for(const [idx,title] of ['满足当前条件','待确认的项目','与条件冲突的项目'].entries()){
+        const group=root.locator('section').filter({has:p.getByRole('heading',{name:title,exact:true})});
+        const card=group.locator('article[data-repo]');
+        assert.equal(await card.count(),1);
+        const slug='example/proof-'+(idx+1);
+        assert.equal(await card.getAttribute('data-repo'),slug);
+        const detail=card.locator('.discovery-evidence details');
+        await detail.locator('summary').click();
+        const expected=['满足','待确认','冲突'][idx];
+        assert.equal((await detail.locator('b').innerText()).trim(),label+' · '+expected);
+        const href=await detail.locator('a').getAttribute('href');
+        const quote=await detail.locator('a').innerText();
+        assert.equal(href,'https://github.com/'+slug+(idx===0?'':'#readme'));
+        if(idx!==1||i>0)assert.match(quote,idx===0?/项目简介/:/项目说明/);
+        records.push({slug,expected,quote,href});
+      }
+      const counts=await p.evaluate(()=>window.proofCounts);
+      assert.deepEqual(counts,{intent:1,search:1,verify:0});
+      await root.evaluate(el=>el.scrollTop=0);
+      await p.screenshot({path:join(output,name+'.png')});
+      await root.locator('article').last().scrollIntoViewIfNeeded();
+      await p.screenshot({path:join(output,name+'-detail.png')});
+      return {counts,records};
+    },{prepare,prepareData:samples[i]});
+  }
+ }finally{await close()}
+}
