@@ -1,4 +1,5 @@
 //! 外部只读检索。用同一份公开投影计算命中、总数和顺序，不读取个人笔记、收集正文或 README。
+use crate::search_lexicon;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -76,7 +77,13 @@ fn valid_name(name: &str) -> bool {
 
 pub(super) fn search(path: &Path, q: &str) -> rusqlite::Result<Value> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let keyword = q.trim().to_ascii_lowercase();
+    // SQL 只限定可见范围，避免中文原词的初筛漏掉公开英文同义词。
+    // 与本机词典共用原词和整词边界。一条查询保留为完整短语。
+    let keyword = q.trim();
+    let groups = search_lexicon::expand_query_groups(&[keyword.to_owned()])
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let matches =
+        |text: &str| search_lexicon::match_item(&groups, &search_lexicon::fold(text)).is_some();
     // 与桌面端当前账号的选择一致。最近更新时间相同、无法确定归属时返回空集。
     let mut stmt=conn.prepare(
         "WITH current_account AS (
@@ -84,14 +91,13 @@ pub(super) fn search(path: &Path, q: &str) -> rusqlite::Result<Value> {
             GROUP BY updated_at HAVING count(*)=1 AND min(connection_status)='connected'
         )
         SELECT r.id,r.full_name,r.description,r.language,r.html_url,r.stars_count,
-               a.read_status,d.one_liner_zh,d.summary_zh
+               a.read_status,d.one_liner_zh,d.summary_zh,r.topics_json
         FROM repositories r JOIN current_account c ON c.id=r.account_id
         LEFT JOIN annotations a ON a.repo_id=r.id AND a.account_id=r.account_id
         LEFT JOIN repo_ai_documents d ON d.repo_id=r.id
-        WHERE r.sync_status='active' AND (?1='' OR instr(lower(r.full_name),?1)>0
-            OR instr(lower(r.description),?1)>0 OR instr(lower(d.summary_zh),?1)>0)
+        WHERE r.sync_status='active'
         ORDER BY r.starred_at DESC,r.id ASC")?;
-    let mut rows = stmt.query([&keyword])?;
+    let mut rows = stmt.query([])?;
     let mut items = Vec::new();
     let mut total = 0usize;
     while let Some(row) = rows.next()? {
@@ -104,16 +110,30 @@ pub(super) fn search(path: &Path, q: &str) -> rusqlite::Result<Value> {
         let description = public_text(description.as_deref());
         let summary: Option<String> = row.get(8)?;
         let summary = public_text(summary.as_deref());
+        let short: Option<String> = row.get(7)?;
+        let short = public_text(short.as_deref());
         let mut fields = Vec::new();
         if !keyword.is_empty() {
             for (field, value) in [
                 ("fullName", Some(full.as_str())),
                 ("description", description),
                 ("summaryZh", summary),
+                ("oneLiner", short),
             ] {
-                if value.is_some_and(|v| v.to_ascii_lowercase().contains(&keyword)) {
+                if value.is_some_and(matches) {
                     fields.push(field)
                 }
+            }
+            // 只使用 GitHub 的公开主题。逐项解码后再过滤路径，不连接私人标签或原帖。
+            let topics: String = row.get(9)?;
+            if topics.len() <= 64 * 1024
+                && serde_json::from_str::<Vec<String>>(&topics).is_ok_and(|values| {
+                    values
+                        .iter()
+                        .any(|v| public_text(Some(v)).is_some_and(matches))
+                })
+            {
+                fields.push("topics");
             }
             if fields.is_empty() {
                 continue;
@@ -127,12 +147,11 @@ pub(super) fn search(path: &Path, q: &str) -> rusqlite::Result<Value> {
         let url: String = row.get(4)?;
         let canonical = format!("https://github.com/{full}");
         let status: Option<String> = row.get(6)?;
-        let short: Option<String> = row.get(7)?;
         items.push(json!({
             "id":id, "fullName":full, "description":description, "language":public_text(language.as_deref()),
             "htmlUrl":if url.eq_ignore_ascii_case(&canonical){url.as_str()}else{""},
             "starsCount":row.get::<_,i64>(5)?, "readingLabel":crate::v2_ops::reading_label(status.as_deref()),
-            "oneLiner":public_text(short.as_deref()).or(summary), "matchedFields":fields
+            "oneLiner":short.or(summary), "matchedFields":fields
         }));
     }
     Ok(json!({"items":items,"totalCount":total}))
