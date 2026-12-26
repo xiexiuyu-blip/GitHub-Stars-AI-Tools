@@ -80,6 +80,7 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
         && result["star"] == BLOCKED
         && result["reconcile"] == BLOCKED
         && result["current"] == BLOCKED
+        && result["disconnected"] == "账号已变化，请重新连接并预览。"
         && result["legacy"] == BLOCKED
         && denied.contains("arch_sync_forbidden_probe")
         && denied.contains("not allowed")
@@ -103,6 +104,32 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
 fn observe(app: &tauri::App, path: std::path::PathBuf) {
     let report = app.handle().clone();
     let version = app.package_info().version.to_string();
+    // 凭据替身会使第一次同步断连。只给测试页面一次重新建立合成会话的机会，
+    // 两次真实 IPC 都须独立经过排队、鉴权、失败三段，期间断连请求必须在排队前拒绝。
+    let fixture = app.handle().clone();
+    app.once("sync-probe-reconnect", move |_| {
+        let storage = AppStorage::from_app_handle(&fixture).expect("应能打开隔离库");
+        let db = rusqlite::Connection::open(storage.database_path()).expect("应能核对隔离账号");
+        let status: String = db
+            .query_row(
+                "SELECT connection_status FROM github_accounts WHERE id='42'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("应有测试账号");
+        assert_eq!(status, "disconnected", "凭据被拒后不得保留旧连接");
+        storage
+            .upsert_github_account(&auth::GitHubUser {
+                id: 42,
+                login: "fixture".into(),
+                name: None,
+                avatar_url: None,
+                html_url: "https://example.invalid/fixture".into(),
+            })
+            .expect("应能重连合成账号");
+        tauri::Emitter::emit_to(&fixture, "main", "sync-probe-reconnected", ())
+            .expect("应能通知隔离窗口");
+    });
     app.listen_any("sync-probe-result", move |event| {
         let result: Value = serde_json::from_str(event.payload()).expect("窗口结果应为 JSON");
         let db = rusqlite::Connection::open(&path).expect("应能重开临时库");

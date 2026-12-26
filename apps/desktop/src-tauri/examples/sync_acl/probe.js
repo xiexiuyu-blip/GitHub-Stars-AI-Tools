@@ -125,6 +125,16 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.spend = [preview.estimateTokens,preview.stopTokens,scan.total,stopped.reason];
     result.replay = await rejection('start_full_scan',args);
     result.current = await rejection('sync_github_stars', { requestId: 7 });
+    result.disconnected = await rejection('sync_github_stars', {});
+    // 首次鉴权失败后已经断连。等独立测试账号重连的原生回执，再覆盖旧版无参数入口。
+    let acknowledge;
+    const connected = new Promise(resolve => { acknowledge = resolve; });
+    await invoke('plugin:event|listen', {
+      event: 'sync-probe-reconnected', target: { kind: 'Any' },
+      handler: transformCallback(acknowledge, true),
+    });
+    await invoke('plugin:event|emit', {event: 'sync-probe-reconnect', payload: null});
+    await connected;
     result.legacy = await rejection('sync_github_stars', {});
     // 同步命令回执与最后一条事件可乱序抵达。
     for (let i = 0; i < 100 && (result.stages.length < 6 || result.searchStream.length < 6 || result.searchProgress.length < 4); i++) {

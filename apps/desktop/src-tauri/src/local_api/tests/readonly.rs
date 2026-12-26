@@ -339,3 +339,71 @@ fn e231_readonly_public_dictionary_and_provenance_do_not_use_private_fields() {
     .unwrap();
     assert_eq!(find(db, &read, "抠图")["totalCount"], 0);
 }
+
+#[test]
+fn e231_readonly_unicode_path_boundaries_do_not_change_public_projection() {
+    let (lab, read) = sample();
+    let db = &lab.0;
+    let c = v2_ops::open_db(db).unwrap();
+    let empty = json!({"items":[],"totalCount":0});
+    c.execute(
+        "UPDATE repo_ai_documents SET one_liner_zh='file:///private-marker'",
+        [],
+    )
+    .unwrap();
+    let public = find(db, &read, "公开词");
+    let by_name = find(db, &read, "vector");
+    assert_eq!(public["totalCount"], 2);
+    assert_eq!(by_name["items"][0]["oneLiner"], "公开摘要");
+    assert_eq!(by_name["items"][0]["matchedFields"], json!(["fullName"]));
+
+    for boundary in [
+        "：", "　", "\u{00a0}", "\u{200b}", "“", "‘", "＇", "「", "『", "（", "【", "《", "，",
+        "。", "、", "；", "→", "·", "…",
+    ] {
+        let text = format!("目录{boundary}/workspace/private-marker");
+        c.execute("UPDATE repo_ai_documents SET one_liner_zh=?1", [&text])
+            .unwrap();
+        let leaked = find(db, &read, "private-marker");
+        assert_eq!(leaked, empty, "{text}");
+        assert_eq!(find(db, &read, "目录"), empty, "{text}");
+        assert_eq!(find(db, &read, "vector"), by_name, "{text}");
+
+        let text = format!("公开词 vector · CI / CD　目录{boundary}/another-folder/rembg");
+        c.execute("UPDATE repo_ai_documents SET one_liner_zh=?1", [&text])
+            .unwrap();
+        assert_eq!(find(db, &read, "抠图"), empty, "{text}");
+        assert_eq!(find(db, &read, "vector"), by_name, "{text}");
+        assert_eq!(find(db, &read, "公开词"), public, "{text}");
+    }
+    let path = "保存到“/another-folder/rembg”";
+    c.execute(
+        "UPDATE repositories SET description=?1,language=?1,topics_json=?2 WHERE id='acct:1'",
+        rusqlite::params![path, json!([path]).to_string()],
+    )
+    .unwrap();
+    c.execute(
+        "UPDATE repo_ai_documents SET summary_zh=?1,one_liner_zh=?1",
+        [path],
+    )
+    .unwrap();
+    assert_eq!(find(db, &read, "抠图"), empty);
+    let row = &find(db, &read, "vector")["items"][0];
+    assert_eq!(row["matchedFields"], json!(["fullName"]));
+    for key in ["oneLiner", "language", "description"] {
+        assert!(row[key].is_null(), "{key}");
+    }
+    for text in [
+        "CI / CD with public/guide",
+        "前端　/　后端 CI",
+        "参考：https://example.invalid/资料/CI",
+        "开源项目“https://example.invalid/public-docs/CI”",
+    ] {
+        c.execute("UPDATE repo_ai_documents SET one_liner_zh=?1", [text])
+            .unwrap();
+        let result = find(db, &read, "CI");
+        assert_eq!(result["totalCount"], 1, "{text}");
+        assert_eq!(result["items"][0]["matchedFields"], json!(["oneLiner"]));
+        assert_eq!(result["items"][0]["oneLiner"], text);
+    }
+}

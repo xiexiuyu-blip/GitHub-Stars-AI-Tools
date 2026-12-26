@@ -20,38 +20,40 @@ fn public_text(input: Option<&str>) -> Option<&str> {
     input.filter(|value| {
         let lower = value.to_ascii_lowercase();
         // 整个字段不参与检索及输出，避免删掉路径后仍能通过总数、摘要和排序推断命中。
-        let bytes = lower.as_bytes();
         let mut drive_prefix = false;
-        for (i, &ch) in bytes.iter().enumerate() {
-            if ch == b':' {
-                drive_prefix = i >= 1
-                    && bytes[i - 1].is_ascii_alphabetic()
-                    && (i == 1 || !bytes[i - 2].is_ascii_alphanumeric());
-            } else if ch.is_ascii_whitespace() {
+        for (i, ch) in lower.char_indices() {
+            if ch == ':' {
+                let mut preceding = lower[..i].chars().rev();
+                drive_prefix = preceding.next().is_some_and(|c| c.is_ascii_alphabetic())
+                    && preceding.next().is_none_or(|c| !c.is_ascii_alphanumeric());
+            } else if ch.is_whitespace() {
                 drive_prefix = false;
             }
-            if ch == b'\\' {
+            if ch == '\\' {
                 return false;
             }
-            if ch != b'/' {
+            if ch != '/' {
                 continue;
             }
-            if drive_prefix || (bytes.get(i + 1) == Some(&b'/') && !follows_url_scheme(&bytes[..i]))
-            {
+            let prefix = &lower[..i];
+            let prev = prefix.chars().next_back();
+            let next = lower[i + ch.len_utf8()..].chars().next();
+            if drive_prefix || (next == Some('/') && !follows_url_scheme(prefix.as_bytes())) {
                 return false;
             }
-            let prev = i.checked_sub(1).and_then(|pos| bytes.get(pos)).copied();
             // 两侧都有空白的斜杠是词间分隔符，继续检查同一字段中的其他路径。
-            if prev.is_some_and(|c| c.is_ascii_whitespace())
-                && bytes.get(i + 1).is_some_and(u8::is_ascii_whitespace)
-            {
+            if prev.is_some_and(char::is_whitespace) && next.is_some_and(char::is_whitespace) {
                 continue;
             }
-            if prev == Some(b':') && bytes.get(i + 1) != Some(&b'/') {
+            if prev == Some(':') && next != Some('/') {
                 return false;
             }
-            if prev.map_or(true, |c| {
-                c.is_ascii_whitespace() || b"~=([{<>\"'`".contains(&c)
+            // 中文标点、全角空格和不可见分隔符都能引出绝对路径。保留「前端/后端」等词间斜杠。
+            if prev.is_none_or(|c| {
+                c.is_whitespace()
+                    || c.is_control()
+                    || "~=([{<>\"'`,;".contains(c)
+                    || (!c.is_ascii() && !c.is_alphanumeric())
             }) {
                 return false;
             }
