@@ -375,8 +375,8 @@ export function TodayPage(props: TodayPageProps) {
                 )}
               >
                 <span>{item.label}</span>
-                {item.hint ? <span className="sr-only">{item.hint}</span> : null}
                 <b className={cn('text-[13px] tabular-nums', active ? 'text-accent-foreground' : 'text-foreground')}>{item.value}</b>
+                {item.hint ? <span className="sr-only">{item.hint}</span> : null}
               </button>
             );
           })}

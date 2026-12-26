@@ -23,7 +23,7 @@ async function want(page, nav, delay = false) {
 async function drawer(page, find, delay = false) {
   await find(page, '制作封面');
   if (delay) await configure(page, { delayNext: 'get_library_detail' });
-  await page.getByText('fixture/cover', { exact: true }).first().click();
+  await page.getByRole('main').getByText('fixture/cover', { exact: true }).first().click();
   const box = page.getByRole('dialog', { name: 'fixture/cover 的详情' });
   if (delay) await pendingRead(page);
   else await status(box, '想试');

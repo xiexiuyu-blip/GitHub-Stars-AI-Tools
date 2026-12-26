@@ -388,7 +388,7 @@ export async function runSyncChecks({ run, nav }) {
     await page.getByText('new-star', { exact: true }).click();
     await detail(page, 2, 'fixture:sync');
     const card = page.locator('[data-repo-id="fixture:sync"]');
-    const panel = page.getByRole('heading', { name: 'new-star', exact: true }).locator('../../..');
+    const panel = page.getByRole('heading', { name: 'new-star', exact: true }).locator('../../../..');
     const chip = (area) => area.getByText('图文设计', { exact: true });
     assert.equal(await chip(card).count(), 0);
     assert.equal(await chip(panel).count(), 0);
