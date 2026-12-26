@@ -38,12 +38,8 @@ export function dedupeToast(items: readonly ToastRecord[], toast: ToastRecord): 
       && (item.tone ?? 'info') === (toast.tone ?? 'info'),
   );
   if (!match) return { next: pushToast(items, toast), matchedId: null };
-  const next = items.map((item) =>
-    item.id === match.id
-      ? { ...item, ...toast, id: match.id, count: (match.count ?? 1) + 1 }
-      : item,
-  );
-  return { next, matchedId: match.id };
+  const merged = { ...match, ...toast, id: match.id, count: (match.count ?? 1) + 1 };
+  return { next: [...removeToast(items, match.id), merged], matchedId: match.id };
 }
 
 /** 新提示放在最后。空间不足时先让普通提示让位，保留可撤销的操作。 */

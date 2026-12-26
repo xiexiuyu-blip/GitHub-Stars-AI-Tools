@@ -249,6 +249,18 @@ describe('extractPreviewImages：广告、赞助、二维码不当封面', () =>
     ]);
   });
 
+  it('行内代码里的注释标记不吞掉同一行和后续的图片', () => {
+    const readme = [
+      '示例 `<!--` ![one](docs/first.png)',
+      '示例 ``<!-- ` ![hidden](docs/hidden.png)``',
+      '![two](docs/second.png)',
+    ].join('\n');
+    expect(extractPreviewImages(readme, 'o/r').map(image => image.url)).toEqual([
+      'https://raw.githubusercontent.com/o/r/HEAD/docs/first.png',
+      'https://raw.githubusercontent.com/o/r/HEAD/docs/second.png',
+    ]);
+  });
+
   it('高频徽章域名与多行 HTML 注释内的图片不提取，注释后的真截图保留', () => {
     const readme = [
       '![fury](https://badge.fury.io/js/demo.svg)',

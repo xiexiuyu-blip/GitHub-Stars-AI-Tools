@@ -60,6 +60,16 @@ describe('带按钮的提示留得更久', () => {
 });
 
 describe('重复提示合并去重', () => {
+  it('A、B、A 合并后将 A 排在最后，保留原 ID、计数和独立的撤销操作', () => {
+    const undo = { ...toast('undo'), title: 'a', undo: true };
+    const result = dedupeToast([toast('a'), undo, toast('b')], { ...toast('a'), id: 'new' });
+    expect(result.matchedId).toBe('a');
+    expect(result.next).toEqual([undo, toast('b'), { ...toast('a'), count: 2 }]);
+    expect(result.next[0]).toBe(undo);
+    const filled = pushToast(result.next, toast('c'));
+    expect(pushToast(filled, toast('d')).map(item => item.id)).toEqual(['undo', 'a', 'c', 'd']);
+  });
+
   it('相同 title + sub + tone 原地累加计数且不重复叠加', () => {
     const first = dedupeToast([], { id: '1', title: '已保存到本机', tone: 'success' });
     expect(first.matchedId).toBeNull();

@@ -163,7 +163,7 @@ export function rawImages(markdown:string):RawImage[]{
     if(!line){ticks=0;continue}
     if(/^#{1,6}\s/.test(line))heading=line;
     for(let i=0;i<line.length;){
-      if(line.startsWith('<!--',i)){
+      if(!ticks&&line.startsWith('<!--',i)){
         const close=line.indexOf('-->',i+4);
         if(close<0){inComment=true;break}
         i=close+3;continue

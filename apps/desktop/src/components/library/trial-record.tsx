@@ -34,6 +34,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
   const filled = original.note || original.tags.length;
   const changed = draft && draft.note !== original.note;
   const retagged = draft && JSON.stringify(original.tags) !== JSON.stringify(draft.tags);
+  const canSave = !saving && !tag.trim() && !!(changed || retagged);
 
   function cancel() {
     if (saving) return;
@@ -52,7 +53,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
     warn('');
   }
   async function save() {
-    if (!draft || saving || (!changed && !retagged)) return;
+    if (!draft || !canSave) return;
     if (changed && [...draft.note].length > 2000) return warn('试用结论最多 2000 个字，请精简后再保存');
     const request = {original, note: changed ? draft.note : undefined, tags: retagged ? draft.tags : undefined};
     const serial = ++generation.current;
@@ -126,7 +127,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button size="sm" onClick={cancel}>取消</Button>
-        <Button size="sm" variant="primary" disabled={saving || !!tag.trim() || !(changed || retagged)} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button>
+        <Button size="sm" variant="primary" disabled={!canSave} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button>
       </div>
     </fieldset>}
   </section>;
