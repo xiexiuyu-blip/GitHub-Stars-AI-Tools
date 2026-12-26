@@ -107,7 +107,6 @@ impl LlmClient for RetryBudgetClient<'_> {
                     .get()
                     .saturating_add(receipt.input.unwrap_or_default())
                     .saturating_add(receipt.output.unwrap_or_default());
-                let held = self.job.reserved.saturating_add(self.extra.get()).max(0) as u64;
                 let pending = if receipt.full().is_some() {
                     0
                 } else {
@@ -118,7 +117,8 @@ impl LlmClient for RetryBudgetClient<'_> {
                         (Some(_), None) => u64::from(request.max_output_tokens),
                         _ => estimate,
                     };
-                    held.saturating_sub(known).max(missing).max(1)
+                    jobs::estimates::unresolved(self.job.reserved, self.extra.get(), known, missing)
+                        .max(1)
                 };
                 self.partial.set(Some((known, pending)));
             }
@@ -318,13 +318,24 @@ impl JobHandler for RepoCardHandler {
                     message: error.message,
                 };
             }
-            if matches!(error.kind, CardRunErrorKind::Uncertain) {
+            if matches!(
+                error.kind,
+                CardRunErrorKind::Uncertain | CardRunErrorKind::Received
+            ) {
+                // 已读到完整用量的截断是内容失败。和缺回执一样在 finish_job 的同一事务收尾。
+                let estimated_tokens = if error.kind == CardRunErrorKind::Received {
+                    0
+                } else {
+                    jobs::estimates::unresolved(
+                        job.reserved,
+                        client.extra.get(),
+                        error.spent_tokens,
+                        client.last_estimate.get(),
+                    )
+                };
                 return JobFailure::UnknownReceipt {
                     spent_tokens: error.spent_tokens,
-                    estimated_tokens: client.last_estimate.get().max(
-                        (job.reserved.saturating_add(client.extra.get()).max(0) as u64)
-                            .saturating_sub(error.spent_tokens),
-                    ),
+                    estimated_tokens,
                     message: error.message,
                 };
             }
@@ -347,6 +358,10 @@ impl JobHandler for RepoCardHandler {
                                 | CardRunErrorKind::Budget
                                 | CardRunErrorKind::Database
                                 | CardRunErrorKind::Uncertain
+                                | CardRunErrorKind::Rejected(_)
+                                | CardRunErrorKind::ContentTooLarge
+                                | CardRunErrorKind::RateLimit { .. }
+                                | CardRunErrorKind::Auth
                         ),
                     };
                 }
@@ -886,7 +901,7 @@ fn map_card_error(error: CardRunError) -> JobFailure {
             message,
             retry_after_secs: error.retry_after_secs,
         },
-        CardRunErrorKind::Uncertain => JobFailure::Fatal {
+        CardRunErrorKind::Uncertain | CardRunErrorKind::Received => JobFailure::Fatal {
             kind: ErrorKind::Recorded,
             message,
         },
@@ -894,7 +909,11 @@ fn map_card_error(error: CardRunError) -> JobFailure {
             kind: ErrorKind::Auth,
             message,
         },
-        CardRunErrorKind::ContentTooLarge => JobFailure::Fatal {
+        CardRunErrorKind::Rejected(402 | 404) => JobFailure::PauseQueue {
+            kind: ErrorKind::Recorded,
+            message,
+        },
+        CardRunErrorKind::Rejected(_) | CardRunErrorKind::ContentTooLarge => JobFailure::Fatal {
             kind: ErrorKind::ContentTooLarge,
             message,
         },

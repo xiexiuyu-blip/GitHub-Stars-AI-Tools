@@ -2,6 +2,12 @@
 use super::{JobRecord, JobSuccess};
 use rusqlite::{params, Connection, OptionalExtension, Result};
 
+/// 最后一次已发送但未拿到完整回执。估算偏低不能释放认领中尚未结清的部分。
+pub(crate) fn unresolved(initial: i64, extra: i64, known: u64, missing: u64) -> u64 {
+    let held = initial.saturating_add(extra).max(0) as u64;
+    held.saturating_sub(known).max(missing)
+}
+
 /// 对用途统计与授权 SQL 共用；过窗的实付滚出，尚无回执的金额继续保护。
 // 结转后保留原估值与认领。按请求时间单独归入窗口，不能被任务重排或迟到回执刷新。
 pub(crate) const PENDING_CTE: &str = "estimate_parts AS (

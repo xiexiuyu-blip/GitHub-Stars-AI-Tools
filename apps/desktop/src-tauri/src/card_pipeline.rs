@@ -113,6 +113,7 @@ pub enum LlmErrorKind {
     ContentTooLarge,
     Budget,
     Uncertain,
+    Rejected(u16),
     Received {
         usage: crate::ai::receipt::Receipt,
         truncated: bool,
@@ -157,6 +158,7 @@ fn llm_error_from_chat(error: ChatError) -> LlmError {
             ChatErrorKind::ContentTooLarge => LlmErrorKind::ContentTooLarge,
             ChatErrorKind::Budget => LlmErrorKind::Budget,
             ChatErrorKind::Uncertain => LlmErrorKind::Uncertain,
+            ChatErrorKind::Rejected(status) => LlmErrorKind::Rejected(status),
             ChatErrorKind::Received { usage, truncated } => {
                 LlmErrorKind::Received { usage, truncated }
             }
@@ -229,7 +231,9 @@ pub struct CardRunReport {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardRunErrorKind {
-    RateLimit { retry_after_secs: Option<u64> },
+    RateLimit {
+        retry_after_secs: Option<u64>,
+    },
     Auth,
     Timeout,
     Network,
@@ -241,6 +245,9 @@ pub enum CardRunErrorKind {
     Database,
     Budget,
     Uncertain,
+    Rejected(u16),
+    /// 内容不可用，实际费用已由完整回执确定。
+    Received,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -475,7 +482,7 @@ struct CutOffRetry {
 fn output_limit_rejected(error: &LlmError) -> bool {
     matches!(
         error.kind,
-        LlmErrorKind::Other | LlmErrorKind::ContentTooLarge
+        LlmErrorKind::Other | LlmErrorKind::ContentTooLarge | LlmErrorKind::Rejected(_)
     ) && error.message.contains(crate::ai::OUTPUT_LIMIT_REJECTED)
 }
 
@@ -554,7 +561,7 @@ fn complete_with_room(
                 };
                 let transient = !matches!(
                     second.kind,
-                    LlmErrorKind::Other | LlmErrorKind::ContentTooLarge
+                    LlmErrorKind::Other | LlmErrorKind::ContentTooLarge | LlmErrorKind::Rejected(_)
                 );
                 let reported = if transient || cut_off_again {
                     second
@@ -2859,8 +2866,12 @@ fn from_llm(error: LlmError) -> CardRunError {
         LlmErrorKind::Auth => CardRunErrorKind::Auth,
         LlmErrorKind::Timeout => CardRunErrorKind::Timeout,
         LlmErrorKind::Network => CardRunErrorKind::Network,
+        LlmErrorKind::Rejected(status) => CardRunErrorKind::Rejected(status),
         LlmErrorKind::ContentTooLarge => CardRunErrorKind::ContentTooLarge,
         LlmErrorKind::Budget => CardRunErrorKind::Budget,
+        LlmErrorKind::Received { usage, .. } if usage.full().is_some() => {
+            CardRunErrorKind::Received
+        }
         LlmErrorKind::Uncertain | LlmErrorKind::Received { .. } => CardRunErrorKind::Uncertain,
         LlmErrorKind::Other => CardRunErrorKind::Other,
     };

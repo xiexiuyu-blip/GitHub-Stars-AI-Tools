@@ -2,6 +2,7 @@
 pub(crate) mod deadline_trace;
 pub(crate) mod on_demand;
 mod parameters;
+mod stream;
 pub(crate) use parameters::credential_scope;
 
 use serde::{Deserialize, Serialize};
@@ -47,11 +48,8 @@ pub(crate) const SOLVE_RERANK_TIMEOUT_SECONDS: u64 = 90;
 /// （原来走旧功能的 `execute_json_post`：3 次尝试 × 120 秒，超时也重试）。失败就如实说「这次按本地排序」，要再试由用户再点一次。
 const SOLVE_RERANK_MAX_ATTEMPTS: usize = 1;
 
-/// 一次对话请求的调用选项。`Default` 就是旧功能一直在用的行为：OpenAI 兼容路径不带 `max_tokens`、
-/// 等响应头最多 `AI_REQUEST_TIMEOUT_SECONDS` 秒（读响应体另给一个同样的时限）、最多 `AI_API_MAX_ATTEMPTS` 次尝试（429 / 5xx / 超时都会重试）、
-/// 重定向照常跟随、等了很久才失败的也只留提示词那部分。
-/// 旧功能（`request_openai`、`request_anthropic`、`execute_json_post`……）都用 `Default`，行为和以前一模一样；
-/// 只有「找方案」的 AI 精选用 `AiCallOptions::SOLVE_RERANK`。
+/// AI 精选只发一次，连接到读完响应体共用一段时限。普通调用可按限流回执重试，
+/// 发送后断线、超时或网关异常均保留原预留，不能自动再发送。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AiCallOptions {
     /// OpenAI 兼容路径请求体里的 `max_tokens`；`None` 就不带（旧行为）。
@@ -1120,58 +1118,7 @@ fn request_openai_streaming(
     emit: &mut AiStreamCallback<'_>,
 ) -> Result<String, String> {
     let _permit = crate::spend_guard::check_before_request(prompt)?;
-    let request = build_openai_chat_request(config, prompt, true);
-    let mut receipt = Receipt::default();
-    match execute_sse_post(
-        &request.endpoint,
-        &request.headers,
-        &request.body,
-        |data, full_text| {
-            receipt.observe_event(data, false);
-            if let Some(delta) = extract_openai_stream_delta(data)? {
-                full_text.push_str(&delta);
-                emit(stage, "delta", Some(&delta), Some(full_text), None);
-            }
-            Ok(())
-        },
-    ) {
-        Ok(content) if !content.trim().is_empty() => {
-            crate::spend_guard::record_receipt(
-                &config.provider,
-                &config.model,
-                prompt,
-                &content,
-                receipt,
-            )?;
-            Ok(content)
-        }
-        Ok(_) => {
-            crate::spend_guard::record_receipt(
-                &config.provider,
-                &config.model,
-                prompt,
-                "",
-                receipt,
-            )?;
-            Err("OpenAI 流式响应中没有摘要内容".to_owned())
-        }
-        Err(stream_error) => {
-            // 只有明确未受理的流式请求可回退，已送达或未知时不能自动再付一次。
-            if crate::spend_guard::possibly_billed() {
-                return Err(stream_error);
-            }
-            emit(
-                stage,
-                "fallback",
-                None,
-                None,
-                Some("当前服务未返回可用的流式响应，正在改用普通请求。"),
-            );
-            request_openai(config, prompt).map_err(|fallback_error| {
-                format!("{stream_error}；普通请求也失败：{fallback_error}")
-            })
-        }
-    }
+    stream::request(config, prompt, stage, emit, stream::Protocol::OpenAi)
 }
 
 fn request_anthropic(
@@ -1260,58 +1207,13 @@ fn request_anthropic_streaming(
     emit: &mut AiStreamCallback<'_>,
 ) -> Result<String, String> {
     let _permit = crate::spend_guard::check_before_request(prompt)?;
-    let request = build_anthropic_message_request(config, prompt, max_tokens, true);
-    let mut receipt = Receipt::default();
-    match execute_sse_post(
-        &request.endpoint,
-        &request.headers,
-        &request.body,
-        |data, full_text| {
-            receipt.observe_event(data, true);
-            if let Some(delta) = extract_anthropic_stream_delta(data)? {
-                full_text.push_str(&delta);
-                emit(stage, "delta", Some(&delta), Some(full_text), None);
-            }
-            Ok(())
-        },
-    ) {
-        Ok(content) if !content.trim().is_empty() => {
-            crate::spend_guard::record_receipt(
-                &config.provider,
-                &config.model,
-                prompt,
-                &content,
-                receipt,
-            )?;
-            Ok(content)
-        }
-        Ok(_) => {
-            crate::spend_guard::record_receipt(
-                &config.provider,
-                &config.model,
-                prompt,
-                "",
-                receipt,
-            )?;
-            Err("Anthropic 流式响应中没有摘要内容".to_owned())
-        }
-        Err(stream_error) => {
-            // 只有明确未受理的流式请求可回退，已送达或未知时不能自动再付一次。
-            if crate::spend_guard::possibly_billed() {
-                return Err(stream_error);
-            }
-            emit(
-                stage,
-                "fallback",
-                None,
-                None,
-                Some("当前服务未返回可用的流式响应，正在改用普通请求。"),
-            );
-            request_anthropic(config, prompt, max_tokens).map_err(|fallback_error| {
-                format!("{stream_error}；普通请求也失败：{fallback_error}")
-            })
-        }
-    }
+    stream::request(
+        config,
+        prompt,
+        stage,
+        emit,
+        stream::Protocol::Anthropic(max_tokens),
+    )
 }
 
 fn list_openai_models(config: &AiRequestConfig) -> Result<Vec<AiModelOption>, String> {
@@ -2414,8 +2316,9 @@ where
         return Err(format_ai_http_error("AI", Some(status.as_u16()), &body));
     }
     // 收到了成功的状态行：服务商已经开始生成，之后不管怎么断掉都可能已经计费
+    // 先标记已受理，是否需要保留整笔预留由上层按已收到的用量帧决定。
     read_sse_response(response, MAX_AI_RESPONSE_BYTES, on_data)
-        .inspect_err(|_| crate::spend_guard::retain_reservation())
+        .inspect_err(|_| crate::spend_guard::mark_possibly_billed())
 }
 
 fn read_sse_response<F>(reader: impl Read, limit: usize, mut on_data: F) -> Result<String, String>
@@ -2815,6 +2718,7 @@ mod card_chat {
         ContentTooLarge,
         Budget,
         Uncertain,
+        Rejected(u16),
         Received {
             usage: super::Receipt,
             truncated: bool,
@@ -3198,6 +3102,11 @@ mod card_chat {
                     && super::response_may_be_billed(Some(status.as_u16()), start.elapsed()))
             {
                 error.kind = ChatErrorKind::Uncertain;
+            } else if status.is_client_error()
+                && matches!(error.kind, ChatErrorKind::Other | ChatErrorKind::Timeout)
+            {
+                // 保留真实拒收状态，不能依赖提示文字判定已取消任务的费用。
+                error.kind = ChatErrorKind::Rejected(status.as_u16());
             }
             error.message = redact_api_key(&error.message, api_key);
             return Err(error);

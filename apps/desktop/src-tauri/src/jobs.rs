@@ -847,7 +847,13 @@ fn finish_once(
                 | JobFailure::Fatal { kind, .. }
                 | JobFailure::PauseQueue { kind, .. } => matches!(
                     kind,
-                    ErrorKind::Recorded | ErrorKind::RecordedBadJson | ErrorKind::RecordedSchema
+                    // 只按结构化拒收或已结清的结果释放。断线、超时和内容未知继续保护。
+                    ErrorKind::RateLimit
+                        | ErrorKind::Auth
+                        | ErrorKind::ContentTooLarge
+                        | ErrorKind::Recorded
+                        | ErrorKind::RecordedBadJson
+                        | ErrorKind::RecordedSchema
                 ),
                 JobFailure::Unsettled { .. } | JobFailure::UnknownReceipt { .. } => false,
             };

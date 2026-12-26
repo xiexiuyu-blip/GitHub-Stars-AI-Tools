@@ -384,3 +384,59 @@ fn v231_queued_partial_receipts_are_not_paid_or_retried() {
         }
     }
 }
+
+#[test]
+fn v231_reopen_sent_claim_protects_unused_reservation_until_real_receipt() {
+    use crate::spend_guard::{ledger, review::review};
+    for (seq, prior, last) in [(1, 0, 10000), (2, 700, 1000)] {
+        let (db, job) = daily(&format!("interrupted-v231-{seq}"), 22_000);
+        assert_eq!(job.reserved, 12_000);
+        if seq > 1 {
+            jobs::admit_card_send(db.path(), &job, 1, 0, 11_000).unwrap();
+        }
+        jobs::admit_card_send(db.path(), &job, seq, prior, last).unwrap();
+        insert_repo(&db.open(), "acct:91", "active");
+        enqueue_new_stars(db.path(), &["acct:91".into()]).unwrap();
+        let now = jobs::now_db_time();
+        let pending = 12_000 - prior;
+        let reopen = || {
+            jobs::recover_running_jobs(&db.open(), &now).unwrap();
+            ledger::recover(db.path()).unwrap();
+            let s = ledger::snapshot(db.path()).unwrap();
+            (
+                s.background_used,
+                s.background_pending,
+                s.background_carried,
+                s.background_remaining,
+            )
+        };
+        for _ in 0..2 {
+            let state = reopen();
+            let blocked = claim(&db).is_none();
+            println!(
+                "after restart seq={seq} last={last} snapshot={state:?} second_blocked={blocked}"
+            );
+            assert_eq!((state, blocked), ((prior, pending, 0, 10000), true));
+            assert!(jobs::admit_card_send(db.path(), &job, seq + 1, prior, 100).is_err());
+        }
+        let preview = serde_json::to_value(review(db.path(), None, false).unwrap()).unwrap();
+        assert_eq!(preview["background"].as_array().unwrap().len(), 1);
+        assert_eq!(preview["background"][0]["reserved"], pending);
+        assert_eq!(preview["background"][0]["known"], prior);
+        let id = preview["previewId"].as_str().unwrap().to_owned();
+        review(db.path(), Some(id.clone()), true).unwrap();
+        assert!(review(db.path(), Some(id), true).is_err());
+        for _ in 0..2 {
+            assert_eq!(reopen(), (prior, 0, pending, 10000));
+            assert!(claim(&db).is_none());
+        }
+        for _ in 0..2 {
+            assert!(!jobs::finish_job(db.path(), &job, &now, Ok(receipt()), 0.).unwrap());
+            assert_eq!(reopen(), (1000, 0, 0, 21000));
+        }
+        assert_eq!(claim(&db).unwrap().target_id, "acct:91");
+        assert!(claim(&db).is_none());
+    }
+}
+
+mod wire;

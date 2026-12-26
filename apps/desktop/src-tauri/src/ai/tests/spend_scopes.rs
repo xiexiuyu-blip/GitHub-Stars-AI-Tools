@@ -328,3 +328,102 @@ fn v231_queued_malformed_content_preserves_structured_receipt_not_error_text() {
         );
     }
 }
+
+#[test]
+fn v231_reopen_broken_stream_keeps_every_observed_receipt_once() {
+    use crate::spend_guard::{ledger, testing::Dir};
+    macro_rules! frames {
+        ($($event:literal),+) => {{
+            const GOOD: &str=concat!($("data: ",$event,"\n\n",)+);
+            const BAD: &str=concat!($("data: ",$event,"\n\n",)+ "data: {bad}\n\n");
+            [Reply::Full("200 OK",BAD),Reply::Truncated("200 OK",GOOD)]
+        }};
+    }
+    let mut results = vec![];
+    for (anthropic, replies, paid, pending) in [
+        (
+            true,
+            frames!(
+                r#"{"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":0}}}"#
+            ),
+            3,
+            3997,
+        ),
+        (
+            true,
+            frames!(
+                r#"{"type":"message_start","message":{"usage":{"input_tokens":3}}}"#,
+                r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":8}}"#
+            ),
+            11,
+            0,
+        ),
+        (
+            false,
+            frames!(r#"{"choices":[],"usage":{"prompt_tokens":3}}"#),
+            3,
+            3997,
+        ),
+        (
+            false,
+            frames!(r#"{"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":8}}"#),
+            11,
+            0,
+        ),
+        (
+            false,
+            frames!(r#"{"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}"#),
+            0,
+            0,
+        ),
+    ] {
+        for reply in replies {
+            let truncated = matches!(reply, Reply::Truncated(..));
+            let d = Dir::new();
+            d.control(SPEND_BUDGET);
+            let scope = d.use_in_this_thread();
+            let server = CountingServer::start(vec![reply]);
+            let got = if anthropic {
+                request_anthropic_streaming(
+                    &anthropic_loopback_config(server.url.clone()),
+                    &prompt_of_1000_tokens(),
+                    1024,
+                    "test",
+                    &mut |_, _, _, _, _| {},
+                )
+            } else {
+                ask_streaming(server.url.clone())
+            };
+            let message = got.unwrap_err();
+            assert!(
+                message.contains(if truncated {
+                    "读取失败"
+                } else {
+                    "解析失败"
+                }),
+                "{message}"
+            );
+            assert_eq!(server.finish().len(), 1);
+            drop(scope);
+            let snapshot = || {
+                let s = ledger::snapshot(d.path()).unwrap();
+                (
+                    s.background_used,
+                    s.background_pending,
+                    s.background_reserved,
+                    s.total24h,
+                )
+            };
+            let actual = snapshot();
+            for _ in 0..2 {
+                ledger::recover(d.path()).unwrap();
+                assert_eq!(snapshot(), actual);
+            }
+            println!("broken stream anthropic={anthropic} truncated={truncated} totals={actual:?}");
+            results.push((actual, (paid, pending, 0, paid)));
+        }
+    }
+    for (actual, expected) in results {
+        assert_eq!(actual, expected);
+    }
+}
