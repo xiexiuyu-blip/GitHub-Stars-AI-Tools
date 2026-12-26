@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_TOAST_DURATION_MS,
+  dedupeToast,
   pushToast,
   removeToast,
   ACTION_TOAST_DURATION_MS,
@@ -55,5 +56,22 @@ describe('带按钮的提示留得更久', () => {
     expect(toastDuration({ actions: [{ label: '撤销', onClick: () => {} }] })).toBe(ACTION_TOAST_DURATION_MS);
     expect(toastDuration({ actions: [] })).toBe(DEFAULT_TOAST_DURATION_MS);
     expect(toastDuration({ durationMs: 2000, actions: [{ label: 'x', onClick: () => {} }] })).toBe(2000);
+  });
+});
+
+describe('重复提示合并去重', () => {
+  it('相同 title + sub + tone 原地累加计数且不重复叠加', () => {
+    const first = dedupeToast([], { id: '1', title: '已保存到本机', tone: 'success' });
+    expect(first.matchedId).toBeNull();
+    const second = dedupeToast(first.next, { id: '2', title: '已保存到本机', tone: 'success' });
+    expect(second.matchedId).toBe('1');
+    expect(second.next).toHaveLength(1);
+    expect(second.next[0].count).toBe(2);
+    const other = dedupeToast(second.next, { id: '3', title: '保存失败', tone: 'error' });
+    expect(other.next).toHaveLength(2);
+    const undoA = dedupeToast([], { id: 'u1', title: '已标记', undo: true, actions: [{ label: '撤销', onClick: () => {} }] });
+    const undoB = dedupeToast(undoA.next, { id: 'u2', title: '已标记', undo: true, actions: [{ label: '撤销', onClick: () => {} }] });
+    expect(undoB.matchedId).toBeNull();
+    expect(undoB.next).toHaveLength(2);
   });
 });

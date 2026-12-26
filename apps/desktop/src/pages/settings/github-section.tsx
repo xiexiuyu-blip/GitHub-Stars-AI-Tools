@@ -224,7 +224,7 @@ export function GitHubSettings({
                   value={workspace.token}
                   onChange={(e) => workspace.setToken(e.target.value)}
                   placeholder="ghp_xxxxxxxxxxxx"
-                  className="font-label-sm flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                  className="font-label-sm flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 />
                 <button
                   type="submit"
@@ -315,7 +315,7 @@ export function GitHubSettings({
                   onChange={(event) =>
                     void settingsHook.updateSync({ autoSyncInterval: normalizeSyncIntervalInput(event.target.value) })
                   }
-                  className="w-24 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                  className="w-24 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 />
                 <span className="text-sm text-on-surface-variant">分钟</span>
               </div>

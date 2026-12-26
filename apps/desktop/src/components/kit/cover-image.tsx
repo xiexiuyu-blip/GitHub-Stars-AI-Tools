@@ -2,7 +2,7 @@ import { useImage } from '@/features/reading/media';
 import type { Asset } from '@/features/reading/types';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { coverGradient, hueOf } from '@/lib/repo-assets';
+import { hueOf } from '@/lib/repo-assets';
 import { splitRepoName } from '@/lib/item-format';
 
 type ImageState = { src: string | null; status: 'loading' | 'loaded' | 'failed'; ratio: number };
@@ -41,11 +41,14 @@ export function CoverImage(props: {
   }
 
   return (
-    <div ref={ref} className={cn('relative overflow-hidden', props.className)} style={{ background: props.src==='@cover'?undefined:coverGradient(props.seed) }}>
+    <div
+      ref={ref}
+      className={cn('relative overflow-hidden', props.src === '@cover' ? undefined : 'cover-fallback', props.className)}
+      style={props.src === '@cover' ? undefined : ({ '--h': hue } as React.CSSProperties)}
+    >
       {props.letter !== false && !loaded ? (
         <span
           className="absolute inset-0 grid place-items-center text-[56px] leading-none font-bold select-none"
-          style={{ color: `hsl(${hue} 45% 38% / 0.16)` }}
           aria-hidden="true"
         >
           {splitRepoName(props.seed).initial}

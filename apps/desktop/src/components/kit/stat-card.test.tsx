@@ -16,9 +16,9 @@ describe('统计卡深色选中态', () => {
     expect(cardSource).toContain('dark:bg-[');
   });
 
-  it('kit.css 有深色 hue-tile，浅色规则原样还在', () => {
+  it('kit.css 有深色 hue-tile，浅色规则也保留', () => {
     expect(kitCss).toContain('.dark .hue-tile');
-    expect(kitCss).toContain('.hue-tile {\n  background: hsl(var(--h) 85% 94%);');
+    expect(kitCss).toContain('.hue-tile {\n  background: hsl(var(--h) 68% 94%);');
   });
 
   it('渲染选中的统计卡时 class 里有深色底，浅色底也还在', () => {

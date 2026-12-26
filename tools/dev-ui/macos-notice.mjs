@@ -42,7 +42,9 @@ async function offered(p, version = '2.2.0-fox.10') {
 async function details(p, version = '2.2.0-fox.10') {
   const body = panel(p);
   await body.getByText('请通过原试用渠道获取新版', { exact: true }).waitFor();
-  await body.getByText('改进资料预览，保留说明中的 **示例**。', { exact: true }).waitFor();
+  await body.getByText('改进资料预览，保留说明中的 示例。', { exact: false }).waitFor();
+  assert.equal(await body.locator('strong', { hasText: '示例' }).count(), 1);
+  assert.equal(await body.getByText('**').count(), 0);
   const text = await body.innerText();
   assert.match(text, /当前版本[：:\s]*2\.2\.0-fox\.9/);
   assert.match(text, /最近检查[：:\s]*\d/);

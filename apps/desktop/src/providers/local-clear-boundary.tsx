@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CLEAR_LOCAL_DATA_DONE } from '@/lib/automation-view';
 import { type ClearStatus, readClearStatus, reopenHint, submitClear } from '@/lib/local-clear';
-import { Icon } from '@/components/ui/icon';
+import { desktop } from '@/lib/desktop-platform';
 
 type View = ClearStatus | { phase: 'checking' | 'cache' };
 type Attempt = (retire: () => void) => Promise<{ reason: unknown; uncertain: boolean } | null>;
@@ -78,6 +78,8 @@ export function LocalClearBoundary({ children }: { children: ReactNode }) {
   return <ClearResult view={view} busy={busy} onRetry={() => void retry()} />;
 }
 
+import { Icon } from '@/components/ui/icon';
+
 function ClearResult({view, busy, onRetry}: {view: View; busy: boolean; onRetry: () => void}) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, [view]);
@@ -86,9 +88,13 @@ function ClearResult({view, busy, onRetry}: {view: View; busy: boolean; onRetry:
     : view.phase === 'unknown' ? '暂时无法确认本机数据状态' : '资料库已清空，还有步骤未完成';
   return (
     <main className="flex h-dvh overflow-y-auto bg-background p-6 text-on-surface">
-      <section className="m-auto w-full max-w-lg space-y-4 rounded-xl border border-outline-variant/40 bg-surface p-6 shadow-sm">
-        <Icon name={done ? 'check_circle' : 'info'} size={32} className="text-primary" />
-        <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">{title}</h1>
+      <section className="m-auto w-full max-w-lg space-y-4 rounded-xl border border-border bg-surface p-6 shadow-sm">
+        <div className="flex items-center gap-3">
+          <span className={`grid size-11 shrink-0 place-items-center rounded-xl border ${done ? 'border-success/30 bg-success/10 text-success' : 'border-primary/25 bg-accent text-accent-foreground'}`}>
+            <Icon name={done ? 'check_circle' : 'info'} size={24} />
+          </span>
+          <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">{title}</h1>
+        </div>
         {view.phase === 'running' && <p role="status">请等待操作完成。如果系统询问是否允许清除密钥，请先处理授权提示。</p>}
         {view.phase === 'pending' && <>
           {view.completed.length > 0 && <p>已清除的项目有{view.completed.join('、')}。</p>}
@@ -98,6 +104,19 @@ function ClearResult({view, busy, onRetry}: {view: View; busy: boolean; onRetry:
         {view.phase === 'unknown' && <p role="alert">暂时无法使用资料库，请重新核对。仍无法确认时，{reopenHint}</p>}
         {done && <>
           <p className="font-medium">{reopenHint}</p>
+          <ol className="space-y-2 rounded-lg border border-border bg-surface-container-low p-3.5 text-sm leading-relaxed text-on-surface list-decimal pl-7">
+            {desktop.platform === 'macos' ? (
+              <>
+                <li><strong>完全退出应用</strong>：按键盘 <kbd className="rounded border border-input bg-card px-1.5 py-0.5 font-mono text-xs">⌘Q</kbd>，或在顶部菜单栏选「退出 Fox Stars Lab」（点窗口左上角红叉不会退出应用）。</li>
+                <li><strong>重新打开</strong>：再从程序坞启动应用，即可作为全新资料库开始。</li>
+              </>
+            ) : (
+              <>
+                <li><strong>关闭窗口退出应用</strong>：确保没有后台进程残留。</li>
+                <li><strong>重新打开</strong>：再次启动应用，即可作为全新资料库开始。</li>
+              </>
+            )}
+          </ol>
           <p className="text-sm leading-relaxed text-on-surface-variant">{CLEAR_LOCAL_DATA_DONE}</p>
         </>}
         {!done && view.phase !== 'running' && <button type="button" disabled={busy} onClick={onRetry}

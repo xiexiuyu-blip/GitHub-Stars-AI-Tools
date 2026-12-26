@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useState } from 'react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/kit';
 import { useToastVisible } from '@/components/kit/toast';
 import { useTrialNotice } from '@/providers/trial-notice-provider';
@@ -11,19 +10,58 @@ type BodyProps = {
   state: State; onCheck: () => void; onAuto: (enabled: boolean) => void; onLater: () => void; onSkip: () => void;
 };
 
+const MODAL_SELECTOR = 'dialog[open], [role="dialog"], [aria-modal="true"]';
 const releases='https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases';
-function ReleaseLink({release}:{release?: State['release']}) {
+
+/** 线性解析说明里的 **加粗**，不解析 HTML 或链接，避免裸露星号。 */
+function renderPlainSummary(text: string): React.ReactNode {
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  let key = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf('**', cursor);
+    if (start < 0) {
+      parts.push(text.slice(cursor));
+      break;
+    }
+    const end = text.indexOf('**', start + 2);
+    if (end < 0 || end === start + 2) {
+      parts.push(text.slice(cursor));
+      break;
+    }
+    if (start > cursor) parts.push(text.slice(cursor, start));
+    parts.push(<strong key={key++}>{text.slice(start + 2, end)}</strong>);
+    cursor = end + 2;
+  }
+  return parts;
+}
+
+function ReleaseLink({release, primary = false}:{release?: State['release']; primary?: boolean}) {
   const [failed,setFailed]=useState('');
+  const [copied,setCopied]=useState(false);
   const tag=release?.tag;
   const valid=tag && /^v?[0-9]+\.[0-9]+\.[0-9]+$/.test(tag) && tag.replace(/^v/,'')===release.version;
   const url=valid ? releases+'/tag/'+tag : releases;
+  const copyUrl = () => {
+    void navigator.clipboard?.writeText(url).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }, () => {});
+  };
   return <>
-    <Button size="sm" variant="text" onClick={()=>void invoke('open_external_url',{url}).then(
-      () => setFailed(''), () => setFailed(url),
+    <Button size="sm" variant={primary ? 'primary' : 'text'} onClick={()=>void invoke('open_external_url',{url}).then(
+      () => { setFailed(''); setCopied(false); }, () => { setFailed(url); setCopied(false); },
     )}>
       {valid?'前往下载':'查看全部发布'}
     </Button>
-    {failed===url && <p className="break-all select-text" role="alert">未能打开浏览器，请复制网址手动访问 {url}</p>}
+    {failed===url && (
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-error/40 bg-error/10 px-2.5 py-1.5 text-xs text-error" role="alert">
+        <p className="min-w-0 flex-1 break-all select-text">未能打开浏览器，请复制网址手动访问 {url}</p>
+        <Button size="sm" variant="default" className="min-h-7 shrink-0 px-2 text-xs" onClick={copyUrl}>
+          {copied ? '已复制' : '复制网址'}
+        </Button>
+      </div>
+    )}
   </>;
 }
 export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: BodyProps) {
@@ -51,8 +89,12 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
         <article className="space-y-2 rounded-lg border border-outline-variant/35 bg-surface p-3">
           <h5 className="font-semibold">新版本 {release.version}</h5>
           <time dateTime={release.date} className="text-xs text-on-surface-variant">{release.date}</time>
-          <p className="whitespace-pre-line wrap-anywhere">{release.summary}</p>
-          <p className="font-medium">{release.tag ? <ReleaseLink release={release} /> : <span>请通过原试用渠道获取新版</span>}<span>安装前请先备份资料。</span></p>
+          <p className="whitespace-pre-line wrap-anywhere">{renderPlainSummary(release.summary)}</p>
+          <div className="flex flex-wrap items-center gap-2 font-medium">
+            {release.tag ? <ReleaseLink release={release} /> : <span>请通过原试用渠道获取新版</span>}
+            {!release.tag && <span aria-hidden="true">。</span>}
+            <span>安装前请先备份资料。</span>
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={choice !== null} onClick={onLater}>稍后提醒</Button>
             <Button size="sm" variant="text" disabled={skipped} onClick={onSkip}>{skipped ? '已跳过此版本' : '跳过此版本'}</Button>
@@ -83,8 +125,16 @@ export function TrialNoticePanel({ fallbackVersion }: { fallbackVersion: string 
 export function TrialNoticeToast({ onView }: { onView: () => void }) {
   const notice = useTrialNotice();
   const covered = useToastVisible();
+  const [modalOpen, setModalOpen] = useState(false);
+  useEffect(() => {
+    const syncModal = () => setModalOpen(Boolean(document.querySelector(MODAL_SELECTOR)));
+    syncModal();
+    const observer = new MutationObserver(syncModal);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'role', 'aria-modal'] });
+    return () => observer.disconnect();
+  }, []);
   const controller = notice?.controller;
-  const version = !covered && notice?.state.prompt ? notice.state.release?.version : undefined;
+  const version = !covered && !modalOpen && notice?.state.prompt ? notice.state.release?.version : undefined;
   useEffect(() => {
     if (!version || !controller) return;
     const presented = () => { if (!document.hidden) controller.presented(version); };
@@ -94,17 +144,19 @@ export function TrialNoticeToast({ onView }: { onView: () => void }) {
   }, [controller, version]);
   if (!version || !notice) return null;
   return (
-    <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg min-[901px]:bottom-4">
-      <div className="flex items-center justify-between gap-3">
-        <p role="status">有可领取的新版 <strong>{version}</strong></p>
-        <Button variant="text" size="sm" aria-label="关闭本次提示" title="关闭本次提示"
-          onClick={notice.controller.dismiss}><span className="text-lg" aria-hidden>×</span></Button>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {notice.state.release?.tag && <ReleaseLink release={notice.state.release} />}
-        <Button size="sm" onClick={() => { notice.openPanel(); onView(); }}>查看更新</Button>
-        <Button size="sm" onClick={notice.controller.later}>稍后提醒</Button>
-        <Button size="sm" variant="text" onClick={notice.controller.skip}>跳过此版本</Button>
+    <aside aria-label="新版提醒" className="shrink-0 border-b border-primary/25 bg-accent/90 px-3 py-1.5 text-sm text-foreground min-[901px]:px-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <p role="status" className="m-0 min-w-0 flex-1 text-xs font-medium text-accent-foreground sm:text-sm">
+          发现新版本 <strong>{version}</strong>
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {notice.state.release?.tag && <ReleaseLink release={notice.state.release} primary />}
+          <Button size="sm" className="min-h-7" onClick={() => { notice.openPanel(); onView(); }}>查看更新</Button>
+          <Button size="sm" className="min-h-7" onClick={notice.controller.later}>稍后提醒</Button>
+          <Button size="sm" variant="text" className="min-h-7" onClick={notice.controller.skip}>跳过此版本</Button>
+          <Button variant="text" size="sm" className="min-h-7 min-w-7 px-1" aria-label="关闭本次提示" title="关闭本次提示"
+            onClick={notice.controller.dismiss}><span className="text-base leading-none" aria-hidden>×</span></Button>
+        </div>
       </div>
     </aside>
   );

@@ -220,7 +220,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
                 value={workspace.gistIdDraft}
                 onChange={(e) => workspace.setGistIdDraft(e.target.value)}
                 placeholder="粘贴 Gist ID"
-                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
               />
               <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
                 <button

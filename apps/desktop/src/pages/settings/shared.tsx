@@ -117,7 +117,7 @@ export function ToggleSwitch({
         if (disabled) return;
         onChange?.(!checked);
       }}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
         checked ? 'bg-primary' : 'bg-outline-variant'
       } disabled:cursor-not-allowed disabled:opacity-50`}
     >

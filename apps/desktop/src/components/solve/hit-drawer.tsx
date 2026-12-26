@@ -57,8 +57,9 @@ export function HitDrawer(props: {
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/25" onClick={props.onClose} role="presentation">
       <aside
-        className="flex h-full w-[min(560px,100vw)] flex-col bg-card shadow-lg"
+        className="relative flex h-full w-[min(560px,100vw)] flex-col bg-card shadow-lg"
         role="dialog"
+        aria-modal="true"
         aria-label={`${props.hit.fullName} 的详情`}
         onClick={(event) => event.stopPropagation()}
       >

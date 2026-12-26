@@ -10,9 +10,12 @@ export type ToastAction = {
   onClick: () => void;
 };
 
+export type ToastTone = 'info' | 'success' | 'warning' | 'error';
+
 export type ToastInput = {
   title: string;
   sub?: string;
+  tone?: ToastTone;
   actions?: ToastAction[];
   durationMs?: number;
   undo?: boolean;
@@ -20,7 +23,28 @@ export type ToastInput = {
 
 export type ToastRecord = ToastInput & {
   id: string;
+  count?: number;
 };
+
+/** 合并同文案同语义的重复提示（可撤销操作各自独立闭包，永不合并），避免连续操作刷屏。 */
+export function dedupeToast(items: readonly ToastRecord[], toast: ToastRecord): { next: ToastRecord[]; matchedId: string | null } {
+  if (toast.undo || toast.actions?.length) return { next: pushToast(items, toast), matchedId: null };
+  const match = items.find(
+    (item) =>
+      !item.undo
+      && !item.actions?.length
+      && item.title === toast.title
+      && (item.sub ?? '') === (toast.sub ?? '')
+      && (item.tone ?? 'info') === (toast.tone ?? 'info'),
+  );
+  if (!match) return { next: pushToast(items, toast), matchedId: null };
+  const next = items.map((item) =>
+    item.id === match.id
+      ? { ...item, ...toast, id: match.id, count: (match.count ?? 1) + 1 }
+      : item,
+  );
+  return { next, matchedId: match.id };
+}
 
 /** 新提示放在最后。空间不足时先让普通提示让位，保留可撤销的操作。 */
 export function pushToast(items: readonly ToastRecord[], toast: ToastRecord): ToastRecord[] {

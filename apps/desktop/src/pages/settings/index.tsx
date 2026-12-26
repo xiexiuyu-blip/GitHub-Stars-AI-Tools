@@ -27,7 +27,8 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
   useEffect(() => setActiveTab(initialTab), [initialTab]);
 
   const pageRef = useRef<HTMLDivElement>(null);
-  // 外部入口首次挂载时也把焦点交给目的分类；普通首次进入保留导航焦点。
+  // 外部入口首次挂载时也把焦点交给目的分类；纯鼠标点击切 tab 不滞留蓝框。
+  const clickedTab = useRef(false);
   const previousTab = useRef<SettingsTab | null>(initialTab === 'github' ? activeTab : null);
   useLayoutEffect(() => {
     if (previousTab.current === activeTab) return;
@@ -35,6 +36,10 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
     const page = pageRef.current;
     if (!page) return;
     page.scrollTop = 0;
+    if (clickedTab.current) {
+      clickedTab.current = false;
+      return;
+    }
     page.querySelector<HTMLButtonElement>('nav button[aria-current="page"]')?.focus({ preventScroll: true });
   }, [activeTab]);
 
@@ -58,11 +63,14 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key)}
+              onClick={(event) => {
+                if (event.detail > 0) clickedTab.current = true;
+                setActiveTab(tab.key);
+              }}
               title={tab.label}
               aria-label={tab.label}
               aria-current={activeTab === tab.key ? 'page' : undefined}
-              className={`flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 lg:gap-2.5 lg:px-3 text-left transition-colors focus:ring-2 focus:ring-primary/35 focus:outline-none lg:justify-start ${
+              className={`flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 lg:gap-2.5 lg:px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary lg:justify-start ${
                 activeTab === tab.key
                   ? 'bg-primary/10 text-primary'
                   : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'

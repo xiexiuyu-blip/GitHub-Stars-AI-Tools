@@ -40,7 +40,9 @@ type ListKeyOptions = {
   onCopy: () => void;
 };
 
-/** 监听 J/K 移动、T 想试、X 不要了、C 复制。输入框和修饰键留给浏览器。 */
+const MODAL_SELECTOR = 'dialog[open], [role="dialog"], [aria-modal="true"]';
+
+/** 监听 J/K 移动、T 想试、X 不要了、C 复制。输入框、模态弹窗和修饰键留给浏览器。 */
 export function useListKeys(options: ListKeyOptions) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -49,7 +51,7 @@ export function useListKeys(options: ListKeyOptions) {
     if (options.enabled === false) return undefined;
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || document.querySelector('[aria-modal=true]')) return;
+      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented || document.querySelector(MODAL_SELECTOR)) return;
       const current = optionsRef.current;
       const element = event.target instanceof Element ? event.target : null;
       if (shouldIgnoreKey({
@@ -68,6 +70,10 @@ export function useListKeys(options: ListKeyOptions) {
         if (!next) return;
         event.preventDefault();
         current.onMove(next);
+        window.requestAnimationFrame(() => {
+          const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(next) : next.replace(/"/g, '\\"');
+          document.querySelector(`[data-repo-id="${escaped}"]`)?.scrollIntoView?.({ block: 'nearest' });
+        });
         return;
       }
       if (!current.currentId) return;

@@ -203,9 +203,14 @@
 }
 
 html {
+  color-scheme: light;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 body {
@@ -236,11 +241,11 @@ body {
   textarea {
     font: inherit;
   }
-}
 
-:focus-visible {
-  outline: 2px solid var(--color-ring);
-  outline-offset: 2px;
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
 }
 
 ::selection {
@@ -258,26 +263,30 @@ body {
 
 /* --- 滚动条 --- */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: 4px;
+  background: rgba(31, 35, 41, 0.22);
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(31, 35, 41, 0.38);
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.24);
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 0.22);
+  background: rgb(255 255 255 / 0.38);
+}
+
+.scroll-gutter {
+  scrollbar-gutter: stable;
 }
 
 /* --- 无滚动条工具类 --- */
@@ -1257,6 +1266,7 @@ body {
 }
 
 .app-sync-button {
+  gap: 5px;
   padding: 0 10px;
   border-color: var(--color-outline);
   background: var(--color-card);
@@ -1264,9 +1274,14 @@ body {
   font-size: 12px;
 }
 
+.app-sync-inline-dot {
+  display: none;
+}
+
 .app-icon-button {
   position: relative;
   width: 32px;
+  height: 32px;
 }
 
 .app-sync-button:hover,
@@ -1428,8 +1443,13 @@ body {
 
 @media (max-width: 900px) {
   .app-brand-name,
+  .app-sync,
   .app-sync-text {
     display: none;
+  }
+
+  .app-sync-inline-dot {
+    display: inline-block;
   }
 
   .app-search {

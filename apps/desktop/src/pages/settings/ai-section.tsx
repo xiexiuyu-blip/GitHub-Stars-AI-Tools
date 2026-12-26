@@ -406,7 +406,7 @@ export function AISettings({
               type="button"
               onClick={() => void handleProviderPresetChange(DISABLED_AI_PROVIDER_PRESET.id)}
               aria-pressed={currentPreset.id === DISABLED_AI_PROVIDER_PRESET.id}
-              className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus:ring-2 focus:ring-primary/30 focus:outline-none ${
+              className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
                 currentPreset.id === DISABLED_AI_PROVIDER_PRESET.id
                   ? 'border-warning/35 bg-warning/10 text-on-surface'
                   : 'border-card-border bg-transparent text-on-surface-variant hover:bg-surface-container-low'
@@ -445,7 +445,7 @@ export function AISettings({
                   }
                 }}
                 placeholder={apiKeyPlaceholder}
-                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
               />
               <p className="font-body-md text-[12px] text-on-surface-variant">
                 {aiKeyHelpText({ hasSavedKey: hasSavedApiKey, provider: ai.provider })}
@@ -494,7 +494,7 @@ export function AISettings({
                     if (event.target.value) void settingsHook.updateAI({ model: event.target.value });
                   }}
                   disabled={!needsRemoteConfig || modelOptions.length === 0}
-                  className="font-body-md min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
+                  className="font-body-md min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-60"
                 >
                   <option value="">选择模型</option>
                   {modelOptions.map((model) => (
@@ -542,7 +542,7 @@ export function AISettings({
                 }}
                 placeholder={modelPlaceholder}
                 disabled={!needsRemoteConfig}
-                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none disabled:opacity-60"
+                className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-60"
               />
               {modelListMessage && (
                 <p className={`font-body-md rounded-lg border px-3 py-2 text-xs ${modelListMessage.type === 'success' ? 'border-success/20 bg-success/10 text-success' : 'border-error/20 bg-error/10 text-error'}`}>
@@ -578,7 +578,7 @@ export function AISettings({
                     value={ai.baseUrl}
                     onChange={(e) => void settingsHook.updateAI({ baseUrl: e.target.value })}
                     placeholder={endpointPlaceholder}
-                    className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                    className="font-body-md w-full rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                   />
                   <p className="font-body-md text-[12px] text-on-surface-variant">{aiBaseUrlHelp(ai.provider)}</p>
                 </div>
@@ -645,7 +645,7 @@ function AIProviderOption({
       onClick={onSelect}
       aria-label={preset.label}
       aria-pressed={selected}
-      className={`flex min-h-[74px] min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus:ring-2 focus:ring-primary/30 focus:outline-none ${
+      className={`flex min-h-[74px] min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
         selected
           ? 'border-primary bg-primary/10 text-on-surface'
           : 'border-card-border bg-surface-container-lowest text-on-surface hover:border-primary/35 hover:bg-surface-container-low'

@@ -219,12 +219,17 @@ function Lightbox(props: { images: PreviewImage[]; index: number; onChange: (ind
   const { images, index, onChange, onClose } = props;
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        onClose();
+      }
       if (event.key === 'ArrowRight') onChange((index + 1) % images.length);
       if (event.key === 'ArrowLeft') onChange((index - 1 + images.length) % images.length);
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [images.length, index, onChange, onClose]);
   const image = images[index];
   return createPortal(

@@ -497,7 +497,7 @@ export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="搜开源项目或关键词，比如 mcp server / claude skill / 浏览器自动化"
-                  className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-9 text-sm text-foreground focus:border-primary focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-border bg-surface pr-3 pl-9 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                 />
               </div>
               <Button type="submit" variant="primary" loading={searching}>
