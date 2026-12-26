@@ -54,10 +54,16 @@ export function CoverImage(props: {
     >
       {props.letter !== false && !loaded ? (
         <span
-          className="absolute inset-0 grid place-items-center text-[56px] leading-none font-bold select-none"
+          className="absolute inset-0 grid place-items-center select-none"
+          style={{
+            backgroundImage: 'radial-gradient(color-mix(in srgb, var(--color-foreground) 9%, transparent) 1px, transparent 1px)',
+            backgroundSize: '12px 12px',
+          }}
           aria-hidden="true"
         >
-          {splitRepoName(props.seed).initial}
+          <span className="grid size-10 place-items-center rounded-xl border border-border/50 bg-card/65 text-lg font-semibold text-foreground/70 backdrop-blur-[2px]">
+            {splitRepoName(props.seed).initial}
+          </span>
         </span>
       ) : null}
       {loaded && contain && src ? (

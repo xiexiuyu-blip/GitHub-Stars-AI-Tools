@@ -574,4 +574,17 @@ async function runB55Checks({ run, nav }) {
     assert.equal(await guide.getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/docs/guide.md');
     assert.equal(await page.getByRole('link', { name: '上级日志', exact: true }).getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/CHANGELOG.md');
   });
+  await run('447-large-font-narrow-layout', async (page) => {
+    await nav(page, '设置');
+    await page.getByRole('button', { name: '外观与关于', exact: true }).click();
+    await page.getByRole('button', { name: '大', exact: true }).click();
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--reading-scale').trim() === '1.15');
+    for (const label of ['今日', '资料库', '找方案', '收集', '发现']) {
+      await nav(page, label);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 1, `${label} 在大字号+720×560下横向溢出 ${overflow}px`);
+    }
+    const labelWidth = await page.locator('.app-search-label').evaluate((el) => el.getBoundingClientRect().width);
+    assert.ok(labelWidth >= 42, `窄窗搜索文字宽度不足: ${labelWidth}`);
+  }, { viewport: { width: 720, height: 560 } });
 }

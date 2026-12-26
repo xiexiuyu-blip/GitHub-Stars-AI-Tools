@@ -1,15 +1,7 @@
 import type { ReactNode } from 'react';
-import {
-  Check,
-  ChevronRight,
-  CircleCheck,
-  House,
-  Link2,
-  RefreshCw,
-  type LucideIcon,
-} from 'lucide-react';
 import { BrandIcon } from '@/components/ui/brand-icon';
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 
 export type WelcomeStepId = 'welcome' | 'github' | 'sync' | 'complete';
@@ -17,14 +9,14 @@ export type WelcomeStepId = 'welcome' | 'github' | 'sync' | 'complete';
 type WelcomeStepMeta = {
   id: WelcomeStepId;
   label: string;
-  icon: LucideIcon;
+  icon: string;
 };
 
 export const WELCOME_STEPS: readonly WelcomeStepMeta[] = [
-  { id: 'welcome', label: '欢迎', icon: House },
-  { id: 'github', label: '连接 GitHub', icon: Link2 },
-  { id: 'sync', label: '同步数据', icon: RefreshCw },
-  { id: 'complete', label: '完成', icon: CircleCheck },
+  { id: 'welcome', label: '欢迎', icon: 'home' },
+  { id: 'github', label: '连接 GitHub', icon: 'link' },
+  { id: 'sync', label: '同步数据', icon: 'sync' },
+  { id: 'complete', label: '完成', icon: 'check_circle' },
 ];
 
 export function getWelcomeStepIndex(step: WelcomeStepId): number {
@@ -83,7 +75,7 @@ export function WelcomeShell({ currentStep, onSkip, isCompleting, children }: We
             onClick={onSkip}
           >
             {isCompleting ? '正在进入工作台…' : '跳过，进入工作台'}
-            <ChevronRight className="ml-1 size-4" />
+            <Icon name="chevron_right" size={16} className="ml-1" />
           </Button>
         </header>
 
@@ -123,7 +115,7 @@ function WelcomeStepNav({ activeIndex }: { activeIndex: number }) {
                   <StepDot state={state} index={index} />
                 </span>
                 <span className="flex min-w-0 items-center gap-2.5">
-                  <step.icon className="welcome-step-icon size-4 shrink-0" strokeWidth={1.75} />
+                  <Icon name={step.icon} size={16} className="welcome-step-icon shrink-0" />
                   <span className="welcome-step-label truncate text-sm font-semibold">{step.label}</span>
                 </span>
               </div>
@@ -162,7 +154,7 @@ function StepDot({ state, index }: { state: StepState; index: number }) {
       )}
       data-state={state}
     >
-      {state === 'done' ? <Check className="size-4" strokeWidth={2.5} /> : index + 1}
+      {state === 'done' ? <Icon name="check" size={16} /> : index + 1}
     </span>
   );
 }

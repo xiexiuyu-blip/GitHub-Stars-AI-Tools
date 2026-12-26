@@ -155,6 +155,29 @@ export function OnDemandPanel({ state, session, onIntent, say, locked = false }:
   );
 }
 
+function QuotaBar({ used, reserved, limit }: { used: number; reserved: number; limit: number }) {
+  if (limit <= 0) return null;
+  const usedPct = Math.min(100, Math.max(0, (used / limit) * 100));
+  const reservedPct = Math.min(100 - usedPct, Math.max(0, (reserved / limit) * 100));
+  const totalPct = usedPct + reservedPct;
+  const fill = totalPct >= 95 ? 'bg-error' : totalPct >= 80 ? 'bg-warning' : 'bg-primary';
+  return (
+    <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-surface-container" aria-hidden="true">
+      {usedPct > 0 ? <div className={cn('h-full transition-all', fill)} style={{ width: `${usedPct}%` }} /> : null}
+      {reservedPct > 0 ? (
+        <div
+          className="h-full opacity-55 transition-all"
+          style={{
+            width: `${reservedPct}%`,
+            backgroundImage: 'repeating-linear-gradient(45deg, currentColor 0 3px, transparent 3px 6px)',
+            color: totalPct >= 95 ? 'var(--color-error)' : totalPct >= 80 ? 'var(--color-warning)' : 'var(--color-primary)',
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 export function SpendMetrics({ snapshot, model }: { snapshot: AiSpendSnapshot | null; model?: string | null }) {
   const grid = 'mt-4 grid grid-cols-1 gap-2.5 min-[700px]:grid-cols-3';
   if (!snapshot) return <div className={grid}>
@@ -165,8 +188,8 @@ export function SpendMetrics({ snapshot, model }: { snapshot: AiSpendSnapshot | 
   const breakdown = spendBreakdown(snapshot);
   return (
     <div className={grid}>
-      <Metric {...onDemand} />
-      <Metric {...background} />
+      <Metric {...onDemand} footer={<QuotaBar used={snapshot.onDemandUsed} reserved={snapshot.onDemandReserved} limit={snapshot.onDemandLimit} />} />
+      <Metric {...background} footer={<QuotaBar used={snapshot.backgroundUsed} reserved={snapshot.backgroundReserved} limit={snapshot.backgroundLimit} />} />
       <Metric {...queue} title={model ? `当前模型：${model}` : undefined} />
       <p className="m-0 text-xs leading-relaxed text-subtle min-[700px]:col-span-3">预留是发出请求前暂时占用的额度。
         {hasPendingUsage(snapshot) && '还没收到实际用量的请求会继续占用额度，不会重复计入已用。暂时不能清空资料库，可以先备份。'}</p>

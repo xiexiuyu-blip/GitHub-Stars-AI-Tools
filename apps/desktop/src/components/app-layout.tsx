@@ -219,12 +219,19 @@ export function AppLayout(props: AppLayoutProps) {
           )}
           <button
             type="button"
-            className="app-avatar"
+            className="app-avatar relative"
             onClick={() => props.onNavigate('settings')}
             title={props.user?.login ?? '设置'}
             aria-label="打开设置"
           >
-            {props.user?.login?.[0]?.toUpperCase() ?? 'F'}
+            {props.user?.login ? (
+              <>
+                <span>{props.user.login[0].toUpperCase()}</span>
+                <span className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-card bg-success" aria-hidden="true" />
+              </>
+            ) : (
+              <Icon name="person" size={16} />
+            )}
           </button>
         </div>
       </header>
