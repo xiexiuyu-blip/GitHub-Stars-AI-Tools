@@ -34,12 +34,23 @@ export async function readingEntry({journey,open,dialog,back,info,nav,output}){
    await p.locator('[data-repo-id="1:42"]').click();
    await inspect(p,'fox/canonical');await trial(p).waitFor();
    const label='从阅读页标记';
+   const detail=p.locator('main').getByRole('region',{name:'我的试用记录',exact:true});
+   // 真实 SQLite 成功后扣住回执，强制先关阅读窗。编辑态本身已有标签文字。
+   const hold=()=>p.evaluate(()=>{window.reader.delayTrial=true});
+   const release=async()=>{
+     await dialog(p).waitFor({state:'detached'});
+     await p.waitForFunction(()=>!!window.releaseTrial);
+     await p.evaluate(()=>window.releaseTrial());
+   };
+   await hold();
    await button(trial(p),'记试用结论 / 加标签').click();
    const entry=trial(p).getByLabel('添加个人标签',{exact:true});
    await entry.fill(label);await entry.press('Enter');await button(trial(p),'保存').click();
    await trial(p).getByText(label,{exact:true}).waitFor();await back(p);
+   await release();
    const tag=p.getByRole('region',{name:'个人标签',exact:true}).getByTitle(label,{exact:true});
    await tag.waitFor();
+   await detail.getByText(label,{exact:true}).waitFor();
    assert.match(await tag.innerText(),/1/);
    await tag.click();await p.waitForFunction(()=>window.reader.libraryReads.at(-1)?.tag);
    assert.deepEqual((await info(p)).libraryReads.at(-1).ids,['1:42']);
@@ -48,6 +59,21 @@ export async function readingEntry({journey,open,dialog,back,info,nav,output}){
    await button(trial(p),'记试用结论 / 加标签').waitFor();await back(p);
    await tag.waitFor({state:'detached'});
    await p.waitForFunction(()=>!window.reader.libraryReads.at(-1)?.tag);
+   await button(detail,'记试用结论 / 加标签').waitFor();
+
+   // 只改结论也要同步。返回后新开的草稿不能被迟到回执替换。
+   const note='阅读窗口只改了结论',draft='刚在资料库新写的草稿';
+   await inspect(p,'fox/canonical');await button(trial(p),'记试用结论 / 加标签').click();
+   await trial(p).getByLabel('我的试用结论').fill(note);await hold();
+   await button(trial(p),'保存').click();await back(p);
+   await button(detail,'记试用结论 / 加标签').click();
+   const box=detail.getByLabel('我的试用结论');
+   await box.fill(draft);await release();
+   await p.waitForFunction(()=>window.reader.trialRefreshed);
+   assert.equal(await box.inputValue(),draft);
+   await button(detail,'取消').click();
+   await detail.getByText(note,{exact:true}).waitFor();
+   await tag.waitFor({state:'detached'});
  },fixture);
  for(const [i,mode] of ['timeout','repeat'].entries()){
    const name=(441+i)+'-reading-repair-'+mode;

@@ -66,6 +66,17 @@ export function readingFixture(name,{fixture=4,guest=false,mode='',limit=300000}
      (r.libraryReads??=[]).push({ids:data.items.map(i=>i.id),tag:args.filters.tag,tags:data.counts?.tags});
      return data;
    }
+   if(cmd==='save_trial_record'&&r.delayTrial){
+     const saved=await bridge();
+     await new Promise(resolve=>{window.releaseTrial=()=>{delete window.releaseTrial;r.delayTrial=false;resolve()}});
+     if(!args.request.tags&&args.request.note)r.expectTrialReload=args.request.note;
+     return saved;
+   }
+   if(cmd==='get_library_detail'&&r.expectTrialReload&&args.id==='1:42'){
+     const item=await bridge();
+     if(item.trial?.note===r.expectTrialReload)r.trialRefreshed=true;
+     return item;
+   }
    if(['save_trial_record','clear_reading_cache','list_local_captures','cancel_reading','set_library_reading','preview_local_capture','save_local_capture'].includes(cmd)||cmd==='get_library_detail'&&args.id.startsWith('1:'))return bridge();
    return raw(cmd,args);
  }

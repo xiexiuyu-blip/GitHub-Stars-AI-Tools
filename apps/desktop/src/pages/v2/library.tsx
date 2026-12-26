@@ -16,6 +16,7 @@ import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
 import { Button, EmptyState, Kbd, Segmented, useToast } from '@/components/kit';
 import { DetailBack } from '@/components/library/detail-back';
 import { AutomationBanner, ItemDetail, ItemRow } from '@/components/library';
+import { onTrialSaved } from '@/components/library/trial-record';
 import { FilterPanel } from '@/components/library/filter-panel';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
@@ -52,10 +53,9 @@ export function LibraryPage(props: LibraryPageProps) {
   } = useLibraryQuery(props, listScrollRef, narrow);
   const { items: serverItems, counts, total: resultCount, phase: listPhase, listError, refreshError, loadingMore } = page;
 
-  useEffect(() => {
-    window.addEventListener('library-tags-changed', reload);
-    return () => window.removeEventListener('library-tags-changed', reload);
-  }, [reload]);
+  useEffect(() => onTrialSaved(({ accountId, connected }, tagsChanged) => {
+    if (tagsChanged && (connected ? accountId : null) === props.accountId) reload();
+  }), [props.accountId, reload]);
 
   useEffect(() => {
     if (layout === 'wide') setFilterOpen(false);
@@ -353,7 +353,6 @@ export function LibraryPage(props: LibraryPageProps) {
           {offPage && <p className="shrink-0 border-b border-border px-4 py-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
           <ItemDetail
             onOpenLocal={props.onOpenLocal}
-            onTagsSaved={reload}
             detail={shownDetail}
             progress={progress}
             loading={detailLoading}
