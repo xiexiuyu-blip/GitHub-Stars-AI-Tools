@@ -75,8 +75,21 @@ window.addEventListener('DOMContentLoaded', async () => {
       if(mode==='interrupt') await emit('fixture-occupy-settings');
       await click('确认清空');
       if (['restore','unknown','review','disconnect'].includes(mode)) {
-        const reason=mode==='restore'?'待完成的恢复':'待核对用量';
-        await until(()=>document.querySelector('dialog [role=alert]')?.textContent.includes(reason),reason);
+        // 旧记录只有日期，不能当作有确切请求时刻的可结转估算。
+        const incomplete=mode==='unknown' || mode==='disconnect';
+        const reason=mode==='restore'?'待完成的恢复':
+          incomplete?'有用量记录无法核实，已保留资料库':'待核对用量';
+        const alertText=()=>document.querySelector('dialog [role=alert]')?.textContent;
+        await until(()=>alertText()?.includes(reason),reason);
+        if(incomplete){
+          verify(!alertText().includes('结转') && !button('按预留量结转'),'不可核实的记录不应提示结转');
+          const rejected=await invoke('review_ai_estimates',{previewId:null,confirmed:false})
+            .then(()=>false,error=>String(error).includes('无法确认待核对用量的来源'));
+          verify(rejected,'只有日期的旧记录不应生成可确认的预览');
+          const s=await invoke('get_ai_spend_snapshot');
+          verify(s.onDemandPending===10000 && s.onDemandLimit===0 && s.pauseAllPaidAi,'拒绝后待核对用量或授权异常');
+        }
+        if(mode==='review') verify(alertText().includes('按预留量结转'),'可核实的历史估算缺少结转指引');
         verify(!!button(mode==='restore'?'查看备份、恢复与导出':'查看额度与自动整理'),'清空拒绝后没有指向正确的设置');
         verify(!document.body.innerText.includes('重试中'),'确认弹窗不应同时显示背景重试');
         verify(!button('开始设置') && (await invoke('get_github_auth_state')).hasToken,'拒绝后登录丢失');
