@@ -7,7 +7,8 @@ from pathlib import Path
 
 PROD_ID = "com.foxwork.fox-stars-lab"
 VERIFY_ID = PROD_ID + ".verify"
-RELEASE_REF = "refs/heads/release/v2.2.2-dual-platform"
+RELEASE_VERSION = "2.3.0"
+RELEASE_REF = f"refs/heads/release/v{RELEASE_VERSION}-dual-platform"
 VERIFY_REF = "refs/heads/feat/win-01-windows-x64"
 PROD_NAME = "Fox Stars Lab"
 VERIFY_NAME = "Fox Stars Lab WIN-01"
@@ -25,7 +26,7 @@ def identity(env, config):
     ref, event = env["GITHUB_REF"], env["GITHUB_EVENT_NAME"]
     candidate = ref == RELEASE_REF
     if event not in ("push", "workflow_dispatch") or not (
-            (candidate and version == "2.2.2") or ref == VERIFY_REF
+            (candidate and version == RELEASE_VERSION) or ref == VERIFY_REF
             or (ref == "refs/heads/main" and event == "workflow_dispatch")):
         raise ValueError("不允许在此来源或版本生成安装包")
     stem = "Fox-Stars-Lab" if candidate else "Fox-Stars-Lab-VERIFY"

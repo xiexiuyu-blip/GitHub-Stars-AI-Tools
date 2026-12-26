@@ -9,18 +9,30 @@ class IdentityTests(unittest.TestCase):
                         RUNNER_ARCH="X64", RUNNER_OS="Windows",
                         GITHUB_REPOSITORY="xiexiuyu-blip/GitHub-Stars-AI-Tools",
                         GITHUB_REF=RELEASE_REF, GITHUB_EVENT_NAME="push")
-        self.config = dict(identifier=PROD_ID, productName="Fox Stars Lab", version="2.2.2")
+        self.config = dict(identifier=PROD_ID, productName="Fox Stars Lab", version="2.3.0")
 
     def test_release_and_verify_are_distinct(self):
         official = identity(self.env, self.config)
         self.assertEqual(official["identifier"], PROD_ID)
-        self.assertEqual(official["asset"], "Fox-Stars-Lab_2.2.2_x64-setup.exe")
+        self.assertEqual(official["asset"], "Fox-Stars-Lab_2.3.0_x64-setup.exe")
         for branch in ("main", "feat/win-01-windows-x64"):
             env = dict(self.env, GITHUB_REF="refs/heads/" + branch, GITHUB_EVENT_NAME="workflow_dispatch")
             test = identity(env, self.config)
             self.assertEqual(test["identifier"], VERIFY_ID)
-            self.assertEqual(test["asset"], "Fox-Stars-Lab-VERIFY_2.2.2_x64-setup.exe")
+            self.assertEqual(test["asset"], "Fox-Stars-Lab-VERIFY_2.3.0_x64-setup.exe")
             self.assertNotEqual(test["product"], official["product"])
+
+    def test_v230_official_identity_requires_exact_release_ref_and_version(self):
+        self.assertEqual(RELEASE_REF, "refs/heads/release/v2.3.0-dual-platform")
+        old_ref = "refs/heads/release/v2.2.2-dual-platform"
+        for event in ("push", "workflow_dispatch"):
+            env = dict(self.env, GITHUB_EVENT_NAME=event)
+            self.assertEqual(identity(env, self.config)["mode"], "candidate")
+            for ref, version in ((old_ref, "2.2.2"), (old_ref, "2.3.0"),
+                                 (RELEASE_REF, "2.2.2"), (RELEASE_REF, "2.3.1"),
+                                 ("refs/heads/feat/v230", "2.3.0")):
+                with self.subTest(event=event, ref=ref, version=version), self.assertRaises(ValueError):
+                    identity(dict(env, GITHUB_REF=ref), dict(self.config, version=version))
 
     def test_rejects_mismatched_origin_or_mode(self):
         for change in (dict(GITHUB_REF="refs/heads/main"), dict(GITHUB_REF=RELEASE_REF + "-copy"),

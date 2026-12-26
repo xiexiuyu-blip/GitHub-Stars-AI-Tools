@@ -4,9 +4,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 # 直接启动已构建的测试程序；改代理期间不运行 Cargo 或其他联网工具。
-$receipt = Get-Content -LiteralPath (Join-Path $Kit 'release-test.json') -Raw | ConvertFrom-Json
-$exe = Confirm-Win01TestPath $receipt.executable
-if ((Get-Sha $exe) -ne $receipt.sha256) { throw '当前程序与 Rust 专项实测的 release 程序不一致。' }
+$exe = Get-Win01BoundTest
 $case = 'macos_notice::github::network::proxy_connect_uses_hostname_without_resolving_target'
 $script:canRemoveFence = $true
 

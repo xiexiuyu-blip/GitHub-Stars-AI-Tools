@@ -55,12 +55,38 @@ function Get-Sha([string]$File) {
     (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-function Confirm-Win01TestPath([string]$File) {
-    $full = [IO.Path]::GetFullPath($File)
-    if (!$full.StartsWith("$ExpectedCargo\", [StringComparison]::OrdinalIgnoreCase) -or
-        [IO.Path]::GetFileName($full) -notmatch '^gsat_desktop_lib-[0-9a-f]+\.exe$' -or
-        !(Test-Path -LiteralPath $full -PathType Leaf)) { throw '测试程序不在本轮隔离的 Cargo 输出中。' }
-    return $full
+function Confirm-Win01TestPath([object]$File) {
+    if ($File -isnot [string] -or ![IO.Path]::IsPathFullyQualified($File) -or
+        $File -notmatch '\A[A-Za-z]:[\\/]') { throw 'Cargo 测试路径需要本机绝对路径。' }
+    # 固定从当前隔离目录计算相对路径。拒绝折返，不从目录名或日志中猜测程序。
+    $probeRoot = [IO.Path]::GetFullPath($ExpectedCargo.Replace('/', '\'))
+    $probeInput = $File.Replace('/', '\')
+    $probePath = [IO.Path]::GetFullPath($probeInput)
+    if ($probeInput -cne $probePath) { throw 'Cargo 测试路径含非规范路径段。' }
+    $probeRelative = [IO.Path]::GetRelativePath($probeRoot, $probePath).Replace('\', '/')
+    $probeParts = $probeRelative.Split('/')
+    if ($probeParts[0] -cne 'x86_64-pc-windows-msvc' -or $probeParts[0] -cne $Target) {
+        throw 'Cargo 测试程序不属于当前隔离目录下的 Windows x64 目标。'
+    }
+    $depsRule = '\Ax86_64-pc-windows-msvc/release/deps/gsat_desktop_lib-[0-9a-f]+\.exe\z'
+    $buildRule = '\Ax86_64-pc-windows-msvc/release/build/gsat-desktop/([0-9a-f]{16})/out/gsat_desktop_lib-\1\.exe\z'
+    if (![regex]::IsMatch($probeRelative, $depsRule) -and ![regex]::IsMatch($probeRelative, $buildRule)) {
+        throw "Cargo 测试程序布局、名称或构建标识不符（相对路径共 $($probeParts.Count) 段）。"
+    }
+    # 从受控 Cargo 根逐级检查，禁止借目录联接、符号链接或其他重解析点跳出。
+    $probeItem = $probeRoot
+    for ($level = 0; $level -le $probeParts.Count; $level++) {
+        if ($level -gt 0) { $probeItem += '\' + $probeParts[$level - 1] }
+        try { $probeAttrs = [IO.File]::GetAttributes($probeItem) }
+        catch { throw "无法读取 Cargo 测试路径第 $level 层属性。" }
+        if (($probeAttrs -band [IO.FileAttributes]::ReparsePoint) -or
+            ($probeAttrs -band [IO.FileAttributes]::Device) -or
+            ([bool]($probeAttrs -band [IO.FileAttributes]::Directory) -ne ($level -lt $probeParts.Count))) {
+            throw "Cargo 测试路径第 $level 层含重解析点或意外文件类型。"
+        }
+    }
+    if (!(Test-Path -LiteralPath $probePath -PathType Leaf)) { throw 'Cargo 测试程序不是普通文件。' }
+    return $probePath
 }
 
 function Get-Win01TestExecutable {
@@ -76,6 +102,24 @@ function Get-Win01TestExecutable {
     })
     if ($bins.Count -ne 1) { throw "本次 cargo test 返回 $($bins.Count) 个目标测试程序，预期 1 个。" }
     return $bins[0]
+}
+
+# 自同一 Rust 构建回执启动独立诊断。每步重算摘要，拒绝旧文件、不同平台和脚本替代。
+function Get-Win01BoundTest {
+    $receipt = Get-Content -LiteralPath (Join-Path $Kit 'release-test.json') -Raw | ConvertFrom-Json
+    $exe = Confirm-Win01TestPath $receipt.executable
+    if ((Get-Sha $exe) -cne $receipt.sha256) { throw '测试程序与本次 Rust 测试构建不一致。' }
+    return $exe
+}
+
+function Set-Win01TestRuntime([string]$Label) {
+    $scratch = Join-Path $Kit $Label
+    [void][IO.Directory]::CreateDirectory($scratch)
+    $env:TMP = $scratch
+    $env:TEMP = $scratch
+    $env:TMPDIR = $scratch
+    $env:PATH = "$(Join-Path $Tauri 'runtime');$(Join-Path $Tauri 'runtime/win-x64');$env:PATH"
+    $env:TAURI_CONFIG = $VerifyConfig
 }
 
 function Assert-Installer([string]$File, [string]$ExpectedVersion) {

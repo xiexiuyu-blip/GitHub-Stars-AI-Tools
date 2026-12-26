@@ -24,7 +24,8 @@ KEY_BLOCK = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r
 
 
 BUILD_ROOTS = ("工作区", "构建账号目录", "临时目录")
-CASES = ("twenty_sequential_captures_fetch_and_reopen_without_external_tools", "win01_039_to_043")
+CASES = ("twenty_sequential_captures_fetch_and_reopen_without_external_tools",
+         "win01_039_to_043", "win01_039_to_044", "win01_046_reopen")
 COMPONENTS = {"gsat-desktop.exe": "主程序", "zvec_c_api.dll": "zvec",
               "microsoftedgewebview2runtimeinstaller.exe": "WebView2"}
 SOURCE_HINTS = ("libsqlite3-sys", "aws-lc-sys", "onig_sys", "onnxruntime", "zvec", "ring-",

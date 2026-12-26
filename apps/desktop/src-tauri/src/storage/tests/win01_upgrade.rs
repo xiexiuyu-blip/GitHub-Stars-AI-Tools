@@ -4,6 +4,8 @@ use backup::BackupKind;
 use rusqlite::{types::Value, Connection, OpenFlags};
 use std::{fs, path::Path};
 
+mod exchange;
+
 fn seed_history(db: &Path, version: u32) {
     let mut conn = Connection::open(db).unwrap();
     conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")

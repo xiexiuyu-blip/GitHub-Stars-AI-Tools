@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, Tag, useToast } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
-import { describeInvokeError } from '@/lib/api';
+import { describeInvokeError, getLibraryDetail } from '@/lib/api';
 import type { LibraryDetail, TrialSnapshot } from '@/lib/contracts';
 
 function Conclusion({ text }: { text: string }) {
@@ -22,15 +22,42 @@ function Conclusion({ text }: { text: string }) {
   </>;
 }
 
-export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; onTagsSaved?: () => void }) {
-  const [original, setOriginal] = useState(initial);
-  const [draft, edit] = useState<TrialSnapshot | null>(null);
+type TrialScope = Pick<TrialSnapshot, 'accountId' | 'repoId' | 'connected'>;
+type TrialListener = (scope: TrialScope, tagsChanged: boolean, source: object) => void;
+const listeners = new Set<TrialListener>();
+
+function sameTrial(a: TrialScope, b: TrialScope) {
+  return a.accountId === b.accountId && a.repoId === b.repoId && a.connected === b.connected;
+}
+
+// 只传失效范围，不广播笔记、标签或可能过时的保存快照。
+export function onTrialSaved(listener: TrialListener) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function TrialRecord({ initial }: { initial: TrialSnapshot }) {
+  const [latest, setLatest] = useState(initial);
+  // 草稿一直和编辑开始时的快照比较，保留后端对同一字段的并发保护。
+  const [draft, edit] = useState<(TrialSnapshot & { baseline: TrialSnapshot }) | null>(null);
+  const original = draft?.baseline ?? latest;
   const [tag, setTag] = useState('');
   const [error, warn] = useState('');
   const [saving, wait] = useState(false);
   const generation = useRef(0);
   const toast = useToast();
-  useLayoutEffect(() => () => { generation.current++; }, []);
+  useLayoutEffect(() => {
+    let revision = 0;
+    const stop = onTrialSaved((scope, _, source) => {
+      if (!sameTrial(scope, initial)) return;
+      const ticket = ++revision;
+      if (source === generation) return;
+      void getLibraryDetail(scope.repoId).then(({ id, trial }) => {
+        if (ticket === revision && id === scope.repoId && trial && sameTrial(scope, trial)) setLatest(trial);
+      }).catch(() => { /* 只读刷新失败时保留原内容和草稿。 */ });
+    });
+    return () => { generation.current++; revision++; stop(); };
+  }, [initial.accountId, initial.repoId, initial.connected]);
   const filled = original.note || original.tags.length;
   const changed = draft && draft.note !== original.note;
   const retagged = draft && JSON.stringify(original.tags) !== JSON.stringify(draft.tags);
@@ -60,9 +87,12 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
     wait(true);
     try {
       const result = await invoke<TrialSnapshot>('save_trial_record', {request});
-      if (serial !== generation.current || result.accountId !== original.accountId || result.repoId !== original.repoId) return;
-      setOriginal(result);
-      if (retagged) onTagsSaved?.();
+      if (!sameTrial(result, original)) return;
+      const { accountId, repoId, connected } = result;
+      // 阅读窗可能先关闭。已提交的变更仍需通知当前视图，旧编辑器不能再改界面。
+      for (const notify of listeners) notify({ accountId, repoId, connected }, !!retagged, generation);
+      if (serial !== generation.current) return;
+      setLatest(result);
       cancel();
       toast.show({title: changed && !result.note && !result.tags.length ? '已清空试用结论（收集备注与推荐出处不受影响）' : '已保存试用记录'});
     } catch (reason) {
@@ -79,7 +109,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
     }}>
     {!draft && !filled ? (
       <div className="flex min-h-7 flex-wrap items-center gap-2">
-        <button type="button" onClick={() => edit(original)} className="inline-flex min-h-7 items-center gap-1.5 text-left text-xs font-medium text-on-surface-variant hover:text-foreground">
+        <button type="button" onClick={() => edit({ ...original, baseline: original })} className="inline-flex min-h-7 items-center gap-1.5 text-left text-xs font-medium text-on-surface-variant hover:text-foreground">
           <Icon name="rate_review" size={15} />
           <span>记试用结论 / 加标签</span>
         </button>
@@ -89,7 +119,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
       <header className="flex flex-wrap items-center gap-1.5">
         <Icon name="rate_review" size={16} /><strong>我的试用记录</strong>
         <span className="ml-auto text-xs text-on-surface-variant">同步与 AI 重写不会覆盖</span>
-        {!draft && !!filled && <Button size="sm" variant="text" className="min-h-7" onClick={() => edit(original)}>编辑</Button>}
+        {!draft && !!filled && <Button size="sm" variant="text" className="min-h-7" onClick={() => edit({ ...original, baseline: original })}>编辑</Button>}
       </header>
     )}
     {!draft ? filled ? <>

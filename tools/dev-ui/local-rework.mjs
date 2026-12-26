@@ -3,26 +3,56 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+
+export function browserCommand(platform, env) {
+  if (platform !== 'win32') return ['tools/cards/run.sh', ['rust-test', 'local_browser_session']];
+  // PowerShell 已核对本次构建的可执行文件和摘要，Node 不借助 shell、PATH 或文件关联。
+  const normal = value => {
+    if (typeof value !== 'string' || !/^[a-z]:[\\/]/i.test(value)) return null;
+    const path = win32.normalize(value);
+    return value.replaceAll('/', '\\') === path ? path : null;
+  };
+  const file = normal(env.FSL_WIN01_BROWSER_EXE);
+  const root = normal(env.CARGO_TARGET_DIR);
+  const id = file && /^gsat_desktop_lib-([0-9a-f]+)\.exe$/.exec(win32.basename(file))?.[1];
+  if (!root || !id) throw Error('缺少本次 Windows x64 构建的 Rust 测试程序。');
+  const release = win32.join(root, 'x86_64-pc-windows-msvc', 'release');
+  const exact = (...parts) => win32.relative(win32.join(release, ...parts), win32.dirname(file)) === '';
+  if (!exact('deps') && !(id.length === 16 && exact('build', 'gsat-desktop', id, 'out'))) {
+    throw Error('布局测试需要本次 Windows x64 构建的 Rust 测试程序。');
+  }
+  // 与 run.sh 保持一致。单线程 libtest 会把测试名拼在首条 FSL: 回执之前。
+  return [file, ['--exact', 'local_captures::tests::browser::local_browser_session',
+    '--nocapture', '--test-threads=8', '--color', 'never']];
+}
 
 // 每个旅程新建一份真实迁移库，标准流只连接当前测试进程。
 export function startBackend() {
-  const child=spawn('tools/cards/run.sh',['rust-test','local_browser_session'],{
+  const [file, args] = browserCommand(process.platform, process.env);
+  if (process.platform === 'win32' &&
+      (!lstatSync(file).isFile() || win32.relative(file, realpathSync.native(file)) !== '')) {
+    throw Error('布局测试程序路径已变化。');
+  }
+  const child=spawn(file,args,{
+    shell:false,windowsHide:true,
     env:{...process.env,FSL_LOCAL_BROWSER:'stdio',RUST_TEST_NOCAPTURE:'1'},stdio:['pipe','pipe','inherit']
   });
   const pending=[];
   const exit=once(child,'close');
-  createInterface({input:child.stdout}).on('line',line=>{
+  createInterface({input:child.stdout.setEncoding('utf8'), crlfDelay:Infinity}).on('line',line=>{
     if(!line.startsWith('FSL:'))return;
     const {Ok,Err}=JSON.parse(line.slice(4)), {resolve,reject}=pending.shift();
     if(Err)reject(Error(Err));else resolve(Ok);
   });
-  exit.then(()=>pending.splice(0).forEach(p=>p.reject(Error('测试进程中断'))));
+  const rejectPending = error => pending.splice(0).forEach(p => p.reject(error));
+  exit.then(() => rejectPending(Error('测试进程中断')), rejectPending);
   function backend(cmd,args={}){
     return new Promise((resolve,reject)=>{
       if(child.exitCode!==null)return reject(Error('测试进程已退出'));
       pending.push({resolve,reject});
-      child.stdin.write(JSON.stringify([cmd,args])+'\n');
+      child.stdin.write(JSON.stringify([cmd,args])+'\n','utf8');
     });
   }
   return {backend,close:async()=>{child.stdin.end();assert.equal((await exit)[0],0);}};

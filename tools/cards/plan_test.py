@@ -52,7 +52,10 @@ class PlanTests(unittest.TestCase):
         sections = {}
         for guide in guides:
             for number, line in guide_lines(guide):
-                for ref in re.findall(r"\]\(([^\s)]+)\)", re.sub(r"`[^`]*`", "", line)):
+                text = re.sub(r"`[^`]*`", "", line)
+                refs = re.findall(r"\]\(([^\s)]+)\)", text)
+                refs.extend(re.findall(r"""<(?:a|img)\b[^>]*?\s(?:href|src)\s*=\s*["']([^"']+)["']""", text, re.I))
+                for ref in refs:
                     link = urlsplit(ref)
                     if link.scheme or link.netloc:
                         continue
@@ -60,23 +63,39 @@ class PlanTests(unittest.TestCase):
                     path = guide.parent / unquote(link.path) if link.path else guide
                     path = path.resolve()
                     self.assertTrue(path.is_relative_to(ROOT) and path.exists(), where)
+                    if path.suffix.lower() == ".png":
+                        self.assertTrue(path.is_file() and path.stat().st_size > 0, where)
                     if path.suffix == ".md" and link.fragment:
                         if path not in sections:
                             sections[path] = set(section_ids(path))
                         self.assertIn(unquote(link.fragment), sections[path], where)
 
-    def test_mac_download_matches_install_guide(self):
+    def check_download(self, platform, guide_path, suffix):
+        # 候选构建的版本可能比已发布的高。以该平台的安装指南为准，不能从 package.json 拼下载链接。
         home = (ROOT / "README.md").read_text(encoding="utf-8")
-        guide = (ROOT / "docs/release/mac-trial-checklist.md").read_text(encoding="utf-8")
-        version = re.search(r"\[.*?Mac.*?(v[0-9]+\.[0-9]+\.[0-9]+).*?\]\(", guide)
-        self.assertIsNotNone(version, "安装指南缺少 Mac 正式版入口")
-        tag = version[1]
+        guide = (ROOT / guide_path).read_text(encoding="utf-8")
+        label = rf"\[[^\]\n]*{platform}[^\]\n]*?(v[0-9]+\.[0-9]+\.[0-9]+)[^\]\n]*\]\(([^)]+)\)"
+        published = re.findall(label, guide)
+        self.assertEqual(len(published), 1, f"安装指南需保留唯一的 {platform} 正式版入口")
+        tag, url = published[0]
         repo = "https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases"
-        asset = f"Fox-Stars-Lab_{tag[1:]}_aarch64.dmg"
-        self.assertIn(f"]({repo}/tag/{tag})", guide)
-        self.assertIn(f"]({repo}/download/{tag}/{asset})", home)
-        self.assertRegex(home, rf"\[[^\]]*Mac[^\]]*{re.escape(tag)}[^\]]*\]\(")
-        self.assertIn(asset, guide)
+        asset = f"Fox-Stars-Lab_{tag[1:]}_{suffix}"
+        self.assertEqual(url, f"{repo}/download/{tag}/{asset}")
+        self.assertEqual(re.findall(label, home), published, f"首页与 {platform} 安装指南的版本或下载链接不一致")
+        self.assertIn(f"]({guide_path})", home)
+        for page in (home, guide):
+            self.assertIn(f"]({repo}/tag/{tag})", page)
+
+    def test_mac_download_matches_install_guide(self):
+        self.check_download("Mac", "docs/release/mac-trial-checklist.md", "aarch64.dmg")
+
+    def test_windows_download_matches_install_guide(self):
+        self.check_download("Windows", "docs/release/windows-x64.md", "x64-setup.exe")
+
+    def test_readme_preserves_license_anchor_for_installed_clients(self):
+        # v2.2.1 / v2.2.2 的「开源组件鸣谢」直接打开 README.md#五许可证。
+        anchor = '<a id="五许可证"></a>'
+        self.assertEqual(sum(line.count(anchor) for _, line in guide_lines(ROOT / "README.md")), 1)
 
     def test_each_planned_change_has_an_acceptance_row(self):
         tasks = self.rows("docs/ROADMAP.md", TASK)
