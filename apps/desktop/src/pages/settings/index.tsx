@@ -72,12 +72,12 @@ export function SettingsPage({ initialTab = 'github' }: { initialTab?: SettingsT
               aria-current={activeTab === tab.key ? 'page' : undefined}
               className={`flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 lg:gap-2.5 lg:px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary lg:justify-start ${
                 activeTab === tab.key
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
+                  ? 'bg-primary/15 font-semibold text-primary'
+                  : 'font-medium text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'
               }`}
             >
               <Icon name={tab.icon} size={18} className="shrink-0" />
-              <span className="font-body-md min-w-0 break-words text-xs font-medium lg:text-sm">{tab.label}</span>
+              <span className="font-body-md min-w-0 break-words text-xs lg:text-sm">{tab.label}</span>
             </button>
           ))}
         </nav>

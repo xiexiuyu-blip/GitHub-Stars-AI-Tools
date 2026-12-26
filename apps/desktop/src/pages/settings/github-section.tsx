@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { useAppSettings } from '@/providers/settings-provider';
 import type { useWorkspace } from '@/providers/workspace-provider';
@@ -24,6 +24,90 @@ import type { DashboardStats, RuntimeReadinessCheckItem, RuntimeReadinessCheckRe
 import type { RuntimeSelfCheckRecord } from '@/types-settings';
 import { normalizeSyncIntervalInput, ToggleSwitch, toErrorMessage } from './shared';
 
+export function useSyncIntervalDraft({
+  committedInterval,
+  updateSync,
+  onSaved,
+}: {
+  committedInterval: number;
+  updateSync: (patch: { enableAutoSync?: boolean; autoSyncInterval?: number }) => Promise<void>;
+  onSaved?: () => void;
+}) {
+  const [intervalDraft, setIntervalDraft] = useState(() => String(committedInterval));
+  const draftRef = useRef(intervalDraft);
+  const committedRef = useRef(committedInterval);
+  const dirtyRef = useRef(false);
+  const updateSyncRef = useRef(updateSync);
+  const mountedRef = useRef(true);
+  updateSyncRef.current = updateSync;
+
+  useEffect(() => {
+    committedRef.current = committedInterval;
+    if (!dirtyRef.current) {
+      const next = String(committedInterval);
+      draftRef.current = next;
+      setIntervalDraft(next);
+    }
+  }, [committedInterval]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (!dirtyRef.current) return;
+      dirtyRef.current = false;
+      const normalized = normalizeSyncIntervalInput(draftRef.current);
+      if (normalized !== committedRef.current) {
+        committedRef.current = normalized;
+        void updateSyncRef.current({ autoSyncInterval: normalized });
+      }
+    };
+  }, []);
+
+  function changeIntervalDraft(value: string) {
+    dirtyRef.current = true;
+    draftRef.current = value;
+    setIntervalDraft(value);
+  }
+
+  function takeDirtyInterval(): number | null {
+    if (!dirtyRef.current) return null;
+    dirtyRef.current = false;
+    const normalized = normalizeSyncIntervalInput(draftRef.current);
+    const nextText = String(normalized);
+    draftRef.current = nextText;
+    setIntervalDraft(nextText);
+    if (normalized === committedRef.current) return null;
+    committedRef.current = normalized;
+    return normalized;
+  }
+
+  function commitIntervalDraft() {
+    const pending = takeDirtyInterval();
+    if (pending === null) return;
+    void updateSyncRef.current({ autoSyncInterval: pending }).then(() => {
+      if (mountedRef.current) onSaved?.();
+    });
+  }
+
+  function toggleAutoSync(checked: boolean) {
+    const pending = !checked ? takeDirtyInterval() : null;
+    const patch = pending !== null
+      ? { autoSyncInterval: pending, enableAutoSync: checked }
+      : { enableAutoSync: checked };
+    void updateSyncRef.current(patch).then(() => {
+      if (mountedRef.current) onSaved?.();
+    });
+  }
+
+  return {
+    intervalDraft,
+    changeIntervalDraft,
+    commitIntervalDraft,
+    toggleAutoSync,
+  };
+}
+
 export function GitHubSettings({
   workspace,
   settingsHook,
@@ -43,23 +127,32 @@ export function GitHubSettings({
   const [runtimeCheck, setRuntimeCheck] = useState<RuntimeReadinessCheckResult | null>(null);
   const [runtimeCheckCompletedAt, setRuntimeCheckCompletedAt] = useState<string | null>(null);
   const [isCheckingRuntime, setIsCheckingRuntime] = useState(false);
-  const [intervalDraft, setIntervalDraft] = useState(() => String(settingsHook.settings.sync.autoSyncInterval));
   const [syncSaved, setSyncSaved] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    setIntervalDraft(String(settingsHook.settings.sync.autoSyncInterval));
-  }, [settingsHook.settings.sync.autoSyncInterval]);
+  useEffect(() => () => {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+  }, []);
 
   function flashSyncSaved() {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     setSyncSaved(true);
-    window.setTimeout(() => setSyncSaved(false), 1800);
+    savedTimerRef.current = window.setTimeout(() => {
+      savedTimerRef.current = null;
+      setSyncSaved(false);
+    }, 1800);
   }
 
-  function commitIntervalDraft() {
-    const normalized = normalizeSyncIntervalInput(intervalDraft);
-    setIntervalDraft(String(normalized));
-    void settingsHook.updateSync({ autoSyncInterval: normalized }).then(flashSyncSaved);
-  }
+  const {
+    intervalDraft,
+    changeIntervalDraft,
+    commitIntervalDraft,
+    toggleAutoSync,
+  } = useSyncIntervalDraft({
+    committedInterval: settingsHook.settings.sync.autoSyncInterval,
+    updateSync: settingsHook.updateSync,
+    onSaved: flashSyncSaved,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -313,7 +406,7 @@ export function GitHubSettings({
             </div>
             <ToggleSwitch
               checked={settingsHook.settings.sync.enableAutoSync}
-              onChange={(checked) => void settingsHook.updateSync({ enableAutoSync: checked }).then(flashSyncSaved)}
+              onChange={toggleAutoSync}
             />
           </div>
           {settingsHook.settings.sync.enableAutoSync && (
@@ -329,7 +422,7 @@ export function GitHubSettings({
                   max={1440}
                   step={5}
                   value={intervalDraft}
-                  onChange={(event) => setIntervalDraft(event.target.value)}
+                  onChange={(event) => changeIntervalDraft(event.target.value)}
                   onBlur={commitIntervalDraft}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {

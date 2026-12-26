@@ -36,6 +36,10 @@ describe('设置入口', () => {
     expect(TABS_SOURCE).toContain("initialTab === 'github' ? activeTab : null");
     expect(TABS_SOURCE).toContain("nav button[aria-current=\"page\"]");
     expect(TABS_SOURCE).toContain('.focus({ preventScroll: true })');
+    const activeButton = nav.match(/<button\b[^>]*aria-current="page"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+    expect(activeButton).toContain('bg-primary/15');
+    expect(activeButton).toContain('font-semibold');
+    expect(activeButton).not.toMatch(/<span[^>]*font-medium/);
   });
 
   it('App 将 AI 和自动整理入口接到单层设置页的对应页签', () => {

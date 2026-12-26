@@ -258,6 +258,11 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
       setDraft('');
       setNoteMessage(null);
       setFilter('pending');
+      if (mode !== 'source' && session.accountId) {
+        userPickedTabRef.current = true;
+        setLocalTab(false);
+        if (list.archived) list.toggle(false);
+      }
       setReloadKey((key) => key + 1);
     } catch (reason: unknown) {
       editor.fail(reason);
