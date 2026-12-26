@@ -254,10 +254,10 @@ const SEARCH_EMPTY: LibraryEmptyNote = {
  * - 什么都没筛、也没搜（资料库本身是空的）：保持原来那句。
  */
 export function libraryEmptyNote(
-  state: Pick<LibraryUiState, 'scenario' | 'reading' | 'form' | 'maintenance' | 'cardState' | 'keyword'>,
+  state: Pick<LibraryUiState, 'scenario' | 'reading' | 'form' | 'maintenance' | 'cardState' | 'keyword'> & { tag?: string | null },
 ): LibraryEmptyNote {
   if (state.keyword.trim()) return SEARCH_EMPTY;
-  const narrowed = Boolean(state.scenario || state.reading || state.form || state.maintenance);
+  const narrowed = Boolean(state.tag || state.scenario || state.reading || state.form || state.maintenance);
   if (state.cardState === 'pending' && !narrowed) {
     return { title: '没有待 AI 整理的收藏，都整理好了。', description: null, offerSolve: false };
   }

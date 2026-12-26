@@ -44,8 +44,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--reading-entry','--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--reading-entry|--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--b55','--reading-entry','--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--b55|--reading-entry|--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -153,6 +153,7 @@ try {
     await discoveryFive({run,nav,output},true);
     await channelsFive({run,nav,output},true);
   }
+  else if(args[0]==='--b55') await runB55Checks({run,nav});
   else if(args[0]==='--b5-update') await updatesFive({run,nav,output});
   else if(args[0]==='--b5-service') await serviceFive({run,nav,output});
   else if(args[0]==='--b5-channels') await channelsFive({run,nav,output});
@@ -525,4 +526,49 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runReadingChecks({ run, nav });
   await runReceiptChecks({ run, nav, find });
   await runFlowChecks({ run, nav, find, copyButton });
+  await runB55Checks({ run, nav });
+}
+
+async function runB55Checks({ run, nav }) {
+  await run('446-readme-relative-links', async (page) => {
+    await nav(page, '资料库');
+    await page.getByRole('tab', { name: /项目说明/ }).click();
+    await page.evaluate(() => {
+      const state = window.__FSL_ACCEPTANCE__;
+      state.readmeSourcePath = 'README.md';
+      state.readmeMarkdown = [
+        '# 相对链接回归',
+        '',
+        '[安装说明](docs/install.md)',
+        '',
+        '[跳到详情](#details-anchor)',
+        '',
+        '[危险脚本](javascript:alert(1))',
+        '',
+        '## details-anchor',
+        '',
+        '> [!NOTE]',
+        '> 注意事项正文。',
+      ].join('\n');
+      state.emit('task-progress', { taskId: 'fetch-readmes', taskType: 'readme', status: 'succeeded', stage: 'readme', current: 4, total: 4, message: '完成', createdAt: new Date().toISOString() });
+    });
+    const install = page.getByRole('link', { name: '安装说明', exact: true });
+    await install.waitFor();
+    assert.equal(await install.getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/docs/install.md');
+    const anchor = page.getByRole('link', { name: '跳到详情', exact: true });
+    assert.equal(await anchor.getAttribute('href'), '#details-anchor');
+    assert.equal(await page.getByRole('link', { name: '危险脚本', exact: true }).count(), 0);
+    assert.equal(await page.locator('.readme-rendered span').filter({ hasText: /^危险脚本$/ }).count(), 1);
+    assert.equal(await page.locator('.readme-rendered blockquote[data-alert="NOTE"] .reader-alert-badge').textContent(), '注意');
+    await page.evaluate(() => {
+      const state = window.__FSL_ACCEPTANCE__;
+      state.readmeSourcePath = 'docs/README.md';
+      state.readmeMarkdown = '# 子目录说明\n\n[同级指南](./guide.md)\n\n[上级日志](../CHANGELOG.md)\n';
+      state.emit('task-progress', { taskId: 'fetch-readmes', taskType: 'readme', status: 'succeeded', stage: 'readme', current: 4, total: 4, message: '完成', createdAt: new Date().toISOString() });
+    });
+    const guide = page.getByRole('link', { name: '同级指南', exact: true });
+    await guide.waitFor();
+    assert.equal(await guide.getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/docs/guide.md');
+    assert.equal(await page.getByRole('link', { name: '上级日志', exact: true }).getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/CHANGELOG.md');
+  });
 }

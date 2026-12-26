@@ -477,9 +477,9 @@ describe('cleanDescription', () => {
 });
 
 describe('pickReason', () => {
-  it('取所属的第一个场景写成推荐理由（统一叫「场景」，不叫「方向」）', () => {
-    expect(pickReason(['小红书', '抖音·短视频'])).toBe('它被归在你关心的「小红书」场景，你还没看过');
-    expect(pickReason(['  ', '电商'])).toBe('它被归在你关心的「电商」场景，你还没看过');
+  it('取所属的第一个场景写成简短推荐理由（不孤行，统一叫「场景」）', () => {
+    expect(pickReason(['小红书', '抖音·短视频'])).toBe('推荐 · 属「小红书」');
+    expect(pickReason(['  ', '电商'])).toBe('推荐 · 属「电商」');
     expect(pickReason(['小红书'])).not.toContain('方向');
   });
 

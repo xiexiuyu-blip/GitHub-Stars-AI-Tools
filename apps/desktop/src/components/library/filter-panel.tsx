@@ -33,6 +33,7 @@ export function FilterPanel(props: TagGroupProps & {
   forms: FormFilterRow[];
   maintenance: MaintenanceFilterRow[];
   countsKnown: boolean;
+  totalCount?: number;
   scenario: string | null;
   reading: ReadingGroup | null;
   form: string | null;
@@ -104,6 +105,11 @@ export function FilterPanel(props: TagGroupProps & {
           onClick={() => props.onMaintenance(row.tier)}
         />
       ))}
+      {props.countsKnown && props.totalCount != null && (() => {
+        const sum = props.maintenance.reduce((acc, row) => acc + row.count, 0);
+        const diff = props.totalCount - sum;
+        return diff > 0 ? <Hint>{`其余 ${diff} 项待同步检测`}</Hint> : null;
+      })()}
     </div>
   );
 }

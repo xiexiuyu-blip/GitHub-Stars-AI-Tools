@@ -343,6 +343,7 @@ function AppContent() {
         onDismissTask={() => workspace.setTaskProgress(null)}
         updateBadge={trialNotice?.state.badge}
         updateNotice={<TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />}
+        hideReadBarSettingsLink={currentPage === 'settings' && settingsTab === 'organize'}
         notificationOpenSignal={0}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       >

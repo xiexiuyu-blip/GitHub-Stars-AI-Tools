@@ -1,5 +1,5 @@
 import { ReadLink, Description } from '@/features/reading/controls';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryDetail, ReadingGroup, ScenarioSummary } from '@/lib/contracts';
 import {
   RISKS_EMPTY,
@@ -63,26 +63,36 @@ export function ItemDetail(props: {
   /** 一键加入到当前「找方案」草稿 */
   onAddToSolve?: () => void;
 }) {
+  const [showSkeleton, setShowSkeleton] = useState(false);
+  useEffect(() => {
+    if (!props.loading || props.detail) {
+      setShowSkeleton(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setShowSkeleton(true), 120);
+    return () => window.clearTimeout(timer);
+  }, [props.loading, props.detail]);
+
   if (!props.detail) {
-    if (props.loading) return <DetailSkeleton />;
+    if (props.loading) return showSkeleton ? <DetailSkeleton /> : <div className="flex-1 bg-card" aria-hidden="true" />;
     if (props.error) {
       return (
-        <div className="flex flex-1 items-center justify-center">
+        <div className="flex flex-1 items-center justify-center p-6">
           <EmptyState
             icon="error"
             title="没有读出这个工具"
             description={props.error}
-            action={props.onRetry ? <Button variant="text" onClick={props.onRetry}>重试</Button> : undefined}
+            action={props.onRetry ? <Button variant="primary" onClick={props.onRetry}>重试</Button> : undefined}
           />
         </div>
       );
     }
     return (
-      <div className="flex flex-1 items-center justify-center">
+      <div className="flex flex-1 items-center justify-center p-6">
         <EmptyState
           icon="ads_click"
           title="选一个工具"
-          description="右边会出现它的中文说明、怎么试、截图预览，和复制给 AI 助手的按钮"
+          description="点击左侧项目查看中文说明、试用记录与项目说明"
         />
       </div>
     );
@@ -95,6 +105,8 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
   const { detail } = props;
   const [tab, setTabState] = useState<TabKey>(lastTab);
   const [askingRedo, setAskingRedo] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const redoCopy = askingRedo ? redoConfirmCopy(detail.cardReview === 'confirmed') : null;
   const setTab = (next: TabKey) => {
     lastTab = next;
@@ -144,39 +156,55 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-        {/* 封面：项目说明里的第一张截图，完整显示（四周用它自己模糊的样子垫底）；没有图就只是一条按名字上色的渐变，不放大字母 */}
+      <div
+        ref={scrollRef}
+        onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 120)}
+        className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+      >
+        {/* 顶部 3px 色相细条，替代 156px 模糊大封面，首屏直露正文与页签；真实截图保留在「预览」与右上缩略角标 */}
         <CoverImage
-          src={cover}
+          src={null}
           seed={detail.fullName}
           fit="contain"
           letter={false}
-          className={cn('w-full shrink-0 border-b border-border', cover ? 'h-[156px]' : 'h-1')}
+          className="h-[3px] w-full shrink-0"
         />
 
-        <div className="px-6 pb-6">
-          {/* 头像压在封面下沿上（只有头像重叠，标题完整落在封面下面） */}
-          <div className="relative z-10 grid grid-cols-[60px_minmax(0,1fr)] items-start gap-3">
-            <RepoAvatar name={detail.fullName} size="lg" className={cn('ml-1 shadow-md ring-4 ring-card', cover ? '-mt-7' : 'mt-2')} />
-            <div className="min-w-0 pt-2.5">
-              <h2 className="m-0 text-[22px] leading-[1.25] font-bold tracking-tight break-words text-foreground">{repo || detail.fullName}</h2>
-              {owner ? <div className="mt-0.5 text-[13px] text-on-surface-variant">{owner}</div> : null}
+        <div className="px-5 pb-8 sm:px-6">
+          <div className="flex items-start gap-3 pt-3">
+            <RepoAvatar name={detail.fullName} size="md" className="size-11 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h2 className="m-0 text-[20px] leading-[1.25] font-bold tracking-tight break-words text-foreground">{repo || detail.fullName}</h2>
+                {owner ? <span className="text-[13px] text-on-surface-variant">{owner}</span> : null}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <StarCount value={detail.starsCount} className="text-[12px]" />
+                <LangDot language={detail.language} className="text-[12px]" />
+                <span className="text-xs text-on-surface-variant">项目最近更新：{relativeDays(detail.pushedAt, now)}</span>
+                <span className={detail.license?.trim()
+                  ? 'inline-flex h-5 max-w-full items-center gap-1 rounded-sm border border-border bg-surface-container-low px-1.5 text-[11px] font-medium text-on-surface-variant'
+                  : 'inline-flex h-5 items-center gap-1 rounded-sm border border-dashed border-border bg-surface-container-low px-1.5 text-[11px] text-subtle'}>
+                  <span className="truncate">{detail.license?.trim() || '许可未识别'}</span>
+                </span>
+                <MaintenanceTag tier={maintenanceOf(detail.pushedAt, now, detail.archived)} showActive />
+                <span className="text-xs text-on-surface-variant">收藏于 {monthDay(detail.starredAt, now)}</span>
+              </div>
             </div>
+            {cover ? (
+              <button
+                type="button"
+                title="查看截图预览"
+                aria-label="查看截图预览"
+                onClick={() => setTab('preview')}
+                className="hidden h-14 w-[88px] shrink-0 overflow-hidden rounded-md border border-border bg-muted sm:block"
+              >
+                <CoverImage src={cover} seed={detail.fullName} letter={false} className="size-full" />
+              </button>
+            ) : null}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <StarCount value={detail.starsCount} className="text-[13px]" />
-            <LangDot language={detail.language} className="text-[13px]" />
-            <span className="text-xs text-on-surface-variant">项目最近更新：{relativeDays(detail.pushedAt, now)}</span>
-            <span className={detail.license?.trim()
-              ? 'inline-flex h-6 max-w-full items-center gap-1 rounded-sm border border-border bg-surface-container-low px-2 text-xs font-medium text-on-surface-variant'
-              : 'inline-flex h-6 items-center gap-1 rounded-sm border border-dashed border-border bg-surface-container-low px-2 text-xs text-subtle'}>
-              <span className="truncate">{detail.license?.trim() || '许可未识别'}</span>
-            </span>
-            <MaintenanceTag tier={maintenanceOf(detail.pushedAt, now, detail.archived)} showActive />
-            <span className="text-xs text-on-surface-variant">收藏于 {monthDay(detail.starredAt, now)}</span>
-          </div>
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {scenarioList.slice(0, 3).map((scenario) => (
               <ScenarioChip key={scenario.id} name={scenario.nameZh} scenarioKey={scenario.slug || scenario.id} />
             ))}
@@ -184,23 +212,23 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
             {formTag ? <Tag>{formTag}</Tag> : null}
             {maturityTag ? <Tag>{maturityTag}</Tag> : null}
             {detail.zhFriendly === true ? <Tag tone="blue">中文友好</Tag> : null}
+            <ReadLink name={detail.fullName} id={detail.id} />
           </div>
 
-          <ReadLink name={detail.fullName} id={detail.id} />
-          <ReadingSegmented className="mt-4" value={detail.readingGroup} onChange={props.onReadingChange} />
+          <ReadingSegmented className="mt-2.5" value={detail.readingGroup} onChange={props.onReadingChange} />
 
           {props.progress ? <ProgressPanel view={props.progress} settings={props.onOpenToolbox} /> : null}
 
           {detail.trial && <TrialRecord initial={detail.trial} onTagsSaved={props.onTagsSaved} />}
           {detail.hasCard ? (
-            <div className="mt-4 rounded-lg bg-accent px-4 py-3.5">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-accent-foreground">
+            <div className="mt-2.5 rounded-lg bg-accent px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-accent-foreground">
                 <Icon name="auto_awesome" size={14} fill />
                 中文说明
                 <span className="ml-auto font-normal text-on-surface-variant">{readmeBasisLabel(summarySource)}</span>
               </div>
-              <p className="mt-1.5 text-sm leading-[1.8] text-foreground">{firstSentences(summarySource, 3)}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-0.5 text-xs text-on-surface-variant">
+              <p className="mt-1 text-sm leading-[1.7] text-foreground">{firstSentences(summarySource, 3)}</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-0.5 text-xs text-on-surface-variant">
                 {detail.cardReview === 'confirmed' ? (
                   <>
                     <span className="inline-flex items-center gap-1">
@@ -250,7 +278,8 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
             <PendingNote local={!!props.progress} fullName={detail.fullName} description={detail.description} onOpenToolbox={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
           )}
 
-          <div role="tablist" aria-label="工具详情" className="mt-5 flex gap-0.5 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div role="tablist" aria-label="工具详情" className="sticky top-0 z-20 -mx-5 mt-3 flex items-center gap-0.5 overflow-x-auto border-b border-border bg-card/95 px-5 backdrop-blur-xs [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden">
+            {scrolled ? <span className="mr-2 hidden max-w-[120px] shrink-0 truncate text-xs font-bold text-foreground sm:inline">{repo || detail.fullName}</span> : null}
             {tabs.map((item) => (
               <button
                 key={item.key}
@@ -272,6 +301,17 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
                 ) : null}
               </button>
             ))}
+            {scrolled ? (
+              <button
+                type="button"
+                aria-label="回到顶部"
+                title="回到顶部"
+                onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                className="ml-auto inline-flex h-7 shrink-0 items-center gap-0.5 rounded px-1.5 text-xs text-on-surface-variant hover:bg-surface-container hover:text-foreground"
+              >
+                <Icon name="arrow_upward" size={14} />顶部
+              </button>
+            ) : null}
           </div>
 
           <div className="mt-4" role="tabpanel">
@@ -480,10 +520,10 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-card px-4 py-2.5 shadow-[0_-1px_0_var(--color-border),0_-10px_18px_-14px_rgba(0,0,0,0.16)]">
         {detail.htmlUrl ? (
           <a
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-input bg-card px-3 text-sm text-foreground hover:bg-surface-container-low"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-input bg-card px-2.5 text-[13px] whitespace-nowrap text-foreground hover:bg-surface-container-low"
             href={detail.htmlUrl}
             target="_blank"
             rel="noopener noreferrer"
@@ -493,15 +533,15 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
           </a>
         ) : null}
         {props.onAddToSolve ? (
-          <Button onClick={props.onAddToSolve}>
-            <Icon name="playlist_add" size={16} />
+          <Button size="sm" className="h-8 shrink-0 px-2.5 text-[13px] whitespace-nowrap" onClick={props.onAddToSolve}>
+            <Icon name="playlist_add" size={15} />
             加入当前方案
           </Button>
         ) : null}
-        <span className="flex-1" />
+        <span className="min-w-1 flex-1" />
         {/* 页面主按钮：全页只此一个蓝色实底按钮 */}
-        <Button variant="primary" onClick={props.onCopyCodex}>
-          <Icon name="content_copy" size={16} />
+        <Button variant="primary" size="sm" className="h-8 shrink-0 px-3 text-[13px] whitespace-nowrap" onClick={props.onCopyCodex}>
+          <Icon name="content_copy" size={15} />
           {copyButtonLabel(detail.form)}
         </Button>
       </div>
@@ -512,11 +552,11 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
 function DetailSkeleton() {
   return (
     <div className="flex flex-1 flex-col" aria-hidden="true">
-      <div className="h-[150px] animate-pulse bg-muted" />
-      <div className="flex flex-col gap-3 p-6">
-        <div className="h-8 w-2/3 animate-pulse rounded-md bg-muted" />
+      <div className="h-[3px] w-full animate-pulse bg-muted" />
+      <div className="flex flex-col gap-3 p-5">
+        <div className="h-7 w-2/3 animate-pulse rounded-md bg-muted" />
         <div className="h-4 w-1/2 animate-pulse rounded-md bg-muted" />
-        <div className="mt-2 h-24 animate-pulse rounded-lg bg-muted" />
+        <div className="mt-2 h-20 animate-pulse rounded-lg bg-muted" />
         <div className="h-4 w-full animate-pulse rounded-md bg-muted" />
         <div className="h-4 w-5/6 animate-pulse rounded-md bg-muted" />
       </div>

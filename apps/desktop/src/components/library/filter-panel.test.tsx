@@ -57,14 +57,14 @@ describe('资料库左栏：场景的「偏少」标签', () => {
     expect(textOf(row)).not.toContain('偏少（');
   });
 
-  it('「已收藏不超过 14 个」放在鼠标悬停提示（title）里', () => {
+  it('「已收藏不超过 14 个 · 重点关注场景」放在鼠标悬停提示（title）里', () => {
     const row = rowOf(render(scenarios), '小红书运营与内容生产');
-    expect(row).toContain('title="已收藏不超过 14 个"');
+    expect(row).toContain('title="已收藏不超过 14 个 · 重点关注场景"');
   });
 
   it('标签包一层 shrink-0，窄的时候被挤的是场景名，不是标签', () => {
     const row = rowOf(render(scenarios), '小红书运营与内容生产');
-    const wrapper = /<span class="([^"]*)" title="已收藏不超过 14 个">/.exec(row);
+    const wrapper = /<span class="([^"]*)" title="已收藏不超过 14 个 · 重点关注场景">/.exec(row);
     expect(wrapper).not.toBeNull();
     expect((wrapper?.[1] ?? '').split(/\s+/)).toContain('shrink-0');
   });
@@ -91,14 +91,14 @@ describe('资料库左栏：场景的「偏少」标签', () => {
   });
 
   it('整个面板里只有偏少的那一个场景带这个提示', () => {
-    expect(render(scenarios).split('title="已收藏不超过 14 个"').length - 1).toBe(1);
+    expect(render(scenarios).split('title="已收藏不超过 14 个 · 重点关注场景"').length - 1).toBe(1);
   });
 });
 
 describe('ThinTag', () => {
   it('偏少 + 悬停提示 + shrink-0；蓝色的那种用在发现页', () => {
     const gray = renderToStaticMarkup(<ThinTag />);
-    expect(gray).toMatch(/^<span class="inline-flex shrink-0" title="已收藏不超过 14 个">/);
+    expect(gray).toMatch(/^<span class="inline-flex shrink-0" title="已收藏不超过 14 个 · 重点关注场景">/);
     expect(textOf(gray)).toBe('偏少');
     expect(gray).toContain('bg-muted');
     const blue = renderToStaticMarkup(<ThinTag tone="blue" />);

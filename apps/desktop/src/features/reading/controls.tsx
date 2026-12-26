@@ -25,7 +25,7 @@ export function Description({name,text,summary}:{name:string;text:string;summary
     return ()=>{observer.disconnect();if(on)visible(name,false)};
   },[name,eligible,visible]);
   const zh=eligible&&ctx?.translations.get(name);
-  return <span ref={ref}>{summary||zh||text}{zh&&<small className="ml-1 text-primary" title="由公开简介翻译，切回「原文」可看原句">中文译文</small>}</span>;
+  return <span ref={ref}>{summary||zh||text}{zh&&<small className="ml-1 inline-block rounded bg-accent px-1 py-px align-middle text-[11px] font-medium leading-tight text-accent-foreground no-underline" title="由公开简介翻译，切回「原文」可看原句">中文译文</small>}</span>;
 }
 export function LanguageControl(){
   const reader=useReader(),[expanded,set]=useState(false);
@@ -60,10 +60,13 @@ export function LanguageControl(){
     {expanded&&<div role="group" aria-label="阅读语言" className="reading-menu">{controls(true)}</div>}
   </div>;
 }
-export function ReadBar(){
+export function ReadBar({ hideSettingsLink = false }: { hideSettingsLink?: boolean } = {}){
   const r=useReader();
   if(!r?.zh)return null;
-  if(r.notice)return <div className="reading-info">{r.notice[0]}<Button size="sm" variant="text" onClick={r.configure}>{r.notice[1]}</Button></div>;
+  if(r.notice){
+    if(hideSettingsLink)return null;
+    return <div className="reading-info">{r.notice[0]}<Button size="sm" variant="text" onClick={r.configure}>{r.notice[1]}</Button></div>;
+  }
   if(!r.count&&!r.busy)return null;
   return <div className="reading-info">当前可见项里有 {r.count} 条英文简介还未翻译
     <Button size="sm" disabled={!r.canPay||r.busy} onClick={r.start}>{r.busy?'正在翻译可见简介…':'翻译当前可见简介'}</Button>

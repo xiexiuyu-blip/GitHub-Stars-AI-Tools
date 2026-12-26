@@ -34,6 +34,7 @@ type AppLayoutProps = {
   notificationOpenSignal: number;
   updateBadge?: boolean;
   updateNotice?: ReactNode;
+  hideReadBarSettingsLink?: boolean;
   onOpenCommandPalette: () => void;
 };
 
@@ -267,7 +268,7 @@ export function AppLayout(props: AppLayoutProps) {
               />
             </div>
           )}
-          <ReadBar />
+          <ReadBar hideSettingsLink={props.hideReadBarSettingsLink} />
           {props.updateNotice}
           <main className="app-main">{props.children}</main>
           <ToastDock />

@@ -41,16 +41,16 @@ export function ItemRow(props: {
   return (
     <div
       className={cn(
-        'group relative grid cursor-pointer grid-cols-[40px_minmax(0,1fr)_auto] items-start gap-3 border-b border-muted px-4 py-3 transition-colors last:border-b-0',
+        'group relative grid cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-start gap-2.5 border-b border-border px-3.5 py-2.5 transition-colors last:border-b-0',
         props.selected
-          ? 'bg-primary/10 before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[3px] before:rounded-r-[3px] before:bg-primary'
+          ? 'bg-primary/10 before:absolute before:top-0 before:bottom-0 before:left-0 before:w-[3px] before:bg-primary'
           : 'hover:bg-surface-container-low',
       )}
       data-repo-id={props.item.id}
       onClick={props.onSelect}
       aria-current={props.selected ? 'true' : undefined}
     >
-      <RepoAvatar name={props.item.fullName} size="md" />
+      <RepoAvatar name={props.item.fullName} size="md" className="size-9" />
       <div className="min-w-0">
         <div className="flex min-w-0 items-baseline gap-2">
           {/* 名字太长会被省略成一样的前缀（agency-agents-zh / agency-agents 都变成 agency-agen…）：悬停显示全名 */}
@@ -75,13 +75,15 @@ export function ItemRow(props: {
           </div>
         ) : null}
       </div>
-      <div className="flex flex-col items-end gap-1.5 pt-0.5 group-hover:invisible">
-        <StarCount value={props.item.starsCount} />
-        <StatusTag group={props.item.readingGroup} />
-      </div>
-      <div className="absolute top-3 right-3 z-10 hidden items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-sm group-hover:flex">
-        <HoverButton label="想试（T）" icon="bookmark_add" onClick={props.onWant} />
-        <HoverButton label="不要了（X）" title={props.dropHint ?? DROP_HINT} icon="close" onClick={props.onDrop} />
+      <div className="flex min-w-[64px] shrink-0 flex-col items-end gap-1 pt-0.5">
+        <div className="flex flex-col items-end gap-1 group-hover:hidden group-focus-within:hidden">
+          <StarCount value={props.item.starsCount} />
+          <StatusTag group={props.item.readingGroup} />
+        </div>
+        <div className="hidden items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-xs group-hover:flex group-focus-within:flex">
+          <HoverButton label="想试（T）" icon="bookmark_add" onClick={props.onWant} />
+          <HoverButton label="不要了（X）" title={props.dropHint ?? DROP_HINT} icon="close" onClick={props.onDrop} />
+        </div>
       </div>
     </div>
   );
@@ -110,7 +112,7 @@ function HoverButton(props: { label: string; icon: string; title?: string; onCli
   return (
     <button
       type="button"
-      className="inline-grid size-8 place-items-center rounded-md text-on-surface-variant hover:bg-surface-container-low hover:text-foreground"
+      className="inline-grid size-7 place-items-center rounded text-on-surface-variant hover:bg-surface-container-low hover:text-foreground"
       title={props.title ?? props.label}
       aria-label={props.label}
       onClick={handleClick}

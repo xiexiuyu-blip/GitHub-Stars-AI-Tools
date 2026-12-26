@@ -207,6 +207,11 @@ export function PreviewPanel(props: { detail: LibraryDetail; readme: ReadmeState
             <span className="absolute right-2 bottom-2 hidden size-7 place-items-center rounded-md bg-black/55 text-white group-hover:grid">
               <Icon name="zoom_in" size={16} />
             </span>
+            {image.alt ? (
+              <span className="block truncate border-t border-border bg-card px-2.5 py-1.5 text-xs text-on-surface-variant" title={image.alt}>
+                {image.alt}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>

@@ -30,7 +30,8 @@ import { useViewSelection } from '@/hooks/use-view-selection';
 import { useRegenerate } from '@/hooks/use-regenerate';
 import { useListKeys } from '@/hooks/use-list-keys';
 import type { SolveDraftStore } from '@/lib/solve-draft';
-import { Button, Card, EmptyState, Kbd, PageHeader, StatCard, useToast } from '@/components/kit';
+import { Button, Card, EmptyState, Kbd, useToast } from '@/components/kit';
+import { Icon } from '@/components/ui/icon';
 import { DetailBack } from '@/components/library/detail-back';
 import { AutomationBanner, ItemDetail, ItemRow, PickCard, scenarioChipsOf } from '@/components/library';
 import { cn } from '@/lib/utils';
@@ -96,6 +97,8 @@ export function TodayPage(props: TodayPageProps) {
   const [overrides, setOverrides] = useState<Record<string, ReadingGroup>>({});
   const [narrow, setNarrow] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [kbdOpen, setKbdOpen] = useState(false);
+  const savedScrollRef = useRef<number | null>(null);
   const [listReloadKey, setListReloadKey] = useState(0);
   const appliedReload = useRef(0);
   const overridesRef = useRef(overrides);
@@ -274,13 +277,27 @@ export function TodayPage(props: TodayPageProps) {
 
   function choose(next: TodayFilter) {
     setFilter(next);
+    savedScrollRef.current = null;
     if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
     if (narrow) setDetailOpen(false);
   }
 
   function pickRow(id: string) {
     select(id);
-    if (narrow) setDetailOpen(true);
+    if (narrow) {
+      if (listScrollRef.current?.clientHeight) savedScrollRef.current = listScrollRef.current.scrollTop;
+      setDetailOpen(true);
+    }
+  }
+
+  function closeNarrowDetail() {
+    setDetailOpen(false);
+    const target = savedScrollRef.current;
+    if (target != null) {
+      window.requestAnimationFrame(() => {
+        if (listScrollRef.current) listScrollRef.current.scrollTop = target;
+      });
+    }
   }
 
   function addCurrentToSolve(target: LibraryDetail) {
@@ -325,59 +342,134 @@ export function TodayPage(props: TodayPageProps) {
   const hiddenCount = viewAllPreset ? Math.max(0, listedTotal - ordered.length) : 0;
 
   const greeting = greetingFor(new Date().getHours());
+  const isZeroReady = ordered.length === 0 && phase === 'ready' && (filter === 'week' || listPhase === 'idle');
+  const emptyIcon = filter === 'week' ? 'auto_awesome' : filter === 'pending' ? 'check_circle' : filter === 'want' ? 'bookmark' : 'task_alt';
+  const kpiItems: Array<{ key: TodayFilter; label: string; value: number | string; hint?: string; tone: string }> = [
+    { key: 'week', label: WEEK_NEW_LABEL, value: today ? (today.counts?.weekNew ?? 0) : '…', tone: 'blue' },
+    { key: 'pending', label: '待 AI 整理', hint: '全库缺中文说明的收藏（未开整理不扣费）', value: today ? (today.counts?.cardsPending ?? 0) : '…', tone: 'amber' },
+    { key: 'want', label: '想试', hint: '你标的', value: readingCounts ? readingCounts.want : '…', tone: 'violet' },
+    { key: 'in_use', label: '在用', hint: '你标的', value: readingCounts ? readingCounts.inUse : '…', tone: 'green' },
+  ];
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
-      {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} />}
-      <PageHeader title={name ? `${greeting}，${name}` : greeting} subtitle={subtitle} />
-      {props.disconnected && empty.action !== '去收集' && <Card className="flex shrink-0 items-center gap-3 p-4 text-sm">{LOCAL_HELP}
-        <Button size="sm" onClick={props.onOpenCapture}>去收集</Button>
-      </Card>}
-      <div className="grid shrink-0 grid-cols-2 gap-3 min-[900px]:grid-cols-4">
-        <StatCard label={WEEK_NEW_LABEL} value={today ? (today.counts?.weekNew ?? 0) : '…'} icon="auto_awesome" tone="blue" active={filter === 'week'} onClick={() => choose('week')} />
-        <StatCard label="待 AI 整理" hint="全库缺中文说明的收藏（未开整理不扣费）" value={today ? (today.counts?.cardsPending ?? 0) : '…'} icon="hourglass_top" tone="amber" active={filter === 'pending'} onClick={() => choose('pending')} />
-        <StatCard label="想试" hint="你标的" value={readingCounts ? readingCounts.want : '…'} icon="bookmark" tone="violet" active={filter === 'want'} onClick={() => choose('want')} />
-        <StatCard label="在用" hint="你标的" value={readingCounts ? readingCounts.inUse : '…'} icon="task_alt" tone="green" active={filter === 'in_use'} onClick={() => choose('in_use')} />
-      </div>
-      {syncFailed && (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          收藏已同步，列表刷新失败。请重试。
-          <Button variant="text" onClick={() => setListReloadKey((key) => key + 1)}>重试刷新</Button>
+    <section className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+      {hideList && <DetailBack onBack={closeNarrowDetail} list={listScrollRef} title={shownDetail?.fullName} />}
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-2">
+        <h2 className="m-0 shrink-0 text-[16px] font-bold tracking-tight text-foreground">{name ? `${greeting}，${name}` : greeting}</h2>
+        <span className="hidden min-w-0 truncate text-xs text-on-surface-variant min-[1020px]:inline">{subtitle}</span>
+        <div className="ml-auto flex flex-wrap items-center gap-1.5 max-[899px]:ml-0">
+          {kpiItems.map((item) => {
+            const active = filter === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={active}
+                title={item.hint}
+                onClick={() => choose(item.key)}
+                className={cn(
+                  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors',
+                  active
+                    ? 'border-primary bg-accent font-semibold text-accent-foreground'
+                    : 'border-border bg-surface-container-low font-medium text-on-surface-variant hover:bg-surface-container hover:text-foreground',
+                )}
+              >
+                <span>{item.label}</span>
+                {item.hint ? <span className="sr-only">{item.hint}</span> : null}
+                <b className={cn('text-[13px] tabular-nums', active ? 'text-accent-foreground' : 'text-foreground')}>{item.value}</b>
+              </button>
+            );
+          })}
+        </div>
+      </header>
+      {props.disconnected && empty.action !== '去收集' && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-border bg-surface-container-low px-4 py-2 text-xs">
+          <span className="min-w-0 flex-1 text-on-surface-variant">{LOCAL_HELP}</span>
+          <Button size="sm" onClick={props.onOpenCapture}>去收集</Button>
         </div>
       )}
-      <AutomationBanner hint={hint} onAction={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
-      {/* 窗口矮的时候整页滚动，不要把列表和详情压成一条缝：下面这一块至少 420px 高 */}
-      <div className="grid min-h-[420px] flex-1 grid-cols-1 gap-3 min-[900px]:grid-cols-[minmax(340px,460px)_minmax(0,1fr)]">
-        <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideList && 'hidden')}>
-          <div ref={listScrollRef} tabIndex={-1} className="min-h-0 flex-1 overflow-auto py-1">
-            {renderListBody()}
+      {syncFailed && (
+        <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-4 py-1.5 text-xs text-destructive">
+          收藏已同步，列表刷新失败。请重试。
+          <Button size="sm" variant="text" onClick={() => setListReloadKey((key) => key + 1)}>重试刷新</Button>
+        </div>
+      )}
+      {hint ? (
+        <div className="shrink-0 border-b border-border bg-card px-4 py-1.5">
+          <AutomationBanner hint={hint} onAction={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
+        </div>
+      ) : null}
+      {isZeroReady ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
+          <Card className="w-full max-w-md p-6">
+            <EmptyState
+              icon={emptyIcon}
+              title={empty.title}
+              description={empty.description}
+              action={(
+                <div className="flex flex-wrap justify-center gap-2">
+                  {filter !== 'week' ? (
+                    <Button variant="primary" size="sm" onClick={() => choose('week')}>回看近 7 天推荐</Button>
+                  ) : null}
+                  {empty.action ? (
+                    <Button variant={filter === 'week' ? 'primary' : 'default'} size="sm" onClick={() => totalRepos ? props.onOpenLibrary({}) : props.onOpenCapture()}>
+                      {empty.action}
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={() => props.onOpenLibrary({})}>去资料库挑选</Button>
+                  )}
+                </div>
+              )}
+            />
+          </Card>
+        </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden min-[900px]:grid-cols-[minmax(330px,410px)_minmax(0,1fr)]">
+          <div className={cn('flex min-h-0 flex-col overflow-hidden bg-card min-[900px]:border-r min-[900px]:border-border', hideList && 'hidden')}>
+            <div ref={listScrollRef} tabIndex={-1} className="scroll-gutter min-h-0 flex-1 overflow-auto">
+              {renderListBody()}
+            </div>
+            <div className="shrink-0 border-t border-border bg-surface-container-low/60 px-3 py-1">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  aria-expanded={kbdOpen}
+                  onClick={() => setKbdOpen((open) => !open)}
+                  className="inline-flex min-h-6 items-center gap-1 rounded px-1 text-[11px] text-on-surface-variant hover:text-foreground"
+                >
+                  <Icon name="keyboard" size={14} />快捷键
+                </button>
+              </div>
+              {kbdOpen ? (
+                <div className="flex flex-wrap gap-2 pt-1 pb-1 text-xs text-on-surface-variant">
+                  <span className="inline-flex items-center gap-1"><Kbd>J</Kbd>/<Kbd>K</Kbd> 切换</span>
+                  <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
+                  <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 在用</span>
+                  <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
+                  <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制</span>
+                </div>
+              ) : null}
+            </div>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2.5 border-t border-muted px-4 py-2.5 text-xs text-on-surface-variant">
-            <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
-            <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
-            <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
-            <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
-            <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
+          <div className={cn('flex min-h-0 flex-col overflow-hidden bg-card', hideDetail && 'hidden')}>
+            {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
+            <ItemDetail
+              detail={shownDetail}
+              loading={detailLoading}
+              error={detailError}
+              scenarios={scenarios}
+              onRetry={() => select(selectedId)}
+              onReadingChange={(group) => { if (selectedId) void changeReading(selectedId, group); }}
+              onConfirm={() => { if (selectedId) void confirmCard(selectedId); }}
+              onRegenerate={() => { if (selectedId) void regenerateCard(selectedId); }}
+              onOpenToolbox={props.onOpenToolbox}
+              onOpenAiSettings={props.onOpenAiSettings}
+              {...itemCopy}
+              onAddToSolve={shownDetail ? () => addCurrentToSolve(shownDetail) : undefined}
+            />
           </div>
-        </Card>
-        <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideDetail && 'hidden')}>
-          {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
-          <ItemDetail
-            detail={shownDetail}
-            loading={detailLoading}
-            error={detailError}
-            scenarios={scenarios}
-            onRetry={() => select(selectedId)}
-            onReadingChange={(group) => { if (selectedId) void changeReading(selectedId, group); }}
-            onConfirm={() => { if (selectedId) void confirmCard(selectedId); }}
-            onRegenerate={() => { if (selectedId) void regenerateCard(selectedId); }}
-            onOpenToolbox={props.onOpenToolbox}
-            onOpenAiSettings={props.onOpenAiSettings}
-            {...itemCopy}
-            onAddToSolve={shownDetail ? () => addCurrentToSolve(shownDetail) : undefined}
-          />
-        </Card>
-      </div>
+        </div>
+      )}
     </section>
   );
 
