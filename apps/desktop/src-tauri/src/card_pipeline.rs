@@ -104,13 +104,19 @@ pub struct LlmError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LlmErrorKind {
-    RateLimit { retry_after_secs: Option<u64> },
+    RateLimit {
+        retry_after_secs: Option<u64>,
+    },
     Auth,
     Timeout,
     Network,
     ContentTooLarge,
     Budget,
     Uncertain,
+    Received {
+        usage: crate::ai::receipt::Receipt,
+        truncated: bool,
+    },
     Other,
 }
 
@@ -151,6 +157,9 @@ fn llm_error_from_chat(error: ChatError) -> LlmError {
             ChatErrorKind::ContentTooLarge => LlmErrorKind::ContentTooLarge,
             ChatErrorKind::Budget => LlmErrorKind::Budget,
             ChatErrorKind::Uncertain => LlmErrorKind::Uncertain,
+            ChatErrorKind::Received { usage, truncated } => {
+                LlmErrorKind::Received { usage, truncated }
+            }
             ChatErrorKind::Other => LlmErrorKind::Other,
         },
         message: error.message,
@@ -429,12 +438,18 @@ pub fn validate_card(
 
 /// 模型这一次因为输出额度用完（结束原因 length）被截断：`ai.rs` 在「只有思考没有正文」时写的就是这样一句。
 fn output_was_cut_off(error: &LlmError) -> bool {
+    if let LlmErrorKind::Received { usage, truncated } = error.kind {
+        return truncated && usage.full().is_some();
+    }
     matches!(error.kind, LlmErrorKind::Other) && error.message.contains("结束原因 length")
 }
 
 /// 被截断的那一次调用已经计费，但我们读不到真实用量：输出取错误信息里写的（「这次输出了 N token」），读不到就按额度算；
 /// 输入按提示词长度估（和 `TokenSum` 缺用量时一样除以 3）。
 fn cut_off_spend(request: &LlmRequest, error: &LlmError) -> u64 {
+    if let LlmErrorKind::Received { usage, .. } = error.kind {
+        return usage.input.unwrap_or_default() + usage.output.unwrap_or_default();
+    }
     let usage = |marker: &str| {
         error.message.split_once(marker).and_then(|(_, tail)| {
             let end = tail
@@ -2846,7 +2861,7 @@ fn from_llm(error: LlmError) -> CardRunError {
         LlmErrorKind::Network => CardRunErrorKind::Network,
         LlmErrorKind::ContentTooLarge => CardRunErrorKind::ContentTooLarge,
         LlmErrorKind::Budget => CardRunErrorKind::Budget,
-        LlmErrorKind::Uncertain => CardRunErrorKind::Uncertain,
+        LlmErrorKind::Uncertain | LlmErrorKind::Received { .. } => CardRunErrorKind::Uncertain,
         LlmErrorKind::Other => CardRunErrorKind::Other,
     };
     CardRunError {

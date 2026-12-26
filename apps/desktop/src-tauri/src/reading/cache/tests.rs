@@ -96,3 +96,51 @@ fn clear_only_removes_public_cache_and_disconnected_owner_cannot_publish() {
     assert!(source::require(p, &same.document_id, &same.source.revision).is_err());
     assert!(c.query_row("SELECT (SELECT count(*) FROM reading_sources)=0 AND (SELECT count(*) FROM reading_translations)=0 AND (SELECT raw_markdown FROM repo_readmes)='local' AND (SELECT note_md FROM annotations)='private' AND (SELECT reserved_tokens FROM ai_spend_requests)=10",[],|r|r.get::<_,bool>(0)).unwrap());
 }
+
+#[test]
+fn v231_cache_pools_evict_only_the_same_kind() {
+    use crate::reading::scheduler::tests::Public;
+    for (docs, parts, short) in [(64, 32, 32), (1, 10, 200)] {
+        let d = Dir::new();
+        let p = d.path();
+        let db = open_db(p).unwrap();
+        let insert = |i: usize, desc: bool, n: usize| {
+            let r = SourceRef {
+                full_name: format!("org/cache-{i}"),
+                repo_id: Some(i.to_string()),
+                description_only: desc,
+                cached_only: false,
+                active_only: false,
+            };
+            let doc = load(p, &r, Some(&Public { fixture: 5 }), generation()).unwrap();
+            for j in 0..n {
+                save(p, &doc, &format!("seg-{j}"), "[]").unwrap();
+            }
+        };
+        let count = |kind: &str| {
+            db.query_row("SELECT (SELECT count(*) FROM reading_sources WHERE source_kind=?1),count(*),count(*) FILTER(WHERE repo_id='1') FROM reading_translations WHERE source_kind=?1",[kind],|r|Ok((r.get::<_,usize>(0)?,r.get::<_,usize>(1)?,r.get::<_,usize>(2)?))).unwrap()
+        };
+        for i in 1..=docs {
+            insert(i, false, parts);
+        }
+        for i in 1..=short {
+            insert(500 + i, true, 1);
+        }
+        println!(
+            "cache docs={docs} parts={parts} short={short} readme={:?} desc={:?}",
+            count("readme"),
+            count("description")
+        );
+        assert_eq!(count("readme"), (docs, docs * parts, parts));
+        assert_eq!(count("description"), (short.min(128), short.min(128), 0));
+        if docs == 64 {
+            insert(200, false, 1);
+            assert_eq!(count("readme"), (65, 2048, 31));
+        } else {
+            for i in 2..=129 {
+                insert(i, false, 0);
+            }
+            assert_eq!(count("readme"), (128, 0, 0));
+        }
+    }
+}

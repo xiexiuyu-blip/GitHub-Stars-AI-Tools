@@ -148,3 +148,30 @@ fn rework_clear_removes_vector_cache_only_after_the_writers_release_it() {
     assert!(!path.exists());
     assert!(generation.enter().is_err());
 }
+
+#[test]
+fn v231_explicit_review_is_required_before_clear_then_the_old_library_retires() {
+    use crate::spend_guard::{ledger, review::review};
+    let d = Dir::new();
+    let p = d.path();
+    let g = DatabaseGeneration::capture(p).unwrap();
+    let ctl = jobs::queue_control_path(p);
+    jobs::set_on_demand_budget(&ctl, 40000).unwrap();
+    let at = "2025-01-01T02:03:04.000Z";
+    let c = Connection::open(p).unwrap();
+    c.execute("INSERT INTO ai_spend_requests(request_id,usage_scope,status,estimated,reserved_tokens,input_tokens,reserved_at,sent_at,settled_at)
+        VALUES('original','read','cancelled',1,10000,13000,?1,?1,?1)",[at]).unwrap();
+    drop(c);
+    assert!(clear_after_revocation(p).is_err());
+    assert!(g.enter().is_ok());
+    let preview = review(p, None, false).unwrap();
+    let data = serde_json::to_value(preview).unwrap();
+    assert_eq!(data["onDemand"][0]["reserved"], 13000);
+    assert_eq!(ledger::snapshot(p).unwrap().on_demand_pending, 13000);
+    review(p, Some(data["previewId"].as_str().unwrap().into()), true).unwrap();
+    assert_eq!(ledger::snapshot(p).unwrap().on_demand_pending, 0);
+    clear_after_revocation(p).unwrap();
+    assert!(g.enter().is_err());
+    assert!(!p.exists());
+    assert!(!p.parent().unwrap().join("backups").exists());
+}

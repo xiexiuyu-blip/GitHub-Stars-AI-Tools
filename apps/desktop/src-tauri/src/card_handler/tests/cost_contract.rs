@@ -203,6 +203,7 @@ fn restart_repairs_failed_settlement_exactly_once() {
     c.execute_batch("CREATE TRIGGER reject_finish BEFORE UPDATE OF input_tokens ON ai_jobs BEGIN SELECT raise(ABORT,'write fail'); END;").unwrap();
     let now = jobs::now_db_time();
     let r = Ok(JobSuccess {
+        estimated_tokens: 0,
         input_tokens: 700,
         output_tokens: 300,
         model: "test".into(),
@@ -239,6 +240,7 @@ fn cancelled_late_reply_is_idempotent() {
     .unwrap();
     for _ in 0..2 {
         let r = Ok(JobSuccess {
+            estimated_tokens: 0,
             input_tokens: 17000,
             output_tokens: 300,
             model: "test".into(),

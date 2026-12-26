@@ -441,15 +441,15 @@ pub(crate) fn retry_failed_row(
     // status 由 failed 变为 queued 后，账本改读 updated_at；重排不能刷新原费用的年龄。
     let sql = format!("WITH {}, keep_cost AS (
         SELECT a.id FROM ai_jobs a LEFT JOIN pending_cost p ON p.owner=a.id
-        WHERE a.id=?1 AND (coalesce(a.finished_at,a.updated_at)>?2 OR a.reserved_tokens>0 OR p.amount>0))
+        WHERE a.id=?2 AND (coalesce(a.finished_at,a.updated_at)>?1 OR a.reserved_tokens>0 OR p.amount>0 OR p.carried>0 OR p.dated>0))
         UPDATE OR IGNORE ai_jobs SET status='queued', attempts=0, error_message=NULL, finished_at=NULL, not_before=NULL,
             input_tokens=CASE WHEN id IN keep_cost THEN input_tokens ELSE 0 END,
             output_tokens=CASE WHEN id IN keep_cost THEN output_tokens ELSE 0 END,
             updated_at=CASE WHEN input_tokens+output_tokens>0 THEN coalesce(finished_at,updated_at)
                             ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
-        WHERE id=?1 AND status='failed'", crate::jobs::estimates::PENDING_CTE);
+        WHERE id=?2 AND status='failed'", crate::jobs::estimates::PENDING_CTE);
     connection
-        .execute(&sql, params![id, cutoff])
+        .execute(&sql, params![cutoff, id])
         .map_err(|error| format!("失败任务重试失败：{error}"))
 }
 

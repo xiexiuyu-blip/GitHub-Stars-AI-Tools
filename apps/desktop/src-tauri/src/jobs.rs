@@ -203,6 +203,8 @@ pub enum JobFailure {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobSuccess {
+    /// 缺失的回执单独保留。用量列只接收本次认领的已知值。
+    pub estimated_tokens: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub provider: String,
@@ -807,6 +809,16 @@ fn finish_once(
         _ => 0,
     };
     let mut known = 0;
+    if let Ok(success) = &mut result {
+        if success.estimated_tokens > 0 {
+            pending = i64::try_from(success.estimated_tokens).map_err(|_| "待核对用量超出范围")?;
+            known = i64::try_from(success.input_tokens.saturating_add(success.output_tokens))
+                .map_err(|_| "已结用量超出范围")?;
+            // 046 用原行总额保护余额，按认领保留拆分以便迟到回执原地替换。
+            success.input_tokens = known.checked_add(pending).ok_or("待核对用量超出范围")? as u64;
+            success.output_tokens = 0;
+        }
+    }
     let changed = match result {
         Ok(success) if cancelled => {
             let input = i64::try_from(success.input_tokens).map_err(|_| "token 数量超出范围")?;
@@ -827,7 +839,7 @@ fn finish_once(
                 error_kind='other',error_message=?2,finished_at=?3,updated_at=?3,
                 input_tokens=max(0,input_tokens-?4)+?5+?6
                 WHERE id=?1 AND status IN ('running','cancelled')",
-                params![job.id,"本次请求未收到用量回执，待核对。",now,job.reserved,known,pending]).map_err(|e|e.to_string())? != 0 && !cancelled
+                params![job.id,if pending>0 {"本次请求用量不完整，待核对。"}else{"已记录用量，但未收到可用的整理结果。"},now,job.reserved,known,pending]).map_err(|e|e.to_string())? != 0 && !cancelled
         }
         Err(failure) if cancelled && !matches!(&failure, JobFailure::Unsettled { .. }) => {
             let known = match &failure {
@@ -1390,6 +1402,7 @@ fn take_running_success(
         return Ok(None);
     };
     parse_db_time(&at)?;
+    success.estimated_tokens = 0;
     success.input_tokens = input;
     success.output_tokens = output;
     if let Some(skipped) = skipped {
@@ -2102,7 +2115,7 @@ fn format_db_time(value: time::OffsetDateTime) -> String {
     )
 }
 
-fn parse_db_time(text: &str) -> Result<time::OffsetDateTime, String> {
+pub(crate) fn parse_db_time(text: &str) -> Result<time::OffsetDateTime, String> {
     let bytes = text.as_bytes();
     if bytes.len() != 24
         || !bytes.is_ascii()
@@ -2287,6 +2300,7 @@ mod tests {
 
     fn ok_success(skipped: bool) -> JobSuccess {
         JobSuccess {
+            estimated_tokens: 0,
             input_tokens: 11,
             output_tokens: 7,
             provider: "fake".to_owned(),
@@ -3457,6 +3471,7 @@ mod tests {
             )
             .unwrap();
         let success = JobSuccess {
+            estimated_tokens: 0,
             input_tokens: 3000,
             output_tokens: 1000,
             provider: "p".to_owned(),
@@ -5493,6 +5508,7 @@ mod tests {
         }
         fn run(&self, _job: &JobRecord, _db_path: &Path) -> Result<JobSuccess, JobFailure> {
             Ok(JobSuccess {
+                estimated_tokens: 0,
                 input_tokens: 30_000,
                 output_tokens: 10_000,
                 ..ok_success(false)

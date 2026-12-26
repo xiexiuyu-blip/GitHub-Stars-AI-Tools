@@ -14,7 +14,13 @@ pub fn save(
     result: &Result<JobSuccess, JobFailure>,
 ) -> Result<(), String> {
     let (input, output, estimated, keep, confirmed) = match result {
-        Ok(v) => (v.input_tokens, v.output_tokens, 0, false, true),
+        Ok(v) => (
+            v.input_tokens,
+            v.output_tokens,
+            v.estimated_tokens,
+            false,
+            v.estimated_tokens == 0,
+        ),
         Err(JobFailure::UnknownReceipt {
             spent_tokens,
             estimated_tokens,
