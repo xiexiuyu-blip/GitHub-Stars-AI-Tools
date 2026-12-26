@@ -1,4 +1,5 @@
 use super::*;
+use crate::local_api::control_file;
 
 #[test]
 fn external_url_validation_allows_only_http_and_https() {
@@ -41,11 +42,15 @@ fn atomic_replacement_retains_unknown_settings_and_serializes_nested_updates() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(APP_SETTINGS_FILE);
     let read = || serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap();
-    fs::write(
-        &path,
-        r#"{"later":[1,2],"ai":{"unknown":"kept"},"embedding":{"enabled":false}}"#,
-    )
-    .unwrap();
+    let legacy = r#"{"later":[1,2],"ai":{"unknown":"kept"},"embedding":{"enabled":false}}"#;
+    let original: Value = serde_json::from_str(legacy).unwrap();
+    // Windows 管理员进程新建普通文件时所有者可能是管理员组。按应用实际方式创建用户私有文件。
+    #[cfg(windows)]
+    control_file::write(&path, &original).unwrap();
+    #[cfg(not(windows))]
+    fs::write(&path, legacy).unwrap();
+    assert_eq!(control_file::read(&path).unwrap(), original);
+    assert_eq!(read(), original);
     std::thread::scope(|s| {
         for i in 0..16 {
             let path = &path;
@@ -83,4 +88,29 @@ fn atomic_replacement_retains_unknown_settings_and_serializes_nested_updates() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "{");
     file::remove(&path).unwrap();
     assert!(!path.exists());
+}
+
+#[test]
+fn settings_refuse_multiple_links_and_allow_retry_after_unlink() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(APP_SETTINGS_FILE);
+    let alias = dir.path().join("alias.json");
+    let original = json!({"ai":{"unknown":"kept"}});
+    control_file::write(&path, &original).unwrap();
+    let before = fs::read(&path).unwrap();
+    fs::hard_link(&path, &alias).unwrap();
+    let patch = json!({"ai":{"model":"fixture-model","apiKey":"fixture-settings-key"}});
+    assert_eq!(
+        file::save(&path, patch.clone()).unwrap_err(),
+        "设置未保存，仍使用之前的配置。"
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(fs::read(&alias).unwrap(), before);
+    fs::remove_file(alias).unwrap();
+    file::save(&path, patch).unwrap();
+    let settings = control_file::read(&path).unwrap();
+    assert_eq!(settings["ai"]["unknown"], "kept");
+    assert_eq!(settings["ai"]["model"], "fixture-model");
+    assert_eq!(settings["ai"]["apiKey"], "");
 }
