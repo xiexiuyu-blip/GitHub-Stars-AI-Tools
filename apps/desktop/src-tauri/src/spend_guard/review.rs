@@ -175,13 +175,15 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
         json_extract(j.payload_json,'$.known'),json_extract(j.payload_json,'$.tokens'),
         json_array(j.account_id,j.id,j.payload_json,a.status,a.input_tokens,a.output_tokens,a.finished_at,a.attempts),
         j.type='summarize' AND j.status='succeeded' AND j.account_id=a.account_id
-          AND a.status IN ('succeeded','failed','cancelled','skipped') AND a.finished_at IS NOT NULL
+          AND ((a.status IN ('succeeded','failed','cancelled','skipped') AND a.finished_at IS NOT NULL)
+               OR (a.status='queued' AND a.finished_at IS NULL AND json_type(j.payload_json,'$.carriedAt')='text'))
           AND json_type(j.payload_json,'$.known')='integer' AND json_type(j.payload_json,'$.tokens')='integer',
         json_type(j.payload_json,'$.carriedAt') IS NOT NULL,
         json_type(j.payload_json,'$.carriedAt')='text' AND json_type(j.payload_json,'$.requestedAt')='text'
+          AND json_type(j.payload_json,'$.carriedTokens')='integer' AND json_type(j.payload_json,'$.carriedKnown')='integer'
           AND json_extract(j.payload_json,'$.carriedTokens')=json_extract(j.payload_json,'$.tokens')
           AND json_extract(j.payload_json,'$.carriedKnown')=json_extract(j.payload_json,'$.known'),
-        sum(json_extract(j.payload_json,'$.tokens')+json_extract(j.payload_json,'$.known')) OVER(PARTITION BY a.id)<=a.input_tokens+a.output_tokens
+        sum(json_extract(j.payload_json,'$.tokens')+json_extract(j.payload_json,'$.known')) OVER(PARTITION BY a.id)<=a.input_tokens+a.output_tokens, json_extract(j.payload_json,'$.carriedAt')
         FROM jobs j LEFT JOIN ai_jobs a ON a.id=json_extract(j.payload_json,'$.owner')
         WHERE j.idempotency_key GLOB 'spend-estimate:v1:*' AND json_extract(j.payload_json,'$.tokens') IS NOT 0
         ORDER BY j.idempotency_key").map_err(invalid)?;
@@ -198,7 +200,8 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
             return Err(INVALID.into());
         }
         if row.get::<_, bool>(7).map_err(invalid)? {
-            if !row.get::<_, bool>(8).map_err(invalid)? {
+            let at: String = row.get(10).map_err(invalid)?;
+            if !row.get::<_, bool>(8).map_err(invalid)? || jobs::parse_db_time(&at).is_err() {
                 return Err(INVALID.into());
             }
         } else {

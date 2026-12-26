@@ -275,3 +275,75 @@ fn v231_cancelled_request_late_partial_then_zero_is_idempotent() {
         );
     }
 }
+
+#[test]
+fn v231_requeued_after_carry_does_not_block_unrelated_estimates() {
+    let d = fixture();
+    let now = jobs::now_db_time();
+    background(&d, &now);
+    review(d.path(), Some(preview(&d)), true).unwrap();
+    let c = Connection::open(d.path()).unwrap();
+    assert_eq!(
+        crate::v2_ops::retry_failed_row(&c, "j", &jobs::day_ago_db_time()).unwrap(),
+        1
+    );
+    let b = ledger::snapshot(d.path()).unwrap();
+    assert_eq!(
+        (
+            b.background_used,
+            b.background_pending,
+            b.background_carried,
+            b.background_remaining
+        ),
+        (700, 0, 11300, 48000)
+    );
+    let initial = disposable(&c);
+    demand(&d, &now);
+    let batch = review(d.path(), None, false);
+    println!(
+        "requeued carried={} disposable={initial:?} new demand={batch:?}",
+        b.background_carried
+    );
+    assert_eq!(initial, Ok(true));
+    let batch = batch.unwrap();
+    assert_eq!((batch.on_demand.len(), batch.background.len()), (1, 0));
+    review(d.path(), batch.preview_id, true).unwrap();
+    assert!(disposable(&c).unwrap());
+    c.execute("UPDATE ai_jobs SET status='running' WHERE id='j'", [])
+        .unwrap();
+    assert!(review(d.path(), None, false).is_err());
+    c.execute("UPDATE ai_jobs SET status='queued' WHERE id='j'", [])
+        .unwrap();
+    c.execute(
+        "UPDATE jobs SET payload_json=json_set(payload_json,'$.carriedTokens',1) WHERE id='est'",
+        [],
+    )
+    .unwrap();
+    assert!(review(d.path(), None, false).is_err());
+    assert!(disposable(&c).is_err());
+}
+
+#[test]
+fn v231_requeued_unconfirmed_or_damaged_history_cannot_be_written_off() {
+    for bad in ["missing", "time", "tokens", "known", "amount", "account"] {
+        let d = fixture();
+        background(&d, &jobs::now_db_time());
+        let c = Connection::open(d.path()).unwrap();
+        if bad != "missing" {
+            review(d.path(), Some(preview(&d)), true).unwrap();
+        }
+        crate::v2_ops::retry_failed_row(&c, "j", &jobs::day_ago_db_time()).unwrap();
+        let update=match bad {
+            "time"=>"UPDATE jobs SET payload_json=json_set(payload_json,'$.carriedAt','bad') WHERE id='est'",
+            "tokens"=>"UPDATE jobs SET payload_json=json_set(payload_json,'$.carriedTokens','11300') WHERE id='est'",
+            "known"=>"UPDATE jobs SET payload_json=json_set(payload_json,'$.carriedKnown',0) WHERE id='est'",
+            "account"=>"INSERT INTO github_accounts(id,login,token_ref,connection_status) VALUES('other','second','none','disconnected');
+                UPDATE jobs SET account_id='other' WHERE id='est'",
+            "amount"=>"UPDATE ai_jobs SET input_tokens=11999 WHERE id='j'",
+            _=>"",
+        };
+        c.execute_batch(update).unwrap();
+        assert!(review(d.path(), None, false).is_err(), "{bad}");
+        assert!(disposable(&c).is_err(), "{bad}");
+    }
+}
