@@ -14,6 +14,8 @@ use std::time::Duration;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+mod local_sources;
+use local_sources::{library_local_capture_sources, LocalLibraryCaptureSource};
 const CORE_SORT_MAX: i64 = 7;
 const NON_CORE_RANK: i64 = 99;
 const PICK_LIMIT: usize = 3;
@@ -22,36 +24,7 @@ const WEEK_LIMIT: i64 = 60;
 const MAX_READING_BATCH: usize = 200;
 const README_EXCERPT_CHARS: usize = 1500;
 
-/// 关键词的一个词项：在名称 / 描述 / 一句话 / 摘要 / 关键词 / 话题里至少一处出现。几个词项之间是「并且」，
-/// 所以「小红书 封面」「封面 小红书」「小红书封面」都能找到名称里有一个、描述里有另一个的项目。
-macro_rules! keyword_term {
-    ($p:literal) => {
-        concat!(
-            "AND (\n  ",
-            $p,
-            " = ''\n",
-            "  OR r.full_name LIKE ",
-            $p,
-            " ESCAPE '\\'\n",
-            "  OR IFNULL(r.description, '') LIKE ",
-            $p,
-            " ESCAPE '\\'\n",
-            "  OR IFNULL(d.one_liner_zh, '') LIKE ",
-            $p,
-            " ESCAPE '\\'\n",
-            "  OR IFNULL(d.summary_zh, '') LIKE ",
-            $p,
-            " ESCAPE '\\'\n",
-            "  OR IFNULL(d.keywords_json, '') LIKE ",
-            $p,
-            " ESCAPE '\\'\n",
-            "  OR IFNULL(r.topics_json, '') LIKE ",
-            $p,
-            " ESCAPE '\\'\n",
-            ")\n"
-        )
-    };
-}
+use crate::search_lexicon;
 
 /// 最多支持几个关键词词项（超出的忽略）。
 const MAX_KEYWORD_TERMS: usize = 4;
@@ -163,10 +136,11 @@ AND (
     r#")
 )
 "#,
-    keyword_term!(":pattern"),
-    keyword_term!(":pattern1"),
-    keyword_term!(":pattern2"),
-    keyword_term!(":pattern3"),
+    "AND r.account_id=:account_id
+    AND (:tag IS NULL OR (:connected AND EXISTS (
+      SELECT 1 FROM repo_tags rt JOIN tags t ON t.id=rt.tag_id
+      WHERE rt.repo_id=r.id AND t.id=:tag AND t.account_id=r.account_id
+    ))) AND (:matches IS NULL OR r.id IN (SELECT value FROM json_each(:matches)))",
 );
 
 const JOINS: &str = "
@@ -192,6 +166,8 @@ SELECT r.id, r.full_name, r.html_url, r.description, r.language, r.stars_count,
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFilters {
+    #[serde(default)]
+    pub tag: Option<String>,
     /// 同步重读时检查原选择是否仍匹配，不影响列表的排序、计数和分页。
     #[serde(default)]
     pub selected_id: Option<String>,
@@ -278,6 +254,7 @@ pub struct MaintenanceCounts {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryCounts {
+    pub tags: Vec<tags::TagFilterCount>,
     pub total: i64,
     pub scenarios: BTreeMap<String, i64>,
     pub reading: ReadingCounts,
@@ -342,6 +319,10 @@ pub struct LibraryDetail {
     pub retained_locally: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capture_sources: Vec<LibraryCaptureSource>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_capture_sources: Vec<LocalLibraryCaptureSource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<crate::storage::trial::Snapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -365,13 +346,15 @@ pub struct TodayView {
 
 #[derive(Clone)]
 struct Normalized {
+    tag: Option<String>,
+    connected: bool,
     scenario: String,
     reading: String,
     card: String,
     form: String,
-    /// 关键词拆成的词项（LIKE 模式），不足四个的补空串（空串 = 这一项不限制）
-    patterns: [String; MAX_KEYWORD_TERMS],
-    /// 与 `patterns` 同一批词项（未转义，最多四个）。评分用这一份。
+    account: String,
+    matches: Option<std::sync::Arc<String>>,
+    proofs: std::sync::Arc<HashMap<String, search_lexicon::Proof>>,
     terms: Vec<String>,
     /// 有关键词且 sort = relevance：取出全部匹配后再打分、排序、分页。
     rank_by_relevance: bool,
@@ -471,13 +454,30 @@ pub fn list_library_view_at(
     if now_ok == 0 {
         return Err("时间格式无效".to_owned());
     }
-    let normalized = normalize(filters, now)?;
-    let total = scalar(
-        &connection,
-        "SELECT COUNT(*) FROM repositories WHERE sync_status = 'active'",
-        &normalized,
-        false,
-    )?;
+    let connection = connection
+        .unchecked_transaction()
+        .map_err(|_| "无法读取资料库快照")?;
+    let mut normalized = normalize(filters, now)?;
+    if let Some((account, connected)) = crate::local_captures::delivery::visible(&connection)? {
+        normalized.account = account;
+        normalized.connected = connected;
+    }
+    let total = connection
+        .query_row(
+            "SELECT COUNT(*) FROM repositories WHERE sync_status='active' AND account_id=?1",
+            [&normalized.account],
+            |r| r.get(0),
+        )
+        .map_err(|_| "无法统计收藏")?;
+    if !normalized.terms.is_empty() {
+        let hits = search_lexicon::candidates(&connection, &normalized.account, &normalized.terms)?;
+        let ids = hits.iter().map(|row| &row.id).collect::<Vec<_>>();
+        normalized.matches = Some(std::sync::Arc::new(
+            serde_json::to_string(&ids).map_err(|_| "无法核对命中结果")?,
+        ));
+        normalized.proofs =
+            std::sync::Arc::new(hits.into_iter().map(|r| (r.id, r.proof)).collect());
+    }
     let total_count = scalar(
         &connection,
         &format!("SELECT COUNT(*) {JOINS} WHERE {FILTER_WHERE}"),
@@ -486,6 +486,7 @@ pub fn list_library_view_at(
     )?;
     let items = query_items(&connection, &normalized)?;
     let counts = LibraryCounts {
+        tags: tags::tag_counts(&connection, &normalized)?,
         total,
         scenarios: scenario_counts(&connection, &normalized.cleared_scenario())?,
         reading: reading_counts(&connection, &normalized.cleared_reading())?,
@@ -513,7 +514,8 @@ pub fn list_library_view_at(
 }
 
 pub fn get_library_detail(path: &Path, id: &str) -> Result<LibraryDetail, String> {
-    let connection = open_read(path)?;
+    let db = open_read(path)?;
+    let connection = db.unchecked_transaction().map_err(|_| "打开只读详情失败")?;
     let sql = "
 SELECT r.id, r.full_name, r.html_url, r.description, r.language, r.stars_count,
        r.starred_at, r.pushed_at, d.one_liner_zh, d.card_json, a.read_status,
@@ -558,6 +560,18 @@ WHERE r.id = ?1
     else {
         return Err("找不到这个仓库".to_owned());
     };
+    let Some((visible, connected)) = crate::local_captures::delivery::visible(&connection)? else {
+        return Err("无法确认当前账号，请重新打开资料库。".into());
+    };
+    if visible != account {
+        return Err("账号已变化，请重新打开资料库。".into());
+    }
+    let trial = crate::storage::trial::snapshot(&connection, &account, id, connected)?;
+    let local_capture_sources = if connected {
+        library_local_capture_sources(&connection, &account, id, &raw.full_name)?
+    } else {
+        vec![]
+    };
     let scenario_ids = scenario_ids_for(&connection, &[raw.id.clone()])?;
     let topics = parse_string_list(topics_json);
     let mut item = into_item(raw, scenario_ids.get(id).cloned().unwrap_or_default());
@@ -595,6 +609,8 @@ WHERE r.id = ?1
         github_starred,
         retained_locally,
         capture_sources,
+        local_capture_sources,
+        trial,
     })
 }
 
@@ -773,11 +789,15 @@ fn normalize(filters: &LibraryFilters, now: &str) -> Result<Normalized, String> 
         _ => return Err("排序方式无效".to_owned()),
     };
     Ok(Normalized {
+        tag: filters.tag.clone(),
+        connected: false,
         scenario,
         reading: reading_raw.to_owned(),
         card: card.to_owned(),
         form: filters.form.as_deref().unwrap_or("").trim().to_owned(),
-        patterns: patterns_for_terms(&terms),
+        account: String::new(),
+        matches: None,
+        proofs: Default::default(),
         terms,
         rank_by_relevance,
         maintenance: maintenance.to_owned(),
@@ -820,6 +840,7 @@ impl Normalized {
     }
 }
 
+#[cfg(test)]
 fn escape_like(term: &str) -> String {
     let escaped = term
         .replace('\\', "\\\\")
@@ -832,7 +853,8 @@ fn escape_like(term: &str) -> String {
 /// 拆不干净（夹着不认识的字）就原样不拆，免得把正常的词切碎。
 fn split_known_words(term: &str) -> Vec<String> {
     let lower = term.to_lowercase();
-    if lower.chars().count() < 4
+    if search_lexicon::registered(&search_lexicon::fold(term))
+        || lower.chars().count() < 4
         || !lower
             .chars()
             .any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
@@ -861,13 +883,9 @@ fn split_known_words(term: &str) -> Vec<String> {
 }
 
 /// 关键词 → 最多四个词项（空格分开的、或一段连着的已知任务词拆开的）。
-/// SQL 的 LIKE 和相关度评分共用这一份，不要另写一套拆法。
-fn keyword_terms(keyword: &str) -> Vec<String> {
+pub(crate) fn keyword_terms(keyword: &str) -> Vec<String> {
     let mut terms = Vec::new();
-    for part in keyword
-        .split(|ch: char| ch.is_whitespace())
-        .filter(|part| !part.is_empty())
-    {
+    for part in &search_lexicon::phrases(keyword) {
         for word in split_known_words(part) {
             if terms.len() == MAX_KEYWORD_TERMS {
                 return terms;
@@ -879,6 +897,7 @@ fn keyword_terms(keyword: &str) -> Vec<String> {
 }
 
 /// 词项 → LIKE 模式；不足四个的补空串（空串 = 这一项不限制）。
+#[cfg(test)]
 fn patterns_for_terms(terms: &[String]) -> [String; MAX_KEYWORD_TERMS] {
     let mut patterns: [String; MAX_KEYWORD_TERMS] = Default::default();
     for (slot, term) in patterns.iter_mut().zip(terms.iter()) {
@@ -1123,13 +1142,15 @@ macro_rules! filter_params {
             ":now": $filters.now,
             ":active_secs": MAINTENANCE_ACTIVE_DAYS * SECONDS_PER_DAY,
             ":stale_secs": MAINTENANCE_STALE_DAYS * SECONDS_PER_DAY,
-            ":pattern": $filters.patterns[0],
-            ":pattern1": $filters.patterns[1],
-            ":pattern2": $filters.patterns[2],
-            ":pattern3": $filters.patterns[3],
+            ":account_id": $filters.account,
+            ":connected": $filters.connected,
+            ":tag": $filters.tag,
+            ":matches": $filters.matches.as_deref(),
         }
     };
 }
+
+mod tags;
 
 fn matches_selection(
     connection: &Connection,
@@ -1181,10 +1202,10 @@ fn query_items(connection: &Connection, filters: &Normalized) -> Result<Vec<Libr
                 ":now": filters.now,
                 ":active_secs": MAINTENANCE_ACTIVE_DAYS * SECONDS_PER_DAY,
                 ":stale_secs": MAINTENANCE_STALE_DAYS * SECONDS_PER_DAY,
-                ":pattern": filters.patterns[0],
-                ":pattern1": filters.patterns[1],
-                ":pattern2": filters.patterns[2],
-                ":pattern3": filters.patterns[3],
+                ":account_id": filters.account,
+                ":connected": filters.connected,
+                ":tag": filters.tag,
+                ":matches": filters.matches.as_deref(),
                 ":limit": filters.limit,
                 ":offset": filters.offset,
             },
@@ -1201,12 +1222,18 @@ fn query_items(connection: &Connection, filters: &Normalized) -> Result<Vec<Libr
         .into_iter()
         .map(|raw| {
             let id = raw.id.clone();
-            into_item(raw, scenarios.get(&id).cloned().unwrap_or_default())
+            let mut item = into_item(raw, scenarios.get(&id).cloned().unwrap_or_default());
+            // 显式排序只沿用本次实际命中的扩展词，无需重新打分或调整位置。
+            if let Some(reason) = filters.proofs.get(&id).and_then(|p| p.reason.as_ref()) {
+                item.match_reasons.push(reason.clone());
+            }
+            item
         })
         .collect())
 }
 
 struct RankedRaw {
+    expanded: usize,
     raw: RawItem,
     score: i64,
     reasons: Vec<String>,
@@ -1239,8 +1266,14 @@ fn query_items_by_relevance(
     let mut ranked = Vec::new();
     for row in rows {
         let raw = row.map_err(|error| format!("资料库行读取失败：{error}"))?;
-        let scored = score_keyword_match(&filters.terms, match_input_of(&raw));
+        let mut scored = score_keyword_match(&filters.terms, match_input_of(&raw));
+        let proof = filters.proofs.get(&raw.id).ok_or("缺少关键词匹配记录")?;
+        if let Some(reason) = &proof.reason {
+            scored.reasons = vec![reason.clone()];
+            scored.stars = 1;
+        }
         ranked.push(RankedRaw {
+            expanded: proof.expanded,
             raw,
             score: scored.score,
             reasons: scored.reasons,
@@ -1248,9 +1281,9 @@ fn query_items_by_relevance(
         });
     }
     ranked.sort_by(|left, right| {
-        right
-            .score
-            .cmp(&left.score)
+        left.expanded
+            .cmp(&right.expanded)
+            .then(right.score.cmp(&left.score))
             .then(right.raw.stars_count.cmp(&left.raw.stars_count))
             .then(right.raw.starred_at.cmp(&left.raw.starred_at))
             .then(left.raw.id.cmp(&right.raw.id))
@@ -2000,6 +2033,7 @@ fn strip_html_tags(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     mod repository_sources;
+    mod tags;
 
     use super::*;
     use crate::db::migrations::migrate_database;
@@ -3911,6 +3945,7 @@ mod tests {
         assert!(!item_json.to_string().contains("inUse"));
 
         let counts = LibraryCounts {
+            tags: vec![],
             total: 1,
             scenarios: BTreeMap::from([("scn-a".to_owned(), 0)]),
             reading: ReadingCounts {
@@ -3936,6 +3971,7 @@ mod tests {
         assert_eq!(
             object_keys(&counts_json),
             set(&[
+                "tags",
                 "total",
                 "scenarios",
                 "reading",
@@ -3944,6 +3980,7 @@ mod tests {
                 "maintenance"
             ])
         );
+        assert_eq!(counts_json["tags"], serde_json::json!([]));
         assert!(counts_json["total"].is_number());
         assert!(counts_json["scenarios"].is_object());
         assert!(counts_json["forms"].is_object());
@@ -3981,6 +4018,8 @@ mod tests {
         assert_eq!(object_keys(&page_json["items"][0]), object_keys(&item_json));
 
         let detail = LibraryDetail {
+            local_capture_sources: vec![],
+            trial: None,
             item,
             what_it_is: None,
             capabilities: vec!["生成封面".to_owned()],
@@ -4969,7 +5008,25 @@ mod tests {
                 ranked_ids, starred_ids,
                 "{keyword} 出现的记录应与收藏时间排序相同"
             );
-            assert_eq!(ranked_ids, owned(&expected), "{keyword}");
+            // 原有字面命中一个都不能少。双向扩展只增加另外两种写法的项目。
+            let direct = ranked
+                .items
+                .iter()
+                .filter(|r| !r.match_reasons.iter().any(|v| v.starts_with("匹配")))
+                .map(|r| r.id.clone())
+                .collect::<Vec<_>>();
+            let mut direct = direct;
+            direct.sort();
+            assert_eq!(direct, owned(&expected), "{keyword}");
+            if keyword.contains("xiaohongshu") || keyword == "小红书封面" {
+                assert_eq!(
+                    ranked_ids,
+                    owned(&["both", "compound", "split-rank"]),
+                    "{keyword}"
+                );
+            } else {
+                assert_eq!(ranked_ids, owned(&expected), "{keyword}");
+            }
         }
 
         let widget = list_library_view(

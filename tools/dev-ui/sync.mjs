@@ -153,7 +153,7 @@ export async function runSyncChecks({ run, nav }) {
     });
     const before = await y();
     await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('>同步');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('>同步');
     await page.keyboard.press('Enter');
     await detail(page, 2, 'paged:240');
     await row(page, 'new-star').waitFor();

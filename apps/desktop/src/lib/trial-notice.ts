@@ -1,9 +1,11 @@
-import { freshNoticeTime, NOTICE_DAY as DAY, noticeKey, openNoticeStorage, type NoticeStorage } from './trial-notice-storage';
+import { newerForReview, reviewRelease, freshNoticeTime, NOTICE_DAY as DAY, noticeKey, openNoticeStorage, type NoticeStorage } from './trial-notice-storage';
 import { desktop, type DesktopPlatform } from './desktop-platform';
 
 export type NoticeMode = 'config' | 'check';
 export type NoticeRelease = { version: string; date: string; summary: string; tag?: string };
+export type NoticeProgress = { checkId: number; fallbackActive?: boolean };
 export type NoticeReply = {
+  partial?: boolean; fallbackActive?: boolean; checkId?: number;
   status: 'unsupported' | 'unconfigured' | 'configured' | 'current' | 'available' | 'missing';
   currentVersion: string;
   architecture: string;
@@ -14,6 +16,7 @@ export type NoticeReply = {
 type NoticeChoice = 'later' | 'skipped';
 
 export type NoticeSnapshot = {
+  waiting?: string;
   supported: boolean; configured: boolean; ready: boolean; auto: boolean; busy: boolean;
   currentVersion: string; release: NoticeRelease | null; lastCheckedAt: number | null;
   message: string; choice: NoticeChoice | null; badge: boolean; prompt: boolean;
@@ -24,18 +27,28 @@ const QUIET = { badge: false, prompt: false };
 const EMPTY = { ...QUIET, release: null, choice: null };
 const EXPIRED = '上次检查结果已过期，请重新检查。';
 const VOLATILE = '未能保存这个选择，仅在本次打开时生效。';
-const AVAILABLE = '有适配本机的试用新版。';
+const AVAILABLE = '发现适配本机的新版本。';
+const WAITING = '正在检查适合这台电脑的版本…';
+const SLOW = '检查时间有点长，可以继续使用，或点「查看全部发布」。';
+const FALLBACK = '正在尝试备用来源…';
+
+export function currentNotice(reply: NoticeReply) {
+  const version = reply.currentVersion?.trim();
+  const prefix = version ? (reply.partial ? '本机为 v' : '当前为 v') + version + '，' : '';
+  return prefix + '暂未发现适配本机的更高版本。' +
+    (reply.partial ? '部分发布信息暂时无法确认，可点「查看全部发布」核对。' : '');
+}
 const LATER = '已暂缓自动提醒 24 小时，仍可在这里查看新版。';
 const SKIPPED = '已跳过此版本的自动提醒，仍可在这里查看。';
 
 function checkError(reason: unknown) {
   // 只识别错误类别，不把底层地址、路径或原始响应带到面板。
   const text = (typeof reason === 'string' ? reason : reason instanceof Error ? reason.message : '').slice(0, 256);
-  if (text === '暂时无法检查更新') return '暂时无法检查更新，请稍后重试。';
-  if (/超时|timeout/i.test(text)) return '检查更新超时，请稍后重试。';
-  if (/限流|频繁|429/.test(text)) return '检查过于频繁，请稍后重试。';
-  if (/断网|离线|网络|连接|offline|network/i.test(text)) return '无法连接更新来源，请检查网络后重试。';
-  return '这次没能检查更新，请稍后重试。';
+  if (text === '暂时无法检查更新') return '这次未能连上 GitHub 更新来源，不影响你的资料；请稍后重试，或点「查看全部发布」。';
+  if (/超时|timeout/i.test(text)) return '检查更新响应超时，不影响你的资料；请稍后重试，或点「查看全部发布」。';
+  if (/限流|频繁|429/.test(text)) return 'GitHub 访问较频繁，请过几分钟再试，或点「查看全部发布」。';
+  if (/断网|离线|网络|连接|offline|network/i.test(text)) return '无法连接 GitHub 更新来源，请检查网络后重试。';
+  return '这次没能完成更新检查，不影响你的资料；请稍后重试。';
 }
 
 function suppressionNote(choice: NoticeChoice | null) {
@@ -46,16 +59,18 @@ function availableChoice(choice: NoticeChoice | 'seen' | null, snoozed: boolean)
   return choice === 'skipped' || (choice === 'later' && snoozed) ? choice : null;
 }
 
-type Intent = { manual: boolean; muted: boolean };
-type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage; platform?: DesktopPlatform };
+type Intent = { id:number; manual: boolean; muted: boolean; fallback?: boolean; slow?: ReturnType<typeof setTimeout> };
+type Dependencies = { read: (mode: NoticeMode) => Promise<NoticeReply>; checkWithProgress?: (checkId: number, progress: (signal:NoticeProgress)=>void, patch:(reply:NoticeReply)=>void) => Promise<NoticeReply>; now: () => number; storage: NoticeStorage; platform?: DesktopPlatform };
 
-export function createTrialNotice({ read, now, storage, platform = desktop.platform }: Dependencies) {
+export function createTrialNotice({ read, checkWithProgress, now, storage, platform = desktop.platform }: Dependencies) {
   let state: NoticeSnapshot = {
     supported: false, configured: false, ready: false, auto: true, busy: false,
     currentVersion: '', lastCheckedAt: null, message: '', ...EMPTY,
   };
   let scope: ReturnType<typeof openNoticeStorage> | null = null;
   let initialAuto: boolean | undefined;
+  let sequence = 0;
+  let waitingForPatch: Intent | null = null;
   let flight: { intent: Intent; done: Promise<void> } | null = null;
   const listeners = new Set<() => void>();
 
@@ -106,6 +121,7 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
   }
   function clearConfig(message: string, supported = state.supported, currentVersion = state.currentVersion) {
     scope?.forgetRelease();
+    waitingForPatch = null;
     scope = null;
     initialAuto = undefined;
     clearResult({ supported, currentVersion, configured: false, ready: true, auto: true, lastCheckedAt: null, message });
@@ -126,6 +142,7 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
     }
     if (scope?.key !== key) {
       scope?.forgetRelease();
+      waitingForPatch = null;
       scope = openNoticeStorage(storage, key, identity, now());
       if (initialAuto !== undefined) scope.save({ auto: initialAuto });
       initialAuto = undefined;
@@ -133,6 +150,20 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
         auto: scope.prefs.auto, lastCheckedAt: scope.prefs.lastCheckedAt });
     }
     return scope;
+  }
+
+  function announce(active: ReturnType<typeof openNoticeStorage>, intent: Intent, r: NoticeRelease) {
+    const choice = active.choice(r.version);
+    const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
+    const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
+    // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
+    const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersions.get(active.key) !== r.version;
+    const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
+    const receivedAt = now();
+    active.remember(details, receivedAt);
+    stamp(receivedAt);
+    const selection = availableChoice(choice, snoozed);
+    publish({ release: details, choice: selection, badge, prompt, message: suppressionNote(selection) || AVAILABLE });
   }
 
   async function run(intent: Intent) {
@@ -163,23 +194,43 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
         clearResult({ message: '无法保存检查时间，请手动检查更新。' });
         return;
       }
+      waitingForPatch = null;
       checking = true;
       clearResult({ lastCheckedAt: at, busy: true });
-      const reply = await read('check');
+      const reply = await (checkWithProgress ? checkWithProgress(intent.id, signal => {
+        if (flight?.intent !== intent || signal.checkId !== intent.id || signal.fallbackActive !== true) return;
+        intent.fallback = true;
+        if (intent.manual) publish({waiting:FALLBACK});
+      }, update => {
+        if (waitingForPatch !== intent || scope !== active || update.checkId !== intent.id ||
+            update.status !== 'available' || update.partial || (!intent.manual && intent.muted) ||
+            noticeKey({ ...update, platform }) !== active.key) return;
+        const release = reviewRelease(update.release, { ...update, platform });
+        if (!release || (state.release && !newerForReview(release.version, state.release.version))) return;
+        waitingForPatch = null;
+        announce(active, intent, release);
+        active.flush();
+      }) : read('check'));
+      if (reply.checkId !== undefined && reply.checkId !== intent.id) {
+        clearResult({message:'未能确认新版信息，请稍后重试。'});
+        return;
+      }
       if (unavailable(reply)) return;
-      if (noticeKey({ ...reply, platform }) !== active.key) {
+      if (noticeKey({ ...reply, currentVersion:reply.status === 'current' && !reply.currentVersion ? state.currentVersion : reply.currentVersion, platform }) !== active.key) {
         clearConfig('更新来源或本机版本已变化，请重新检查。');
         return;
       }
       if (!intent.manual && intent.muted) return;
       if (reply.status === 'missing') {
         stamp(now());
-        publish({ ...EMPTY, message: '近期未找到本机可用的安装包。' });
+        publish({ ...EMPTY, message: '近期发布中未找到本机可用的安装包，可点「查看全部发布」查看。' });
         return;
       }
+      if (reply.partial && reply.checkId === intent.id &&
+          (reply.status === 'current' || reply.status === 'available')) waitingForPatch = intent;
       if (reply.status === 'current') {
         stamp(now());
-        publish({ ...EMPTY, message: '暂无适配本机的试用新版。' });
+        publish({ ...EMPTY, message: currentNotice(reply) });
         return;
       }
       const r = reply.release;
@@ -188,45 +239,46 @@ export function createTrialNotice({ read, now, storage, platform = desktop.platf
         return;
       }
 
-      const choice = active.choice(r.version);
-      const snoozed = freshNoticeTime(active.prefs.snoozedAt, now());
-      const badge = active.prefs.auto && !intent.muted && !snoozed && choice !== 'skipped';
-      // 手查已在面板显示。被其他提示暂避的版本等真正显示时才写入提示记录。
-      const prompt = badge && !intent.manual && choice !== 'seen' && dismissedVersions.get(active.key) !== r.version;
-      const details = { version: r.version, date: r.date, summary: r.summary, ...(r.tag && { tag: r.tag }) };
-      const receivedAt = now();
-      active.remember(details, receivedAt);
-      stamp(receivedAt);
-      const selection = availableChoice(choice, snoozed);
-      publish({ release: details, choice: selection, badge, prompt, message: suppressionNote(selection) || AVAILABLE });
+      announce(active, intent, r);
     } catch (reason) {
+      waitingForPatch = null;
       if (!checking) clearConfig('暂时无法读取更新设置，请稍后重试。');
       else if (intent.manual || !intent.muted) clearResult({ message: checkError(reason) });
     } finally {
       // 手动检查不依赖存储可写；若入场清旧记录时写失败，收尾时补写最终状态，不重试网络。
       if (before !== touched) before?.flush();
       const saved = touched?.flush();
+      clearTimeout(intent.slow);
       flight = null;
       const warn = saved === false && intent.manual && state.configured;
-      publish({ busy: false, ...(warn && { message: state.message + '未能保存本次检查记录。' }) });
+      publish({ busy: false, waiting:undefined, ...(warn && { message: state.message + '未能保存本次检查记录。' }) });
     }
   }
 
   function request(manual: boolean) {
     if (!flight) {
-      const intent = { manual, muted: false };
+      const intent = { id: ++sequence, manual, muted: false };
       flight = { intent, done: Promise.resolve().then(() => run(intent)) };
     }
     if (manual) {
-      flight.intent.manual = true;
-      if (historical) clearResult({ busy: true });
-      else publish({ busy: true });
+      waitingForPatch = null;
+      const {intent} = flight;
+      intent.manual = true;
+      if (intent.slow === undefined) {
+        const waiting = intent.fallback ? FALLBACK : WAITING;
+        if (historical) clearResult({busy:true, waiting});
+        else publish({busy:true, waiting});
+        intent.slow = setTimeout(() => {
+          if (flight?.intent === intent && !intent.fallback) publish({waiting:SLOW});
+        }, 4000);
+      }
     }
     return flight.done;
   }
 
   function setAuto(auto: boolean) {
     if (!auto && flight) flight.intent.muted = true;
+    if (!auto && waitingForPatch) waitingForPatch.muted = true;
     if (!scope) {
       if (!state.ready) { initialAuto = auto; publish({ auto }); }
       return;

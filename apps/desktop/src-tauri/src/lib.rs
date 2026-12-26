@@ -3,6 +3,7 @@ mod auth;
 mod background;
 mod backup;
 mod capture;
+mod capture_match;
 mod capture_source;
 mod card_handler;
 mod card_pipeline;
@@ -14,7 +15,9 @@ mod desktop_host;
 mod desktop_lifecycle;
 mod dev_guard;
 mod discover;
+mod discover_channels;
 mod discover_feeds;
+mod discover_nl_search;
 mod durable_followups;
 mod embedding;
 mod embedding_state;
@@ -38,10 +41,12 @@ mod pack_guard;
 mod packs;
 mod ranking_query;
 mod rankings_live;
+mod reading;
 mod readme_follow;
 mod repo_facts;
 mod repository_snapshot;
 mod scenarios;
+mod search_lexicon;
 mod solve;
 mod solve_rerank;
 mod spend_contract;
@@ -309,6 +314,22 @@ pub fn run() {
             commands::spend::set_ai_on_demand_budget,
             commands::spend::set_all_paid_ai_paused,
             commands::backup::restart_for_pending_restore,
+            commands::library::save_trial_record,
+            local_captures::get_local_capture_record,
+            commands::solve::get_solve_feedback,
+            commands::reading::open_reading,
+            commands::reading::load_reading_image,
+            commands::reading::star_reading_project,
+            commands::reading::clear_reading_cache,
+            commands::reading::read_segments,
+            commands::reading::cancel_reading,
+            commands::public_search::discover_intent,
+            commands::public_search::search_public_projects,
+            commands::public_search::verify_public_projects,
+            commands::public_search::cancel_discovery,
+            commands::public_search::list_discovery_marks,
+            commands::discovery_channels::discovery_channels,
+            commands::local_api::check_local_search,
         ])
         .build(tauri::generate_context!());
     match built {

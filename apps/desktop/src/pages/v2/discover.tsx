@@ -1,3 +1,7 @@
+import {onWithdrawal,withdrawn} from '@/features/reading/types';
+import {useChannels} from '@/features/discovery/channels';
+import {PublicSearch} from '@/features/discovery/search';
+import {Results,markChanged,anchor,restore,type CardActions,type View,type Row} from '@/features/discovery/results';
 import { archiveLocal, saveDiscovery, starLocal } from '@/lib/local-captures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
@@ -41,7 +45,7 @@ import {
 import { COPY_FAILED_NOTICE, copiedNotice } from '@/lib/item-format';
 import { scenarioHue } from '@/lib/repo-assets';
 import { Button, Card, EmptyState, PageHeader, Segmented, Spinner, useToast } from '@/components/kit';
-import { CandidateCard, ScenarioRow } from '@/components/discover';
+import { ScenarioRow } from '@/components/discover';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 
@@ -49,8 +53,8 @@ type DiscoverMode = 'trending' | 'search' | 'scenarios';
 type Phase = 'loading' | 'ready' | 'error';
 
 const MODE_OPTIONS: ReadonlyArray<{ value: DiscoverMode; label: string }> = [
-  { value: 'trending', label: '热门趋势' },
-  { value: 'search', label: '自由搜索' },
+  { value: 'trending', label: '主题频道' },
+  { value: 'search', label: '中文找工具' },
   { value: 'scenarios', label: '按场景补缺' },
 ];
 
@@ -60,8 +64,20 @@ const MODE_OPTIONS: ReadonlyArray<{ value: DiscoverMode; label: string }> = [
  * 2. 自由搜索：按关键词、时间范围、排序和语言实时在 GitHub 找新工具
  * 3. 按场景补缺：围绕自身收藏缺口分批找候选（经典高星 + 近 90 天新锐）
  */
-export function DiscoverPage(props: { account?: string; initialScenarioId?: string | null; onOpenCapture?: () => void }) {
+export function DiscoverPage(props: { active?:boolean;onLibrary?:(name:string,id?:string)=>void; account?: string; initialScenarioId?: string | null; onOpenCapture?: () => void }) {
   const toast = useToast();
+  const [display,choose]=useState<View>('list');
+  const [basic,toggle]=useState(false);
+  const [cursor,page]=useState(0);
+  const region=useRef<HTMLElement>(null);
+  const readerActive=props.active!==false;
+  function changeView(v:View){
+    const root=region.current?.querySelector<HTMLElement>('article[data-repo]')?.closest<HTMLElement>('[data-pool]');
+    const scroll=Array.from(region.current?.querySelectorAll<HTMLElement>('[data-pool],[data-public-search]')??[]).find(el=>el.clientHeight>0)??root??null;
+    const point=anchor(scroll);
+    choose(v);
+    requestAnimationFrame(()=>restore(scroll,point))
+  }
   const [mode, setMode] = useState<DiscoverMode>(props.initialScenarioId ? 'scenarios' : 'trending');
   const [hideMine, setHideMine] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
@@ -72,6 +88,9 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
   const [feedId, setFeedId] = useState<DiscoverFeedId>('trending_daily');
   const [feedLanguage, setFeedLanguage] = useState('');
   const [feedView, setFeedView] = useState<DiscoverFeedView | null>(null);
+  useEffect(()=>onWithdrawal(ref=>{
+    setFeedView(v=>v&&{...v,items:v.items.filter(item=>!withdrawn(ref,item))});
+  }),[]);
   const [feedPhase, setFeedPhase] = useState<Phase>('loading');
   const [feedError, setFeedError] = useState<string | null>(null);
   const [feedUnavailable, setFeedUnavailable] = useState(false);
@@ -179,7 +198,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
     feedRefreshSeqRef.current += 1;
     setFeedRefreshing(false);
     setFeedNotice(null);
-    setFeedId(nextId);
+    page(0);setFeedId(nextId);
   }
 
   function chooseFeedLanguage(nextLang: string) {
@@ -187,12 +206,12 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
     feedRefreshSeqRef.current += 1;
     setFeedRefreshing(false);
     setFeedNotice(null);
-    setFeedLanguage(nextLang);
+    page(0);setFeedLanguage(nextLang);
   }
 
   async function refreshTrending() {
     if (feedRefreshing) return;
-    const seq = ++feedRefreshSeqRef.current;
+    page(0);const seq = ++feedRefreshSeqRef.current;
     const targetFeedId = feedId;
     const targetLang = effectiveFeedLang;
     setFeedRefreshing(true);
@@ -295,7 +314,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
         if(result.done)setStarred(old=>new Set(old).add(fullName));
         title=result.message;
       }
-      toast.show({title, actions:props.onOpenCapture?[{label:'去看看',onClick:props.onOpenCapture}]:undefined});
+      markChanged();toast.show({title, actions:props.onOpenCapture?[{label:'去看看',onClick:props.onOpenCapture}]:undefined});
     } catch(reason) {
       toast.show({title:describeInvokeError(reason)});
     } finally {setAdding(null);}
@@ -307,6 +326,12 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
     } : {};
   }
 
+  const actions:CardActions={active:readerActive,hideMine,view:display,onLibrary:props.onLibrary??(()=>{}),propsFor:(row:Row)=>({
+    candidate:row,...starAction(row),status:candidateStatus(row,added),adding:adding===row.fullName,now,
+    onAdd:()=>void addToInbox(row.fullName,row.htmlUrl),onOpenInbox:props.onOpenCapture,
+    onCopyEvaluate:()=>void copyEvaluate(row.fullName,row.htmlUrl)
+  })};
+  const channels=useChannels(props.account,actions);
   async function copyEvaluate(fullName: string, htmlUrl: string) {
     const text = buildEvaluatePrompt({ fullName, htmlUrl }, mode === 'scenarios' ? current?.nameZh ?? '' : '');
     try {
@@ -336,25 +361,28 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
   );
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-3 overflow-hidden px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
+    <section ref={region} className="flex h-full min-h-0 flex-col gap-3 overflow-hidden px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageHeader title="发现" subtitle="看热门趋势、自由搜索 GitHub 新项目，或按场景补缺还没收藏的好工具。" />
-        <Segmented ariaLabel="发现模式" options={MODE_OPTIONS} value={mode} onChange={setMode} />
+        <PageHeader title="发现" subtitle="用中文按条件搜公开 GitHub，或按主题频道逛新项目。" />
+        <Segmented<View> ariaLabel="结果视图" options={[{value:'list',label:'紧凑列表'},{value:'cards',label:'图文卡片'}]} value={display} onChange={changeView} />
+        <Segmented ariaLabel="发现模式" options={MODE_OPTIONS} value={mode} onChange={m=>{setMode(m);if(m==='search')toggle(false)}} />
       </div>
 
+      <PublicSearch visible={mode==='search'&&!basic} view={choose} actions={{...actions,active:readerActive&&mode==='search'&&!basic}} hide={setHideMine} basic={()=>toggle(true)}/>
       {mode === 'trending' ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+        <div data-pool className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
           <Card className="flex flex-col gap-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="趋势榜单">
                 {DISCOVER_FEEDS.map((feed) => {
-                  const active = feed.id === feedId;
+                  const active = feed.id === feedId&&!channels.current;
                   return (
                     <button
                       key={feed.id}
                       type="button"
-                      aria-pressed={active}
-                      onClick={() => chooseFeed(feed.id)}
+                      aria-pressed={active&&!channels.current}
+                      disabled={channels.busy}
+                      onClick={() => {channels.select();chooseFeed(feed.id)}}
                       className={cn(
                         'h-8 rounded-full px-3.5 text-sm font-medium transition-colors',
                         active
@@ -369,14 +397,16 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {hideMineToggle}
+                {!channels.current&&<><Button title="从本地缓存池分页轮换，不消耗 AI 额度" disabled={!feedItems.length||cursor>=feedItems.length} onClick={()=>page(n=>n+12)}>换一批</Button>
                 <Button variant="primary" loading={feedRefreshing} onClick={() => void refreshTrending()}>
                   <Icon name="refresh" size={16} />
-                  {matchedFeedView?.lastFetchedAt ? '刷新榜单' : '拉取榜单'}
-                </Button>
+                  刷新当前频道
+                </Button></>}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {channels.tabs}
+            {!channels.current&&<div className="flex flex-wrap items-center justify-between gap-2">
               <p className="m-0 text-[13px] leading-[1.6] text-on-surface-variant">{trendingLead}</p>
               {activeFeedMeta.supportsLanguage ? (
                 <div className="flex flex-wrap items-center gap-1" role="group" aria-label="语言筛选">
@@ -401,9 +431,9 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
                   })}
                 </div>
               ) : null}
-            </div>
+            </div>}
           </Card>
-
+          {channels.current?channels.content:<>
           {feedRefreshing ? (
             <div className="flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2.5 text-sm text-foreground">
               <Spinner />
@@ -431,20 +461,9 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
               />
             </Card>
           ) : feedItems.length > 0 ? (
-            <div className="grid grid-cols-1 gap-3 min-[1100px]:grid-cols-2">
-              {feedItems.map((item) => (
-                <CandidateCard
-                  key={`${matchedFeedView?.feedKey ?? feedId}:${item.fullName}`}
-                  candidate={item} {...starAction(item)}
-                  status={candidateStatus(item, added)}
-                  adding={adding === item.fullName}
-                  now={now}
-                  onAdd={() => void addToInbox(item.fullName, item.htmlUrl)}
-                  onCopyEvaluate={() => void copyEvaluate(item.fullName, item.htmlUrl)}
-                  onOpenInbox={props.onOpenCapture}
-                />
-              ))}
-            </div>
+            cursor>=feedItems.length?<div className="flex flex-wrap gap-2 items-center text-sm">当前缓存的 {feedItems.length} 个项目已逛完一轮
+              <Button onClick={()=>page(0)}>从头再看</Button><Button onClick={()=>void refreshTrending()}>联网拉取更多</Button>
+            </div>:<Results actions={actions} items={feedItems.slice(cursor,cursor+12)}/>
           ) : feedPhase === 'loading' || feedRefreshing || !feedMatches ? (
             <div className="flex items-center gap-2 rounded-lg border border-card-border bg-card px-4 py-6 text-sm text-on-surface-variant">
               <Spinner />
@@ -464,10 +483,12 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
               <EmptyState icon="trending_up" {...feedEmptyCopy(feedId, matchedFeedView?.lastFetchedAt)} />
             </Card>
           )}
+          </>}
         </div>
-      ) : mode === 'search' ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+      ) : mode === 'search' ? !basic?null:(
+        <div data-pool className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
           <Card className="flex flex-col gap-3 p-4">
+            <div><Button size="sm" onClick={()=>toggle(false)}>返回中文找工具</Button> <span className="text-xs">只把确认的关键词发给 GitHub，不调用 AI。</span></div>
             <form onSubmit={onSearchSubmit} className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[220px] flex-1">
                 <Icon name="search" size={18} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant" />
@@ -597,20 +618,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
           ) : null}
 
           {searchItems.length > 0 ? (
-            <div className="grid grid-cols-1 gap-3 min-[1100px]:grid-cols-2">
-              {searchItems.map((item) => (
-                <CandidateCard
-                  key={`search:${item.fullName}`}
-                  candidate={item} {...starAction(item)}
-                  status={candidateStatus(item, added)}
-                  adding={adding === item.fullName}
-                  now={now}
-                  onAdd={() => void addToInbox(item.fullName, item.htmlUrl)}
-                  onCopyEvaluate={() => void copyEvaluate(item.fullName, item.htmlUrl)}
-                  onOpenInbox={props.onOpenCapture}
-                />
-              ))}
-            </div>
+            <Results actions={actions} items={searchItems}/>
           ) : searching ? null : searchResult ? (
             <Card className="flex flex-1 p-6">
               <EmptyState
@@ -646,7 +654,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
             </div>
           </Card>
 
-          <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
+          <div data-pool className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
             {phase === 'error' ? (
               <Card className="p-6">
                 <EmptyState
@@ -690,20 +698,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
                 ) : null}
 
                 {scenarioCandidates.length > 0 ? (
-                  <div className={cn('grid grid-cols-1 gap-3 min-[1100px]:grid-cols-2 transition-opacity', switching && 'opacity-60')}>
-                    {scenarioCandidates.map((candidate) => (
-                      <CandidateCard
-                        key={candidate.fullName}
-                        candidate={candidate} {...starAction(candidate)}
-                        status={candidateStatus(candidate, added)}
-                        adding={adding === candidate.fullName}
-                        now={now}
-                        onAdd={() => void addToInbox(candidate.fullName, candidate.htmlUrl)}
-                        onCopyEvaluate={() => void copyEvaluate(candidate.fullName, candidate.htmlUrl)}
-                        onOpenInbox={props.onOpenCapture}
-                      />
-                    ))}
-                  </div>
+                  <Results actions={actions} items={scenarioCandidates}/>
                 ) : refreshing || switching ? null : (view?.candidates.length ?? 0) > 0 && hideMine ? (
                   <Card className="flex flex-1 p-6">
                     <EmptyState
@@ -723,7 +718,7 @@ export function DiscoverPage(props: { account?: string; initialScenarioId?: stri
 
             {phase === 'ready' && !current ? (
               <Card className="p-6">
-                <EmptyState icon="category" {...discoverEmptyCopy(null)} />
+                <EmptyState icon="category" {...discoverEmptyCopy(null, Boolean(props.account))} />
               </Card>
             ) : null}
           </div>

@@ -1,3 +1,7 @@
+import type { CSSProperties,ReactNode } from 'react';
+import { CoverImage } from '@/components/kit';
+import {hueOf} from '@/lib/repo-assets';
+import { ReadLink, Description } from '@/features/reading/controls';
 import type { DiscoverCardItem } from '@/lib/contracts';
 import type { CandidateStatus } from '@/lib/discover-view';
 import { COPY_EVALUATE_BUTTON, relativeDays, splitRepoName } from '@/lib/item-format';
@@ -11,7 +15,12 @@ const MAX_TOPICS = 3;
  * 「发现」里的一个候选项目：支持场景发现候选、趋势榜（含排名与当日/本周增量）、HN Show 与自由搜索结果。
  */
 export function CandidateCard(props: {
-  candidate: DiscoverCardItem;
+  candidate: DiscoverCardItem & {repoId?:string};
+  visual?:boolean;
+  extra?:ReactNode;
+  local?:boolean;
+  accountInbox?:boolean;
+  onLibrary?:()=>void;
   status: CandidateStatus;
   adding?: boolean;
   now: Date;
@@ -30,7 +39,10 @@ export function CandidateCard(props: {
   const rank = candidate.rank;
 
   return (
-    <article className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
+    <article data-repo={candidate.fullName} data-id={candidate.repoId} className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-card p-4 shadow-xs transition-shadow hover:shadow-md">
+      {props.visual&&<div style={{'--cover-h':hueOf(candidate.fullName),'--cover-h2':(hueOf(candidate.fullName)+42)%360} as CSSProperties}>
+        <CoverImage seed={candidate.fullName} src="@cover" className="discovery-cover h-[148px]" fit="contain"/>
+      </div>}
       <div className="flex min-w-0 items-start gap-3">
         {typeof rank === 'number' && rank > 0 ? (
           <span
@@ -69,10 +81,12 @@ export function CandidateCard(props: {
       </div>
 
       <p className="m-0 line-clamp-3 min-h-[3.9em] text-sm leading-[1.55] text-foreground">
-        {description || '（作者没有写简介）'}
+        <Description name={candidate.fullName} text={description || '（作者没有写简介）'}/>
       </p>
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
+        {props.visual&&<Tag>{candidate.topics.find(t=>['app','cli','mcp','library','desktop','skill'].includes(t))??'开源项目'}</Tag>}
+        {props.visual&&!candidate.pushedAt&&<span>最近推送时间待确认</span>}
         {candidate.sourceNote ? <Tag>{candidate.sourceNote}</Tag> : null}
         {topics.map((topic) => (
           <Tag key={topic}>{topic}</Tag>
@@ -84,16 +98,21 @@ export function CandidateCard(props: {
         ) : null}
       </div>
 
+      {props.extra}
+      {props.repairing&&<p className="text-xs text-on-surface-variant">GitHub 已收藏，本机还没同步完成。</p>}
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-muted pt-2.5">
+        <ReadLink name={candidate.fullName} id={candidate.repoId}/>
         {status === 'mine' || props.starred ? (
           <span className="inline-flex items-center gap-1 text-[13px] text-on-surface-variant">
             <Icon name="check_circle" size={16} fill className="text-[hsl(148_55%_42%)]" />
-            你已经收藏了
+            {props.starred?'已加入资料库':'已在资料库'}
+            {props.onLibrary&&<Button size="sm" variant="text" onClick={props.onLibrary}>查看资料库</Button>}
           </span>
         ) : status === 'inbox' ? (
           <span className="inline-flex items-center gap-1 text-[13px] text-on-surface-variant">
             <Icon name="inbox" size={16} fill className="text-primary" />
-            已在收集箱
+            {props.local||!props.accountInbox?'已在本机收集':''}
+            {props.accountInbox&&<span>已在账号收集箱</span>}
             {props.onOpenInbox ? (
               <Button variant="text" size="sm" className="h-6 text-xs" onClick={props.onOpenInbox}>去看看</Button>
             ) : null}

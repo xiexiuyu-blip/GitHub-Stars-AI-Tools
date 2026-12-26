@@ -47,7 +47,7 @@ export async function runUpgrade({ run, nav, find, copyButton }) {
     await page.getByRole('heading', { name: 'pending', exact: true }).waitFor();
     assert.equal(await row(page, 'cover').count(), 0, '筛选必须先排除目标项目');
     await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('cover');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('cover');
     await page.getByRole('option', { name: /fixture\/cover/ }).click();
     await page.getByRole('dialog', { name: '搜索与快捷操作' }).waitFor({ state: 'hidden' });
     await expectVisible(page.getByRole('heading', { name: 'cover', exact: true }), '全局搜索选中的项目被资料库原有筛选挡住');

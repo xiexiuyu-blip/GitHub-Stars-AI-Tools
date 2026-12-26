@@ -17,7 +17,7 @@ pub(super) fn origin(d: &Draft) -> Result<Option<capture::ExtractedLink>, String
         .map(Some)
         .ok_or_else(|| "请填写可用的原帖链接。".into())
 }
-fn target(link: capture::ExtractedLink) -> Target {
+pub(crate) fn target(link: capture::ExtractedLink) -> Target {
     let url = link.normalized_url;
     let mut label = url.trim_start_matches("https://").to_string();
     let kind = match link.kind.as_str() {
@@ -53,29 +53,55 @@ fn target(link: capture::ExtractedLink) -> Target {
         url,
         label,
         origins: 0,
+        repository_id: None,
+        matched: None,
+        blocked_reason: link.blocked_reason,
     }
 }
 pub(super) fn preview(c: &Connection, d: &Draft) -> Result<Vec<Target>, String> {
     let post = origin(d)?;
     let mut links = capture::extract_source_links(&d.body);
     links.retain(|l| {
-        l.blocked_reason.is_none()
-            && post
-                .as_ref()
-                .is_none_or(|p| p.normalized_url != l.normalized_url)
+        post.as_ref()
+            .is_none_or(|p| !crate::capture_match::same_link(p, l))
     });
     if d.read_later {
         links.extend(post);
     }
+    let account = delivery::connected(c)?;
+    let fingerprint = crate::capture_match::origin(&d.source_url, &d.body);
     let mut seen = HashSet::new();
     let mut count = c
         .prepare("SELECT count(*) FROM local_origins WHERE target_id=?1")
         .map_err(failure)?;
     links
         .into_iter()
-        .map(target)
-        .filter(|t| seen.insert(t.id.clone()))
-        .map(|mut t| {
+        .filter_map(|link| {
+            let mut t = target(link.clone());
+            if !seen.insert(t.id.clone()) {
+                return None;
+            }
+            Some(
+                crate::capture_match::classify(
+                    c,
+                    account.as_deref(),
+                    &link,
+                    &fingerprint,
+                    d.source_id
+                        .as_deref()
+                        .map(crate::capture_match::Editing::Local),
+                )
+                .map(|m| {
+                    if m.match_state == "blocked" && t.blocked_reason.is_none() {
+                        t.blocked_reason = Some("项目身份有冲突，请核对当前地址".into());
+                    }
+                    t.matched = Some(m);
+                    t
+                }),
+            )
+        })
+        .map(|target| {
+            let mut t = target?;
             t.origins = count.query_row([&t.id], |r| r.get(0)).map_err(failure)?;
             Ok(t)
         })

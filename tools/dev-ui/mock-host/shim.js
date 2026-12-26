@@ -25,7 +25,7 @@
       queued: 1, running: 0, failed: 0, estimatedInput: 700, sentReranks: 0, sentProbes: 0,
     };
     const d = {...defaults};
-    const uncertain = 'AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 自动整理」检查设置。';
+    const uncertain = 'AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 额度与自动整理」检查设置。';
     let loaded;
     function read() {
       try {
@@ -60,11 +60,11 @@
     const refused = message => ({status:'refused', items:[], noneFit:false, note:null, message, tokens:0});
     function rerank(answer) {
       const s = snapshot(), need = Math.max(10000, d.estimatedInput + 4096);
-      if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 自动整理」点「恢复付费 AI 权限」。');
+      if (s.pauseAllPaidAi) return refused('AI 额度：已开启「暂停全部付费 AI」，没有发出新请求。要恢复请到「设置 → 额度与自动整理」点「恢复付费 AI 权限」。');
       if (!d.providerConfigured) return refused('还未配置 AI 服务，本次按本地排序');
-      if (!s.onDemandLimit) return refused('AI 额度：按需 AI 额度当前为 0，本次未调用 AI，按本地结果展示。要开启请到「设置 → 自动整理」设置「按需 AI 额度」。');
-      if (s.onDemandLimit < 20000) return refused('AI 额度：旧按需额度不足 2 万 token，请到「设置 → 自动整理」重新确认按需额度。');
-      if (s.onDemandRemaining < need) return refused(`AI 额度：最近 24 小时按需已用 ${s.onDemandUsed + d.oldRerank}，已预留 ${s.onDemandReserved + s.onDemandPending}。本次需预留约 ${need}，会超过 ${s.onDemandLimit} token 的上限，暂未发送。请稍后再试，或到「设置 → 自动整理」调整按需额度。`);
+      if (!s.onDemandLimit) return refused('AI 额度：按需 AI 额度当前为 0，本次未调用 AI，按本地结果展示。要开启请到「设置 → 额度与自动整理」设置「按需 AI 额度」。');
+      if (s.onDemandLimit < 20000) return refused('AI 额度：旧按需额度不足 2 万 token，请到「设置 → 额度与自动整理」重新确认按需额度。');
+      if (s.onDemandRemaining < need) return refused(`AI 额度：最近 24 小时按需已用 ${s.onDemandUsed + d.oldRerank}，已预留 ${s.onDemandReserved + s.onDemandPending}。本次需预留约 ${need}，会超过 ${s.onDemandLimit} token 的上限，暂未发送。请稍后再试，或到「设置 → 额度与自动整理」调整按需额度。`);
       if (s.rerankRemaining < need) return refused(`AI 额度：本次需预留约 ${need} token，超过精选剩余额度 ${s.rerankRemaining} token，按本地排序展示。`);
       if (!answer) throw new Error('已授权的验收用例必须准备精选回包');
       // 这是一次已收到回执的合成请求，7 是本例实付，不是发送前的预留。
@@ -83,7 +83,7 @@
         return put({pauseAllPaidAi:paused});
       },
       probe() {
-        if (snapshot().pauseAllPaidAi) throw new Error('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。');
+        if (snapshot().pauseAllPaidAi) throw new Error('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 额度与自动整理」恢复付费 AI 权限后再测试。');
         if (!d.providerConfigured) throw new Error('还未配置 AI 服务');
         put({sentProbes:d.sentProbes + 1, probe24h:d.probe24h + 2});
         return {model:'fixture',summaryZh:'OK',outputTokens:2};
@@ -159,6 +159,7 @@
     return DATA_PROMISE;
   }
   var GROUP_TO_STATUS = { unseen: 'unread', want: 'want_to_try', tried: 'tried', in_use: 'in_use', dropped: 'deprecated' };
+  var trials = Object.create(null);
   var READING = {}; // id -> group；没设过就是 unseen
   var PRESET_DONE = false;
   function presetReading(items) {
@@ -190,7 +191,9 @@
       readmeExcerpt: i.has ? null : null,
     });
   }
+  function tagId(name) { return 'fixture-' + encodeURIComponent(name); }
   function matchesFilters(i, f, skip) {
+    if (skip !== 'tag' && f.tag && !(trials[i.id]?.tags || []).some(name=>tagId(name)===f.tag)) return false;
     if (!(skip === 'scenario') && f.scenario && (i.sc || []).indexOf(f.scenario) < 0) return false;
     if (!(skip === 'reading') && f.reading && groupOf(i) !== f.reading) return false;
     var cs = f.cardState || 'done';
@@ -221,7 +224,16 @@
           return b.t.localeCompare(a.t);
         });
         var limit = f.limit || 80, offset = f.offset || 0;
-        var counts = { total: all.length, scenarios: {}, reading: { unseen: 0, want: 0, tried: 0, in_use: 0, dropped: 0 }, cardState: { done: 0, pending: 0 }, forms: {} };
+        var counts = { total: all.length, tags: [], scenarios: {}, reading: { unseen: 0, want: 0, tried: 0, in_use: 0, dropped: 0 }, cardState: { done: 0, pending: 0 }, forms: {} };
+        var tags = new Map();
+        all.forEach(i => (trials[i.id]?.tags || []).forEach(name=>{
+          const id = tagId(name);
+          const row = tags.get(id) || {id,name,count:0};
+          if (matchesFilters(i,f,'tag')) row.count++;
+          tags.set(id,row);
+        }));
+        counts.tags = Array.from(tags.values()).filter(t=>t.count || t.id===f.tag)
+          .sort((a,b)=>b.count-a.count || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
         D.scen.forEach(function (s) { counts.scenarios[s.id] = all.filter(function (i) { return matchesFilters(i, f, 'scenario') && (i.sc || []).indexOf(s.id) >= 0; }).length; });
         all.filter(function (i) { return matchesFilters(i, f, 'reading'); }).forEach(function (i) { counts.reading[groupOf(i)]++; });
         all.filter(function (i) { return matchesFilters(i, f, 'cardState'); }).forEach(function (i) { counts.cardState[i.has ? 'done' : 'pending']++; });
@@ -243,9 +255,32 @@
       return protoData().then(function (D) {
         var i = D.items.filter(function (x) { return x.id === (args && args.id); })[0];
         if (!i) throw new Error('找不到这个仓库');
-        return toDetail(i);
+        return Object.assign(toDetail(i), {trial:trials[i.id] || {repoId:i.id,accountId:String(USER.id),connected:true,note:'',tags:[]}});
       });
     },
+    open_reading: function () { throw new Error("未能确认该项目为公开 GitHub 内容"); },
+    load_reading_image: function () { throw new Error("图片暂时不可用"); },
+    star_reading_project: function () { throw new Error("项目或账号已变化"); },
+    clear_reading_cache: function () { return null; },
+    read_segments: function () { return []; },
+    cancel_reading: function () { return false; },
+    discover_intent: function () { throw Error('本次没有调用 AI（未配置模型）。请确认要公开搜索的关键词。'); },
+    search_public_projects: function () { return {items:[],automatic:false,ticket:''}; },
+    verify_public_projects: function () { return {items:[],ticket:''}; },
+    cancel_discovery: function () { return null; },
+    list_discovery_marks: function () {return [];},
+    discovery_channels: function () {return {channels:[]};},
+    check_local_search: function () { throw new Error('本机服务未启动，请先开启本地接口。'); },
+    get_solve_feedback: function (args) {
+      if (!args.ids.length) throw new Error('请核对候选范围');
+      return args.ids.map(function(id){return {id,readingGroup:READING[id]||'unseen',trialNote:trials[id]?.note,archived:false};});
+    },
+    save_trial_record: function (args) {
+      var req = args.request, before = req.original;
+      if (before.accountId !== String(USER.id)) throw new Error('账号已变化');
+      return trials[before.repoId] = Object.assign({},before,{note:req.note ?? before.note,tags:req.tags ?? before.tags});
+    },
+    get_local_capture_record: function () { throw new Error('本机原帖已归档或不存在。'); },
     set_library_reading: function (args) {
       return protoData().then(function () {
         (args.ids || []).forEach(function (id) { READING[id] = args.group; });

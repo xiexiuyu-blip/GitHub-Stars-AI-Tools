@@ -2,6 +2,52 @@ use super::{AppStorage, Connection};
 use std::collections::HashSet;
 
 const REQUIRED_SCHEMA_COLUMNS: &[(&str, &[&str])] = &[
+    (
+        "reading_sources",
+        &[
+            "repo_id",
+            "full_name",
+            "source_kind",
+            "source_path",
+            "git_ref",
+            "revision",
+            "markdown",
+            "fetched_at",
+            "etag",
+        ],
+    ),
+    (
+        "reading_translations",
+        &[
+            "scope",
+            "repo_id",
+            "source_kind",
+            "source_path",
+            "segment_hash",
+            "target_language",
+            "segmentation_version",
+            "prompt_version",
+            "translated_json",
+            "saved_at",
+        ],
+    ),
+    (
+        "discover_channels",
+        &[
+            "id",
+            "owner_key",
+            "name",
+            "position",
+            "source",
+            "rules_version",
+            "rules_json",
+            "revision",
+        ],
+    ),
+    (
+        "discover_channel_snapshots",
+        &["channel_id", "captured_at", "page", "items_json"],
+    ),
     ("schema_migrations", &["version", "name", "applied_at"]),
     ("ai_jobs", &["reserved_tokens", "spend_scope"]),
     (

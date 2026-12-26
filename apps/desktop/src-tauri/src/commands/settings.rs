@@ -32,28 +32,15 @@ pub(crate) fn save_app_settings(
 ) -> Result<(), String> {
     let _storage = AppStorage::from_app_handle(&app_handle)?;
     let settings_path = app_settings_path(&app_handle)?;
-    if let Some(parent) = settings_path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("应用设置目录创建失败：{error}"))?;
-    }
-
-    let sanitized_settings = sanitize_app_settings_value(settings);
-    let content = serde_json::to_string_pretty(&sanitized_settings)
-        .map_err(|error| format!("应用设置序列化失败：{error}"))?;
-    fs::write(settings_path, content).map_err(|error| format!("应用设置保存失败：{error}"))
+    file::save(&settings_path, settings)
 }
+
+mod file;
 
 #[tauri::command]
 pub(crate) fn clear_app_settings(app_handle: tauri::AppHandle) -> Result<(), String> {
     let _storage = AppStorage::from_app_handle(&app_handle)?;
-    remove_settings(&app_settings_path(&app_handle)?)
-}
-
-fn remove_settings(path: &Path) -> Result<(), String> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("应用设置清理失败：{e}")),
-    }
+    file::remove(&app_settings_path(&app_handle)?)
 }
 
 #[tauri::command]
@@ -61,10 +48,11 @@ pub(crate) fn clear_local_database(app_handle: tauri::AppHandle) -> Result<(), S
     let db = AppStorage::database_path_from_app_handle(&app_handle)?;
     let settings = app_settings_path(&app_handle)?;
     let next = PROCESS.begin(|| AppStorage::clear_local_database(&app_handle))?;
+    crate::reading::invalidate();
     // 历史同步命令返回只表示资料库已退役。页面从 get_backend_status 读取后续清理结果。
     tauri::async_runtime::spawn_blocking(move || {
         PROCESS.finish(&db, next, |step| match step {
-            Step::Settings => remove_settings(&settings),
+            Step::Settings => file::remove(&settings),
             Step::Github => crate::auth::clear_github_token(),
             other => super::credentials::clear_slot(other),
         });
@@ -80,7 +68,9 @@ pub(crate) fn app_settings_path(
         .app_config_dir()
         .map_err(|error| format!("应用设置目录初始化失败：{error}"))?;
 
-    Ok(config_dir.join(APP_SETTINGS_FILE))
+    let path = config_dir.join(APP_SETTINGS_FILE);
+    super::credentials::observe_settings(&path);
+    Ok(path)
 }
 
 /// 只读设置文件。给自动整理状态用，不读钥匙串，也不看密钥字段。
@@ -101,14 +91,13 @@ pub(crate) fn display_path(path: &Path) -> String {
 }
 
 fn sanitize_app_settings_value(mut settings: serde_json::Value) -> serde_json::Value {
-    if let Some(ai_settings) = settings
-        .get_mut("ai")
-        .and_then(serde_json::Value::as_object_mut)
-    {
-        ai_settings.insert(
-            "apiKey".to_owned(),
-            serde_json::Value::String(String::new()),
-        );
+    for section in ["ai", "embedding"] {
+        if let Some(fields) = settings
+            .get_mut(section)
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            fields.insert("apiKey".into(), serde_json::Value::String(String::new()));
+        }
     }
     settings
 }

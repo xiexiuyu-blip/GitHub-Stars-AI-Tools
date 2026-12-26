@@ -5,7 +5,7 @@ import { button, configure, copyPack, pendingRead, releaseRead, settle } from '.
 
 const GET = 'get_ai_spend_snapshot', SET = 'set_ai_on_demand_budget', PAUSE = 'set_all_paid_ai_paused';
 const TITLE = '按需 AI 额度（按滚动 24 小时计）';
-const INTRO = '「找方案」的 AI 精选用这笔额度。只开启这里，不会启动后台自动整理。';
+const INTRO = '「找方案」的 AI 精选、中文阅读翻译和「发现」的中文找工具共用这笔额度。只开启这里，不会启动后台自动整理。用 AI 起草频道条件也会使用这笔额度。';
 const IDLE = '暂停后不再发送新的付费 AI 请求。已发出的请求仍可能产生费用，本地查找和已有内容照常可用。';
 const BANNER = '已停止发出任何新的付费 AI 请求（包括每天自动整理、整理现有收藏、找方案 AI 精选和连接测试）。已有的中文说明、本地缓存和查找照常可用。';
 const NOTE = "默认关闭，先显示本地查找结果。开启后，AI 会按你的需求重新排列候选项目，使用按需额度。发送前会先预留额度，实际用量按回执记录，费用以服务商账单为准。关闭只影响后续查找。";
@@ -81,9 +81,10 @@ async function confirmation(p, n) {
   await confirm(p).waitFor();
   await button(p, '取消').waitFor();
 }
+const readable = n => n >= 10000 && n%10000===0 ? n/10000+' 万' : n.toLocaleString('en-US');
 async function summary(p, paid, background, budget) {
   const area = p.getByRole('group',{name:'付费 AI 授权状态',exact:true});
-  for (const text of ['付费 AI：'+paid, '后台自动整理：'+background, '按需额度：'+budget]) {
+  for (const text of [paid==='未暂停'?'总开关：未暂停':'付费 AI：'+paid, '后台自动整理：'+background, '按需额度：'+budget]) {
     await area.getByText(text,{exact:true}).waitFor();
   }
 }
@@ -91,7 +92,7 @@ async function checkAmount(p, n) {
   await p.waitForFunction(n => window.__FSL_ACCEPTANCE__.spend.snapshot().onDemandLimit === n, n);
   const card = metric(p, '按需额度（24 小时）');
   if (!n) return card.getByText('未开启', {exact:true}).waitFor();
-  await card.getByText('还剩 ' + n + ' token', {exact:true}).waitFor();
+  await card.getByText('还剩 ' + readable(n) + ' token', {exact:true}).waitFor();
 }
 async function custom(p) {
   if (!await input(p).isVisible()) await button(p, '自定义按需额度').click();
@@ -112,10 +113,10 @@ async function actionable(p, target) {
 
 export async function runSpendChecks({run, nav, find, copyButton, output}) {
   const shot = (p, name) => p.screenshot({path:join(output, name + '.png')});
-  const settings = async (p, tab = '自动整理') => {
+  const settings = async (p, tab = '额度与自动整理') => {
     await nav(p, '打开设置');
     await nav(p, tab);
-    if (tab === '自动整理') await visible(p, TITLE);
+    if (tab === '额度与自动整理') await visible(p, TITLE);
   };
   await run('244-spend-first-use-off', async p => {
     assert.equal(await p.evaluate(() => window.__FSL_ACCEPTANCE__.initialPreference), null);
@@ -149,7 +150,7 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
       await free(p);
       if (id === 246) {
         await button(p,'恢复付费 AI 权限').click();
-        await summary(p,'已允许','未开启','未开启');
+        await summary(p,'未暂停','未开启','未开启');
         assert.equal(await button(p,'暂停').count(),0);
         assert.deepEqual(await argsFor(p,PAUSE),[{paused:false}]);
         const s = await state(p);
@@ -186,8 +187,10 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
     for (const [n, label] of [[0,'关闭'],[100000,'轻量'],[300000,'常用'],[1000000,'充裕']]) {
       assert.ok((await tier(p,n).innerText()).includes(label));
     }
-    await summary(p,'已允许','未开启','未开启');
+    await summary(p,'未暂停','未开启','未开启');
     await checkAmount(p, 0);
+    await visible(p,'预留是发出请求前暂时占用的额度。');
+    assert.equal(await button(p,'去设置 AI').count(),1);
     await shot(p, '254-spend-initial');
     await tier(p,100000).press('Enter'); await confirmation(p,100000);
     assert.equal(await confirm(p).evaluate(el => document.activeElement === el),true);
@@ -220,7 +223,7 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
       assert.deepEqual(await argsFor(p,SET),expected);
       assert.equal((await state(p)).backgroundLimit,100000);
       assert.equal((await state(p)).paused,true);
-      await summary(p,'已允许','已暂停',n ? n+' token' : '未开启');
+      await summary(p,'已允许','已暂停',n ? `${readable(n)} token` : '未开启');
       await unchangedQueues(p);
       if (n === 300000) await shot(p,'255-spend-independent-budgets');
     }
@@ -251,7 +254,7 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
     assert.deepEqual(await argsFor(p,'solve_rerank_v2'),[]);
     await button(p,'去设置查看').click();
     await summary(p,'已允许','未开启','状态待确认');
-    await visible(p,'旧按需额度为 19999 token，低于 2 万 token。请重新选择并确认，或选「关闭」。确认前不会发送按需请求。');
+    await visible(p,'旧按需额度为 19,999 token，低于 2 万 token。请重新选择并确认，或选「关闭」。确认前不会发送按需请求。');
     const old = await state(p);
     assert.deepEqual([old.onDemandLimit,old.onDemandRemaining,old.rerankRemaining,old.reranks,old.probes],[19999,0,0,0,0]);
     assert.deepEqual(await argsFor(p,SET),[]);
@@ -328,29 +331,30 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
   await run('260-spend-real-breakdown', async p => {
     await settings(p);
     const a = metric(p,'按需额度（24 小时）');
-    await a.getByText('还剩 16122 token',{exact:true}).waitFor();
-    await a.getByText('已用 613 · 预留 2876 · 上限 20000 token · 待核对 389 token',{exact:true}).waitFor();
+    await a.getByText('还剩 16,122 token',{exact:true}).waitFor();
+    await a.getByText('已用 613 token · 预留 2,876 token · 上限 2 万 token · 待核对 389 token',{exact:true}).waitFor();
     for (const expected of [
-      '其中 AI 精选（已计入按需）：已用 307 · 预留 11 · 待核对 17 · 上限 10000 · 还剩 9665 token',
-      '整理现有收藏：预留 17 · 待核对 19 token', '单项重做：预留 23 · 待核对 29 token',
-      '连接测试：预留 37 · 待核对 41 token', '旧版记录：预留 43 · 待核对 47 token',
+      '其中 AI 精选（已计入按需）：已用 307 token · 预留 11 token · 待核对 17 token · 上限 1 万 token · 还剩 9,665 token',
+      '整理现有收藏：预留 17 token · 待核对 19 token', '单项重做：预留 23 token · 待核对 29 token',
+      '连接测试：预留 37 token · 待核对 41 token', '旧版记录：预留 43 token · 待核对 47 token',
     ]) await visible(p,expected);
     const bg = metric(p,'每天自动整理额度');
-    await bg.getByText('已用 197 · 预留 31 · 上限 100000 token · 待核对 53 token',{exact:true}).waitFor();
+    await bg.getByText('已用 197 token · 预留 31 token · 上限 10 万 token · 待核对 53 token',{exact:true}).waitFor();
     const total = metric(p,'后台队列与 24 小时总计');
     await total.getByText('排队 2 个',{exact:true}).waitFor();
     await visible(p,'进行中 1 · 失败 3 · 24 小时全部 AI 已用约 880 token');
-    await visible(p,'含整理现有收藏 41 · 单项重做 7 · 连接测试 3 · 旧版记录 19');
+    await visible(p,'含整理现有收藏 41 token · 单项重做 7 token · 连接测试 3 token · 旧版记录 19 token');
     assert.ok((await argsFor(p,GET)).length > 0);
     assert.equal((await state(p)).total24h,613+197+41+7+3+19);
+    await visible(p,'预留是发出请求前暂时占用的额度。还没收到实际用量的请求会继续占用额度，不会重复计入已用。暂时不能清空资料库，可以先备份。');
     await total.scrollIntoViewIfNeeded(); await shot(p,'260-spend-ledger');
     await free(p);
     await tier(p,0).click(); await visible(p,CLOSED);
     await a.getByText('未开启',{exact:true}).waitFor();
-    await a.getByText('已用 613 · 预留 2876 · 上限 0 token · 待核对 389 token',{exact:true}).waitFor();
+    await a.getByText('已用 613 token · 预留 2,876 token · 上限 0 token · 待核对 389 token',{exact:true}).waitFor();
     assert.deepEqual(await argsFor(p,SET),[{tokens:0}]);
     await reopen(p); await settings(p);
-    await a.getByText('已用 613 · 预留 2876 · 上限 0 token · 待核对 389 token',{exact:true}).waitFor();
+    await a.getByText('已用 613 token · 预留 2,876 token · 上限 0 token · 待核对 389 token',{exact:true}).waitFor();
     await a.scrollIntoViewIfNeeded(); await shot(p,'260-disabled-with-unsettled');
     const s = await state(p);
     assert.deepEqual([s.total24h,s.reranks,s.probes],[880,0,0]);
@@ -361,12 +365,12 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
     probe24h:3,probeReserved:37,probePending:41,legacy24h:19,legacyReserved:43,legacyPending:47,queued:2,running:1,failed:3}));
 
   await run('261-spend-stop-blocks-probe', async p => {
-    await settings(p,'AI 设置'); await visible(p,PROBE);
+    await settings(p,'AI 接口与模型'); await visible(p,PROBE);
     const test = button(p,'测试连接');
     await test.waitFor();
     if (await test.isEnabled()) {
       await test.click();
-      await p.getByRole('dialog',{name:'AI 连接测试',exact:true}).getByText('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 自动整理」恢复付费 AI 权限后再测试。',{exact:true}).waitFor();
+      await p.getByRole('dialog',{name:'AI 连接测试',exact:true}).getByText('AI 额度：已开启「暂停全部付费 AI」，连接测试也已暂停。请先到「设置 → 额度与自动整理」恢复付费 AI 权限后再测试。',{exact:true}).waitFor();
     }
     const s = await state(p);
     assert.deepEqual([s.probes,s.probe24h,s.total24h,s.onDemandLimit,s.backgroundLimit],[0,0,0,0,0]);
@@ -375,22 +379,22 @@ export async function runSpendChecks({run, nav, find, copyButton, output}) {
 
   await run('262-spend-old-snapshot-after-save', async p => {
     await nav(p,'打开设置');
-    await nav(p,'AI 设置');
-    await configure(p,{delayNext:GET}); await nav(p,'自动整理');
+    await nav(p,'AI 接口与模型');
+    await configure(p,{delayNext:GET}); await nav(p,'额度与自动整理');
     await pendingRead(p);
-    await nav(p,'AI 设置'); await nav(p,'自动整理');
+    await nav(p,'AI 接口与模型'); await nav(p,'额度与自动整理');
     await visible(p,TITLE); await tier(p,100000).click(); await confirmation(p,100000);
     await confirm(p).click(); await visible(p,SAVED); await checkAmount(p,100000);
     await releaseRead(p); await checkAmount(p,100000);
     assert.deepEqual(await argsFor(p,SET),[{tokens:100000}]);
     // 重开设置时全局已停、普通暂停未开。旧实现恢复后必须离开再回来才出现「暂停」。
     await button(p,'暂停全部付费 AI').click(); await visible(p,BANNER);
-    await reopen(p); await nav(p,'打开设置'); await nav(p,'AI 设置');
-    await configure(p,{delayNext:'get_ai_automation'}); await nav(p,'自动整理'); await pendingRead(p);
-    await summary(p,'已暂停','已开启','100000 token');
+    await reopen(p); await nav(p,'打开设置'); await nav(p,'AI 接口与模型');
+    await configure(p,{delayNext:'get_ai_automation'}); await nav(p,'额度与自动整理'); await pendingRead(p);
+    await summary(p,'已暂停','已开启','10 万 token');
     assert.equal(await button(p,'暂停').isVisible(),false);
     await button(p,'恢复付费 AI 权限').click();
-    await summary(p,'已允许','已开启','100000 token');
+    await summary(p,'已允许','已开启','10 万 token');
     await releaseRead(p);
     await button(p,'暂停').waitFor();
     assert.equal(await p.getByText(/^后台自动整理已关闭。/).isVisible(),false);

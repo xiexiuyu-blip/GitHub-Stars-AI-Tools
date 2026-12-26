@@ -1,9 +1,13 @@
+import { suggestedSource } from '@/lib/capture-origin';
 import { useRef, useState } from 'react';
-import { emptyDraft, type LocalDraft } from '@/lib/local-captures';
+import { hasLocalInput, emptyDraft, type LocalDraft } from '@/lib/local-captures';
 import { describeInvokeError } from '@/lib/api';
+
+export type OriginRef = { id:string; kind:"local"|"inbox"; fromPreview?:boolean };
 
 // 跨页保留请求对应的草稿版本，旧回执只处理它自己的版本。
 export function useCaptureDraft() {
+  const [origin,inspect] = useState<OriginRef>();
   const [draft,setDraft] = useState(emptyDraft);
   const current = useRef(draft);
   const pending = useRef(new Set<string>());
@@ -15,6 +19,15 @@ export function useCaptureDraft() {
     current.current = next;
     setDraft(next);
     setError('');
+  }
+  const [focusRequest,focus]=useState(0);
+  function paste(body?:string){
+    if(body && body !== draft.body){
+      if(hasLocalInput(draft)||draft.title||draft.note) setFailed(old=>[...old,draft]);
+      change({...emptyDraft(),body,sourceUrl:suggestedSource(body)});
+    }
+    inspect(undefined);
+    focus(n=>n+1);
   }
   function begin() {
     if (pending.current.has(draft.requestId) || current.current !== draft) return false;
@@ -38,6 +51,6 @@ export function useCaptureDraft() {
     change(failed[0]);
     setFailed(previous=>previous.slice(1));
   }
-  return {draft,change,begin,complete,fail,error,revision,recover,recoverable:failed.length};
+  return {focusRequest,paste,origin,inspect,draft,change,begin,complete,fail,error,revision,recover,recoverable:failed.length};
 }
 export type CaptureEditor = ReturnType<typeof useCaptureDraft>;

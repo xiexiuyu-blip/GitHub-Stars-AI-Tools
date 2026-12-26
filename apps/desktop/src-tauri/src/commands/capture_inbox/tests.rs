@@ -82,6 +82,7 @@ struct MockGitHub {
     id_reads: AtomicUsize,
     renamed: AtomicBool,
     deny_star: AtomicBool,
+    timeout_on_put: AtomicBool,
     fail_lookup: AtomicBool,
 }
 
@@ -149,6 +150,9 @@ impl StarRemote for MockGitHub {
             ));
         }
         self.starred.store(true, SeqCst);
+        if self.timeout_on_put.load(SeqCst) {
+            return Err(auth::PutError::Unconfirmed("请求已超时".into()));
+        }
         Ok(())
     }
 }

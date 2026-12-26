@@ -29,6 +29,7 @@ export type ScenarioSummary = {
 
 /** 命令 `list_library_view({ filters })` → LibraryPage */
 export type LibraryFilters = {
+  tag?: string;
   /** 同步后核实选中项，不改变查询条件。 */
   selectedId?: string;
   scenario?: string | null;
@@ -79,7 +80,9 @@ export type LibraryItem = {
   archived?: boolean;
 };
 
+export type TagFilterCount = { id: string; name: string; count: number };
 export type LibraryCounts = {
+  tags?: TagFilterCount[];
   /** 当前账号的有效仓库总数（不受筛选影响） */
   total: number;
   /** 各场景下的仓库数（key 是场景 id）；按其他筛选条件（状态、卡片、形态、关键词）算，不按场景本身算 */
@@ -113,8 +116,16 @@ export type LibraryCaptureSource = {
   createdAt: string;
 };
 
+export type TrialSnapshot = { accountId:string; repoId:string; connected:boolean; note:string; tags:string[] };
+export type LocalSource = {
+  captureId:string; originId:string; title:string; note:string; sourceUrl:string;
+  skillPath?:string; capturedAt?:string; matchBasis:'github_id'|'url_hint'; originalUrls:string[];
+};
+
 /** 命令 `get_library_detail({ id })` → LibraryDetail */
 export type LibraryDetail = LibraryItem & {
+  trial?: TrialSnapshot;
+  localCaptureSources?: LocalSource[];
   /** 理解卡的 what_it_is（先结论） */
   whatItIs: string | null;
   capabilities: string[];
@@ -165,6 +176,10 @@ export type TodayView = {
 
 /** 命令 `solve_v2({ query })` → SolveResult。从 Fox 的收藏里按「意图」找能用的项目。 */
 export type SolveHit = {
+  readingGroup?:ReadingGroup;
+  trialNote?:string|null;
+  matchReason?:string;
+  autoEligible?:boolean;
   id: string;
   fullName: string;
   htmlUrl: string;
@@ -238,7 +253,11 @@ export type RerankResult = {
 };
 
 /** 命令 `preview_capture({ text })` → CapturePreview：在入库前先告诉 Fox 每条链接会怎么处理 */
-export type CapturePreviewRow = {
+export type CaptureMatch = {
+  matchState?: 'new'|'existing_new_origin'|'same_origin'|'blocked';
+  libraryId?:string; localId?:string; inboxId?:string; identityKey?:string;
+};
+export type CapturePreviewRow = CaptureMatch & {
   url: string;
   normalizedUrl: string;
   /** github_repo / github / x_post / x / web 等，沿用 extract_links_from_text 的取值 */
@@ -257,6 +276,7 @@ export type CapturePreview = {
 };
 
 export type CaptureSourceRequest = {
+  selection?: {accountId:string; stamps:Record<string,string>; linksOnly:boolean};
   idempotencyKey?: string;
   text: string;
   sourceUrl?: string;
@@ -265,6 +285,7 @@ export type CaptureSourceRequest = {
 };
 
 export type SavedCaptureSource = {
+  report?: {added:number; appended:number};
   sourceId: string;
   created: boolean;
   duplicateSubmission: boolean;

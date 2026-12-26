@@ -1,0 +1,710 @@
+{
+  "schema_version": "1.0",
+  "suite": "v2.3.0-b5-find03a-release-assets",
+  "created_at": "2026-12-25",
+  "case_count": 20,
+  "classifier_rules": {
+    "os_token_boundary": "必须先按非字母数字分词再识别平台，优先 darwin/macos/osx -> macos，严禁子串 contains('win') 误命中 apple-darwin",
+    "terminal_extension_first": "必须先剥离终结扩展名 .sha256/.asc/.sig/.blockmap/.pdb/.spdx.json，防止 Setup.exe.sha256 或 Setup.exe.blockmap 误命中 .exe",
+    "installer_vs_portable": ".msi/.dmg/.pkg/.deb/.rpm 与带 setup/installer 的 .exe 判为安装器；.zip/.7z/.tar.gz/.AppImage 及裸 CLI .exe 判为便携包，绝不混称安装器",
+    "prerelease_and_older_policy": "默认仅查最新正式版（prerelease=false）；缺目标平台包时按需回查较早正式版并显式标注版本差异；配额不足/404 一律标待确认绝不标冲突"
+  },
+  "cases": [
+    {
+      "id": "REL-01",
+      "scenario": "Windows x64 标准 NSIS Setup 安装器（正向命中）",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v1.2.0",
+        "prerelease": false,
+        "published_at": "2026-12-10T08:00:00Z",
+        "assets": [
+          "Buzz-1.2.0-Windows-x64-Setup.exe",
+          "Buzz-1.2.0-macOS-arm64.dmg",
+          "SHA256SUMS.txt"
+        ]
+      },
+      "expected_asset_classifications": {
+        "Buzz-1.2.0-Windows-x64-Setup.exe": {
+          "kind": "installer",
+          "os": "windows",
+          "arch": "x64"
+        },
+        "Buzz-1.2.0-macOS-arm64.dmg": {
+          "kind": "installer",
+          "os": "macos",
+          "arch": "arm64"
+        },
+        "SHA256SUMS.txt": {
+          "kind": "checksum_or_sig",
+          "os": null,
+          "arch": null
+        }
+      },
+      "expected_verdict": "satisfied",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "发行版 v1.2.0 含 Windows x64 安装器：Buzz-1.2.0-Windows-x64-Setup.exe"
+    },
+    {
+      "id": "REL-02",
+      "scenario": "Windows x64 MSI 安装器（正向命中）",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v0.87.0",
+        "prerelease": false,
+        "published_at": "2026-12-12T10:00:00Z",
+        "assets": [
+          "PowerToysUserSetup-0.87.0-x64.msi",
+          "PowerToysUserSetup-0.87.0-arm64.msi"
+        ]
+      },
+      "expected_asset_classifications": {
+        "PowerToysUserSetup-0.87.0-x64.msi": {
+          "kind": "installer",
+          "os": "windows",
+          "arch": "x64"
+        },
+        "PowerToysUserSetup-0.87.0-arm64.msi": {
+          "kind": "installer",
+          "os": "windows",
+          "arch": "arm64"
+        }
+      },
+      "expected_verdict": "satisfied",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "发行版 v0.87.0 含 Windows x64 安装器：PowerToysUserSetup-0.87.0-x64.msi"
+    },
+    {
+      "id": "REL-03",
+      "scenario": "Windows 架构错配反例：用户要 Windows x64，最新发行版仅有 win-arm64 安装器",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v1.4.0",
+        "prerelease": false,
+        "published_at": "2026-12-01T12:00:00Z",
+        "assets": [
+          "SnapTool-1.4.0-win-arm64-setup.exe"
+        ]
+      },
+      "expected_asset_classifications": {
+        "SnapTool-1.4.0-win-arm64-setup.exe": {
+          "kind": "installer",
+          "os": "windows",
+          "arch": "arm64"
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v1.4.0 仅有其他系统或架构附件（Windows arm64）"
+    },
+    {
+      "id": "REL-04",
+      "scenario": "Windows 便携压缩包与安装器严格区分：用户要求「现成安装包（可接受便携包但必须如实标明）」",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v3.8.1",
+        "prerelease": false,
+        "published_at": "2026-12-18T09:00:00Z",
+        "assets": [
+          "LosslessCut-win-x64-portable.7z",
+          "LosslessCut-linux-x86_64.AppImage"
+        ]
+      },
+      "expected_asset_classifications": {
+        "LosslessCut-win-x64-portable.7z": {
+          "kind": "portable",
+          "os": "windows",
+          "arch": "x64"
+        },
+        "LosslessCut-linux-x86_64.AppImage": {
+          "kind": "portable",
+          "os": "linux",
+          "arch": "x64"
+        }
+      },
+      "expected_verdict": "satisfied",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "发行版 v3.8.1 含 Windows x64 便携压缩包：LosslessCut-win-x64-portable.7z",
+      "note": "严禁将 .7z/.zip 便携压缩包误标为「安装器」"
+    },
+    {
+      "id": "REL-05",
+      "scenario": "裸命令行 .exe 与桌面 GUI 安装器区分（无 setup/installer 标识的单文件 CLI）",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "2026.12.01",
+        "prerelease": false,
+        "published_at": "2026-12-01T00:00:00Z",
+        "assets": [
+          "yt-dlp.exe",
+          "yt-dlp_x86.exe",
+          "yt-dlp_macos"
+        ]
+      },
+      "expected_asset_classifications": {
+        "yt-dlp.exe": {
+          "kind": "portable",
+          "os": "windows",
+          "arch": "x64"
+        },
+        "yt-dlp_x86.exe": {
+          "kind": "portable",
+          "os": "windows",
+          "arch": "x86"
+        },
+        "yt-dlp_macos": {
+          "kind": "portable",
+          "os": "macos",
+          "arch": "universal"
+        }
+      },
+      "expected_verdict": "satisfied",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "发行版 2026.12.01 含 Windows 便携可执行文件：yt-dlp.exe",
+      "note": "不能凭 .exe 后缀推断带有图形界面或安装向导"
+    },
+    {
+      "id": "REL-06",
+      "scenario": "macOS Apple Silicon (arm64/aarch64) DMG 安装器正向命中",
+      "query_constraints": {
+        "target_os": "macos",
+        "target_arch": "arm64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v1.8.0",
+        "prerelease": false,
+        "published_at": "2026-12-14T06:00:00Z",
+        "assets": [
+          "Shottr-1.8.0-arm64.dmg",
+          "Shottr-1.8.0-x86_64.dmg"
+        ]
+      },
+      "expected_asset_classifications": {
+        "Shottr-1.8.0-arm64.dmg": {
+          "kind": "installer",
+          "os": "macos",
+          "arch": "arm64"
+        },
+        "Shottr-1.8.0-x86_64.dmg": {
+          "kind": "installer",
+          "os": "macos",
+          "arch": "x64"
+        }
+      },
+      "expected_verdict": "satisfied",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "发行版 v1.8.0 含 macOS arm64 安装器：Shottr-1.8.0-arm64.dmg"
+    },
+    {
+      "id": "REL-07",
+      "scenario": "macOS Universal 通用包同时满足 arm64 与 x64 查询",
+      "query_constraints": {
+        "target_os": "macos",
+        "target_arch": "arm64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v3.6.0",
+        "prerelease": false,
+        "published_at": "2026-12-08T08:00:00Z",
+        "assets": [
+          "Pandoc-3.6.0-macOS-universal.pkg"
+        ]
+      },
+      "expected_asset_classifications": {
+        "Pandoc-3.6.0-macOS-universal.pkg": {
+          "kind": "installer",
+          "os": "macos",
+          "arch": "universal"
+        }
+      },
+      "expected_verdict": "satisfied",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "发行版 v3.6.0 含 macOS universal 安装器：Pandoc-3.6.0-macOS-universal.pkg"
+    },
+    {
+      "id": "REL-08",
+      "scenario": "macOS Intel-only 反例：用户明确要 macOS arm64，仅提供 x86_64 DMG",
+      "query_constraints": {
+        "target_os": "macos",
+        "target_arch": "arm64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v2.1.0",
+        "prerelease": false,
+        "published_at": "2026-11-20T08:00:00Z",
+        "assets": [
+          "LegacyDesk-2.1.0-x86_64-apple-darwin.dmg"
+        ]
+      },
+      "expected_asset_classifications": {
+        "LegacyDesk-2.1.0-x86_64-apple-darwin.dmg": {
+          "kind": "installer",
+          "os": "macos",
+          "arch": "x64"
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v2.1.0 仅有其他系统或架构附件（macOS x64）",
+      "note": "不擅自假设 Rosetta 2 转译等同于原生 arm64 安装包"
+    },
+    {
+      "id": "REL-09",
+      "scenario": "Tauri 更新器签名与清单陷阱（.app.tar.gz.sig / latest.json 不得识别为安装器）",
+      "query_constraints": {
+        "target_os": "macos",
+        "target_arch": "arm64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v2.3.0",
+        "prerelease": false,
+        "published_at": "2026-12-20T08:00:00Z",
+        "assets": [
+          "FoxApp_aarch64.app.tar.gz.sig",
+          "latest.json"
+        ]
+      },
+      "expected_asset_classifications": {
+        "FoxApp_aarch64.app.tar.gz.sig": {
+          "kind": "checksum_or_sig",
+          "os": null,
+          "arch": null
+        },
+        "latest.json": {
+          "kind": "updater_metadata",
+          "os": null,
+          "arch": null
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v2.3.0 仅含签名或更新清单，未见用户可直接安装的包"
+    },
+    {
+      "id": "REL-10",
+      "scenario": "纯源码归档陷阱（Source code zip/tar.gz 绝不冒充安装包）",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": null,
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v2.0.0",
+        "prerelease": false,
+        "published_at": "2026-12-05T08:00:00Z",
+        "assets": [
+          "Source code (zip)",
+          "Source code (tar.gz)",
+          "mytool-v2.0.0-src.tar.gz"
+        ]
+      },
+      "expected_asset_classifications": {
+        "Source code (zip)": {
+          "kind": "source_only",
+          "os": null,
+          "arch": null
+        },
+        "Source code (tar.gz)": {
+          "kind": "source_only",
+          "os": null,
+          "arch": null
+        },
+        "mytool-v2.0.0-src.tar.gz": {
+          "kind": "source_only",
+          "os": null,
+          "arch": null
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新发行版仅含源码包（Source code），未见预编译安装包"
+    },
+    {
+      "id": "REL-11",
+      "scenario": "魔鬼后缀陷阱：app-windows-x64.exe.sha256 与 .pdb 调试符号包含 .exe 子串但绝非安装器",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v1.0.5",
+        "prerelease": false,
+        "published_at": "2026-12-03T08:00:00Z",
+        "assets": [
+          "app-windows-x64.exe.sha256",
+          "app-windows-x64.exe.asc",
+          "app-windows-x64.pdb",
+          "sbom.spdx.json"
+        ]
+      },
+      "expected_asset_classifications": {
+        "app-windows-x64.exe.sha256": {
+          "kind": "checksum_or_sig",
+          "os": null,
+          "arch": null
+        },
+        "app-windows-x64.exe.asc": {
+          "kind": "checksum_or_sig",
+          "os": null,
+          "arch": null
+        },
+        "app-windows-x64.pdb": {
+          "kind": "debug_or_metadata",
+          "os": null,
+          "arch": null
+        },
+        "sbom.spdx.json": {
+          "kind": "updater_metadata",
+          "os": null,
+          "arch": null
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v1.0.5 仅含校验、签名或调试文件，未见预编译安装包",
+      "note": "严禁使用粗暴的 filename.includes('.exe')，必须按终结扩展名先行剔除 .sha256/.asc/.sig/.pdb"
+    },
+    {
+      "id": "REL-12",
+      "scenario": "Electron 更新器 .exe.blockmap 与 latest.yml 陷阱",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v4.2.0",
+        "prerelease": false,
+        "published_at": "2026-12-04T08:00:00Z",
+        "assets": [
+          "DeskApp-Setup-4.2.0.exe.blockmap",
+          "latest.yml",
+          "RELEASES"
+        ]
+      },
+      "expected_asset_classifications": {
+        "DeskApp-Setup-4.2.0.exe.blockmap": {
+          "kind": "updater_metadata",
+          "os": null,
+          "arch": null
+        },
+        "latest.yml": {
+          "kind": "updater_metadata",
+          "os": null,
+          "arch": null
+        },
+        "RELEASES": {
+          "kind": "updater_metadata",
+          "os": null,
+          "arch": null
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v4.2.0 仅含更新器差分清单，未见预编译安装包"
+    },
+    {
+      "id": "REL-13",
+      "scenario": "魔鬼子串陷阱：apple-darwin 内含 'win' 三个字母，绝不能被误判为 Windows 便携包！",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v1.9.0",
+        "prerelease": false,
+        "published_at": "2026-12-11T08:00:00Z",
+        "assets": [
+          "fastcli-v1.9.0-x86_64-apple-darwin.tar.gz",
+          "fastcli-v1.9.0-aarch64-apple-darwin.tar.gz"
+        ]
+      },
+      "expected_asset_classifications": {
+        "fastcli-v1.9.0-x86_64-apple-darwin.tar.gz": {
+          "kind": "portable",
+          "os": "macos",
+          "arch": "x64"
+        },
+        "fastcli-v1.9.0-aarch64-apple-darwin.tar.gz": {
+          "kind": "portable",
+          "os": "macos",
+          "arch": "arm64"
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v1.9.0 仅有其他系统附件（macOS）",
+      "note": "d-a-r-w-i-n 包含连续子串 'win'；OS 识别必须按词边界切分并优先匹配 darwin -> macos"
+    },
+    {
+      "id": "REL-14",
+      "scenario": "Linux DEB/RPM 安装器 vs AppImage 便携包，且 amd64->x64 / aarch64->arm64 规范映射",
+      "query_constraints": {
+        "target_os": "linux",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v1.16.1",
+        "prerelease": false,
+        "published_at": "2026-12-16T08:00:00Z",
+        "assets": [
+          "LocalSend-1.16.1-linux-x86-64.AppImage",
+          "localsend_1.16.1_amd64.deb",
+          "localsend-1.16.1-1.aarch64.rpm"
+        ]
+      },
+      "expected_asset_classifications": {
+        "LocalSend-1.16.1-linux-x86-64.AppImage": {
+          "kind": "portable",
+          "os": "linux",
+          "arch": "x64"
+        },
+        "localsend_1.16.1_amd64.deb": {
+          "kind": "installer",
+          "os": "linux",
+          "arch": "x64"
+        },
+        "localsend-1.16.1-1.aarch64.rpm": {
+          "kind": "installer",
+          "os": "linux",
+          "arch": "arm64"
+        }
+      },
+      "expected_verdict": "satisfied",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "发行版 v1.16.1 含 Linux x64 安装器：localsend_1.16.1_amd64.deb"
+    },
+    {
+      "id": "REL-15",
+      "scenario": "Android .apk 不得误判为桌面 Linux arm64 安装包",
+      "query_constraints": {
+        "target_os": "linux",
+        "target_arch": "arm64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v0.1.12",
+        "prerelease": false,
+        "published_at": "2026-12-06T08:00:00Z",
+        "assets": [
+          "fcitx5-android-0.1.12-arm64-v8a.apk"
+        ]
+      },
+      "expected_asset_classifications": {
+        "fcitx5-android-0.1.12-arm64-v8a.apk": {
+          "kind": "installer",
+          "os": "android",
+          "arch": "arm64"
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v0.1.12 仅有其他系统附件（Android）"
+    },
+    {
+      "id": "REL-16",
+      "scenario": "Python .whl 与 VS Code .vsix 插件包不得冒充独立 Windows 桌面安装器",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v0.1.3",
+        "prerelease": false,
+        "published_at": "2026-12-09T08:00:00Z",
+        "assets": [
+          "markitdown-0.1.3-py3-none-any.whl",
+          "helper-ext-0.1.3.vsix"
+        ]
+      },
+      "expected_asset_classifications": {
+        "markitdown-0.1.3-py3-none-any.whl": {
+          "kind": "plugin_or_library",
+          "os": null,
+          "arch": null
+        },
+        "helper-ext-0.1.3.vsix": {
+          "kind": "plugin_or_library",
+          "os": null,
+          "arch": null
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v0.1.3 仅含开发库或编辑器扩展包，未见独立桌面安装包"
+    },
+    {
+      "id": "REL-17",
+      "scenario": "最新热修版缺 Windows 包，按需回查较早正式版命中（标注版本差异）",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v2.1.0",
+        "prerelease": false,
+        "published_at": "2026-12-19T08:00:00Z",
+        "assets": [
+          "Tool-2.1.0-linux-x64.tar.gz"
+        ]
+      },
+      "older_releases": [
+        {
+          "tag_name": "v2.0.9",
+          "prerelease": false,
+          "published_at": "2026-11-28T08:00:00Z",
+          "assets": [
+            "Tool-2.0.9-Windows-x64-Setup.msi",
+            "Tool-2.0.9-linux-x64.tar.gz"
+          ]
+        }
+      ],
+      "expected_asset_classifications": {
+        "Tool-2.1.0-linux-x64.tar.gz": {
+          "kind": "portable",
+          "os": "linux",
+          "arch": "x64"
+        },
+        "Tool-2.0.9-Windows-x64-Setup.msi": {
+          "kind": "installer",
+          "os": "windows",
+          "arch": "x64"
+        }
+      },
+      "expected_verdict_latest_only": "unverified",
+      "expected_verdict": "satisfied_older_release",
+      "expected_badge": "已核实依据",
+      "expected_evidence_line": "最新正式版 v2.1.0 未见该平台包；较早正式版 v2.0.9 提供：Tool-2.0.9-Windows-x64-Setup.msi"
+    },
+    {
+      "id": "REL-18",
+      "scenario": "Pre-release / Nightly 预发布版隔离：不能将 alpha 预发布版悄悄冒充为正式版",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "v2.4.0",
+        "prerelease": false,
+        "published_at": "2026-11-15T08:00:00Z",
+        "assets": [
+          "Source code (zip)"
+        ]
+      },
+      "older_releases": [
+        {
+          "tag_name": "v3.0.0-alpha.1",
+          "prerelease": true,
+          "published_at": "2026-12-20T08:00:00Z",
+          "assets": [
+            "App-3.0.0-alpha.1-win-x64-setup.exe"
+          ]
+        }
+      ],
+      "expected_asset_classifications": {
+        "Source code (zip)": {
+          "kind": "source_only",
+          "os": null,
+          "arch": null
+        },
+        "App-3.0.0-alpha.1-win-x64-setup.exe": {
+          "kind": "installer",
+          "os": "windows",
+          "arch": "x64"
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 v2.4.0 仅含源码包，预发布版 v3.0.0-alpha.1 不可冒充正式版安装包"
+    },
+    {
+      "id": "REL-19",
+      "scenario": "模型权重与分卷数据文件陷阱（ggml-*.bin / .7z.001 不是软件安装包）",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "latest_release": {
+        "tag_name": "weights-v3",
+        "prerelease": false,
+        "published_at": "2026-12-02T08:00:00Z",
+        "assets": [
+          "ggml-large-v3-turbo.bin",
+          "model-weights.safetensors",
+          "dataset-part.7z.001"
+        ]
+      },
+      "expected_asset_classifications": {
+        "ggml-large-v3-turbo.bin": {
+          "kind": "model_data",
+          "os": null,
+          "arch": null
+        },
+        "model-weights.safetensors": {
+          "kind": "model_data",
+          "os": null,
+          "arch": null
+        },
+        "dataset-part.7z.001": {
+          "kind": "model_data",
+          "os": null,
+          "arch": null
+        }
+      },
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "最新正式版 weights-v3 仅含模型权重或数据分卷，未见预编译安装包"
+    },
+    {
+      "id": "REL-20",
+      "scenario": "Core 配额保护未查询或 404 无 Release 时绝不断言冲突，诚实标「待确认」",
+      "query_constraints": {
+        "target_os": "windows",
+        "target_arch": "x64",
+        "require_installer": true
+      },
+      "api_state": {
+        "core_budget_skipped": true,
+        "http_status": null
+      },
+      "latest_release": null,
+      "expected_asset_classifications": {},
+      "expected_verdict": "unverified",
+      "expected_badge": "待确认",
+      "expected_evidence_line": "为节省 GitHub 接口配额未自动批量查附件",
+      "expected_action_button": "核验此项目安装包",
+      "note": "耗尽预算、匿名未补证或 Release 404 均不得标记为 conflict 或断言该项目不支持 Windows"
+    }
+  ]
+}

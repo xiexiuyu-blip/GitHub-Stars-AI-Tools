@@ -1,13 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 
-export const LOCAL_HELP = '不连账号也能在「收集」保存和查找。连接 GitHub 后可同步 Stars 到「资料库」，再用「找方案」。本机条目保留原归属。';
-export type Target = { id: string; label: string; kind: string; url: string; origins: number };
+export const LOCAL_HELP = '不连账号也能在「收集」粘贴链接或推荐帖，提取项目并留住出处；连接 GitHub 后还能同步收藏到「资料库」。';
+export type Target = import('./contracts').CaptureMatch & { blockedReason?:string; repositoryId?:string; id: string; label: string; kind: string; url: string; origins: number };
 export type Original = {
   id: string; revision: number; title: string; body: string; sourceUrl: string;
   archived: boolean; platform: string; channel: string; note: string; targets: Target[]; projectUrls: string[];
 };
 export type LocalDraft = {
+  examplePending?: boolean; manualPick?:boolean; accountPick?:string[]; previewStamps?: Record<string,string>;
   supplement?: { name: string; targets: Target[] };
   manualSource?: boolean; title: string; sourceUrl: string; sourceId?: string; revision?: number;
   body: string; channel: string; note: string; readLater: boolean; selected: string[]; requestId: string;
@@ -23,7 +24,7 @@ export function hasLocalInput(draft: LocalDraft) {
 }
 export function saveLocal(draft: LocalDraft) {
   // 原关联只是界面快照，保存时只发送本次新增的候选 ID。
-  const { supplement: _supplement, manualSource: _manual, ...request } = draft;
+  const { examplePending: _example, supplement: _supplement, manualSource: _manual, ...request } = draft;
   return invoke<{id:string; archived:boolean; duplicate:boolean}>('save_local_capture', { request });
 }
 const preview = (request: LocalDraft) => invoke<Target[]>('preview_local_capture', { request });
@@ -50,18 +51,18 @@ export async function starLocal(accountId: string, targetId: string, repair: boo
 export function useLocalPreview(draft: LocalDraft, active: boolean) {
   const [retry, setRetry] = useState(0);
   const [state, set] = useState<{key: string; rows: Target[]; failed?: boolean}>();
-  const { body, sourceUrl, readLater } = draft;
-  const key = JSON.stringify([body, sourceUrl, readLater, retry]);
+  const { body, sourceUrl, sourceId, readLater } = draft;
+  const key = JSON.stringify([body, sourceUrl, sourceId, readLater, retry]);
   useEffect(() => {
     if (!active) return;
     let current = true;
     const timer = setTimeout(() => {
-      preview({...emptyDraft(), body, sourceUrl, readLater}).then(rows => {
+      preview({...emptyDraft(), body, sourceId, sourceUrl, readLater}).then(rows => {
         if (current) set({key, rows: rows ?? []});
       }).catch(() => { if (current) set({key, rows: [], failed: true}); });
     }, 150);
     return () => { current = false; clearTimeout(timer); };
-  }, [active, body, sourceUrl, readLater, key]);
+  }, [active, body, sourceUrl, sourceId, readLater, key]);
   return { rows: state?.key === key ? state.rows : [], failed: state?.key === key && state.failed,
     loading: state?.key !== key, retry: () => setRetry(n => n + 1) };
 }

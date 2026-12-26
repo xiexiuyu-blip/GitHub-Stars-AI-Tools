@@ -1,3 +1,5 @@
+import { useImage } from '@/features/reading/media';
+import type { Asset } from '@/features/reading/types';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { coverGradient, hueOf } from '@/lib/repo-assets';
@@ -16,6 +18,7 @@ type ImageState = { src: string | null; status: 'loading' | 'loaded' | 'failed';
  */
 export function CoverImage(props: {
   src?: string | null;
+  asset?:Asset;
   seed: string;
   alt?: string;
   className?: string;
@@ -23,7 +26,7 @@ export function CoverImage(props: {
   fit?: 'cover' | 'contain';
   onFail?: () => void;
 }) {
-  const src = props.src ?? null;
+  const {ref,src}=useImage<HTMLDivElement>(props.asset,props.seed,props.src);
   const [state, setState] = useState<ImageState>({ src: null, status: 'loading', ratio: 1.6 });
   const current = state.src === src ? state : { src, status: 'loading' as const, ratio: 1.6 };
   const showImage = Boolean(src) && current.status !== 'failed';
@@ -38,7 +41,7 @@ export function CoverImage(props: {
   }
 
   return (
-    <div className={cn('relative overflow-hidden', props.className)} style={{ background: coverGradient(props.seed) }}>
+    <div ref={ref} className={cn('relative overflow-hidden', props.className)} style={{ background: props.src==='@cover'?undefined:coverGradient(props.seed) }}>
       {props.letter !== false && !loaded ? (
         <span
           className="absolute inset-0 grid place-items-center text-[56px] leading-none font-bold select-none"

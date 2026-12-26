@@ -67,7 +67,15 @@ ORDER BY r.starred_at DESC
                 },
             )
         })?;
-        rows.into_iter().map(build_vector_index_candidate).collect()
+        rows.into_iter()
+            .map(|row| {
+                if model_version == crate::embedding::PUBLIC_TEXT_VERSION {
+                    super::public_vector::candidate(row)
+                } else {
+                    build_vector_index_candidate(row)
+                }
+            })
+            .collect()
     }
 
     pub fn replace_repository_embeddings(

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { downloadDir, join } from '@tauri-apps/api/path';
+import { getAiSpendSnapshot } from '@/lib/api';
 import { exportSavedText } from '@/lib/automation-view';
 
 type Hit = { kind: string; id: string; title: string; subtitle: string };
@@ -11,6 +12,7 @@ const COMMANDS = [
   { id: 'pause', label: '暂停自动整理', hint: '>暂停' },
   { id: 'resume', label: '继续自动整理', hint: '>继续' },
   { id: 'retry', label: '重试失败的整理（受每天额度限制）', hint: '>重试失败的整理' },
+  { id: 'capture', label: '去「收集」粘贴链接或帖子', hint: '>收集' },
 ];
 
 export function CommandPalette(props: {
@@ -18,6 +20,7 @@ export function CommandPalette(props: {
   onClose: () => void;
   onOpenSolve: (query: string) => void;
   onOpenLibrary: (query: string, id?: string) => void;
+  onCollect:(body?:string)=>void;
   onSync: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -26,11 +29,13 @@ export function CommandPalette(props: {
   const [selected, setSelected] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const resuming = useRef(false);
   const listId = useId();
   const isCommand = query.startsWith('>');
   const isQuestion = query.startsWith('?');
   // 查询刚变时就隐藏上一轮结果，不能在防抖的间隙打开旧工具。
-  const hits = !isCommand && !isQuestion && result.query === query ? result.hits.filter((hit) => hit.kind !== 'category') : [];
+  const collecting=!isCommand && !isQuestion && /https?:\/\/|github\.com\/|[\r\n]/i.test(query);
+  const hits = collecting ? [{kind:'capture',id:'collect',title:'在「收集」中预览并挑选新项目',subtitle:'只识别链接与核对已有记录，确认前不会保存'}] : !isCommand && !isQuestion && result.query === query ? result.hits.filter((hit) => hit.kind !== 'category') : [];
   const count = isCommand ? COMMANDS.length : hits.length;
 
   useEffect(() => {
@@ -47,7 +52,7 @@ export function CommandPalette(props: {
 
   useEffect(() => {
     setResult({ query: '', hits: [] });
-    if (!props.open || !query.trim() || isCommand || isQuestion) return;
+    if (!props.open || !query.trim() || isCommand || isQuestion || collecting) return;
     let cancelled = false;
     const handle = window.setTimeout(() => {
       void invoke<Hit[] | null>('search_command_palette', { query })
@@ -62,7 +67,7 @@ export function CommandPalette(props: {
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [props.open, query, isCommand, isQuestion]);
+  }, [props.open, query, isCommand, isQuestion, collecting]);
 
   useEffect(() => {
     if (props.open && selected >= 0) {
@@ -72,7 +77,13 @@ export function CommandPalette(props: {
 
   if (!props.open) return null;
 
+  function collect(body?:string) {
+    setQuery('');
+    props.onClose();
+    props.onCollect(body);
+  }
   async function runCommand(text: string) {
+    if (text.startsWith('收集') || text.startsWith('去「收集」')) return collect();
     if (text.startsWith('重新整理') || text.startsWith('重试')) {
       const count = await invoke<number>('retry_failed_ai_jobs');
       setMessage(`已把 ${count} 个失败的放回自动整理`);
@@ -96,14 +107,24 @@ export function CommandPalette(props: {
       return;
     }
     if (text.startsWith('继续')) {
-      await invoke('resume_ai_queue');
-      setMessage('自动整理已继续');
+      if (resuming.current) return;
+      resuming.current = true;
+      try {
+        await invoke('resume_ai_queue');
+        const status = await getAiSpendSnapshot().catch(() => null);
+        setMessage(!status || status.paused ? '暂时无法确认整理状态，请到「设置 → 额度与自动整理」查看。'
+          : status.pauseAllPaidAi ? '已解除后台整理暂停。「暂停全部付费 AI」仍开启，暂时不会发送付费请求。'
+          : '自动整理已继续');
+      } finally {
+        resuming.current = false;
+      }
       return;
     }
     setMessage('可用命令：同步我的收藏、导出成文档、暂停自动整理、继续自动整理、重试失败的整理（受每天额度限制）');
   }
 
   function openLibrary(hit?: Hit) {
+    if (collecting) return collect(query);
     if (hit) props.onOpenLibrary(hit.title, hit.id);
     else if (query.trim()) props.onOpenLibrary(query.trim());
     else return;
@@ -117,7 +138,7 @@ export function CommandPalette(props: {
         role="dialog"
         aria-modal="true"
         aria-label="搜索与快捷操作"
-        className="w-[560px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface p-4 shadow-xl"
+        className="max-h-[calc(100dvh-7rem)] overflow-y-auto w-[560px] max-w-[calc(100vw-2rem)] rounded-2xl bg-surface p-4 shadow-xl"
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -150,7 +171,16 @@ export function CommandPalette(props: {
             aria-controls={listId}
             aria-activedescendant={selected >= 0 && selected < count ? `${listId}-${selected}` : undefined}
             className="min-w-0 flex-1 rounded-xl border px-3 py-2 focus-visible:outline-2 focus-visible:outline-primary"
-            placeholder="搜工具；? 找方案；> 执行操作"
+            placeholder="搜工具；粘贴链接直接去收集；? 找方案；> 执行操作"
+            onPaste={event=>{
+              const raw=event.clipboardData.getData('text/plain');
+              if (!/[\r\n]/.test(raw)) return;
+              event.preventDefault();
+              const field=event.currentTarget;
+              setQuery(query.slice(0,field.selectionStart??0)+raw+query.slice(field.selectionEnd??0));
+              setSelected(-1);
+              setMessage(null);
+            }}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -214,7 +244,7 @@ export function CommandPalette(props: {
                 type="button"
                 onClick={() => openLibrary(hit)}
               >
-                {hit.title}<span className="ml-2 text-xs text-on-surface-variant">工具 · {hit.subtitle}</span>
+                {hit.title}<span className="ml-2 text-xs text-on-surface-variant">{collecting ? '' : '工具 · '}{hit.subtitle}</span>
               </button>
             </li>
           ))}

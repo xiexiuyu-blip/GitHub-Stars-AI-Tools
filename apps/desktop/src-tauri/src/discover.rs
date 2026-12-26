@@ -1,5 +1,6 @@
 //! 发现：按场景去 GitHub 搜还没收藏的工具。平时只读缓存，刷新才联网。
 
+pub(crate) mod ownership;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -131,14 +132,7 @@ fn load_queries() -> Result<QueryFile, String> {
 }
 
 fn latest_account(connection: &Connection) -> Result<String, String> {
-    connection
-        .query_row(
-            "SELECT id FROM github_accounts ORDER BY updated_at DESC LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| format!("账号读取失败：{error}"))?
+    crate::local_captures::delivery::connected(connection)?
         .ok_or_else(|| "还没有 GitHub 账号".to_owned())
 }
 
@@ -598,7 +592,7 @@ pub(crate) fn inbox_links(
     let rows = statement
         .query_map(params![account_id], |row| row.get::<_, String>(0))
         .map_err(|error| format!("收集箱查询失败：{error}"))?;
-    let mut links = HashSet::new();
+    let mut links = ownership::local_urls(connection)?;
     for row in rows {
         links.insert(row.map_err(|error| format!("收集箱行读取失败：{error}"))?);
     }

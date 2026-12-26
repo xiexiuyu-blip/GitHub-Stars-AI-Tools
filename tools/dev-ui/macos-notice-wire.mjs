@@ -17,8 +17,8 @@ function prepare(_name, reply) {
 }
 
 export async function runNativeNotice({ run, output }) {
-  const check = spawnSync('tools/cards/run.sh', ['rust-test', 'loopback_records_one_anonymous_get_and_only_display_fields'], {
-    env: { ...process.env, CARGO_NET_OFFLINE:'true', RUST_TEST_NOCAPTURE:'1' }, encoding:'utf8', timeout:300_000,
+  const check = spawnSync('python3', ['-B', 'tools/cards/notice_wire.py'], {
+    encoding:'utf8', timeout:300_000,
   });
   const transcript = [check.stdout, check.stderr].join('\n');
   await writeFile(path.join(output, 'native-wire.log'), transcript);

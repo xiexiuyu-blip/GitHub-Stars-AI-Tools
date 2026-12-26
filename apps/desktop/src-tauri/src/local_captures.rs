@@ -4,14 +4,15 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
-mod candidates;
+pub(crate) mod candidates;
+pub(crate) mod delivery;
 mod identity;
 pub(crate) use identity::confirm_project;
 mod store;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::{check_restored, seed_for_restore, seed_project};
+pub(crate) use tests::{check_restored, pair_for_acceptance, seed_for_restore, seed_project};
 
 fn failure(_: rusqlite::Error) -> String {
     "本机收集箱读写失败，请检查可用空间后重试。".into()
@@ -32,16 +33,24 @@ pub(crate) struct Draft {
     channel: String,
     note: String,
     selected: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_stamps: Option<std::collections::BTreeMap<String, String>>,
     read_later: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Target {
-    id: String,
-    kind: String,
-    url: String,
-    label: String,
+    pub(crate) id: String,
+    pub(crate) kind: String,
+    pub(crate) url: String,
+    pub(crate) label: String,
     origins: i64,
+    #[serde(flatten)]
+    matched: Option<crate::capture_match::Match>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocked_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repository_id: Option<String>,
 }
 #[derive(Serialize)]
 pub(crate) struct Receipt {
@@ -72,7 +81,13 @@ pub(crate) async fn preview_local_capture(
 ) -> Result<Vec<Target>, String> {
     run_background_task("提取本机候选", move || {
         let storage = AppStorage::from_app_handle(&app_handle)?;
-        candidates::preview(&v2_ops::open_db(storage.database_path())?, &request)
+        let db = Connection::open_with_flags(
+            storage.database_path(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(failure)?;
+        let tx = db.unchecked_transaction().map_err(failure)?;
+        candidates::preview(&tx, &request)
     })
     .await
 }
@@ -139,4 +154,13 @@ pub(crate) async fn star_local_repository(
         )
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) fn get_local_capture_record(
+    app_handle: tauri::AppHandle,
+    id: String,
+) -> Result<Source, String> {
+    let storage = AppStorage::from_app_handle(&app_handle)?;
+    store::one(storage.database_path(), &id)
 }

@@ -34,10 +34,10 @@ describe('今日页：最近 7 天新收藏', () => {
     expect(text).not.toContain('这一周');
   });
 
-  it('另外三张统计卡不变：待 AI 整理（还没有中文说明的收藏）、想试、在用（你标的）', () => {
+  it('另外三张统计卡不变：待 AI 整理（全库缺中文说明的收藏（未开整理不扣费））、想试、在用（你标的）', () => {
     const text = textOf(renderPage());
     expect(text).toContain('待 AI 整理');
-    expect(text).toContain('还没有中文说明的收藏');
+    expect(text).toContain('全库缺中文说明的收藏（未开整理不扣费）');
     expect(text).toContain('想试');
     expect(text).toContain('在用');
     expect(text).toContain('你标的');
@@ -47,6 +47,6 @@ describe('今日页：最近 7 天新收藏', () => {
     expect(todaySource).not.toContain('本周新收藏');
     expect(todaySource).not.toContain('这一周');
     expect(todaySource.match(/WEEK_NEW_LABEL/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(todaySource).toContain('todayEmptyCopy(filter)');
+    expect(todaySource).toContain('todayEmptyCopy(filter, {totalRepos, cardsPending:today?.counts?.cardsPending, disconnected:props.disconnected})');
   });
 });

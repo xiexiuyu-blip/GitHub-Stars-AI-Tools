@@ -64,7 +64,7 @@ function versionParts(value: string) {
   return numbers;
 }
 
-function newerForReview(candidate: string, current: string) {
+export function newerForReview(candidate: string, current: string) {
   const a = versionParts(candidate), b = versionParts(current);
   if (!a || !b) return false;
   const first = a.findIndex((n, i) => n !== b[i]);
@@ -81,7 +81,7 @@ const UNSAFE_TEXT = /[\p{Cc}\p{Cs}<>\u061c\u200b-\u200f\u2028-\u202e\u2066-\u206
 const HAN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2ebef}\u{30000}-\u{323af}]/u;
 const LINK = /\/\/|https?:|www\.|mailto:|file:|data:|javascript:|\]\s*[(\[]/i;
 
-function reviewRelease(value: unknown, identity: Identity): NoticeRelease | null {
+export function reviewRelease(value: unknown, identity: Identity): NoticeRelease | null {
   if ((identity.architecture !== 'aarch64' && identity.architecture !== 'x86_64')
     || !object(value) || !exactFields(value, ['version', 'date', 'summary', ...(value.tag === undefined ? [] : ['tag'])])) return null;
   const { version, date, summary } = value;

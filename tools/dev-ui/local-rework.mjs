@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 
 // 每个旅程新建一份真实迁移库，标准流只连接当前测试进程。
-function startBackend() {
+export function startBackend() {
   const child=spawn('tools/cards/run.sh',['rust-test','local_browser_session'],{
     env:{...process.env,FSL_LOCAL_BROWSER:'stdio',RUST_TEST_NOCAPTURE:'1'},stdio:['pipe','pipe','inherit']
   });
@@ -141,7 +141,7 @@ export async function runRework({run,nav,output}){
       return {page1,archivedAndRestored:'帖子0'};
     });
     await journey('224-rediscover-archived',async p=>{
-      await nav(p,'发现');await nav(p,'先放进收集箱');await p.getByText('已在收集箱',{exact:false}).first().waitFor();
+      await nav(p,'发现');await nav(p,'先放进收集箱');await p.getByText('已在本机收集',{exact:false}).first().waitFor();
       await nav(p,'收集');await nav(p,'补充正文或备注');await box(p,'备注').fill('保留发现备注');await save(p,'edit');
       await nav(p,'归档本机条目');await button(p,'归档本机条目').waitFor({state:'hidden'});
       await p.reload(); // 清掉首次保存的提示，保留同一 SQLite 库

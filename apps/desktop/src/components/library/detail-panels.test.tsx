@@ -98,9 +98,9 @@ describe('怎么试页：让 Codex 帮你装', () => {
     expect(text).not.toContain('先读 README、告诉你要改动什么');
   });
 
-  it('没有下载项目说明时，说清为什么找不到命令、怎么补上（顶栏的「同步」，或「设置 → 账号与同步」里的「下载项目说明」）；用「项目说明」不用「README 缓存」', () => {
+  it('没有下载项目说明时，说清为什么找不到命令、怎么补上（顶栏的「同步」，或「设置 → GitHub 账号与同步」里的「下载项目说明」）；用「项目说明」不用「README 缓存」', () => {
     const text = textOf(renderToStaticMarkup(<InstallPanel {...props} />));
-    expect(text).toContain('还没下载这个工具的项目说明，所以找不到安装命令。点顶栏的「同步」，或到「设置 → 账号与同步」点「下载项目说明」，就会补上。');
+    expect(text).toContain('还没下载这个工具的项目说明，所以找不到安装命令。点顶栏的「同步」，或到「设置 → GitHub 账号与同步」点「下载项目说明」，就会补上。');
     expect(text).not.toContain('缓存');
     // 原来指错了地方：自动整理与备份里没有下载项目说明的入口
     expect(text).not.toContain('自动整理与备份');
@@ -176,11 +176,11 @@ describe('社区页：让 AI 助手去查别人怎么用', () => {
 });
 
 describe('项目说明页', () => {
-  it('还没下载时，说清楚、并给出真实存在的两个入口：顶栏的「同步」，或「设置 → 账号与同步」里的「下载项目说明」', () => {
+  it('还没下载时，说清楚、并给出真实存在的两个入口：顶栏的「同步」，或「设置 → GitHub 账号与同步」里的「下载项目说明」', () => {
     const text = textOf(renderToStaticMarkup(<ReadmePanel detail={DETAIL} readme={NO_README} />));
-    expect(text).toContain('还没下载这个工具的项目说明。 点顶栏的「同步」，或到「设置 → 账号与同步」点「下载项目说明」，就会补上。');
+    expect(text).toContain('还没下载这个工具的项目说明。 点顶栏的「同步」，或到「设置 → GitHub 账号与同步」点「下载项目说明」，就会补上。');
     expect(text).not.toContain('缓存');
-    // 原来写的是「设置 → 自动整理与备份」里会自动下载：指错了地方，也是半截句
+    // 原来写的是「设置 → 备份、恢复与导出」里会自动下载：指错了地方，也是半截句
     expect(text).not.toContain('自动整理与备份');
     expect(text).not.toContain('会自动下载');
     expect(text).not.toContain('所以找不到安装命令');
@@ -203,7 +203,7 @@ describe('预览页', () => {
     const html = renderToStaticMarkup(<PreviewPanel detail={DETAIL} readme={NO_README} images={NO_IMAGES} />);
     const text = textOf(html);
     expect(text).toContain('还没下载项目说明，暂时看不到截图。');
-    expect(text).toContain('点顶栏的「同步」，或到「设置 → 账号与同步」点「下载项目说明」，就会补上。');
+    expect(text).toContain('点顶栏的「同步」，或到「设置 → GitHub 账号与同步」点「下载项目说明」，就会补上。');
     expect(text).not.toContain('项目说明里没有截图');
     // 没下载时，「这个工具没有放界面或效果图」「切到项目说明读原文」都不成立
     expect(text).not.toContain('没有放界面或效果图');

@@ -1,7 +1,5 @@
 use crate::background::run_background_task;
-use crate::commands::recommendations::{
-    github_recommendation_readme_response, GithubRecommendationReadme,
-};
+use crate::commands::recommendations::{public_readme, GithubRecommendationReadme};
 use crate::storage::AppStorage;
 use crate::{auth, github, ranking_query, rankings_live, storage, v2_ops};
 use serde::{Deserialize, Serialize};
@@ -241,29 +239,7 @@ pub(crate) async fn fetch_github_ranking_readme(
     run_background_task("读取排行榜项目介绍", move || {
         let storage = AppStorage::from_app_handle(&app_handle)?;
         let full_name = request.full_name.trim().to_owned();
-        if let Some(readme) =
-            storage.get_github_recommendation_readme(&request.account_id, &full_name)?
-        {
-            return github_recommendation_readme_response(
-                &storage,
-                &request.account_id,
-                &full_name,
-                readme,
-                true,
-            );
-        }
-
-        let token = auth::require_github_token()?;
-        let readme = github::fetch_readme(&token, &full_name, &full_name)?
-            .ok_or_else(|| format!("{full_name} 暂未提供 README"))?;
-        storage.save_github_recommendation_readme(&request.account_id, &full_name, &readme)?;
-        github_recommendation_readme_response(
-            &storage,
-            &request.account_id,
-            &full_name,
-            readme,
-            false,
-        )
+        public_readme(&storage, &request.account_id, &full_name)
     })
     .await
 }

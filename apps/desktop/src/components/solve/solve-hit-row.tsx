@@ -1,6 +1,7 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import type { RerankFit, ScenarioSummary, SolveHit } from '@/lib/contracts';
 import { formLabel } from '@/lib/library-filters';
-import { matchBadge, RERANK_FIT_LABEL, whyLine } from '@/lib/solve-view';
+import { recommendable, matchBadge, RERANK_FIT_LABEL, whyLine } from '@/lib/solve-view';
 import { CoverImage, RepoAvatar, ScenarioChip, StarCount, Tag } from '@/components/kit';
 import { useRepoCover } from '@/hooks/use-repo-cover';
 import { Icon } from '@/components/ui/icon';
@@ -39,6 +40,8 @@ export function SolveHitRow(props: {
       className={cn(
         'group grid grid-cols-[32px_40px_minmax(0,1fr)] items-start gap-2 border-t border-muted px-3 py-3 transition-colors first:border-t-0 min-[1000px]:grid-cols-[32px_40px_minmax(0,1fr)_88px]',
         props.onOpen && 'cursor-pointer hover:bg-surface-container-low',
+        'min-w-0 rounded-md border border-border',
+        recommendable(hit) ? 'bg-card' : 'bg-surface-container-low opacity-80',
         props.ai?.fit === 'poor' && 'opacity-60',
       )}
       onClick={props.onOpen}
@@ -71,18 +74,25 @@ export function SolveHitRow(props: {
           {props.pressed && props.isMain ? <Tag tone="blue">主参考</Tag> : null}
           {props.pressed && props.isMain ? <span className="text-xs text-on-surface-variant">AI 助手会优先用它，其余是备选</span> : null}
           {form ? <Tag>{form}</Tag> : null}
+          <ReadLink name={hit.fullName} id={hit.id}/>
           {hit.hasCard === false ? <Tag>待 AI 整理</Tag> : null}
-          <MaintenanceTag tier={maintenanceOf(hit.pushedAt, new Date(), hit.archived === true)} />
+          {hit.readingGroup === 'in_use' && <span className="inline-flex h-5.5 items-center rounded-sm border border-emerald-500/30 bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">在用</span>}
+          {hit.readingGroup === 'tried' && <span className="inline-flex h-5.5 items-center rounded-sm bg-accent px-2 text-[11px] font-medium text-accent-foreground">试过</span>}
+          {hit.readingGroup === 'dropped' && <span className="inline-flex h-5.5 items-center rounded-sm border border-border bg-surface-container px-2 text-[11px] font-medium text-on-surface-variant">不要了</span>}
+          {hit.archived ? <span className="inline-flex h-5.5 items-center rounded-sm border border-amber-500/35 bg-amber-500/12 px-2 text-[11px] font-medium text-amber-800 dark:text-amber-300">已归档</span> :
+          <MaintenanceTag tier={maintenanceOf(hit.pushedAt, new Date(), false)} />}
           {badge ? <Tag tone={badge.tone}>{badge.text}</Tag> : null}
           {props.ai ? <Tag tone={props.ai.fit === 'best' ? 'blue' : 'gray'}>{RERANK_FIT_LABEL[props.ai.fit]}</Tag> : null}
           {chips.map((scenario) => (
             <ScenarioChip key={scenario.id} name={scenario.nameZh} scenarioKey={scenario.slug || scenario.id} />
           ))}
         </div>
+        {hit.matchReason && <p className="text-xs text-on-surface-variant">{hit.matchReason}</p>}
+        {hit.trialNote && <p className="mt-1 line-clamp-1 truncate rounded-r border-l-2 border-primary bg-surface-container-low px-2 py-0.5 text-xs text-foreground">{hit.trialNote}</p>}
         {oneLiner ? (
           <p className={cn('mt-0.5 mb-0 line-clamp-3 text-sm leading-relaxed', hit.hasCard === false ? 'text-on-surface-variant' : 'text-foreground')}>
             {hit.hasCard === false ? <span className="mr-1 text-xs text-subtle">GitHub 原文</span> : null}
-            {oneLiner}
+            <Description name={hit.fullName} text={oneLiner} summary={hit.hasCard===false?null:oneLiner}/>
           </p>
         ) : null}
         {props.ai?.reason ? (

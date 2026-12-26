@@ -1,3 +1,4 @@
+import { ReadLink, Description } from '@/features/reading/controls';
 import type { LibraryItem, ScenarioSummary } from '@/lib/contracts';
 import { DROP_HINT, splitRepoName } from '@/lib/item-format';
 import { useRepoCover } from '@/hooks/use-repo-cover';
@@ -53,7 +54,7 @@ export function PickCard(props: {
           <StarCount value={props.item.starsCount} className="ml-auto" />
         </div>
         {/* 内容：一句话 */}
-        {text ? <div className="mt-1.5 line-clamp-2 text-sm leading-[1.55] text-foreground">{text}</div> : null}
+        {text ? <div className="mt-1.5 line-clamp-2 text-sm leading-[1.55] text-foreground"><Description name={props.item.fullName} text={text} summary={props.item.oneLiner}/></div> : null}
         {/* 标签 */}
         {chips.length > 0 ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

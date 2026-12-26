@@ -32,7 +32,7 @@ it('已选择和还待确认的额度不能混为一档；真实确认区与取�
   await session.refresh();
   const render = () => renderToStaticMarkup(<OnDemandPanel session={session} state={session.getSnapshot()} onIntent={() => {}} say={() => {}} />);
   expect(render()).toContain('按需 AI 额度（按滚动 24 小时计）');
-  expect(render()).toContain('「找方案」的 AI 精选用这笔额度。只开启这里，不会启动后台自动整理。');
+  expect(render()).toContain('「找方案」的 AI 精选、中文阅读翻译和「发现」的中文找工具共用这笔额度。只开启这里，不会启动后台自动整理。用 AI 起草频道条件也会使用这笔额度。');
   expect(render()).toContain('自定义按需额度');
   expect(render()).not.toContain('>确认开启</button>');
   await session.chooseBudget(300_000);
@@ -50,6 +50,6 @@ it('已选择和还待确认的额度不能混为一档；真实确认区与取�
 it('底部独立显示三格和非零明细，而不是把总账或探测塞进后台日常', () => {
   const markup = renderToStaticMarkup(<SpendMetrics snapshot={spendSample({ legacy24h: 9001, probe24h: 52, total24h: 9053 })} />);
   for (const text of ['按需额度（24 小时）', '每天自动整理额度', '后台队列与 24 小时总计',
-    '进行中 0 · 失败 0 · 24 小时全部 AI 已用约 9053 token', '含连接测试 52 · 旧版记录 9001']) expect(markup).toContain(text);
+    '进行中 0 · 失败 0 · 24 小时全部 AI 已用约 9,053 token', '含连接测试 52 token · 旧版记录 9,001 token']) expect(markup).toContain(text);
   expect(markup).not.toContain('含整理现有收藏');
 });

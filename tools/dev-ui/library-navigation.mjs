@@ -6,7 +6,7 @@ import { calls, filters, heading, initPages, more, ordered, row, search, unseen 
 const back = (page) => button(page, '返回原列表');
 const open = async (page, text) => {
   await page.keyboard.press('Meta+k');
-  await page.getByRole('combobox').fill(text);
+  await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill(text);
 };
 const addSimilar = (page) => page.evaluate(() => {
   const { items } = window.__FSL_ACCEPTANCE__;

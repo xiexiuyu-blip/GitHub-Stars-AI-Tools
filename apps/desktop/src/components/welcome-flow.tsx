@@ -275,7 +275,7 @@ export function WelcomeFlow(props: WelcomeFlowProps) {
             )}
             {isConnectionTakingLonger && (
               <p role="status" aria-live="polite" className="welcome-message rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
-                想先进去看看？点下面的「先进入工作台，后台继续连接」，稍后到「设置 → GitHub」里看连接结果。
+                想先进去看看？点下面的「先进入工作台，后台继续连接」，稍后到「设置 → GitHub 账号与同步」里看连接结果。
               </p>
             )}
             {successMessage && (

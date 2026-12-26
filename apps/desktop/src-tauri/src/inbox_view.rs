@@ -20,6 +20,8 @@ const MAX_PAGE_LIMIT: i64 = 200;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CapturePreviewRow {
+    #[serde(flatten)]
+    pub(crate) matched: crate::capture_match::Match,
     pub url: String,
     pub normalized_url: String,
     pub kind: String,
@@ -239,7 +241,15 @@ pub fn preview_capture(db_path: &Path, text: &str) -> Result<CapturePreview, Str
         });
     }
     let connection = open_readonly(db_path)?;
+    let connection = connection
+        .unchecked_transaction()
+        .map_err(|_| "无法打开收集预览")?;
     let account = account_id(&connection)?;
+    if crate::local_captures::delivery::connected(&connection)?.as_ref() != Some(&account) {
+        return Err("请重新连接账号".into());
+    }
+    let origin =
+        crate::capture_match::origin(crate::capture_match::detected_post(text, &links), text);
     let mut rows = Vec::with_capacity(links.len());
     let mut counts = CaptureCounts {
         r#new: 0,
@@ -247,7 +257,13 @@ pub fn preview_capture(db_path: &Path, text: &str) -> Result<CapturePreview, Str
         inbox: 0,
         blocked: 0,
     };
+    let mut identities = HashSet::new();
     for link in links {
+        if link.kind == "github_skill"
+            && !identities.insert(crate::local_captures::candidates::target(link.clone()).id)
+        {
+            continue;
+        }
         let status = capture_link_status(&connection, &account, &link)?;
         match status {
             CaptureLinkStatus::New => counts.r#new += 1,
@@ -255,14 +271,21 @@ pub fn preview_capture(db_path: &Path, text: &str) -> Result<CapturePreview, Str
             CaptureLinkStatus::Inbox => counts.inbox += 1,
             CaptureLinkStatus::Blocked => counts.blocked += 1,
         }
-        rows.push(CapturePreviewRow::from_link(link, status));
+        let matched =
+            crate::capture_match::classify(&connection, Some(&account), &link, &origin, None)?;
+        rows.push(CapturePreviewRow::from_link(link, status, matched));
     }
     Ok(CapturePreview { rows, counts })
 }
 
 impl CapturePreviewRow {
-    pub(crate) fn from_link(link: ExtractedLink, status: CaptureLinkStatus) -> Self {
+    pub(crate) fn from_link(
+        link: ExtractedLink,
+        status: CaptureLinkStatus,
+        matched: crate::capture_match::Match,
+    ) -> Self {
         Self {
+            matched,
             url: link.url,
             normalized_url: link.normalized_url,
             kind: link.kind,
@@ -1706,6 +1729,7 @@ https://github.com/someone/else";
     #[test]
     fn contract_serialization_matches_typescript() {
         let row = CapturePreviewRow {
+            matched: Default::default(),
             url: "https://github.com/OctoCat/Hello.git".to_owned(),
             normalized_url: "https://github.com/octocat/hello".to_owned(),
             kind: "github_repo".to_owned(),

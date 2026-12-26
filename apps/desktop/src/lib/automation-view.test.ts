@@ -512,7 +512,7 @@ describe('fullScanPanel', () => {
       kind: 'unavailable',
       title: '整理现有收藏',
       description: null,
-      reason: '先到「设置 → AI 设置」里选好服务商和模型、保存密钥，才能整理。',
+      reason: '先到「设置 → AI 接口与模型」里选好服务商和模型、保存密钥，才能整理。',
     });
   });
 
@@ -692,8 +692,8 @@ describe('organizeCountsLine', () => {
   });
   it('暂停时显示剩余量与原额度，不把暂停等同于关闭', () => {
     const metric = dailyBudgetMetric(spendSample({ paused: true, backgroundLimit: 100_000, backgroundUsed: 30_000, backgroundReserved: 10_000, backgroundRemaining: 60_000 }));
-    expect(metric.value).toBe('还剩 60000 token');
-    expect(metric.sub).toBe('已暂停 · 已用 30000 · 预留 10000 · 上限 100000 token');
+    expect(metric.value).toBe('还剩 6 万 token');
+    expect(metric.sub).toBe('已暂停 · 已用 3 万 token · 预留 1 万 token · 上限 10 万 token');
   });
   it('三个分项齐全时给出最新 / 待更新 / 缺失数量，旧格式有值才解释升级', () => {
     expect(organizeCountsLine(status({ activeRepos: 500, needsOrganizingMissing: 39, needsOrganizingOutdated: 461 }))).toBe(
@@ -759,7 +759,7 @@ describe('lastFullScanText', () => {
 
   it('失败太多被自动停下：说清原因、让人先检查模型', () => {
     expect(lastFullScanText(lastScan({ reason: 'failures', total: 388, remaining: 300, failed: 77, tokensUsed: 700_000 }))).toBe(
-      '上次整理现有收藏：10 月 4 日 12:30 因为失败太多，已自动停下（已整理 11 / 388 个，另有 77 个没整理成功，用了约 70 万 token）。先到「设置 → AI 设置」检查模型，再重试。',
+      '上次整理现有收藏：10 月 4 日 12:30 因为失败太多，已自动停下（已整理 11 / 388 个，另有 77 个没整理成功，用了约 70 万 token）。先到「设置 → AI 接口与模型」检查模型，再重试。',
     );
   });
 
@@ -867,7 +867,7 @@ describe('额度用完时指出可以现在整理', () => {
     const hint = automationHint(status({ budgetRemaining: 0, queued: 3 }), 5);
     expect(hint?.title).toBe('每天自动整理的额度用完了');
     expect(hint?.actionLabel).toBe('去整理');
-    expect(hint?.detail).toBe('还有 5 个没整理，过一阵额度恢复会自动接着做；想现在就整理，到「设置 → 自动整理」点「现在整理」。');
+    expect(hint?.detail).toBe('还有 5 个没整理，过一阵额度恢复会自动接着做；想现在就整理，到「设置 → 额度与自动整理」点「现在整理」。');
     expect(`${hint?.title}${hint?.detail}`).not.toMatch(/今天|明天/);
   });
 
@@ -875,12 +875,12 @@ describe('额度用完时指出可以现在整理', () => {
     const item = itemPendingNote(status({ budgetRemaining: 0 }));
     const regenerate = regenerateNote(status({ budgetRemaining: 0 }));
     expect(item).toEqual({
-      text: '每天自动整理的额度用完了，过一阵会接着整理；也可以到「设置 → 自动整理」点「现在整理」。先看 GitHub 上的原文：',
+      text: '每天自动整理的额度用完了，过一阵会接着整理；也可以到「设置 → 额度与自动整理」点「现在整理」。先看 GitHub 上的原文：',
       actionLabel: '去整理',
     });
     expect(regenerate).toEqual({
       title: '已加入整理队列',
-      sub: '每天自动整理的额度用完了，过一阵会接着整理，也可以到「设置 → 自动整理」点「现在整理」',
+      sub: '每天自动整理的额度用完了，过一阵会接着整理，也可以到「设置 → 额度与自动整理」点「现在整理」',
       actionLabel: null,
     });
     expect(`${item.text}${regenerate.sub}`).not.toMatch(/今天|明天/);
@@ -897,7 +897,7 @@ describe('额度用完时指出可以现在整理', () => {
 
 describe('自动整理定义、每日档位和慢慢整理说明', () => {
   it('页面定义精简且每天整理说明首次标明「项目说明（README）」', () => {
-    expect(AUTO_ORGANIZE_DEFINITION).toBe('后台自动给新收藏或说明有更新的项目写中文说明，不重复整理。');
+    expect(AUTO_ORGANIZE_DEFINITION).toBe('集中管理按需 AI 额度、现有收藏单次补齐与新收藏每天自动整理。');
     expect(DAILY_ORGANIZE_TITLE).toBe('每天自动整理（按滚动 24 小时计额度）');
     expect(DAILY_ORGANIZE_DESCRIPTION).toBe('开启后，每次同步到新收藏、或某个收藏的项目说明（README）有实质更新，应用会在后台自动整理它。「每天额度」按最近 24 小时滚动累计，不在零点重置；用完后，随着较早用量移出这个窗口，额度逐步恢复。手动「现在整理」另行确认费用。');
     expect(DAILY_ORGANIZE_DURING_SCAN).toBe('整理正在进行，这一轮不受每天额度限制；整理完才按下面的额度。');
@@ -934,21 +934,21 @@ describe('dailyBudgetMetric', () => {
     const daily = spendSample({ backgroundLimit: 100_000, backgroundUsed: 40_000, backgroundRemaining: 60_000 });
     for (const extra of [0, 40_000, 2_000_000]) {
       expect(dailyBudgetMetric({ ...daily, fullScan24h: extra, total24h: extra + 40_000 })).toEqual({
-        label: '每天自动整理额度', value: '还剩 60000 token', sub: '已用 40000 · 预留 0 · 上限 100000 token',
+        label: '每天自动整理额度', value: '还剩 6 万 token', sub: '已用 4 万 token · 预留 0 token · 上限 10 万 token',
       });
     }
-    expect(dailyBudgetMetric({ ...daily, backgroundUsed: 0, total24h: 2_000_000 }).sub).toBe('已用 0 · 预留 0 · 上限 100000 token');
+    expect(dailyBudgetMetric({ ...daily, backgroundUsed: 0, total24h: 2_000_000 }).sub).toBe('已用 0 token · 预留 0 token · 上限 10 万 token');
   });
 
   it('单独授权的整理不启用日常桶；后台零额保留历史，开启后余额可为零', () => {
     expect(dailyBudgetMetric(spendSample({ fullScan24h: 1000, total24h: 1000 }))).toEqual({
-      label: '每天自动整理额度', value: '未开启', sub: '已用 0 · 预留 0 · 上限 0 token',
+      label: '每天自动整理额度', value: '未开启', sub: '已用 0 token · 预留 0 token · 上限 0 token',
     });
     expect(dailyBudgetMetric(spendSample({ backgroundUsed: 15 }))).toEqual({
-      label: '每天自动整理额度', value: '未开启', sub: '已用 15 · 预留 0 · 上限 0 token',
+      label: '每天自动整理额度', value: '未开启', sub: '已用 15 token · 预留 0 token · 上限 0 token',
     });
     expect(dailyBudgetMetric(spendSample({ backgroundLimit: 100_000, backgroundUsed: 100_000 }))).toEqual({
-      label: '每天自动整理额度', value: '还剩 0 token', sub: '已用 100000 · 预留 0 · 上限 100000 token',
+      label: '每天自动整理额度', value: '还剩 0 token', sub: '已用 10 万 token · 预留 0 token · 上限 10 万 token',
     });
   });
 
@@ -1387,7 +1387,7 @@ describe('各状态按钮文案', () => {
   });
 });
 
-describe('buildReadinessRows：运行检查上面的清单读真实数据', () => {
+describe('buildReadinessRows：运行诊断上面的清单读真实数据', () => {
   const base: ReadinessInput = {
     connected: true,
     login: 'fox',
@@ -1443,9 +1443,9 @@ describe('buildReadinessRows：运行检查上面的清单读真实数据', () =
   });
 
   it('AI 还没设置完整：整句用设置里的提示，按钮是「去设置 AI」，不写成「已设置」', () => {
-    const ai = row({ ...base, aiConfigMessage: '还没设置 AI。去「设置 → AI 设置」…' }, 'ai');
+    const ai = row({ ...base, aiConfigMessage: '还没设置 AI。去「设置 → AI 接口与模型」…' }, 'ai');
     expect(ai.done).toBe(false);
-    expect(ai.detail).toBe('还没设置 AI。去「设置 → AI 设置」…');
+    expect(ai.detail).toBe('还没设置 AI。去「设置 → AI 接口与模型」…');
     expect(ai.detail).not.toContain('AI 已设置');
     expect(ai.actionLabel).toBe('去设置 AI');
     expect(ai.action).toBe('openAiSettings');
@@ -1471,7 +1471,7 @@ describe('buildReadinessRows：运行检查上面的清单读真实数据', () =
   });
 });
 
-describe('运行检查：说明、费用提示和各项名字', () => {
+describe('运行诊断：说明、费用提示和各项名字', () => {
   it('检查会真的调用 AI，要说清会花一点钱', () => {
     expect(RUNTIME_CHECK_COST_NOTE).toBe('如果已经设置了 AI，检查时会真实调用一次 AI，会产生很少的费用。');
   });
@@ -1533,7 +1533,7 @@ describe('设置页文案：令牌、钥匙串、清空本机数据、GitHub 备
     expect(GITHUB_TOKEN_SCOPES).toContain('「gist」（上传备份用）');
   });
 
-  it('设置 → 账号与同步：令牌是什么那一句后面直接接权限，不再多一个句号（原来「令牌（…）。」是半截句）', () => {
+  it('设置 → GitHub 账号与同步：令牌是什么那一句后面直接接权限，不再多一个句号（原来「令牌（…）。」是半截句）', () => {
     const githubSettings = withoutComments(sourceOf('../pages/settings/github-section.tsx'));
     expect(githubSettings).toContain('{GITHUB_TOKEN_EXPLAINER}{GITHUB_TOKEN_SCOPES}');
     expect(githubSettings).not.toContain('{GITHUB_TOKEN_EXPLAINER}。');
@@ -1546,7 +1546,7 @@ describe('设置页文案：令牌、钥匙串、清空本机数据、GitHub 备
   });
 
   it('清空本机数据：列出现在真会丢的东西，说清 GitHub 上的收藏不受影响，提醒先备份', () => {
-    for (const piece of ['想试 / 在用', '收集箱里的链接', '中文说明（重做要重新花钱）', 'GitHub 令牌', 'AI 密钥', '你在 GitHub 上的收藏不受影响', '「设置 → 备份与导出」点「现在备份」', '刚安装的样子']) {
+    for (const piece of ['想试 / 在用', '收集箱里的链接', '中文说明（重做要重新花钱）', 'GitHub 令牌', 'AI 密钥', '你在 GitHub 上的收藏不受影响', '「设置 → 备份、恢复与导出」点「现在备份」', '刚安装的样子']) {
       expect(CLEAR_LOCAL_DATA_WARNING).toContain(piece);
     }
     expect(CLEAR_LOCAL_DATA_WARNING).not.toMatch(/SQLite|Stars|README|AI 摘要|API Key|Token/);
@@ -1693,11 +1693,11 @@ describe('文案守卫：设置页里不再出现旧叫法（卡 33 验收第 3 
   });
 
   it('设置合并为单层 6 个页签：账号与同步 / AI 设置 / 自动整理 / 备份与导出 / 外部连接 / 外观与关于', () => {
-    expect(settingsIndex).toContain("label: '账号与同步'");
-    expect(settingsIndex).toContain("label: 'AI 设置'");
-    expect(settingsIndex).toContain("label: '自动整理'");
-    expect(settingsIndex).toContain("label: '备份与导出'");
-    expect(settingsIndex).toContain("label: '外部连接'");
+    expect(settingsIndex).toContain("label: 'GitHub 账号与同步'");
+    expect(settingsIndex).toContain("label: 'AI 接口与模型'");
+    expect(settingsIndex).toContain("label: '额度与自动整理'");
+    expect(settingsIndex).toContain("label: '备份、恢复与导出'");
+    expect(settingsIndex).toContain("label: 'MCP 与外部助手'");
     expect(settingsIndex).toContain("label: '外观与关于'");
   });
 });
@@ -1729,7 +1729,7 @@ describe('文案守卫：单层设置页、关于页、导入警告', () => {
     expect(navSource).not.toContain('toolbox');
     expect(navSource).not.toContain("label: '自动整理与备份'");
     expect(withoutComments(sourceOf('../App.tsx'))).not.toContain("label: '自动整理与备份'");
-    expect(withoutComments(sourceOf('../pages/settings/index.tsx'))).toContain("label: '自动整理'");
+    expect(withoutComments(sourceOf('../pages/settings/index.tsx'))).toContain("label: '额度与自动整理'");
   });
 
   it('关于页只留版本号、本机数据目录、许可证，其余折进「开发者与运行明细」', () => {

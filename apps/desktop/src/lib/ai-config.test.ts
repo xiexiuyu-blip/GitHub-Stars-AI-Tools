@@ -2,6 +2,7 @@ import '@/test/mac-webview';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '@/types-settings';
 // 设置页源码原文：守住「哪一页用哪种说法」（Vite 的 ?raw，不用 node 的类型）
+import contracts from '../test/model-presets.json';
 import aiSectionSource from '../pages/settings/ai-section.tsx?raw';
 import githubSectionSource from '../pages/settings/github-section.tsx?raw';
 import {
@@ -123,7 +124,7 @@ describe('Embedding 配置', () => {
 describe('getAiConfigMessage', () => {
   it('还没选服务商时，整句指向设置里的 AI 设置', () => {
     expect(getAiConfigMessage({ ...DEFAULT_SETTINGS.ai, provider: 'none' })).toBe(
-      '还没设置 AI。去「设置 → AI 设置」，选一个服务商（比如 DeepSeek、通义、OpenAI），填上它给你的密钥和模型名，再点「测试连接」。',
+      '还没设置 AI。去「设置 → AI 接口与模型」，选一个服务商（比如 DeepSeek、通义、OpenAI），填好密钥和模型名，再点「测试连接」。',
     );
   });
 });
@@ -131,14 +132,14 @@ describe('getAiConfigMessage', () => {
 describe('getAiConfigMessage：人已经在「AI 设置」这一页里', () => {
   const onPage = { onAiSettingsPage: true };
 
-  it('还没选服务商：指这一页上面的服务商，不叫人「去设置 → AI 设置」（他就在那一页）', () => {
+  it('还没选服务商：指这一页上面的服务商，不叫人「去设置 → AI 接口与模型」（他就在那一页）', () => {
     const message = getAiConfigMessage({ ...DEFAULT_SETTINGS.ai, provider: 'none' }, onPage);
     expect(message).toBe('还没设置 AI。先在上面选一个服务商，填好密钥和模型名，再点「测试连接」。');
-    expect(message).not.toContain('设置 → AI 设置');
+    expect(message).not.toContain('设置 → AI 接口与模型');
     expect(message).not.toContain('去「设置');
   });
 
-  it('其余几种没填完整的情况也指这一页上面，不再说「设置 → AI 设置」', () => {
+  it('其余几种没填完整的情况也指这一页上面，不再说「设置 → AI 接口与模型」', () => {
     const custom = {
       ...DEFAULT_SETTINGS.ai,
       provider: 'openai-compatible' as const,
@@ -149,10 +150,10 @@ describe('getAiConfigMessage：人已经在「AI 设置」这一页里', () => {
     };
     expect(getAiConfigMessage(custom, onPage)).toBe('请先在上面的「高级」里填写请求地址。');
     const ready = { ...DEFAULT_SETTINGS.ai, provider: 'openai' as const, baseUrl: 'https://api.openai.com/v1' };
-    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'k' }, onPage)).toBe('请先在上面填写模型名。');
+    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'fixture-model' }, onPage)).toBe('请先在上面填写模型名。');
     expect(getAiConfigMessage({ ...ready, model: 'gpt-x', apiKey: '' }, onPage)).toBe('请先在上面填写密钥。');
-    for (const ai of [custom, { ...ready, model: '', apiKey: 'k' }, { ...ready, model: 'gpt-x', apiKey: '' }]) {
-      expect(getAiConfigMessage(ai, onPage), JSON.stringify(ai)).not.toContain('设置 → AI 设置');
+    for (const ai of [custom, { ...ready, model: '', apiKey: 'fixture-model' }, { ...ready, model: 'gpt-x', apiKey: '' }]) {
+      expect(getAiConfigMessage(ai, onPage), JSON.stringify(ai)).not.toContain('设置 → AI 接口与模型');
     }
   });
 
@@ -161,10 +162,10 @@ describe('getAiConfigMessage：人已经在「AI 设置」这一页里', () => {
     expect(getAiConfigMessage(ready, onPage)).toBeNull();
     const badUrl = { ...ready, provider: 'openai-compatible' as const, baseUrl: 'http://example.com/v1' };
     expect(getAiConfigMessage(badUrl, onPage)).toBe(getAiConfigMessage(badUrl));
-    expect(getAiConfigMessage({ ...ready, apiKey: '' }, { onAiSettingsPage: false })).toBe('请先在「设置 → AI 设置」里填写密钥。');
+    expect(getAiConfigMessage({ ...ready, apiKey: '' }, { onAiSettingsPage: false })).toBe('请先在「设置 → AI 接口与模型」里填写密钥。');
   });
 
-  it('接线：AI 设置页自己用「这一页」的说法；GitHub 页的运行检查（人不在 AI 设置页）仍指路到「设置 → AI 设置」', () => {
+  it('接线：AI 设置页自己用「这一页」的说法；GitHub 页的运行诊断（人不在 AI 设置页）仍指路到「设置 → AI 接口与模型」', () => {
     expect(aiSectionSource.length).toBeGreaterThan(1000);
     // AI 设置页里的两处（页面最下面的提示、点「测试连接」时的检查）都用「这一页」的说法
     expect(aiSectionSource.match(/getAiConfigMessage\(/g)?.length).toBe(2);
@@ -184,7 +185,7 @@ describe('getAiConfigMessage：几种没填完整的情况都说人话', () => {
       model: 'x',
       apiKey: 'k',
     });
-    expect(message).toBe('请先到「设置 → AI 设置 → 高级」里填写请求地址。');
+    expect(message).toBe('请先到「设置 → AI 接口与模型 → 高级」里填写请求地址。');
   });
 
   it('地址不是 https:// 开头：说明本机或局域网里的服务可以用 http://', () => {
@@ -200,8 +201,8 @@ describe('getAiConfigMessage：几种没填完整的情况都说人话', () => {
 
   it('没填模型名、没填密钥：说「模型名」「密钥」，不说「模型 ID」「API Key」', () => {
     const ready = { ...DEFAULT_SETTINGS.ai, provider: 'openai' as const, baseUrl: 'https://api.openai.com/v1' };
-    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'k' })).toBe('请先在「设置 → AI 设置」里填写模型名。');
-    expect(getAiConfigMessage({ ...ready, model: 'gpt-x', apiKey: '' })).toBe('请先在「设置 → AI 设置」里填写密钥。');
+    expect(getAiConfigMessage({ ...ready, model: '', apiKey: 'fixture-model' })).toBe('请先在「设置 → AI 接口与模型」里填写模型名。');
+    expect(getAiConfigMessage({ ...ready, model: 'gpt-x', apiKey: '' })).toBe('请先在「设置 → AI 接口与模型」里填写密钥。');
     expect(getAiConfigMessage({ ...ready, model: 'gpt-x', apiKey: 'k' })).toBeNull();
   });
 
@@ -218,8 +219,17 @@ describe('getAiConfigMessage：几种没填完整的情况都说人话', () => {
   });
 });
 
-describe('设置 → AI 设置：服务商卡片', () => {
+describe('设置 → AI 接口与模型：服务商卡片', () => {
   const cloud = AI_PROVIDER_PRESETS.filter((preset) => !['none', 'ollama', 'lmstudio', 'custom-openai-compatible'].includes(preset.id));
+
+  it('所有建议和地址逐项对应后端请求契约，Gemini 只进云端服务', () => {
+    expect(cloud.map((row) => row.id)).toContain('gemini');
+    const actual = AI_PROVIDER_PRESETS.filter(({ baseUrl }) => baseUrl);
+    expect(actual).toHaveLength(contracts.length);
+    for (const { id, provider, baseUrl, modelSuggestions } of contracts) {
+      expect(actual.find((row) => row.id === id)).toMatchObject({ provider, baseUrl, modelSuggestions });
+    }
+  });
 
   it('云端服务的副标统一写「需要：密钥 + 模型名」', () => {
     expect(cloud.length).toBeGreaterThanOrEqual(8);
@@ -262,8 +272,8 @@ describe('设置 → AI 设置：服务商卡片', () => {
     expect(AI_TEST_COST_NOTE).toBe('测试会向你设置的 AI 服务发送请求，可能产生费用。用量单独计入 24 小时总计。测试通过不会开启额度，暂停全部付费 AI 后无法测试。');
   });
 
-  it('自动整理的开关换成指路：在「设置 → 自动整理」里设', () => {
-    expect(AI_AUTO_ORGANIZE_POINTER).toBe('要不要自动整理、每天最多花多少，在「设置 → 自动整理」里设');
+  it('自动整理的开关换成指路：在「设置 → 额度与自动整理」里设', () => {
+    expect(AI_AUTO_ORGANIZE_POINTER).toBe('按需 AI 额度、每天自动整理与单次补齐，都在「设置 → 额度与自动整理」里管理');
   });
 
   it('协议名只在「高级」里的请求地址帮助里出现', () => {

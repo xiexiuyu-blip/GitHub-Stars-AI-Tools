@@ -45,12 +45,15 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
     }
     for t in targets {
         if selected.remove(&t.id) {
-            tx.execute("INSERT INTO local_targets(id,kind,url,label) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",params![t.id,t.kind,t.url,t.label]).map_err(failure)?;
-            tx.execute(
-                "INSERT INTO local_origins VALUES(?1,?2) ON CONFLICT DO NOTHING",
-                params![id, t.id],
-            )
-            .map_err(failure)?;
+            let m = t.matched.as_ref().ok_or("缺少预览")?;
+            if !m.selectable()
+                || d.preview_stamps
+                    .as_ref()
+                    .is_some_and(|stamps| stamps.get(&t.id) != Some(&m.stamp()))
+            {
+                return Err("候选已变化，请重新预览。".into());
+            }
+            link_target(&tx, &id, &t)?;
         }
     }
     if !selected.is_empty() {
@@ -67,6 +70,19 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
         archived: false,
         duplicate: false,
     })
+}
+pub(super) fn link_target(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    t: &Target,
+) -> Result<(), String> {
+    tx.execute("INSERT INTO local_targets(id,kind,url,label) VALUES(?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING",params![t.id,t.kind,t.url,t.label]).map_err(failure)?;
+    tx.execute(
+        "INSERT INTO local_origins VALUES(?1,?2) ON CONFLICT DO NOTHING",
+        params![id, t.id],
+    )
+    .map_err(failure)?;
+    Ok(())
 }
 pub(super) fn archive(path: &Path, id: &str, archived: bool) -> Result<(), String> {
     let mut c = v2_ops::open_db(path)?;
@@ -90,6 +106,21 @@ pub(super) fn query(
     offset: u32,
     target_id: Option<&str>,
 ) -> Result<Vec<Source>, String> {
+    read_rows(path, keyword, archived, offset, target_id, None)
+}
+pub(super) fn one(path: &Path, id: &str) -> Result<Source, String> {
+    read_rows(path, "", false, 0, None, Some(id))?
+        .pop()
+        .ok_or_else(|| "本机原帖已归档或不存在。".into())
+}
+fn read_rows(
+    path: &Path,
+    keyword: &str,
+    archived: bool,
+    offset: u32,
+    target_id: Option<&str>,
+    source_id: Option<&str>,
+) -> Result<Vec<Source>, String> {
     if keyword.len() > 1024 || target_id.is_some_and(|t| t.len() > 128) {
         return Err("关键词过长".into());
     }
@@ -97,45 +128,54 @@ pub(super) fn query(
     let tx = c.transaction().map_err(failure)?;
     let mut stmt=tx.prepare("SELECT id,revision,title,body,source_url,platform,channel,note,archived FROM local_captures s
         WHERE (?4 IS NOT NULL AND s.id IN (SELECT source_id FROM local_origins WHERE target_id=?4))
-        OR (?4 IS NULL AND archived=?1 AND (?2='' OR instr(lower(title||char(10)||body||char(10)||note||char(10)||channel||char(10)||source_url),lower(?2))>0 OR
+        OR (?4 IS NULL AND (?5 IS NULL OR id=?5) AND archived=?1 AND (?2='' OR instr(lower(title||char(10)||body||char(10)||note||char(10)||channel||char(10)||source_url),lower(?2))>0 OR
         EXISTS(SELECT 1 FROM local_origins o JOIN local_targets t ON o.target_id=t.id WHERE o.source_id=s.id AND instr(lower(t.label),lower(?2))>0)))
         ORDER BY s.rowid DESC LIMIT 20 OFFSET ?3").map_err(failure)?;
-    let mut links=tx.prepare("SELECT t.id,kind,url,label,(SELECT count(*) FROM local_origins WHERE target_id=t.id)
+    let account = delivery::connected(&tx)?;
+    let mut links=tx.prepare("SELECT t.id,kind,url,label,(SELECT count(*) FROM local_origins WHERE target_id=t.id),
+        (SELECT id FROM repositories r WHERE r.account_id=?2 AND r.sync_status='active'
+          AND r.id=?2||':'||t.github_repository_id AND t.kind='项目')
        FROM local_targets t JOIN local_origins o ON o.target_id=t.id WHERE source_id=?1 ORDER BY o.rowid").map_err(failure)?;
     let mut urls = tx
         .prepare("SELECT url FROM local_project_urls WHERE source_id=?1 ORDER BY rowid")
         .map_err(failure)?;
     let rows = stmt
-        .query_map(params![archived, keyword.trim(), offset, target_id], |r| {
-            let id: String = r.get(0)?;
-            let targets = links
-                .query_map([&id], |t| {
-                    Ok(Target {
-                        id: t.get(0)?,
-                        kind: t.get(1)?,
-                        url: t.get(2)?,
-                        label: t.get(3)?,
-                        origins: t.get(4)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            let project_urls = urls
-                .query_map([&id], |r| r.get(0))?
-                .collect::<rusqlite::Result<Vec<String>>>()?;
-            Ok(Source {
-                project_urls,
-                id,
-                revision: r.get(1)?,
-                title: r.get(2)?,
-                body: r.get(3)?,
-                source_url: r.get(4)?,
-                platform: r.get(5)?,
-                channel: r.get(6)?,
-                note: r.get(7)?,
-                archived: r.get(8)?,
-                targets,
-            })
-        })
+        .query_map(
+            params![archived, keyword.trim(), offset, target_id, source_id],
+            |r| {
+                let id: String = r.get(0)?;
+                let targets = links
+                    .query_map(params![id, account], |t| {
+                        Ok(Target {
+                            id: t.get(0)?,
+                            kind: t.get(1)?,
+                            url: t.get(2)?,
+                            label: t.get(3)?,
+                            origins: t.get(4)?,
+                            repository_id: t.get(5)?,
+                            matched: None,
+                            blocked_reason: None,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let project_urls = urls
+                    .query_map([&id], |r| r.get(0))?
+                    .collect::<rusqlite::Result<Vec<String>>>()?;
+                Ok(Source {
+                    project_urls,
+                    id,
+                    revision: r.get(1)?,
+                    title: r.get(2)?,
+                    body: r.get(3)?,
+                    source_url: r.get(4)?,
+                    platform: r.get(5)?,
+                    channel: r.get(6)?,
+                    note: r.get(7)?,
+                    archived: r.get(8)?,
+                    targets,
+                })
+            },
+        )
         .map_err(failure)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(failure)
 }

@@ -5,6 +5,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { TrialNoticeProvider, useTrialNotice } from '@/providers/trial-notice-provider';
 import { TrialNoticeToast } from '@/components/trial-notice';
+import { ReadingProvider } from '@/features/reading/provider';
+import { getAiConfigMessage as readingConfig } from '@/lib/ai-config';
 import { AppLayout } from '@/components/app-layout';
 import { CommandPalette } from '@/components/command-palette';
 import { SubTabs } from '@/components/sub-tabs';
@@ -34,11 +36,14 @@ function AppContent() {
   const [clearVisit, setClearVisit] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const { revision, drafts, question: solveQuestion, setQuestion: setSolveQuestion } = workspace.solveSession;
+  const [visited,visit]=useState(false);
+  useEffect(()=>{if(currentPage==='discover')visit(true)},[currentPage]);
   const [discoverScenario, setDiscoverScenario] = useState<string | null>(null);
   const captureEditor = useCaptureDraft();
+  const [fromPreview,markPreview] = useState(false);
   const connectedUser = workspace.authState.hasToken ? workspace.authState.user : null;
   const inboxSession = useInboxSession(revision, connectedUser?.id);
-  const library = useLibraryNavigation(revision, workspace.authState.user?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
+  const library = useLibraryNavigation(revision, connectedUser?.id, currentPage === 'library', () => setCurrentPage('library'), () => setCurrentPage('capture'));
   useEffect(() => {
     if (currentPage !== 'settings') setSettingsTab('github');
   }, [currentPage]);
@@ -250,13 +255,14 @@ function AppContent() {
         return (
           <V2LibraryPage
             accountId={workspace.authState.user ? String(workspace.authState.user.id) : null}
-            key={library.key}
+            onOpenLocal={id => { captureEditor.inspect({id,kind:'local'}); setCurrentPage('capture'); }}
+            key={library.key + String(workspace.authState.hasToken)}
             drafts={drafts}
             starsRevision={workspace.starsRevision}
             entry={library.entry}
             reading={library.reading}
             onReturn={library.returnToInbox ?? library.returnToList}
-            returnLabel={library.viewingInbox ? '返回收集箱' : undefined}
+            returnLabel={library.viewingInbox ? (fromPreview ? '返回收集预览' : '返回收集箱') : undefined}
             onOpenSolve={(query) => {
               setSolveQuestion(query);
               setCurrentPage('solve');
@@ -280,7 +286,7 @@ function AppContent() {
           />
         );
       case 'discover':
-        return <DiscoverPage account={inboxSession.accountId} key={discoverScenario ?? 'default'} initialScenarioId={discoverScenario} onOpenCapture={() => setCurrentPage('capture')} />;
+        return null;
       case 'settings':
         return <div className="contents" key={`${trialNotice?.visit}-${clearVisit}`}><SettingsPage initialTab={settingsTab} /></div>;
       default:
@@ -312,6 +318,8 @@ function AppContent() {
         setSettingsTab(tab);
         setCurrentPage('settings');
       }} />}
+      <ReadingProvider account={inboxSession.accountId} page={currentPage} configured={!readingConfig(settingsHook.settings.ai)}
+        settings={ai=>ai?handleOpenAiSettings():handleOpenOrganize()}>
       <AppLayout
         currentPage={currentPage}
         onNavigate={setCurrentPage}
@@ -323,7 +331,8 @@ function AppContent() {
         onOpenToolbox={handleOpenOrganize}
         syncSummary={workspace.syncSummary}
         syncedAt={workspace.lastSyncedAt}
-        taskProgress={workspace.taskProgress}
+        taskProgress={workspace.clearDialogOpen && workspace.taskProgress?.taskId === 'clear-local-data'
+          ? null : workspace.taskProgress}
         onRetryTask={failedTaskRetry?.onRetry ?? null}
         retryTaskLabel={failedTaskRetry?.label ?? null}
         isRetryingTask={failedTaskRetry?.isRetrying ?? false}
@@ -333,11 +342,19 @@ function AppContent() {
         notificationOpenSignal={0}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
       >
+        {(currentPage==='discover'||visited)&&<div className="h-full min-h-0" hidden={currentPage!=='discover'}>
+         <Suspense fallback={<PageLoadingFallback />}>
+          <DiscoverPage account={inboxSession.accountId} active={currentPage==='discover'} key={revision+'-'+inboxSession.accountId}
+           initialScenarioId={discoverScenario} onOpenCapture={()=>setCurrentPage('capture')} onLibrary={library.search}/>
+         </Suspense>
+        </div>}
         {(currentPage === 'capture' || library.viewingInbox) && (
           <div className="h-full min-h-0" hidden={currentPage !== 'capture'}>
             <Suspense fallback={<PageLoadingFallback />}>
               <CapturePage editor={captureEditor} key={revision} session={inboxSession} accountLogin={workspace.authState.user?.login}
-                onOpenRepository={library.openInboxRepository} />
+                viewingLibrary={library.viewingInbox}
+                onPreviewRepository={id=>{markPreview(true);library.openInboxRepository(id);}}
+                onOpenRepository={(id,item)=>{markPreview(false);library.openInboxRepository(id,item);}} />
             </Suspense>
           </div>
         )}
@@ -345,9 +362,11 @@ function AppContent() {
           {renderPage()}
         </Suspense>
       </AppLayout>
+      </ReadingProvider>
       <TrialNoticeToast onView={() => { setSettingsTab('general'); setCurrentPage('settings'); }} />
       <CommandPalette
         key={revision}
+        onCollect={body=>{captureEditor.paste(body);setCurrentPage('capture');}}
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
         onOpenSolve={(query) => {
@@ -413,7 +432,7 @@ function getFailedTaskRetry(options: {
     case 'clear-local-data':
       return {
         label: '重试清空本机数据',
-        isRetrying: options.workspace.clearDialogOpen,
+        isRetrying: false,
         onRetry: () => options.workspace.setClearDialogOpen(true),
       };
     case 'sync-stars':

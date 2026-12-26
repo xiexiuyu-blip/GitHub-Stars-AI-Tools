@@ -18,6 +18,8 @@ pub(crate) fn seed_project(path: &Path, key: &str, name: &str) {
     let mut d = draft(key);
     d.body = d.body.replace("canonical", name);
     if key != "test" {
+        // 模拟多篇内容相同的独立原帖，改名后原地址也须保留。
+        d.source_url = format!("https://example.org/posts/{key}");
         d.note.push_str(key);
     }
     d.selected.push(
@@ -153,7 +155,7 @@ fn local_capture_aliases_keep_one_archived_origin_through_restore() {
     let backups = lab.0.join("backups");
     let backup = backup::create_backup(&path, &backups, BackupKind::Manual).unwrap();
     store::archive(&path, &id, false).unwrap();
-    backup::request_restore(&lab.0, &backups, &backup.file_name, 44).unwrap();
+    backup::request_restore(&lab.0, &backups, &backup.file_name, 46).unwrap();
     assert!(
         backup::apply_pending_restore(&lab.0, &backups, || Ok(()))
             .unwrap()
@@ -212,4 +214,47 @@ fn ux03_1_empty_device_reopens_pasted_text_without_model_or_account() {
         let counts:(i64,i64,i64)=db.query_row("SELECT (SELECT count(*) FROM github_accounts),(SELECT count(*) FROM ai_jobs),(SELECT count(*) FROM ai_spend_requests)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
         assert_eq!(counts, (0, 0, 0));
     }
+}
+
+pub(crate) fn pair_for_acceptance(path: &Path, repo: &str, seed: bool) -> serde_json::Value {
+    if seed {
+        for n in 1..=2 {
+            let mut request = Draft {
+                request_id: format!("pair-{n}"),
+                source_url: format!("https://example.org/recommend/{n}"),
+                body: format!("分享第{n}篇正文\nhttps://github.com/{repo}"),
+                title: format!("第{n}篇推荐"),
+                note: format!("第{n}条本机备注"),
+                channel: "群聊".to_owned(),
+                ..Draft::default()
+            };
+            let targets = candidates::preview(&v2_ops::open_db(path).unwrap(), &request).unwrap();
+            assert_eq!(targets.len(), 1);
+            let t = &targets[0];
+            let m = t.matched.as_ref().unwrap();
+            assert_eq!(
+                m.match_state,
+                if n == 1 { "new" } else { "existing_new_origin" }
+            );
+            request.selected.push(t.id.clone());
+            request.preview_stamps = Some(std::collections::BTreeMap::from([(
+                t.id.clone(),
+                m.stamp(),
+            )]));
+            store::save_with_state(path, &request).unwrap();
+        }
+    }
+    let rows = store::query(path, "", false, 0, None).unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        let source = store::one(path, &row.id).unwrap();
+        assert_eq!(source.body, row.body);
+        assert_eq!(source.note, row.note);
+        assert_eq!(source.targets[0].origins, 2);
+        assert_eq!(
+            source.targets[0].repository_id.as_deref(),
+            (!seed).then_some("acct:42")
+        );
+    }
+    serde_json::to_value(rows).unwrap()
 }

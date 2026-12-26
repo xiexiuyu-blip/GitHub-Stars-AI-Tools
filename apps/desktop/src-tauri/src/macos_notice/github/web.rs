@@ -9,6 +9,7 @@ pub(super) fn candidates(body: &[u8]) -> NoticeResult<Vec<&str>> {
 pub(super) async fn fallback<F, T>(
     platform: &str,
     requests: &mut Requests<F>,
+    reporter: &mut followup::Reporter,
 ) -> NoticeResult<Option<Pick>>
 where
     F: Fn(Query) -> T,
@@ -44,7 +45,8 @@ where
         .as_ref()
         .and_then(|p| stable(&p.tag))
         .and_then(version);
-    let recent = async {
+    let deadline = requests.list_deadline();
+    let mut listing = std::pin::pin!(async {
         let page = requests.fetch(query(ROOT, Kind::Releases)?).await?;
         if page.code != 200
             || !page
@@ -69,11 +71,27 @@ where
             return Err(ERROR); // 网页只探测有限张发布卡片，不能断言更早的发行没有本机包。
         }
         Ok(None)
-    }
-    .await;
+    });
+    // 超时只交还前台；保留同一个列表 future、同一笔字节和时间预算。
+    let recent = if let Some(latest) = latest_pick.as_ref() {
+        match tokio::time::timeout_at(deadline, listing.as_mut()).await {
+            Ok(result) => result,
+            Err(_) => {
+                reporter.partial(latest);
+                listing.await
+            }
+        }
+    } else {
+        listing.await
+    };
     match recent {
         Ok(pick) => Ok(pick.or(latest_pick)),
-        Err(_) if latest_pick.is_some() => Ok(latest_pick),
+        Err(_) if latest_pick.is_some() => {
+            if let Some(latest) = &latest_pick {
+                reporter.partial(latest);
+            }
+            Ok(latest_pick)
+        }
         Err(e) => Err(e),
     }
 }

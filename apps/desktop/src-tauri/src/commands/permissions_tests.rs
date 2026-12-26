@@ -155,3 +155,64 @@ fn local_api_search_token_commands_are_allowed_by_main_capability() {
         assert!(manifest.contains(&format!("\"{command}\"")), "{command}");
     }
 }
+
+#[test]
+fn reading_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["open_reading", "load_reading_image", "star_reading_project"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}
+
+#[test]
+fn clear_reading_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["clear_reading_cache"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}
+
+#[test]
+fn translate_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["read_segments", "cancel_reading"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}
+
+#[test]
+fn public_search_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in [
+        "discover_intent",
+        "search_public_projects",
+        "verify_public_projects",
+        "cancel_discovery",
+    ] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}
+
+#[test]
+fn discovery_marks_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["list_discovery_marks"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}
+
+#[test]
+fn channels_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["discovery_channels"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}
+
+#[test]
+fn local_check_main_window_only_once() {
+    let rules = include_str!("../../permissions/gsat-commands.toml");
+    for name in ["check_local_search"] {
+        assert_eq!(rules.matches(&format!("\"{name}\"")).count(), 1);
+    }
+}

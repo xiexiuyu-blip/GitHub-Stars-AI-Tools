@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "suite": "v2.3.0-b4-read01-devil-markdown",
+  "created_at": "2026-12-25",
+  "fixture_count": 5,
+  "fixtures": [
+    {
+      "file": "01_alerts_nested_lists_and_code_copy.md",
+      "chars": 1796,
+      "bytes_utf8": 1796,
+      "lines": 54,
+      "source_path": "README.md",
+      "git_ref": "main",
+      "focus": "5 色 GitHub Alerts、双波浪线路径防删除线吞字符、嵌套列表、多行续行命令与 Mermaid 源码原样复制",
+      "must_assert": [
+        "5 种 Alert（NOTE/TIP/IMPORTANT/WARNING/CAUTION）均正确渲染对应边框与语义色",
+        "`~/.config/foxflow/settings.toml` 与 `~/.agents/skills/foxflow` 中的 `~` 未被吞成删除线",
+        "复制 bash 续行命令与 mermaid 源码逐字节一致，不包含「复制代码」按钮文本"
+      ]
+    },
+    {
+      "file": "02_duplicate_headings_toc_and_anchors.md",
+      "chars": 1536,
+      "bytes_utf8": 1536,
+      "lines": 47,
+      "source_path": "README.md",
+      "git_ref": "main",
+      "focus": "重复标题（Installation ×2、Configuration ×3）、下划线标题 slug 与 HTML user-content 锚点",
+      "must_assert": [
+        "切换原文/中文阅读后 `headings[].originalSlug` 保持 `installation`, `installation-1`, `configuration`, `configuration-1`, `configuration-2`, `api_v2_options`",
+        "点击顶部目录 `#installation-1` 与 `#user-content-faq-legacy` 在中文译文态仍精准滚动至对应段落"
+      ]
+    },
+    {
+      "file": "03_relative_images_parens_and_picture_html.md",
+      "chars": 1493,
+      "bytes_utf8": 1493,
+      "lines": 40,
+      "source_path": "docs/README.md",
+      "git_ref": "trunk",
+      "focus": "非默认分支 trunk + 子目录 docs/README.md、括号与空格相对路径图片、<picture> srcset、Sponsors 过滤与代码块零取图",
+      "must_assert": [
+        "`./assets/demo(1).png` 解析为 `trunk` 分支 `docs/assets/demo(1).png`，括号不被截断或二次编码",
+        "`../images/arch diagram (dark).webp` 正确回退父目录至 `images/arch%20diagram%20(dark).webp`",
+        "`<picture>` 内全部 `<source srcset>` 均走后端受限加载器，不旁路浏览器直连",
+        "`should_not_fetch_fenced.png`、`should_not_fetch_inline.png`、`evil.invalid` 取图请求数为 0",
+        "`## Sponsors` 下赞助图与二维码不进入 `extractPreviewImages` 封面候选"
+      ]
+    },
+    {
+      "file": "04_adversarial_fake_tokens_unclosed_fence_and_unicode.md",
+      "chars": 2082,
+      "bytes_utf8": 2161,
+      "lines": 37,
+      "source_path": "README.md",
+      "git_ref": "main",
+      "focus": "伪造保护令牌 ⟦INL_0001⟧、提示注入、K/İ/ẞ 变长大小写与 ZWJ 组合 Emoji、转义竖线宽表格、EOF 未闭合围栏",
+      "must_assert": [
+        "原文伪造的 `⟦INL_0001⟧` 经转义/隔离处理，不触发真实行内代码槽位错位或 XSS",
+        "包含 `K`/`İ`/`ẞ`/组合音标/ZWJ Emoji 时 UTF-8 与 JS UTF-16 映射零崩溃、零错位",
+        "宽表格中 `a\\|b\\|c` 正确拆列且不把表格压成单字宽",
+        "文末未闭合围栏以 O(N) 线性时间安全收口，不回溯卡死、不破坏前文结构"
+      ]
+    },
+    {
+      "file": "05_long_32k_segmented_prose_and_code_tail_marker.md",
+      "chars": 47716,
+      "bytes_utf8": 47718,
+      "lines": 421,
+      "source_path": "README.md",
+      "git_ref": "main",
+      "focus": "32,000+ 字符长文分段估算、无标题超长散文空行续切、纯代码段零模型发送与末段唯一锚点验收",
+      "must_assert": [
+        "全文字符数 >= 32,000，彻底突破旧 18,000 字符截断上限",
+        "无标题 5,000+ 字散文段按安全空行续切为多个 <= 3,500 字子段",
+        "Pure Code Benchmark Dump 纯 JSON 代码段不计入待翻 Token 估算且模型发送次数为 0",
+        "滚读至末尾可见 `FSL_READ01_TAIL_MARKER_SEG_FINAL` 且末尾命令逐字节可复制"
+      ]
+    }
+  ]
+}

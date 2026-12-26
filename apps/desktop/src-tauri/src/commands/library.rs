@@ -198,3 +198,13 @@ pub(crate) fn search_library_semantic(
     let storage = AppStorage::from_app_handle(&app_handle)?;
     v2_ops::semantic_search(storage.database_path(), &query)
 }
+
+use crate::storage::trial::{Snapshot, TrialChange};
+
+#[tauri::command]
+pub(crate) fn save_trial_record(
+    app_handle: tauri::AppHandle,
+    request: TrialChange,
+) -> Result<Snapshot, String> {
+    AppStorage::from_app_handle(&app_handle)?.save_trial_record(&request)
+}

@@ -58,12 +58,12 @@ export async function runSyncEntries({ run }) {
     await runSettings(page, '同步收藏').getByRole('button', { name: '重新同步', exact: true }).click();
     await button(page, '重试同步').click();
     await button(page, '同步').waitFor();
-    await button(runSettings(page, '运行检查'), '重新同步').click();
+    await button(runSettings(page, '运行诊断'), '重新同步').click();
     await button(page, '同步').waitFor();
     const ids = (await calls(page, sync)).map((args) => args.requestId);
     assert.deepEqual(ids, [1, 2, 3]);
 
-    await button(page, '备份与导出').click();
+    await button(page, '备份、恢复与导出').click();
     await button(page, '现在备份').click();
     await page.getByText('已备份', { exact: true }).waitFor();
     assert.equal((await calls(page, 'create_backup_now')).length, 1);
@@ -74,7 +74,7 @@ export async function runSyncEntries({ run }) {
     await button(page,'导入整个清单').click();
     await page.getByRole('main').getByText(/清单已导入：新增 2 个工具/).waitFor();
     assert.deepEqual(await calls(page,'import_repository_library_gist'),[{request:{gistId:'fixture-only'}}]);
-    await button(page,'账号与同步').click();
+    await button(page,'GitHub 账号与同步').click();
     await runSettings(page, '同步收藏').getByRole('button', { name: '重新同步', exact: true }).waitFor();
     const counts=await calls(page,'get_dashboard_stats');
     assert.ok(counts.length>=3 && counts.every(c=>c.request.accountId==='1'));

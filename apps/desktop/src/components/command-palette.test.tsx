@@ -1,3 +1,4 @@
+import { spendSample } from '@/test/spend-snapshot';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement, ReactNode } from 'react';
 
@@ -56,7 +57,7 @@ function mount() {
   const props = {
     open: true,
     onClose: vi.fn(() => { props.open = false; render(); }),
-    onOpenLibrary: vi.fn(), onOpenSolve: vi.fn(), onSync: vi.fn(),
+    onOpenLibrary: vi.fn(), onOpenSolve: vi.fn(), onSync: vi.fn(), onCollect:vi.fn(),
   };
   function render() {
     hooks.cursor = 0;
@@ -95,6 +96,18 @@ afterEach(() => {
 });
 
 describe('命令面板键盘与焦点', () => {
+  it('快捷收集保留多行原文、命令与问号优先级，不触发搜索或保存', () => {
+    const page=mount();
+    page.query('帖子\nhttps://github.com/fox/tool');
+    page.key('Enter');
+    expect(page.props.onCollect).toHaveBeenCalledWith('帖子\nhttps://github.com/fox/tool');
+    const command=mount(); command.query('>收集'); command.key('Enter');
+    expect(command.props.onCollect).toHaveBeenCalledOnce();
+    const ask=mount(); ask.query('? github.com/fox/tool'); ask.key('Enter');
+    expect(ask.props.onOpenSolve).toHaveBeenCalledWith('github.com/fox/tool');
+    expect(ask.props.onCollect).not.toHaveBeenCalled();
+  });
+
   it('普通关键词即使没有候选，Enter 也搜索资料库并关闭、还原焦点', () => {
     const page = mount();
     expect(page.documentStub.activeElement).toBe(page.input);
@@ -171,4 +184,25 @@ describe('命令面板搜索请求', () => {
     page.props.open = true; page.render();
     expect(page.options()).toHaveLength(0);
   });
+});
+
+it.each([
+  ['global','已解除后台整理暂停。「暂停全部付费 AI」仍开启，暂时不会发送付费请求。'],
+  ['normal','自动整理已继续'],
+  ['unread','暂时无法确认整理状态，请到「设置 → 额度与自动整理」查看。'],
+  ['still-paused','暂时无法确认整理状态，请到「设置 → 额度与自动整理」查看。'],
+  ['failed','写入失败'],
+])('继续自动整理按实际回执显示 %s',async(mode,message)=>{
+  invokeMock.mockImplementation(async (cmd:string)=>{
+    if(cmd==='resume_ai_queue' && mode==='failed')throw '写入失败';
+    if(cmd==='get_ai_spend_snapshot' && mode==='unread')throw '读取失败';
+    return spendSample({pauseAllPaidAi:mode==='global',paused:mode==='still-paused'});
+  });
+  const page=mount();
+  page.query('>继续自动整理');
+  page.key('Enter'); page.key('Enter');
+  await vi.advanceTimersByTimeAsync(0);
+  page.render();
+  expect(page.find(node=>node.props.role==='status').props.children).toBe(message);
+  expect(invokeMock.mock.calls.map(([cmd])=>cmd)).toEqual(mode==='failed'?['resume_ai_queue']:['resume_ai_queue','get_ai_spend_snapshot']);
 });

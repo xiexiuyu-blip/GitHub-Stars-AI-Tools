@@ -103,3 +103,94 @@ fn perf_baseline() {
     }
     println!("PERF {}", serde_json::to_string(&data).unwrap());
 }
+
+// 每个独立进程使用完全相同的 10,000 个项目，每个入口都量第一次查询和重复查询。
+#[cfg(test)]
+#[test]
+fn perf_lookup() {
+    use library_view::{list_library_view, LibraryFilters};
+    use rusqlite::Connection;
+    let root = std::path::PathBuf::from(std::env::var_os("FSL_PERF_TMP").unwrap());
+    let path = root.join("lookup.sqlite");
+    assert!(!path.exists());
+    db::migrations::migrate_database(&path).unwrap();
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch("BEGIN;
+      INSERT INTO github_accounts(id,login,token_ref) VALUES ('42','fixture','none');
+      WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<10000)
+      INSERT INTO repositories(id,account_id,owner,name,full_name,description,topics_json,html_url,stars_count,starred_at,sync_status)
+      SELECT '42:'||i,'42','sample','tool-'||i,'sample/tool-'||i,
+        CASE i%1000 WHEN 0 THEN 'Remove Background offline' WHEN 1 THEN 'rembg' WHEN 2 THEN '抠图 offline'
+        WHEN 3 THEN 'whisper' ELSE 'developer tools' END, '[]', 'https://example.invalid/'||i, i,'2026-12-19T00:00:00Z','active' FROM series;
+      COMMIT;").unwrap();
+    drop(c);
+    for q in ["抠图", "语音转文字", "tool-9999"] {
+        for entry in ["library", "palette", "solve"] {
+            for round in 0..=3 {
+                let now = std::time::Instant::now();
+                let hits = match entry {
+                    "library" => {
+                        list_library_view(
+                            &path,
+                            &LibraryFilters {
+                                keyword: Some(q.into()),
+                                card_state: Some("all".into()),
+                                sort: Some("relevance".into()),
+                                limit: Some(80),
+                                ..Default::default()
+                            },
+                        )
+                        .unwrap()
+                        .total_count as usize
+                    }
+                    "palette" => v2_ops::palette_search(&path, q).unwrap().len(),
+                    _ => solve::solve_query(&path, q).unwrap().hits.len(),
+                };
+                println!(
+                    "LOOKUP {}",
+                    serde_json::json!({"entry":entry,"query":q,"round":round,"hits":hits,"ms":now.elapsed().as_secs_f64()*1000.})
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn perf_tags() {
+    use library_view::{list_library_view, LibraryFilters};
+    let Some(tmp) = std::env::var_os("FSL_PERF_TMP") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(tmp).join("tags.sqlite");
+    assert!(!path.exists());
+    db::migrations::migrate_database(&path).unwrap();
+    rusqlite::Connection::open(&path).unwrap().execute_batch("BEGIN;
+        INSERT INTO github_accounts(id,login,token_ref,connection_status) VALUES('42','fixture','none','connected');
+        WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<10000)
+        INSERT INTO repositories(id,account_id,owner,name,full_name,description,topics_json,html_url,stars_count,starred_at,sync_status)
+          SELECT '42:'||i,'42','sample','tool-'||i,'sample/tool-'||i,
+          CASE WHEN i%5=0 THEN 'Remove Background' ELSE 'other' END,'[]','https://example.invalid/'||i,i,'2026-12-20','active' FROM series;
+        INSERT INTO tags(id,account_id,name) VALUES ('x','42','合成样本');
+        INSERT INTO repo_tags(repo_id,tag_id) SELECT id,'x' FROM repositories WHERE stars_count%2=0;
+        COMMIT;").unwrap();
+    for (name, tag, keyword, offset) in [
+        ("all", None, None, 0),
+        ("tag", Some("x"), None, 0),
+        ("tag-query", Some("x"), Some("抠图"), 0),
+        ("tag-page2", Some("x"), Some("抠图"), 80),
+    ] {
+        let filters:LibraryFilters=serde_json::from_value(serde_json::json!({"cardState":"all","sort":"relevance","keyword":keyword,"tag":tag,"limit":80,"offset":offset})).unwrap();
+        for round in 0..=3 {
+            let now = std::time::Instant::now();
+            let page = list_library_view(&path, &filters).unwrap();
+            let ms = now.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(page.items.len(), 80);
+            assert_eq!(page.counts.total, 10000);
+            println!(
+                "LOOKUP {}",
+                serde_json::json!({"entry":"tags","query":name,"round":round,"hits":page.total_count,"ms":ms})
+            );
+        }
+    }
+}

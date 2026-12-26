@@ -42,7 +42,7 @@ export async function runWindowsLayout({ run, nav, output }) {
           await page.setViewportSize({ width, height });
         }
         await checkNoticeNavigation(page, notice, width, height);
-        await button(notice, '本次关闭新版提醒').click();
+        await button(notice, '关闭本次提示').click();
         await notice.waitFor({ state: 'hidden' });
         await page.keyboard.press('Control+k');
         const dialog = page.getByRole('dialog', { name: '搜索与快捷操作' });
@@ -67,7 +67,7 @@ export async function runWindowsLayout({ run, nav, output }) {
         await page.screenshot({ path: join(output, name + '-library.png') });
         await nav(page, '打开设置');
         const menu = page.getByRole('navigation', { name: '设置分类' });
-        for (const label of ['账号与同步','AI 设置','自动整理','备份与导出','外部连接','外观与关于']) {
+        for (const label of ['GitHub 账号与同步','AI 接口与模型','额度与自动整理','备份、恢复与导出','MCP 与外部助手','外观与关于']) {
           const choice = button(menu, label);
           await choice.scrollIntoViewIfNeeded();
           assert.ok(await choice.evaluate(el => {

@@ -252,7 +252,7 @@ describe('详情：中文说明和它的依据', () => {
 
   it('说明只依据 GitHub 简介时，提醒别当真，不说「依据项目说明」', () => {
     const text = textOf(render(make({ whatItIs: '只有 GitHub 简介，没有 README：一个做封面的工具。' })));
-    expect(text).toContain('只依据 GitHub 简介，没读到项目说明，别当真');
+    expect(text).toContain('仅依据 GitHub 简短介绍生成（未读到项目说明）');
     expect(text).not.toContain('依据项目说明（README）');
     expect(text).not.toContain('依据项目说明');
   });

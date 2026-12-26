@@ -56,13 +56,15 @@ export async function runClearChecks({run,nav,output}) {
       await noWelcome(page);
       const reason = pending ? '待完成的恢复' : '待核对用量';
       await dialog(page).getByText(reason,{exact:false}).waitFor();
-      const jump = button(page,pending?'查看备份与导出':'查看自动整理');
+      const jump = button(page,pending?'查看备份、恢复与导出':'查看额度与自动整理');
       await keyboardFocus(jump);
+      assert.equal(await page.getByText('重试中',{exact:true}).count(),0);
+      assert.equal(await button(page,'重试清空本机数据').count(),0);
       await page.screenshot({path:path.join(output,id+'.png')});
       await page.setViewportSize(sizes[1-i]);
       await keyboardFocus(jump);
       await page.keyboard.press('Enter');
-      const tab = button(page,pending?'备份与导出':'自动整理');
+      const tab = button(page,pending?'备份、恢复与导出':'额度与自动整理');
       await page.waitForFunction(() => document.querySelector('nav[aria-label="设置分类"] button[aria-current="page"]')===document.activeElement);
       assert.equal(await tab.getAttribute('aria-current'),'page');
       if(pending) await button(page,'立即重启并完成恢复').waitFor();

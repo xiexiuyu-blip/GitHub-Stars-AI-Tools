@@ -1,6 +1,6 @@
 import { FormEvent } from 'react';
 import { GitBranch, KeyRound, UserRound } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { GITHUB_TOKEN_WILL_SAVE_NOTE } from '@/lib/automation-view';
@@ -27,7 +27,6 @@ export function ConnectionPanel(props: ConnectionPanelProps) {
         <div className="grid gap-3">
           <div className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
             <Avatar className="size-11 rounded-lg ring-2 ring-background">
-              <AvatarImage src={props.authState.user.avatarUrl ?? undefined} alt="" />
               <AvatarFallback className="rounded-lg bg-primary/10"><UserRound className="size-5 text-primary" /></AvatarFallback>
             </Avatar>
             <div className="min-w-0">

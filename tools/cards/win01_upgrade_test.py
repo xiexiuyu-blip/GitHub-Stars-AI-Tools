@@ -16,6 +16,8 @@ MANIFEST = ROOT / "apps/desktop/src-tauri/Cargo.toml"
 def main():
     # Windows 不依赖 bash，也不把在其他系统上拼出的字符串当 Windows 文件系统实测。
     required = {f"win01_{n:03}_to_044" for n in range(39, 44)}
+    required.update(("win01_044_to_045", "win01_045_reopen"))
+    required.update(("win01_044_to_046","win01_045_to_046", "win01_046_reopen"))
     required.update((
         "win01_busy_wal_restore_keeps_old_writes_and_retries",
         "win01_concurrent_backup_names_are_exclusive",

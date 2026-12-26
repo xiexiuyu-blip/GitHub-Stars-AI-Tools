@@ -27,14 +27,7 @@ pub(crate) fn star(
 }
 
 fn current(c: &Connection, account: &str) -> Result<(), String> {
-    let valid: bool = c
-        .query_row(
-            "SELECT count(*)=1 AND min(id)=?1 AND min(connection_status)='connected'
-        FROM github_accounts WHERE updated_at=(SELECT max(updated_at) FROM github_accounts)",
-            [account],
-            |r| r.get(0),
-        )
-        .map_err(|_| "账号状态读取失败。")?;
+    let valid = crate::local_captures::delivery::connected(c)?.as_deref() == Some(account);
     if !valid {
         return Err("请先连接当前 GitHub 账号。".into());
     }
@@ -48,7 +41,7 @@ pub(super) fn bind(
     target: &str,
     remote: &dyn StarRemote,
 ) -> Result<String, String> {
-    let mut c = v2_ops::open_db(path)?;
+    let c = v2_ops::open_db(path)?;
     current(&c, account)?;
     let url: String = c
         .query_row(
@@ -70,6 +63,48 @@ pub(super) fn bind(
         .filter(|_| repo.account_id == account && repo.full_name.eq_ignore_ascii_case(name))
         .ok_or("项目已改名，请核对新地址。")?;
     identity::confirm_after_read(remote, account, id, name)?;
+    bind_identity(c, account, name, id, Some(target))
+}
+
+pub(crate) fn from_reading(
+    storage: &AppStorage,
+    account: &str,
+    source: &crate::reading::source::Snapshot,
+    repair: bool,
+) -> Result<StarInboxRepositoryResult, String> {
+    let path = storage.database_path();
+    let c = v2_ops::open_db(path)?;
+    current(&c, account)?;
+    let token = verified_token(account)?;
+    let remote = GitHubStarRemote(&token);
+    identity::confirm_after_read(&remote, account, &source.repo_id, &source.full_name)?;
+    let item = bind_identity(c, account, &source.full_name, &source.repo_id, None)?;
+    reconcile(
+        if repair {
+            Action::Reconcile
+        } else {
+            Action::Star
+        },
+        path,
+        account,
+        &item,
+        &remote,
+        |repo| {
+            follow_new_inbox_repository(storage, account, &repo, &|id, name| {
+                github::fetch_readme(&token, id, name)
+            })
+        },
+    )
+}
+
+pub(super) fn bind_identity(
+    mut c: Connection,
+    account: &str,
+    name: &str,
+    id: &str,
+    target: Option<&str>,
+) -> Result<String, String> {
+    let url = format!("https://github.com/{name}");
     let tx = write_transaction(&mut c)?;
     current(&tx, account)?;
     tx.execute("INSERT INTO inbox_items(id,account_id,original_url,normalized_url,title,item_type)
@@ -90,7 +125,9 @@ pub(super) fn bind(
         params![id, item],
     )
     .map_err(|_| "无法记录项目身份。")?;
-    crate::local_captures::confirm_project(&tx, target, &url, id)?;
+    if let Some(target) = target {
+        crate::local_captures::confirm_project(&tx, target, &url, id)?;
+    }
     tx.commit().map_err(|_| "关联项目失败。")?;
     Ok(item)
 }

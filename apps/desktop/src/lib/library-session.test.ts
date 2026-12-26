@@ -85,3 +85,13 @@ it('在跳转当下保存可见行，不把旧页面的滚动写到另一个账�
   saveLibrarySession(null);
   expect(captureLibrarySession()).toBeNull();
 });
+
+it('会话保留显式收藏时间、展开页与选区，后续改词不会覆盖原快照',()=>{
+  const view=snapshot();
+  view.ui.sort='starred';
+  saveLibrarySession(view);
+  view.ui.sort='auto';
+  const loaded=loadLibrarySession(false)!;
+  expect(loaded).toMatchObject({range:160,selectedId:'repo-42',ui:{sort:'starred'}});
+  expect(searchEntry(loaded,'抠图').view.ui.sort).toBe('starred');
+});

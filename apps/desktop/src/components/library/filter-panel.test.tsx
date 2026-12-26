@@ -16,9 +16,9 @@ function textOf(html: string): string {
 
 const READING: Record<ReadingGroup, number> = { unseen: 5, want: 2, tried: 1, in_use: 3, dropped: 0 };
 
-function render(scenarios: ScenarioFilterRow[]): string {
+function render(scenarios: ScenarioFilterRow[], tags: {id:string;name:string;count:number}[] = [], tag:string|null=null): string {
   return renderToStaticMarkup(
-    <FilterPanel
+    <FilterPanel tags={tags} tag={tag}
       scenarios={scenarios}
       scenarioStatus="ready"
       readingCounts={READING}
@@ -50,21 +50,21 @@ describe('资料库左栏：场景的「偏少」标签', () => {
     { id: 'scn-ec', nameZh: '电商', count: 20, thin: false },
   ];
 
-  it('标签文字只写「偏少」，不把「14 个以内」写进标签里（左栏只有 200px 宽）', () => {
+  it('标签文字只写「偏少」，不把「已收藏不超过 14 个」写进标签里（左栏只有 200px 宽）', () => {
     const row = rowOf(render(scenarios), '小红书运营与内容生产');
     expect(textOf(row)).toContain('偏少');
-    expect(textOf(row)).not.toContain('14 个以内');
+    expect(textOf(row)).not.toContain('已收藏不超过 14 个');
     expect(textOf(row)).not.toContain('偏少（');
   });
 
-  it('「14 个以内」放在鼠标悬停提示（title）里', () => {
+  it('「已收藏不超过 14 个」放在鼠标悬停提示（title）里', () => {
     const row = rowOf(render(scenarios), '小红书运营与内容生产');
-    expect(row).toContain('title="14 个以内"');
+    expect(row).toContain('title="已收藏不超过 14 个"');
   });
 
   it('标签包一层 shrink-0，窄的时候被挤的是场景名，不是标签', () => {
     const row = rowOf(render(scenarios), '小红书运营与内容生产');
-    const wrapper = /<span class="([^"]*)" title="14 个以内">/.exec(row);
+    const wrapper = /<span class="([^"]*)" title="已收藏不超过 14 个">/.exec(row);
     expect(wrapper).not.toBeNull();
     expect((wrapper?.[1] ?? '').split(/\s+/)).toContain('shrink-0');
   });
@@ -91,14 +91,14 @@ describe('资料库左栏：场景的「偏少」标签', () => {
   });
 
   it('整个面板里只有偏少的那一个场景带这个提示', () => {
-    expect(render(scenarios).split('title="14 个以内"').length - 1).toBe(1);
+    expect(render(scenarios).split('title="已收藏不超过 14 个"').length - 1).toBe(1);
   });
 });
 
 describe('ThinTag', () => {
   it('偏少 + 悬停提示 + shrink-0；蓝色的那种用在发现页', () => {
     const gray = renderToStaticMarkup(<ThinTag />);
-    expect(gray).toMatch(/^<span class="inline-flex shrink-0" title="14 个以内">/);
+    expect(gray).toMatch(/^<span class="inline-flex shrink-0" title="已收藏不超过 14 个">/);
     expect(textOf(gray)).toBe('偏少');
     expect(gray).toContain('bg-muted');
     const blue = renderToStaticMarkup(<ThinTag tone="blue" />);
@@ -297,4 +297,17 @@ describe('资料库左栏：维护状态', () => {
     expect(rowOf(zero, '已归档')).toContain('aria-pressed="false"');
     expect(rowOf(zero, '已归档')).toContain('opacity-50');
   });
+});
+
+it('个人标签无关联时隐藏，折叠后末项已选仍可见，完整名称和数字保留',()=>{
+  const tags=Array.from({length:10},(_,i)=>({id:String(i),name:'私人 % '+i,count:10-i}));
+  expect(render([])).not.toContain('个人标签');
+  const short=render([],tags);
+  expect(short).toContain('展开全部（10）');
+  expect(short).not.toContain('私人 % 8');
+  const chosen=render([],tags,'8');
+  expect(chosen).toContain('title="私人 % 8"');
+  expect(chosen).toContain('tabular-nums');
+  expect(chosen.indexOf('我的状态')).toBeLessThan(chosen.indexOf('个人标签'));
+  expect(chosen.indexOf('个人标签')).toBeLessThan(chosen.indexOf('>类型<'));
 });

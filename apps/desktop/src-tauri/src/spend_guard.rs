@@ -156,6 +156,7 @@ enum Policy {
     Probe,
     Embedding,
     SolveRerank,
+    Demand(Demand, u32),
 }
 
 impl Policy {
@@ -165,6 +166,8 @@ impl Policy {
             Policy::Probe => "probe",
             Policy::Embedding => EMBEDDING_TAG,
             Policy::SolveRerank => SOLVE_RERANK_TAG,
+            Policy::Demand(Demand::Read, _) => "read",
+            Policy::Demand(Demand::Search, _) => "search",
         }
     }
 }
@@ -212,6 +215,19 @@ pub(crate) fn check_before_embedding_request(input: &str) -> Result<SpendPermit,
     begin_with_policy(database_in_use().as_deref(), input, Policy::Embedding)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Demand {
+    Read,
+    Search,
+}
+pub(crate) fn on_demand(prompt: &str, purpose: Demand, cap: u32) -> Result<SpendPermit, String> {
+    if cap == 0 || probing() || reranking() || PERMIT_DEPTH.with(Cell::get) != 0 {
+        return Err(policy::UNCERTAIN.into());
+    }
+    let db = database_in_use().ok_or(policy::UNCERTAIN)?;
+    begin_with_policy(Some(&db), prompt, Policy::Demand(purpose, cap))
+}
+
 fn begin(database: Option<&Path>, prompt: &str) -> Result<SpendPermit, String> {
     let policy = if probing() {
         Policy::Probe
@@ -256,7 +272,11 @@ fn begin_with_policy(
         ));
     };
     let input = estimate_tokens(prompt);
-    let estimated = if policy == Policy::SolveRerank {
+    let estimated = if let Policy::Demand(_, cap) = policy {
+        input
+            .saturating_add(u64::from(cap))
+            .max(jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE as u64)
+    } else if policy == Policy::SolveRerank {
         input
             .saturating_add(4096)
             .max(jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE as u64)
@@ -424,7 +444,7 @@ fn record_checked(
     let input = i.saturating_add(earlier);
     MAYBE_BILLED.with(|v| v.set(false));
     let now = jobs::now_db_time();
-    if matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
         return ledger::finish(database, &r.id, &now, input, o, true, real.is_none());
     }
     let pending = if real.is_some() {
@@ -456,7 +476,7 @@ pub(crate) fn before_send() -> Result<(), String> {
         };
     };
     let result = before_send_for(&r, EXTRA_TOKENS.with(Cell::get));
-    if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+    if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
         release_unbilled();
     }
     result
@@ -474,7 +494,7 @@ pub(crate) fn redirect_gate() -> impl Fn() -> Result<(), String> + Send + Sync +
 fn before_send_for(r: &Reservation, earlier: u64) -> Result<(), String> {
     let _active = r.generation.enter()?;
     let now = jobs::now_db_time();
-    if matches!(r.tag, SOLVE_RERANK_TAG | "probe") {
+    if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
         return ledger::send(&r.database, &r.id, &now);
     }
     jobs::with_paid_control(&jobs::queue_control_path(&r.database), |ctl| {
@@ -535,17 +555,17 @@ fn refusal_for(
     }
     if control.paused {
         return Err(format!(
-            "{REFUSAL_PREFIX}后台自动整理当前是暂停状态。要继续后台整理，请到「设置 → 自动整理」点「继续整理」。"
+            "{REFUSAL_PREFIX}后台自动整理当前是暂停状态。要继续后台整理，请到「设置 → 额度与自动整理」点「继续整理」。"
         ));
     }
     if control.daily_budget_tokens == 0 {
         return Err(format!(
-            "{REFUSAL_PREFIX}每天自动整理额度是 0，后台整理未开启。要开启请到「设置 → 自动整理」设置每天额度，或点「现在整理」。"
+            "{REFUSAL_PREFIX}每天自动整理额度是 0，后台整理未开启。要开启请到「设置 → 额度与自动整理」设置每天额度，或点「现在整理」。"
         ));
     }
     if used.saturating_add(estimated) > control.daily_budget_tokens {
         return Err(format!(
-            "{REFUSAL_PREFIX}最近 24 小时已经用了约 {}（整理现有收藏用的不算），这一次预计还要约 {}，会超过每天 {} 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理」里调高每天额度；想马上整理完，可以点「现在整理」。",
+            "{REFUSAL_PREFIX}最近 24 小时已经用了约 {}（整理现有收藏用的不算），这一次预计还要约 {}，会超过每天 {} 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 额度与自动整理」里调高每天额度；想马上整理完，可以点「现在整理」。",
             readable_tokens(used),
             readable_tokens(estimated),
             readable_tokens(control.daily_budget_tokens),
@@ -590,7 +610,10 @@ fn reserve_with(
     estimated: u64,
     policy: Policy,
 ) -> Result<String, String> {
-    if matches!(policy, Policy::SolveRerank | Policy::Probe) {
+    if matches!(
+        policy,
+        Policy::SolveRerank | Policy::Probe | Policy::Demand(..)
+    ) {
         return ledger::reserve(database_path, now, policy.tag(), estimated);
     }
     jobs::with_paid_control(&jobs::queue_control_path(database_path), |control| {
@@ -646,7 +669,10 @@ fn cancel_reservation(
     unknown_if_sent: bool,
 ) -> Result<(), String> {
     let _active = reservation.generation.enter()?;
-    if matches!(reservation.tag, SOLVE_RERANK_TAG | "probe") {
+    if matches!(
+        reservation.tag,
+        SOLVE_RERANK_TAG | "probe" | "read" | "search"
+    ) {
         return ledger::finish(
             &reservation.database,
             &reservation.id,
@@ -1948,7 +1974,7 @@ mod tests {
                 } else if budget > 2_000_000 {
                     error == policy::UNCERTAIN
                 } else if budget < 20_000 {
-                    error == "AI 额度：旧按需额度不足 2 万 token，请到「设置 → 自动整理」重新确认按需额度。"
+                    error == "AI 额度：旧按需额度不足 2 万 token，请到「设置 → 额度与自动整理」重新确认按需额度。"
                 } else {
                     error == "AI 额度：本次需预留约 1 token，超过精选剩余额度 0 token，按本地排序展示。"
                 },
@@ -1992,7 +2018,7 @@ mod tests {
         record_at_tagged(dir.path(), &now, "p", "m", 250_000, 0, SOLVE_RERANK_TAG).unwrap();
         assert!(reserve_with(dir.path(), &now, 50_000, Policy::SolveRerank).is_err());
         let error = reserve_with(dir.path(), &now, 1, Policy::SolveRerank).unwrap_err();
-        assert_eq!(error,"AI 额度：最近 24 小时按需已用 250000，已预留 50000。本次需预留约 1，会超过 100000 token 的上限，暂未发送。请稍后再试，或到「设置 → 自动整理」调整按需额度。");
+        assert_eq!(error,"AI 额度：最近 24 小时按需已用 250000，已预留 50000。本次需预留约 1，会超过 100000 token 的上限，暂未发送。请稍后再试，或到「设置 → 额度与自动整理」调整按需额度。");
     }
 
     #[test]
@@ -2128,18 +2154,18 @@ mod tests {
         let paused = refusal_for(&ordinary, 0, 1, false).unwrap_err();
         assert_eq!(
             paused,
-            format!("{REFUSAL_PREFIX}后台自动整理当前是暂停状态。要继续后台整理，请到「设置 → 自动整理」点「继续整理」。")
+            format!("{REFUSAL_PREFIX}后台自动整理当前是暂停状态。要继续后台整理，请到「设置 → 额度与自动整理」点「继续整理」。")
         );
         let zero = refusal_for(&control_of(0, false), 0, 1, false).unwrap_err();
         assert_eq!(
             zero,
-            format!("{REFUSAL_PREFIX}每天自动整理额度是 0，后台整理未开启。要开启请到「设置 → 自动整理」设置每天额度，或点「现在整理」。")
+            format!("{REFUSAL_PREFIX}每天自动整理额度是 0，后台整理未开启。要开启请到「设置 → 额度与自动整理」设置每天额度，或点「现在整理」。")
         );
         // 24 小时已经用了 13 万，这一次预计 4000，每天额度 10 万
         let over = refusal_for(&control_of(100_000, false), 130_000, 4_000, false).unwrap_err();
         assert_eq!(
             over,
-            format!("{REFUSAL_PREFIX}最近 24 小时已经用了约 13.0 万 token（整理现有收藏用的不算），这一次预计还要约 4000 token，会超过每天 10.0 万 token 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 自动整理」里调高每天额度；想马上整理完，可以点「现在整理」。")
+            format!("{REFUSAL_PREFIX}最近 24 小时已经用了约 13.0 万 token（整理现有收藏用的不算），这一次预计还要约 4000 token，会超过每天 10.0 万 token 的额度，所以没有发请求。过一阵额度恢复后再试，或到「设置 → 额度与自动整理」里调高每天额度；想马上整理完，可以点「现在整理」。")
         );
         for message in [&paused, &zero, &over] {
             assert_refusal_with_current_names(message);

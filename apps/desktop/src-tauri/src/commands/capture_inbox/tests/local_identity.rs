@@ -94,3 +94,141 @@ impl StarRemote for ReusedName {
         panic!("不得收藏其他项目")
     }
 }
+
+#[test]
+fn b2_acceptance_guest_pair_explicit_star_sync_read_both_posts() {
+    let db = TestDb::new();
+    let c = db.connection();
+    c.execute("DELETE FROM github_accounts", []).unwrap();
+    let guest = crate::local_captures::pair_for_acceptance(&db.path, "fox/canonical", true);
+    let count = |table: &str| db.query::<i64>(&format!("SELECT COUNT(*) FROM {table}"));
+    assert_eq!(
+        [
+            count("github_accounts"),
+            count("inbox_items"),
+            count("annotations"),
+            count("ai_jobs")
+        ],
+        [0; 4]
+    );
+    migrations::insert_test_account(&db.path);
+    assert_eq!(count("inbox_items"), 0);
+    let remote = MockGitHub::default();
+    let target: String = db.query("SELECT id FROM local_targets");
+    let item = local::bind(&db.path, "acct", &target, &remote).unwrap();
+    assert_eq!(db.run(&item, &remote).status, ImportStatus::Imported);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    assert_eq!(db.query::<String>("SELECT user_note FROM inbox_items"), "");
+    let before = c
+        .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    let read = || library_view::get_library_detail(&db.path, REPO_ID).unwrap();
+    let detail = read();
+    assert_eq!(detail.local_capture_sources.len(), 2);
+    assert_eq!(read(), detail);
+    let posts = crate::local_captures::pair_for_acceptance(&db.path, "fox/canonical", false);
+    for (n, post) in detail.local_capture_sources.iter().enumerate() {
+        assert_eq!(post.match_basis, "github_id");
+        assert_eq!(post.capture_id, posts[n]["id"]);
+        assert_eq!(post.original_urls, [CANONICAL_URL]);
+        assert_eq!(post.source_url, guest[n]["sourceUrl"]);
+        assert_eq!(post.note, guest[n]["note"]);
+        assert_eq!(posts[n]["body"], guest[n]["body"]);
+    }
+    let page = library_view::list_library_view(
+        &db.path,
+        &library_view::LibraryFilters {
+            card_state: Some("all".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(page.total_count, 1);
+    let after = c
+        .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    eprintln!("GUEST local=2 account=0 annotation=0 jobs=0 CONNECT no_migration=1 EXPLICIT_STAR mock_put=1 IMPORT=1 READ posts=2 old_urls=2 writes=0");
+}
+
+#[test]
+fn reading_star_interrupted_then_repair_without_second_put() {
+    let db = TestDb::new();
+    let remote = MockGitHub::default();
+    let bind = |account: &str, id: &str| {
+        local::bind_identity(db.connection(), account, "fox/canonical", id, None)
+    };
+    assert!(bind("other", "42").is_err());
+    let id = bind("acct", "42").unwrap();
+    assert!(bind("acct", "99").is_err());
+    db.connection().execute_batch("CREATE TRIGGER fail BEFORE INSERT ON repositories BEGIN SELECT raise(ABORT,'stop'); END").unwrap();
+    let failed = db.run(&id, &remote);
+    assert!(failed.github_starred);
+    assert_eq!(failed.status, ImportStatus::StarredPendingSync);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    db.connection().execute_batch("DROP TRIGGER fail").unwrap();
+    let retry = bind("acct", "42").unwrap();
+    assert_eq!(id, retry);
+    let saved = reconcile(Action::Reconcile, &db.path, "acct", &retry, &remote, |_| {
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(saved.repository_id.as_deref(), Some(REPO_ID));
+    assert_eq!(saved.status, ImportStatus::Imported);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+}
+
+#[test]
+fn reading_identity_errors_use_project_language() {
+    let remote = MockGitHub::default();
+    for (id, name, want) in [
+        ("bad", "fox/canonical", "项目 ID 无效。"),
+        (
+            "42",
+            "fox/other",
+            "核对期间项目身份或名称已变更，请刷新后重试。",
+        ),
+    ] {
+        let error = identity::confirm_after_read(&remote, "acct", id, name)
+            .err()
+            .unwrap();
+        assert_eq!(error, want);
+    }
+    for code in [
+        include_str!("../../capture_inbox.rs"),
+        include_str!("../identity.rs"),
+        include_str!("../local.rs"),
+    ] {
+        assert!(!code.contains("仓库"));
+    }
+    assert_eq!(remote.put_count.load(SeqCst), 0);
+}
+
+#[test]
+fn reading_timeout_then_repeated_repair_only_reads_remote() {
+    let db = TestDb::new();
+    let remote = MockGitHub::default();
+    remote.timeout_on_put.store(true, SeqCst);
+    let item = local::bind_identity(db.connection(), "acct", "fox/canonical", "42", None).unwrap();
+    let run = |action| reconcile(action, &db.path, "acct", &item, &remote, |_| Ok(()));
+    assert_eq!(
+        run(Action::Star).unwrap_err(),
+        "收藏结果未确认，请补本机同步核对。"
+    );
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    db.connection().execute_batch("CREATE TRIGGER stop BEFORE INSERT ON repositories BEGIN SELECT raise(ABORT,'stop'); END").unwrap();
+    for _ in 0..2 {
+        let result = run(Action::Reconcile).unwrap();
+        assert_eq!(result.status, ImportStatus::StarredPendingSync);
+        assert!(result.github_starred && result.error.is_some());
+        assert_eq!(remote.put_count.load(SeqCst), 1);
+    }
+    db.connection().execute_batch("DROP TRIGGER stop").unwrap();
+    assert_eq!(
+        run(Action::Reconcile).unwrap().status,
+        ImportStatus::Imported
+    );
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    println!("READING first_put=1 repairs=3 repair_puts=0 final=imported");
+}

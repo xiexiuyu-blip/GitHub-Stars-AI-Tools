@@ -47,23 +47,22 @@ fn provider_keys_keep_the_persisted_account_names_without_opening_a_keychain() {
 
 #[test]
 fn embedding_api_key_requires_matching_serialized_scope() {
-    let credential = StoredEmbeddingApiCredential {
+    let credential = StoredApiCredential {
         scope: "openai\nhttps://api.openai.com/v1".to_owned(),
         api_key: "fixture-embedding-key".to_owned(),
     };
     let serialized = serde_json::to_string(&credential).expect("凭据测试数据应可序列化");
 
     assert_eq!(
-        embedding_api_key_from_serialized(&serialized, "openai\nhttps://api.openai.com/v1")
-            .as_deref(),
+        api_key_from_serialized(&serialized, "openai\nhttps://api.openai.com/v1").as_deref(),
         Some("fixture-embedding-key")
     );
-    assert!(embedding_api_key_from_serialized(
+    assert!(api_key_from_serialized(
         &serialized,
         "openai-compatible\nhttps://embedding.example.com/v1"
     )
     .is_none());
-    assert!(embedding_api_key_from_serialized(
+    assert!(api_key_from_serialized(
         "legacy-unscoped-secret",
         "openai\nhttps://api.openai.com/v1"
     )

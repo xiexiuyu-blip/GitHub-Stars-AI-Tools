@@ -471,3 +471,87 @@ describe('REL-02 本机试用新版提醒', () => {
     expect(calls).not.toHaveBeenCalled();
   });
 });
+
+it('手查等待按轮计时，只有同轮明确回退才显示备用来源，迟到信号不跨轮', async () => {
+  vi.useFakeTimers();
+  try {
+    const pending = [deferred<NoticeReply>(),deferred<NoticeReply>()];
+    let progress: ((s:{checkId:number;fallbackActive:boolean})=>void) | undefined;
+    const notice = createTrialNotice({storage:fixture().storage,now:Date.now,read:async () => config,checkWithProgress:async (id,callback)=>{
+      progress=callback;
+      return pending[Number(id)-1]!.promise;
+    }});
+    const first=notice.check();
+    expect(notice.check()).toBe(first);
+    expect(notice.getSnapshot().waiting).toBe('正在检查适合这台电脑的版本…');
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(notice.getSnapshot().waiting).toBe('正在检查适合这台电脑的版本…');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(notice.getSnapshot().waiting).toBe('检查时间有点长，可以继续使用，或点「查看全部发布」。');
+    const stale=progress;
+    progress?.({checkId:2,fallbackActive:true});
+    expect(notice.getSnapshot().waiting).not.toContain('备用');
+    progress?.({checkId:1,fallbackActive:true});
+    expect(notice.getSnapshot().waiting).toBe('正在尝试备用来源…');
+    pending[0]!.resolve({...config,status:'current',checkId:1,partial:true});
+    await first;
+    expect(notice.getSnapshot().message).toBe('本机为 v2.2.0-fox.9，暂未发现适配本机的更高版本。部分发布信息暂时无法确认，可点「查看全部发布」核对。');
+    const second=notice.check();
+    stale?.({checkId:1,fallbackActive:true});
+    expect(notice.getSnapshot().waiting).toBe('正在检查适合这台电脑的版本…');
+    pending[1]!.resolve({...config,status:'current',currentVersion:''});
+    await second;
+    expect(notice.getSnapshot().message).toBe('暂未发现适配本机的更高版本。');
+    expect(notice.getSnapshot().waiting).toBeUndefined();
+  } finally {vi.useRealTimers();}
+});
+
+describe('部分结果的同轮补丁', () => {
+  function rounds() {
+    const f = fixture();
+    const replies: Array<(reply: NoticeReply) => void> = [];
+    const checkWithProgress = vi.fn(async (id: number, _progress: unknown, patch: (r: NoticeReply) => void): Promise<NoticeReply> => {
+      replies.push(patch);
+      return { ...config, status: 'current', partial: true, checkId: id };
+    });
+    const notice = createTrialNotice({ ...f, now: () => f.clock.time, checkWithProgress });
+    const update = (checkId: number): NoticeReply => ({ ...config, status: 'available', release, checkId });
+    return { notice, replies, update, checkWithProgress };
+  }
+
+  it('同一轮只提醒一次，快速唤醒不丢续核，错架构、降级和重复通知不入存储', async () => {
+    const { notice, replies, update, checkWithProgress } = rounds();
+    await notice.start();
+    await notice.foreground();
+    const apply = replies[0]!;
+    for (const bad of [
+      update(42), { ...update(1), architecture: 'x86_64' }, { ...update(1), sourceKey: 'unrelated' },
+      { ...update(1), release: { ...release, version: '2.2.0-fox.8' } },
+    ]) apply(bad);
+    expect(notice.getSnapshot().release).toBeNull();
+    apply(update(1));
+    expect(notice.getSnapshot()).toMatchObject({ prompt: true, release });
+    notice.presented(release.version);
+    notice.dismiss();
+    apply({ ...update(1), release: { ...release, version: '3.0.0' } });
+    expect(notice.getSnapshot()).toMatchObject({ prompt: false, release });
+    expect(checkWithProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it('重新手查立即作废旧轮，关闭自动提醒后不被旧后台续核唤醒', async () => {
+    const { notice, replies, update } = rounds();
+    await notice.start();
+    const fresh = notice.check();
+    replies[0]!(update(1));
+    await fresh;
+    replies[0]!(update(1));
+    expect(notice.getSnapshot().release).toBeNull();
+    replies[1]!(update(2));
+    expect(notice.getSnapshot()).toMatchObject({ prompt: false, release });
+    const other = rounds();
+    await other.notice.start();
+    other.notice.setAuto(false);
+    other.replies[0]!(update(1));
+    expect(other.notice.getSnapshot()).toMatchObject({ ...empty, auto: false });
+  });
+});

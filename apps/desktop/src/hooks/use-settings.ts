@@ -5,6 +5,7 @@ import {
   keychainFailureText,
   normalizeEmbeddingSettings,
   SAVED_AI_API_KEY_PLACEHOLDER,
+  aiBaseWithoutTrailingSlash,
   shouldFlushAiApiKey,
   shouldFlushEmbeddingApiKey,
 } from '@/lib/ai-config';
@@ -12,7 +13,7 @@ import type { AppSettings } from '@/types-settings';
 import { DEFAULT_SETTINGS } from '@/types-settings';
 
 const SETTINGS_NOT_READ = '设置没读出来，先用了默认设置。你的资料都还在。重启应用再试一次；还不行就把这条截图发给开发者。';
-const SETTINGS_NOT_SAVED = '设置没保存上。你的资料都还在。再改一次试试；还不行就重启应用，再不行把这条截图发给开发者。';
+const SETTINGS_NOT_SAVED = '设置未保存，仍使用之前的配置。';
 type AiKeySaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 type AppSettingsPatch = {
   theme?: Partial<AppSettings['theme']>;
@@ -31,7 +32,7 @@ export function useSettings() {
   const [embeddingKeySaveStatus, setEmbeddingKeySaveStatus] = useState<AiKeySaveStatus>('idle');
   const aiKeySaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingAiKeyRef = useRef<string | null>(null);
-  const pendingAiKeyProviderRef = useRef<AppSettings['ai']['provider']>(DEFAULT_SETTINGS.ai.provider);
+  const pendingAiKeyProviderRef = useRef(aiKeyTarget(DEFAULT_SETTINGS.ai));
   const settingsRef = useRef<AppSettings>(settings);
   const persistChainRef = useRef<Promise<void>>(Promise.resolve());
   const persistEpochRef = useRef(0);
@@ -133,9 +134,6 @@ export function useSettings() {
     const partialEmbeddingIncludesApiKey = Boolean(
       partial.embedding && Object.prototype.hasOwnProperty.call(partial.embedding, 'apiKey'),
     );
-    const partialAiChangesProvider = Boolean(
-      partial.ai?.provider && partial.ai.provider !== base.ai.provider,
-    );
     let nextAi = normalizeAiSettings(partial.ai ? { ...base.ai, ...partial.ai } : base.ai);
     let nextEmbedding = normalizeEmbeddingSettings(
       partial.embedding ? { ...base.embedding, ...partial.embedding } : base.embedding,
@@ -145,7 +143,12 @@ export function useSettings() {
       && (nextEmbedding.provider !== base.embedding.provider
         || nextEmbedding.baseUrl !== base.embedding.baseUrl.trim()),
     );
-    const needsAiKeyLookup = Boolean(partial.ai && partialAiChangesProvider && !partialAiIncludesApiKey);
+    const needsAiKeyLookup = aiKeyTarget(base.ai) !== aiKeyTarget(nextAi);
+    if (needsAiKeyLookup || partialAiIncludesApiKey) {
+      clearAiKeySaveTimer();
+      pendingAiKeyRef.current = null;
+      setAiKeySaveStatus('idle');
+    }
     if (needsAiKeyLookup) {
       nextAi = { ...nextAi, apiKey: '' };
     }
@@ -183,7 +186,7 @@ export function useSettings() {
 
     const targetAiForKeyLookup = { ...nextAi, apiKey: '' };
     const targetAiApiKey = partial.ai?.apiKey ?? '';
-    const targetAiProvider = optimistic.ai.provider;
+    const targetAiProvider = aiKeyTarget(optimistic.ai);
     const targetEmbeddingForKeyLookup = { ...nextEmbedding, apiKey: '' };
     const targetEmbeddingApiKey = partial.embedding?.apiKey ?? '';
     const targetEmbedding = optimistic.embedding;
@@ -235,8 +238,7 @@ export function useSettings() {
 
       if (epoch !== persistEpochRef.current) return;
       try {
-        if (partialAiIncludesApiKey) {
-          clearAiKeySaveTimer();
+        if (partialAiIncludesApiKey && !needsAiKeyLookup) {
           try {
             if (epoch === persistEpochRef.current && aiKeyEpoch === aiKeyEpochRef.current) {
               setAiKeySaveStatus('saving');
@@ -342,7 +344,7 @@ export function useSettings() {
     };
     settingsRef.current = updated;
     setSettings(updated);
-    scheduleAiKeySave(apiKey, updated.ai.provider);
+    scheduleAiKeySave(apiKey, aiKeyTarget(updated.ai));
     const epoch = persistEpochRef.current;
     await enqueuePersist(async () => {
       if (epoch !== persistEpochRef.current) return;
@@ -360,16 +362,26 @@ export function useSettings() {
   }
 
   async function flushAIKey(apiKey = settingsRef.current.ai.apiKey) {
+    const ai = settingsRef.current.ai;
+    if (apiKey !== ai.apiKey) throw new Error('服务或密钥已更改，请重试。');
+    if (!apiKey.trim() || isSavedAiApiKeyPlaceholder(apiKey)) return;
+    const epoch = aiKeyEpochRef.current;
     clearAiKeySaveTimer();
     try {
       setAiKeySaveStatus('saving');
-      await persistAiApiKey(apiKey, settingsRef.current.ai.provider);
+      await enqueuePersist(async () => {
+        if (epoch !== aiKeyEpochRef.current) throw new Error('服务或密钥已更改，请重试。');
+        await persistAiApiKey(apiKey, aiKeyTarget(ai));
+      });
+      if (epoch !== aiKeyEpochRef.current) throw new Error('服务或密钥已更改，请重试。');
       pendingAiKeyRef.current = null;
-      setAiKeySaveStatus(apiKey.trim() ? 'saved' : 'idle');
+      setAiKeySaveStatus('saved');
       setSettingsError(null);
     } catch (error) {
-      setAiKeySaveStatus('error');
-      setSettingsError(keychainFailureText('save'));
+      if (epoch === aiKeyEpochRef.current) {
+        setAiKeySaveStatus('error');
+        setSettingsError(keychainFailureText('save'));
+      }
       throw error;
     }
   }
@@ -399,28 +411,36 @@ export function useSettings() {
     }
   }
 
-  function scheduleAiKeySave(apiKey: string, provider: AppSettings['ai']['provider']) {
+  function scheduleAiKeySave(apiKey: string, provider: string) {
     clearAiKeySaveTimer();
-    pendingAiKeyRef.current = apiKey;
+    pendingAiKeyRef.current = apiKey.trim() ? apiKey : null;
+    if (!apiKey.trim()) {
+      setAiKeySaveStatus('idle');
+      return;
+    }
     pendingAiKeyProviderRef.current = provider;
     setAiKeySaveStatus(apiKey.trim() ? 'saving' : 'idle');
     aiKeySaveTimerRef.current = setTimeout(() => {
       aiKeySaveTimerRef.current = null;
-      void persistAiApiKey(apiKey, provider)
+      const epoch = aiKeyEpochRef.current;
+      void enqueuePersist(async () => {
+        if (epoch === aiKeyEpochRef.current) await persistAiApiKey(apiKey, provider);
+      })
         .then(() => {
-          if (pendingAiKeyRef.current === apiKey) {
+          if (epoch === aiKeyEpochRef.current && pendingAiKeyRef.current === apiKey) {
             pendingAiKeyRef.current = null;
             setAiKeySaveStatus(apiKey.trim() ? 'saved' : 'idle');
           }
         })
-        .catch((error) => {
+        .catch(() => {
+          if (epoch !== aiKeyEpochRef.current) return;
           setAiKeySaveStatus('error');
           setSettingsError(keychainFailureText('save'));
         });
     }, 500);
   }
 
-  async function persistAiApiKey(apiKey: string, provider: AppSettings['ai']['provider']) {
+  async function persistAiApiKey(apiKey: string, provider: string) {
     if (retired.current) return;
     if (provider === 'none') {
       return;
@@ -490,12 +510,18 @@ function shouldReadSavedAiApiKey(ai: AppSettings['ai']) {
   return ai.provider !== 'none' && shouldFlushAiApiKey(ai);
 }
 
+// 保留原命令签名，只传地址和协议，由后端独立解析实际请求目标。
+function aiKeyTarget(ai: AppSettings['ai']) {
+  if (ai.provider === 'none') return 'none';
+  return JSON.stringify({ provider: ai.provider, baseUrl: aiBaseWithoutTrailingSlash(ai.baseUrl) });
+}
+
 async function readSavedAiApiKeyPlaceholder(ai: AppSettings['ai']) {
   if (!shouldReadSavedAiApiKey(ai)) {
     return '';
   }
 
-  const hasSavedApiKey = await invoke<boolean>('has_ai_api_key', { provider: ai.provider });
+  const hasSavedApiKey = await invoke<boolean>('has_ai_api_key', { provider: aiKeyTarget(ai) });
   return hasSavedApiKey ? SAVED_AI_API_KEY_PLACEHOLDER : '';
 }
 
@@ -616,6 +642,7 @@ function normalizeAiProviderPreset(
     'qwen',
     'zhipu',
     'siliconflow',
+    'gemini',
     'ollama',
     'lmstudio',
     'custom-openai-compatible',

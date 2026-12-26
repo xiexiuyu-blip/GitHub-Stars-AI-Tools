@@ -145,8 +145,8 @@ export function getEmbeddingConfigMessage(embedding: EmbeddingSettings): string 
 }
 
 /**
- * AI 还没设置完整时说什么。别处（GitHub 页的运行检查、欢迎引导、各个按钮的悬停提示）读到它，要指路到「设置 → AI 设置」；
- * 人已经在「设置 → AI 设置」这一页里时（`onAiSettingsPage`），再说「去设置 → AI 设置」就是在叫他去他正在的地方：
+ * AI 还没设置完整时说什么。别处（GitHub 页的运行诊断、欢迎引导、各个按钮的悬停提示）读到它，要指路到「设置 → AI 接口与模型」；
+ * 人已经在「设置 → AI 接口与模型」这一页里时（`onAiSettingsPage`），再说「去设置 → AI 接口与模型」就是在叫他去他正在的地方：
  * 这时改成指这一页上面的输入框（提示显示在页面最下面的「测试连接」旁边，要填的都在它上面）。
  */
 export function getAiConfigMessage(ai: AISettings, options: { onAiSettingsPage?: boolean } = {}): string | null {
@@ -154,12 +154,12 @@ export function getAiConfigMessage(ai: AISettings, options: { onAiSettingsPage?:
   if (ai.provider === 'none') {
     return here
       ? '还没设置 AI。先在上面选一个服务商，填好密钥和模型名，再点「测试连接」。'
-      : '还没设置 AI。去「设置 → AI 设置」，选一个服务商（比如 DeepSeek、通义、OpenAI），填上它给你的密钥和模型名，再点「测试连接」。';
+      : '还没设置 AI。去「设置 → AI 接口与模型」，选一个服务商（比如 DeepSeek、通义、OpenAI），填好密钥和模型名，再点「测试连接」。';
   }
 
   const baseUrl = ai.baseUrl.trim();
   if (ai.provider === 'openai-compatible' && !baseUrl) {
-    return here ? '请先在上面的「高级」里填写请求地址。' : '请先到「设置 → AI 设置 → 高级」里填写请求地址。';
+    return here ? '请先在上面的「高级」里填写请求地址。' : '请先到「设置 → AI 接口与模型 → 高级」里填写请求地址。';
   }
 
   if (baseUrl && !isAllowedAiBaseUrl(baseUrl)) {
@@ -167,11 +167,11 @@ export function getAiConfigMessage(ai: AISettings, options: { onAiSettingsPage?:
   }
 
   if (!ai.model.trim()) {
-    return here ? '请先在上面填写模型名。' : '请先在「设置 → AI 设置」里填写模型名。';
+    return here ? '请先在上面填写模型名。' : '请先在「设置 → AI 接口与模型」里填写模型名。';
   }
 
   if (!hasUsableAiApiKey(ai.apiKey) && !canUseAiWithoutApiKey(ai, baseUrl)) {
-    return here ? '请先在上面填写密钥。' : '请先在「设置 → AI 设置」里填写密钥。';
+    return here ? '请先在上面填写密钥。' : '请先在「设置 → AI 接口与模型」里填写密钥。';
   }
 
   return null;
@@ -179,6 +179,17 @@ export function getAiConfigMessage(ai: AISettings, options: { onAiSettingsPage?:
 
 export function isSavedAiApiKeyPlaceholder(apiKey: string) {
   return apiKey === SAVED_AI_API_KEY_PLACEHOLDER;
+}
+
+export function canListAiModels(ai: AISettings) {
+  return !getAiConfigMessage({ ...ai, model: 'model-list' });
+}
+
+export function aiBaseWithoutTrailingSlash(value: string) {
+  const base = value.trim();
+  let end = base.length;
+  while (end && base[end - 1] === '/') end--;
+  return base.slice(0, end);
 }
 
 function hasUsableAiApiKey(apiKey: string) {
@@ -255,7 +266,7 @@ function normalizeHostname(hostname: string) {
   return hostname.trim().toLowerCase().replace(/^\[/u, '').replace(/\]$/u, '');
 }
 
-/* ───────── 设置 → AI 设置：服务商卡片和相关文案 ───────── */
+/* ───────── 设置 → AI 接口与模型：服务商卡片和相关文案 ───────── */
 
 export type AIProviderPreset = AISettings['providerPreset'];
 
@@ -283,8 +294,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai',
     baseUrl: 'https://api.openai.com/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '填写 OpenAI 的模型名',
-    modelSuggestions: ['gpt-5.5', 'gpt-5.5-mini', 'gpt-5.5-nano'],
+    modelPlaceholder: '例如 gpt-6-luna',
+    modelSuggestions: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'],
     icon: 'auto_awesome',
   },
   {
@@ -294,8 +305,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '填写 Claude 的模型名',
-    modelSuggestions: ['claude-sonnet-5', 'claude-opus-4-8', 'claude-haiku-4-5'],
+    modelPlaceholder: '例如 claude-haiku-5-5',
+    modelSuggestions: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
     icon: 'psychology',
   },
   {
@@ -305,8 +316,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 openai/gpt-5.5',
-    modelSuggestions: ['openai/gpt-5.5', 'anthropic/claude-sonnet-5', 'deepseek/deepseek-chat'],
+    modelPlaceholder: '例如 anthropic/claude-haiku-5.5',
+    modelSuggestions: ['anthropic/claude-haiku-5.5', 'openai/gpt-6-luna', 'google/gemini-helium'],
     icon: 'route',
   },
   {
@@ -316,8 +327,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 deepseek-chat',
-    modelSuggestions: ['deepseek-chat', 'deepseek-reasoner'],
+    modelPlaceholder: '例如 deepseek-flash',
+    modelSuggestions: ['deepseek-flash', 'deepseek-v4-pro'],
     icon: 'travel_explore',
   },
   {
@@ -327,8 +338,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://api.moonshot.cn/v1',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 kimi-k2-0711-preview',
-    modelSuggestions: ['kimi-k2-0711-preview', 'moonshot-v1-8k', 'moonshot-v1-32k'],
+    modelPlaceholder: '例如 kimi-k3.1-pro',
+    modelSuggestions: ['kimi-k3.1-pro', 'kimi-k3', 'kimi-k3.1-pro-highspeed'],
     icon: 'dark_mode',
   },
   {
@@ -339,7 +350,7 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiKeyLabel: '密钥',
     modelPlaceholder: '例如 qwen-plus',
-    modelSuggestions: ['qwen-plus', 'qwen-max', 'qwen-turbo'],
+    modelSuggestions: ['qwen-plus', 'qwen4-max'],
     icon: 'cloud',
   },
   {
@@ -349,8 +360,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     apiKeyLabel: '密钥',
-    modelPlaceholder: '例如 glm-4.5',
-    modelSuggestions: ['glm-4.5', 'glm-4.5-air', 'glm-4-flash'],
+    modelPlaceholder: '例如 glm-5.3-flash',
+    modelSuggestions: ['glm-5.3-flash', 'glm-5.4'],
     icon: 'neurology',
   },
   {
@@ -361,8 +372,19 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     baseUrl: 'https://api.siliconflow.cn/v1',
     apiKeyLabel: '密钥',
     modelPlaceholder: '填写 SiliconFlow 的模型名',
-    modelSuggestions: ['Qwen/Qwen3-Coder-480B-A35B-Instruct', 'deepseek-ai/DeepSeek-V3', 'THUDM/GLM-4.1V-9B-Thinking'],
+    modelSuggestions: [],
     icon: 'memory',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    description: NEEDS_KEY_AND_MODEL,
+    provider: 'openai-compatible',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    apiKeyLabel: '密钥',
+    modelPlaceholder: '填写 Gemini 的模型名',
+    modelSuggestions: [],
+    icon: 'auto_awesome',
   },
   {
     id: 'ollama',
@@ -371,8 +393,8 @@ export const AI_PROVIDER_PRESETS: AIProviderPresetOption[] = [
     provider: 'openai-compatible',
     baseUrl: 'http://127.0.0.1:11434/v1',
     apiKeyLabel: '密钥（可留空）',
-    modelPlaceholder: '例如 llama3.1',
-    modelSuggestions: ['llama3.1', 'qwen2.5-coder', 'deepseek-r1'],
+    modelPlaceholder: '例如 qwen3.8',
+    modelSuggestions: ['qwen3.8', 'qwen3', 'gemma3'],
     icon: 'dns',
   },
   {
@@ -420,7 +442,7 @@ export function describeCurrentAiService(label: string, disabled: boolean): stri
 export const AI_TEST_COST_NOTE = '测试会向你设置的 AI 服务发送请求，可能产生费用。用量单独计入 24 小时总计。测试通过不会开启额度，暂停全部付费 AI 后无法测试。';
 
 /** 自动整理的开关和额度不在这一页：只指路，不再放一个会花钱的开关。 */
-export const AI_AUTO_ORGANIZE_POINTER = '要不要自动整理、每天最多花多少，在「设置 → 自动整理」里设';
+export const AI_AUTO_ORGANIZE_POINTER = '按需 AI 额度、每天自动整理与单次补齐，都在「设置 → 额度与自动整理」里管理';
 
 /** 请求地址下面的帮助：协议名只在「高级」里出现。 */
 export function aiBaseUrlHelp(provider: AISettings['provider']): string {
@@ -440,8 +462,8 @@ export function aiKeyHelpText(input: { hasSavedKey: boolean; provider: AISetting
 
 export const KEYCHAIN_PERMISSION_HELP = {
   macos: '没能读写钥匙串。请在弹出的授权框里点「允许」，或到「钥匙串访问」里检查 Fox Stars Lab 的权限。',
-  windows: '没能读写 Windows 凭据管理器。请确认能打开「凭据管理器」，再回到 AI 设置重新填写密钥。',
-  other: '没能读写系统安全存储。请解锁后重试，或回到 AI 设置重新填写密钥。',
+  windows: '没能读写 Windows 凭据管理器。请确认能打开「凭据管理器」，再回到「AI 接口与模型」重新填写密钥。',
+  other: '没能读写系统安全存储。请解锁后重试，或回到「AI 接口与模型」重新填写密钥。',
 }[desktop.platform];
 
 export function keychainFailureText(action: 'read' | 'save'): string {

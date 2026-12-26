@@ -76,6 +76,7 @@ function addDetail(
     starsCount: detail.starsCount,
     pushedAt: detail.pushedAt,
     archived: detail.archived ?? null,
+    readingGroup: detail.readingGroup, trialNote: detail.trial?.note,
     oneLiner: detail.oneLiner,
     form: detail.form,
     scenarioIds: detail.scenarioIds,

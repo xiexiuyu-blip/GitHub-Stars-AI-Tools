@@ -162,31 +162,8 @@ pub(crate) async fn fetch_github_recommendation_readme(
         let full_name = request.full_name.trim().to_owned();
         ensure_github_recommendation_candidate(&storage, &request.account_id, &full_name)?;
 
-        if !request.force_refresh.unwrap_or(false) {
-            if let Some(readme) =
-                storage.get_github_recommendation_readme(&request.account_id, &full_name)?
-            {
-                return github_recommendation_readme_response(
-                    &storage,
-                    &request.account_id,
-                    &full_name,
-                    readme,
-                    true,
-                );
-            }
-        }
-
-        let token = auth::require_github_token()?;
-        let readme = github::fetch_readme(&token, &full_name, &full_name)?
-            .ok_or_else(|| format!("{full_name} 暂未提供 README"))?;
-        storage.save_github_recommendation_readme(&request.account_id, &full_name, &readme)?;
-        github_recommendation_readme_response(
-            &storage,
-            &request.account_id,
-            &full_name,
-            readme,
-            false,
-        )
+        let _refresh = request.force_refresh;
+        public_readme(&storage, &request.account_id, &full_name)
     })
     .await
 }
@@ -200,34 +177,14 @@ pub(crate) async fn translate_github_recommendation_readme(
         let storage = AppStorage::from_app_handle(&app_handle)?;
         let full_name = request.full_name.trim().to_owned();
         ensure_github_recommendation_candidate(&storage, &request.account_id, &full_name)?;
-        let readme = storage
-            .get_github_recommendation_readme(&request.account_id, &full_name)?
-            .ok_or_else(|| "请先加载项目 README，再生成中文翻译。".to_owned())?;
-        if !request.force_refresh.unwrap_or(false) {
-            if let Some(translation) = storage.get_github_recommendation_translation(
-                &request.account_id,
-                &full_name,
-                &readme.content_hash,
-            )? {
-                return Ok(cached_github_translation_response(translation));
-            }
-        }
-
-        let ai_config = hydrate_ai_request_config(&app_handle, request.ai_config)?;
-        let translation = ai::translate_readme(&ai_config, &full_name, &readme.raw_markdown)?;
-        storage.save_github_recommendation_translation(
-            &request.account_id,
-            &full_name,
-            &readme.content_hash,
-            &translation.markdown_zh,
-            &translation.model,
-            translation.input_tokens,
-            translation.output_tokens,
-            translation.source_char_count,
-            translation.translated_char_count,
-            translation.is_truncated,
-        )?;
-        Ok(translation)
+        let doc = reading_doc(&storage, &request.account_id, &full_name)?;
+        let config = hydrate_ai_request_config(&app_handle, request.ai_config)?;
+        crate::reading::scheduler::legacy::translate(
+            storage.database_path(),
+            &doc,
+            &config,
+            request.force_refresh.unwrap_or_default(),
+        )
     })
     .await
 }
@@ -247,38 +204,44 @@ fn ensure_github_recommendation_candidate(
     }
 }
 
-pub(crate) fn github_recommendation_readme_response(
+fn reading_doc(
     storage: &AppStorage,
     account_id: &str,
-    full_name: &str,
-    readme: github::ReadmeDocument,
-    from_cache: bool,
-) -> Result<GithubRecommendationReadme, String> {
-    let translation = storage
-        .get_github_recommendation_translation(account_id, full_name, &readme.content_hash)?
-        .map(cached_github_translation_response);
-    Ok(GithubRecommendationReadme {
-        full_name: full_name.to_owned(),
-        raw_markdown: readme.raw_markdown,
-        source_path: readme.source_path,
-        fetched_at: readme.fetched_at,
-        from_cache,
-        translation,
-    })
-}
-
-fn cached_github_translation_response(
-    translation: storage::GithubRecommendationCachedTranslation,
-) -> ai::AiReadmeTranslation {
-    ai::AiReadmeTranslation {
-        markdown_zh: translation.markdown_zh,
-        model: translation.model,
-        input_tokens: translation.input_tokens,
-        output_tokens: translation.output_tokens,
-        source_char_count: translation.source_char_count,
-        translated_char_count: translation.translated_char_count,
-        is_truncated: translation.is_truncated,
+    name: &str,
+) -> Result<std::sync::Arc<crate::reading::source::Document>, String> {
+    use crate::reading::{account, source};
+    let path = storage.database_path();
+    if account(path)?.as_deref() != Some(account_id) {
+        return Err(source::EXPIRED.into());
     }
+    source::open(
+        path,
+        &source::SourceRef {
+            full_name: name.into(),
+            repo_id: None,
+            description_only: false,
+            cached_only: false,
+            active_only: false,
+        },
+    )
+}
+pub(crate) fn public_readme(
+    storage: &AppStorage,
+    account_id: &str,
+    name: &str,
+) -> Result<GithubRecommendationReadme, String> {
+    let doc = reading_doc(storage, account_id, name)?;
+    Ok(GithubRecommendationReadme {
+        full_name: doc.source.full_name.clone(),
+        raw_markdown: doc.source.original_markdown.clone(),
+        source_path: doc.source.source_path.clone(),
+        fetched_at: time::OffsetDateTime::from_unix_timestamp(doc.source.fetched_at)
+            .map_err(|_| "项目说明时间无效。")?
+            .format(&time::format_description::well_known::Rfc3339)
+            .map_err(|_| "项目说明时间无效。")?,
+        from_cache: doc.offline,
+        translation: None,
+    })
 }
 
 #[tauri::command]

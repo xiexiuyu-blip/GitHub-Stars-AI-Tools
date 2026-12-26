@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import type { MaintenanceTier, ReadingGroup } from '@/lib/contracts';
+import { useState, type ReactNode } from 'react';
+import type { MaintenanceTier, ReadingGroup, TagFilterCount } from '@/lib/contracts';
 import type { FormFilterRow, MaintenanceFilterRow, ScenarioFilterRow } from '@/lib/library-filters';
 import { readingGroupLabel } from '@/lib/item-format';
 import { scenarioHue } from '@/lib/repo-assets';
@@ -9,7 +9,22 @@ import { ThinTag } from './thin-tag';
 
 const READING_GROUPS: ReadingGroup[] = ['unseen', 'want', 'tried', 'in_use', 'dropped'];
 
-export function FilterPanel(props: {
+type TagGroupProps = { tags?: TagFilterCount[]; tag?: string | null; onTag?: (id:string)=>void };
+
+function TagGroup({tags = [],tag,onTag}: TagGroupProps) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? tags : tags.filter((row,index)=>index<8 || row.id===tag);
+  return <section aria-label="个人标签">
+    <GroupTitle>个人标签</GroupTitle>
+    {visible.map(row=><FilterButton key={row.id} label={row.name} title={row.name}
+      count={row.count} countsKnown selected={row.id===tag} onClick={()=>onTag?.(row.id)} />)}
+    {tags.length>8 && <Button variant="text" size="sm" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      {expanded ? '收起' : `展开全部（${tags.length}）`}
+    </Button>}
+  </section>;
+}
+
+export function FilterPanel(props: TagGroupProps & {
   scenarios: ScenarioFilterRow[];
   scenarioStatus: 'loading' | 'ready' | 'error';
   scenarioError?: string | null;
@@ -29,7 +44,7 @@ export function FilterPanel(props: {
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto py-2">
-      <GroupTitle>场景</GroupTitle>
+      <GroupTitle title="按项目说明和关键词自动归类，仅供参考">场景</GroupTitle>
       {props.scenarioStatus === 'loading' ? <Hint>正在读取…</Hint> : null}
       {props.scenarioStatus === 'error' ? (
         <div className="flex items-center gap-2 px-4 py-1.5">
@@ -62,6 +77,7 @@ export function FilterPanel(props: {
         />
       ))}
 
+      {(props.tags?.length || props.tag) ? <TagGroup tag={props.tag} tags={props.tags} onTag={props.onTag} /> : null}
       <GroupTitle>类型</GroupTitle>
       {props.countsKnown ? null : <Hint>…</Hint>}
       {props.forms.map((row) => (
@@ -92,8 +108,8 @@ export function FilterPanel(props: {
   );
 }
 
-function GroupTitle(props: { children: string }) {
-  return <div className="px-4 pt-3 pb-1 text-xs text-on-surface-variant">{props.children}</div>;
+function GroupTitle(props: { children: string; title?:string }) {
+  return <div title={props.title} className="px-4 pt-3 pb-1 text-xs text-on-surface-variant">{props.children}</div>;
 }
 
 function Hint(props: { children: string }) {
@@ -131,7 +147,7 @@ function FilterButton(props: {
       ) : null}
       <span className="min-w-0 flex-1 truncate">{props.label}</span>
       {props.extra}
-      <span className={cn('shrink-0 text-xs font-medium', props.selected ? 'text-accent-foreground' : 'text-on-surface-variant')}>
+      <span className={cn('shrink-0 text-right tabular-nums text-xs font-medium', props.selected ? 'text-accent-foreground' : 'text-on-surface-variant')}>
         {props.countsKnown ? props.count : '…'}
       </span>
     </button>

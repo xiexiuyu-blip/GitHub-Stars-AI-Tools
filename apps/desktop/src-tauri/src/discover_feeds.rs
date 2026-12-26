@@ -108,14 +108,7 @@ fn open_db(path: &Path) -> Result<Connection, String> {
 }
 
 fn latest_account_opt(connection: &Connection) -> Result<Option<String>, String> {
-    connection
-        .query_row(
-            "SELECT id FROM github_accounts ORDER BY updated_at DESC LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| format!("账号读取失败：{error}"))
+    crate::local_captures::delivery::connected(connection)
 }
 
 fn load_ownership(connection: &Connection) -> Result<(HashSet<String>, HashSet<String>), String> {
@@ -124,7 +117,10 @@ fn load_ownership(connection: &Connection) -> Result<(HashSet<String>, HashSet<S
             active_names(connection, &account_id)?,
             inbox_links(connection, &account_id)?,
         )),
-        None => Ok((HashSet::new(), HashSet::new())),
+        None => Ok((
+            HashSet::new(),
+            crate::discover::ownership::local_urls(connection)?,
+        )),
     }
 }
 
@@ -671,6 +667,7 @@ fn lang_qualifier(language: Option<&str>) -> String {
 }
 
 fn replace_feed_cache(
+    flight: &crate::reading::cache::revoke::Flight,
     db_path: &Path,
     feed_key: &str,
     items: &[FeedRepo],
@@ -683,6 +680,7 @@ fn replace_feed_cache(
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| format!("榜单缓存事务开启失败：{error}"))?;
+    flight.check()?;
     let mine = match latest_account_opt(&tx)? {
         Some(account_id) => active_names(&tx, &account_id)?,
         None => HashSet::new(),
@@ -762,6 +760,7 @@ pub fn refresh_discover_feed_with(
     let lang_for_key = if feed_id == "hn_show" { None } else { lang };
     let feed_key = build_feed_key(feed_id, lang_for_key.as_deref());
 
+    let flight = crate::reading::cache::revoke::watch(db_path)?;
     let (items, used_fallback, message, reset_at) = match feed_id {
         "trending_daily" | "trending_weekly" => {
             let period = if feed_id == "trending_weekly" {
@@ -893,6 +892,7 @@ pub fn refresh_discover_feed_with(
     };
 
     let (fetched, skipped_mine) = replace_feed_cache(
+        &flight,
         db_path,
         &feed_key,
         &items,

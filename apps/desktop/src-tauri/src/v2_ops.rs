@@ -1,4 +1,4 @@
-use crate::capture::{extract_capture_batch_links, extract_links_from_text, ExtractedLink};
+use crate::capture::{extract_capture_batch_links, ExtractedLink};
 use crate::db::migrations::migrate_database;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -281,34 +281,34 @@ WHERE repositories.id = ?1
 
 pub fn palette_search(path: &Path, query: &str) -> Result<Vec<PaletteHit>, String> {
     let connection = open_db(path)?;
-    let pattern = like_pattern(query);
-    let mut hits = Vec::new();
-    let mut repos = connection
-        .prepare(
-            r#"
-SELECT repositories.id, repositories.full_name, IFNULL(repo_ai_documents.one_liner_zh, IFNULL(repositories.description, ''))
-FROM repositories
-LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-WHERE repositories.sync_status = 'active'
-  AND (?1 = '' OR repositories.full_name LIKE ?1 ESCAPE '\' OR IFNULL(repo_ai_documents.one_liner_zh,'') LIKE ?1 ESCAPE '\')
-ORDER BY repositories.stars_count DESC
-LIMIT 12
-"#,
-        )
-        .map_err(|error| format!("命令面板工具查询失败：{error}"))?;
-    let rows = repos
-        .query_map(params![pattern], |row| {
-            Ok(PaletteHit {
-                kind: "repository".to_owned(),
-                id: row.get(0)?,
-                title: row.get(1)?,
-                subtitle: row.get(2)?,
-            })
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|_| "无法打开快捷搜索")?;
+    let Some((account, _)) = crate::local_captures::delivery::visible(&tx)? else {
+        return Ok(vec![]);
+    };
+    let terms = crate::library_view::keyword_terms(query);
+    let mut rows = crate::search_lexicon::candidates(&tx, &account, &terms)?;
+    rows.sort_by(|a, b| {
+        a.proof
+            .expanded
+            .cmp(&b.proof.expanded)
+            .then(b.stars.cmp(&a.stars))
+            .then(a.id.cmp(&b.id))
+    });
+    let hits = rows
+        .into_iter()
+        .take(12)
+        .map(|r| PaletteHit {
+            kind: "repository".into(),
+            id: r.id,
+            title: r.name,
+            subtitle: match r.proof.reason {
+                Some(reason) => format!("{reason} · {}", r.subtitle),
+                None => r.subtitle,
+            },
         })
-        .map_err(|error| format!("命令面板工具读取失败：{error}"))?;
-    for row in rows {
-        hits.push(row.map_err(|error| format!("命令面板行失败：{error}"))?);
-    }
+        .collect();
     // 分类结果不进命令面板：界面只搜工具。命令名不变。
     Ok(hits)
 }
@@ -833,7 +833,7 @@ pub fn commit_capture_with(
         text,
         source_context,
         source,
-        extract_links_from_text(text),
+        extract_capture_batch_links(text),
     )
 }
 
@@ -862,24 +862,45 @@ fn commit_capture_links(
             .collect::<String>()
     });
     let mut connection = open_db(path)?;
-    let account = account_id(&connection)?;
-    // Skill 批次按账号单独去重，允许旧版按仓库处理过的链接按文件重新收集。
-    let hash = if links.iter().any(|link| link.kind == "github_skill") {
-        let digest = Sha256::new()
-            .chain_update(account.as_bytes())
-            .chain_update([0])
-            .chain_update(text.trim().as_bytes())
-            .finalize();
-        format!("skill-{digest:x}")
-    } else {
-        format!("{:x}", Sha256::digest(text.trim().as_bytes()))
-    };
-    let batch_id = format!("batch-{hash}");
-    let context: String = source_context.chars().take(2000).collect();
-    // 整批放进一个事务：中途出错整批都不留痕，不会出现「写了一半、却被记成已收过」。
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| format!("收集事务开启失败：{error}"))?;
+        .map_err(|_| "收集事务开启失败")?;
+    let account = if captured_via == "local_api" {
+        let (owner, prior) =
+            crate::local_captures::delivery::legacy(&tx, text, source_context, source, &links)?;
+        if let Some(receipt) = prior {
+            tx.commit().map_err(|_| "收集提交失败")?;
+            return Ok(receipt);
+        }
+        owner.ok_or("请重新确认收集账号")?
+    } else {
+        crate::local_captures::delivery::require(&tx)?
+    };
+    // 旧版已连接账号仍按仓库去重，原地址保留在 original_url，不扩大 Star 权限。
+    // 本机回退在上方已经按完整的 Skill 目录保存。
+    let legacy_links;
+    let links = if captured_via == "local_api" {
+        legacy_links = links;
+        crate::capture::extract_links_from_text(text)
+    } else {
+        legacy_links = Vec::new();
+        links
+    };
+    result.links_found = links.len();
+    // Skill 批次按账号单独去重，允许旧版按仓库处理过的链接按文件重新收集。
+    let hash =
+        if captured_via != "local_api" && links.iter().any(|link| link.kind == "github_skill") {
+            let digest = Sha256::new()
+                .chain_update(account.as_bytes())
+                .chain_update([0])
+                .chain_update(text.trim().as_bytes())
+                .finalize();
+            format!("skill-{digest:x}")
+        } else {
+            format!("{:x}", Sha256::digest(text.trim().as_bytes()))
+        };
+    let batch_id = format!("batch-{hash}");
+    let context: String = source_context.chars().take(2000).collect();
     let inserted_batch = tx
         .execute(
             "INSERT OR IGNORE INTO capture_batches(id, account_id, raw_text_hash, source_platform, source_context, url_count, github_repo_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -918,6 +939,15 @@ fn commit_capture_links(
                     captured_via,
                     Some((&batch_id, excerpt.as_deref().unwrap_or(""))),
                 )?;
+                if !legacy_links.is_empty() {
+                    crate::local_captures::delivery::keep_skill_paths(
+                        &tx,
+                        &id,
+                        source,
+                        link,
+                        &legacy_links,
+                    )?;
+                }
                 result.created += 1;
             }
         }

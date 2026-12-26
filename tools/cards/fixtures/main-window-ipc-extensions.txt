@@ -2,3 +2,19 @@
 #[tauri::command] fn set_ai_on_demand_budget(app_handle: tauri::AppHandle, tokens: u64) -> Result<SpendSnapshot,String>
 #[tauri::command] fn set_all_paid_ai_paused(app_handle: tauri::AppHandle, paused: bool) -> Result<SpendSnapshot,String>
 #[tauri::command] fn restart_for_pending_restore(window: tauri::WebviewWindow) -> Result<(),String>
+#[tauri::command] fn save_trial_record(app_handle: tauri::AppHandle, request: TrialChange) -> Result<Snapshot,String>
+#[tauri::command] fn get_local_capture_record(app_handle: tauri::AppHandle, id: String) -> Result<Source,String>
+#[tauri::command] fn get_solve_feedback(app_handle: tauri::AppHandle, ids: Vec<String>) -> Result<Vec<Feedback>,String>
+#[tauri::command] async fn open_reading(app_handle: tauri::AppHandle, source_ref: SourceRef) -> Result<Document,String>
+#[tauri::command] async fn load_reading_image(app_handle: tauri::AppHandle, document_id: String, revision: String, index: usize) -> Result<String,String>
+#[tauri::command] async fn star_reading_project(app_handle: tauri::AppHandle, document_id: String, revision: String, account_id: String, confirmed: bool, repair: bool) -> Result<StarInboxRepositoryResult,String>
+#[tauri::command] async fn clear_reading_cache(app_handle: tauri::AppHandle, confirmed: bool) -> Result<(),String>
+#[tauri::command] async fn read_segments(app_handle: tauri::AppHandle, request: ReadRequest) -> Result<Vec<Reply>,String>
+#[tauri::command] fn cancel_reading(request_id: String) -> Result<bool,String>
+#[tauri::command] async fn discover_intent(app_handle: tauri::AppHandle, text: String, previous: Option<Conditions>, request_id: String, confirmed: bool) -> Result<Conditions,String>
+#[tauri::command] async fn search_public_projects(app_handle: tauri::AppHandle, conditions: Option<Conditions>, request_id: String, confirmed: bool) -> Result<Results,String>
+#[tauri::command] async fn verify_public_projects(app_handle: tauri::AppHandle, request: Verify) -> Result<Results,String>
+#[tauri::command] fn cancel_discovery(request_id: String) -> Result<(),String>
+#[tauri::command] fn list_discovery_marks(app_handle: tauri::AppHandle, items: Vec<Key>) -> Result<Vec<Mark>,String>
+#[tauri::command] async fn discovery_channels(app_handle: tauri::AppHandle, request: Request) -> Result<Response,String>
+#[tauri::command] async fn check_local_search(app_handle: tauri::AppHandle) -> Result<(),String>

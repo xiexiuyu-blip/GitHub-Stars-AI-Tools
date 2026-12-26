@@ -4,7 +4,7 @@ import { DROP_HINT_LIBRARY } from '@/lib/item-format';
 import { confirmLibraryCard, describeInvokeError } from '@/lib/api';
 import {
   cardStateOptions, formOptions, hasActiveFilters, isRelevanceSort, libraryEmptyNote, maintenanceOptions,
-  toggleForm, toggleMaintenance, toggleReading, toggleScenario, visibleScenarios,
+  toggleTag, toggleForm, toggleMaintenance, toggleReading, toggleScenario, visibleScenarios,
 } from '@/lib/library-filters';
 import { automationHint } from '@/lib/automation-view';
 import type { SolveDraftStore } from '@/lib/solve-draft';
@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 type LibraryPageProps = LibraryQueryProps & {
   drafts: SolveDraftStore;
   onReturn?: () => void;
+  onOpenLocal?: (id:string) => void;
   returnLabel?: string;
   onOpenSolve?: (query: string) => void;
   /** 去工具箱（开启 / 调整 AI 自动整理） */
@@ -36,9 +37,9 @@ export function LibraryPage(props: LibraryPageProps) {
   const regenerateCard = useRegenerate(props.onOpenToolbox);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [editingSearch, setEditingSearch] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRootRef = useRef<HTMLDivElement>(null);
-  const changeReadingRef = useRef<(id: string, group: ReadingGroup) => void>(() => {});
   const belowFilter = useMaxWidth(1099);
   const narrow = useMaxWidth(899);
   const layout = narrow ? 'narrow' : belowFilter ? 'medium' : 'wide';
@@ -49,6 +50,11 @@ export function LibraryPage(props: LibraryPageProps) {
     offPage, shownDetail, progress, findItem,
   } = useLibraryQuery(props, listScrollRef, narrow);
   const { items: serverItems, counts, total: resultCount, phase: listPhase, listError, refreshError, loadingMore } = page;
+
+  useEffect(() => {
+    window.addEventListener('library-tags-changed', reload);
+    return () => window.removeEventListener('library-tags-changed', reload);
+  }, [reload]);
 
   useEffect(() => {
     if (layout === 'wide') setFilterOpen(false);
@@ -67,9 +73,9 @@ export function LibraryPage(props: LibraryPageProps) {
   }, [filterOpen]);
 
   useEffect(() => {
-    // use-list-keys 只处理 J/K、T、X、C。`/` 和 U 在这里补上。
+    // use-list-keys 处理 J/K、T、U、X、C。`/` 在这里补上。
     function onKeyDown(event: KeyboardEvent) {
-      if (event.isComposing) return;
+      if (event.isComposing || event.keyCode===229 || event.repeat || event.defaultPrevented || document.querySelector('[aria-modal=true]')) return;
       const element = event.target instanceof Element ? event.target : null;
       const typing = shouldIgnoreKey({
         tagName: element?.tagName,
@@ -84,11 +90,6 @@ export function LibraryPage(props: LibraryPageProps) {
         searchRef.current?.focus();
         return;
       }
-      if (event.key.toLowerCase() !== 'u' || typing) return;
-      const id = selectedIdRef.current;
-      if (!id) return;
-      event.preventDefault();
-      changeReadingRef.current(id, 'in_use');
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -130,7 +131,6 @@ export function LibraryPage(props: LibraryPageProps) {
     }
   }
 
-  changeReadingRef.current = (id, group) => { void changeReading(id, group); };
 
   function addCurrentToSolve(target: LibraryDetail) {
     const { mode } = props.drafts.addDetailToSolveDraft(target);
@@ -155,10 +155,10 @@ export function LibraryPage(props: LibraryPageProps) {
   const totalText = counts && typeof counts.total === 'number' && Number.isFinite(counts.total)
     ? String(counts.total)
     : '…';
-  const subtitle = `你收藏的 ${totalText} 个工具，按你能拿它做什么来找。整理好的有中文说明，其余先显示 GitHub 上的原文。`;
+  const subtitle = `已同步的 ${totalText} 个收藏工具，支持按场景、状态、类型与维护活跃度筛选。`;
   const filtersActive = hasActiveFilters(ui);
   // 提示说的是整个资料库还有多少没整理；已经按场景 / 关键词筛窄了，数字对不上，就不提示
-  const narrowedDown = Boolean(ui.scenario || ui.reading || ui.form || ui.maintenance || ui.keyword.trim());
+  const narrowedDown = Boolean(ui.tag || ui.scenario || ui.reading || ui.form || ui.maintenance || ui.keyword.trim());
   const hint = narrowedDown ? null : automationHint(automation, counts?.cardState?.pending ?? 0);
   const detailLoading = Boolean(selectedId) && !shownDetail && !detailError;
   const hideList = layout === 'narrow' && detailOpen;
@@ -173,7 +173,6 @@ export function LibraryPage(props: LibraryPageProps) {
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       {hideList && <DetailBack onBack={() => setDetailOpen(false)} list={listScrollRef} />}
       <PageHeader title="资料库" subtitle={subtitle} />
-      <p className="-mt-1 text-xs text-on-surface-variant">场景是自动猜的，可能不准</p>
       <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-3">
         <div className="relative w-full min-[900px]:min-w-[240px] min-[900px]:flex-1">
           <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-on-surface-variant" />
@@ -182,7 +181,12 @@ export function LibraryPage(props: LibraryPageProps) {
             id="library-search"
             type="text"
             value={keywordDraft}
-            onChange={(event) => editKeyword(event.target.value)}
+            data-palette-enabled={!editingSearch}
+            onBlur={() => setEditingSearch(false)}
+            onChange={(event) => {
+              setEditingSearch(true);
+              editKeyword(event.target.value);
+            }}
             placeholder="搜工具、说明、关键词"
             aria-label="搜索资料库"
             autoComplete="off"
@@ -209,7 +213,7 @@ export function LibraryPage(props: LibraryPageProps) {
               variant="default"
               aria-expanded={filterOpen}
               aria-controls="library-filters"
-              className={cn((ui.scenario || ui.reading || ui.form || ui.maintenance) && 'text-accent-foreground')}
+              className={cn((ui.tag || ui.scenario || ui.reading || ui.form || ui.maintenance) && 'text-accent-foreground')}
               onClick={() => setFilterOpen((open) => !open)}
             >
               <Icon name="filter_list" size={16} />
@@ -226,7 +230,21 @@ export function LibraryPage(props: LibraryPageProps) {
         ) : null}
         {props.onReturn && <Button variant="default" onClick={props.onReturn}>{props.returnLabel && <span aria-hidden="true">← </span>}{props.returnLabel ?? '返回原列表'}</Button>}
         <Segmented ariaLabel="整理状态" options={cardOptions} value={ui.cardState} onChange={chooseCardState} />
-        {filtersActive ? <Button variant="text" onClick={clearAll}>清除筛选</Button> : null}
+        <label className="flex shrink-0 items-center gap-1 text-xs text-on-surface-variant">
+          排序
+          <select className="h-8 rounded-md border border-input bg-card px-2 text-foreground" aria-label="排序"
+            value={ui.sort} onChange={event=>{
+              const value = event.currentTarget.value;
+              if (value === 'auto' || value === 'stars' || value === 'starred' || value === 'updated')
+                setUi(prev=>({...prev,sort:value}));
+            }}>
+            <option value="auto">{ui.keyword.trim() ? '相关度' : '自动（最新收藏）'}</option>
+            <option value="starred">最新收藏</option>
+            <option value="stars">星标最多</option>
+            <option value="updated">最近更新</option>
+          </select>
+        </label>
+        {filtersActive ? <Button variant="text" onClick={clearAll}>清空筛选</Button> : null}
         <span className="ml-auto text-xs font-medium text-on-surface-variant">{isRelevanceSort(ui) ? '按相关度排序 · ' : null}{resultCount == null ? '…' : resultCount} 个</span>
       </div>
       {missingTarget && !selectedId && <p role="status" className="text-sm text-on-surface-variant">这个项目已不在资料库中，请重新搜索。</p>}
@@ -265,14 +283,14 @@ export function LibraryPage(props: LibraryPageProps) {
             <span className="inline-flex items-center gap-1"><Kbd>/</Kbd> 搜索</span>
             <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
             <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
-            <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 在用</span>
+            <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
             <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
             <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
           </div>
         </Card>
         <Card className={cn('flex min-h-0 flex-col overflow-hidden', hideDetail && 'hidden')}>
           {offPage && <p className="px-4 pt-2 text-xs text-on-surface-variant">当前项目已移到后面的页面，仍为你保留详情。</p>}
-          <ItemDetail
+          <ItemDetail onOpenLocal={props.onOpenLocal} onTagsSaved={reload}
             detail={shownDetail}
             progress={progress}
             loading={detailLoading}
@@ -295,6 +313,9 @@ export function LibraryPage(props: LibraryPageProps) {
   function renderFilters() {
     return (
       <FilterPanel
+        tags={counts?.tags ?? []}
+        tag={ui.tag}
+        onTag={id=>setUi(current=>toggleTag(current,id))}
         scenarios={scenarioRows}
         scenarioStatus={scenarioStatus}
         scenarioError={scenarioError}

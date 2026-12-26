@@ -45,15 +45,29 @@ export function copyPromptToast(text: string): string {
   return text.includes('请查阅公开资料，调查') ? COPY_FOR_RESEARCH_TOAST : COPY_FOR_CODEX_TOAST;
 }
 
+export function recommendable(hit:SolveHit) {
+  return hit.readingGroup !== 'dropped' && !hit.archived;
+}
+
 /** 默认勾选直接用 preselected，丢掉不在命中里的 id，并保持原顺序。 */
 export function initialPicks(result: SolveResult): string[] {
-  const known = new Set((result.hits ?? []).map((hit) => hit.id));
+  const known = new Set((result.hits ?? []).filter(recommendable).map((hit) => hit.id));
   const picked: string[] = [];
   const seen = new Set<string>();
   for (const id of result.preselected ?? []) {
     if (!known.has(id) || seen.has(id)) continue;
     seen.add(id);
     picked.push(id);
+  }
+  // 仅从后端明确允许自动选择的同档候选补位，避免引入仅提及、系统不支持的项目。
+  if (picked.length < result.preselected.length) {
+    for (const hit of result.hits) {
+      if (picked.length >= Math.min(3,result.preselected.length)) break;
+      if (hit.autoEligible && known.has(hit.id) && !seen.has(hit.id)) {
+        picked.push(hit.id);
+        seen.add(hit.id);
+      }
+    }
   }
   return picked;
 }
@@ -446,7 +460,7 @@ export function promotedHits(result: Pick<SolveResult, 'hits' | 'moreHits'>, rer
   for (const item of rerank.items) {
     if (item.fit !== 'best' && item.fit !== 'good') continue;
     const hit = extras.get(item.repoId);
-    if (!hit || known.has(hit.id)) continue;
+    if (!hit || !recommendable(hit) || known.has(hit.id)) continue;
     known.add(hit.id);
     promoted.push(hit);
   }
@@ -469,7 +483,7 @@ export function applyRerank(hits: SolveHit[], rerank: RerankResult | null): Solv
   for (const hit of hits) {
     if (!seen.has(hit.id)) ordered.push(hit);
   }
-  return ordered;
+  return ordered.sort((a,b)=>Number(recommendable(b))-Number(recommendable(a)));
 }
 
 /**
@@ -479,7 +493,7 @@ export function applyRerank(hits: SolveHit[], rerank: RerankResult | null): Solv
 export function rerankPicks(rerank: RerankResult | null, hits: readonly SolveHit[]): string[] | null {
   if (!rerank || !RERANK_USABLE.has(rerank.status)) return null;
   if (rerank.noneFit) return [];
-  const known = new Set(hits.map((hit) => hit.id));
+  const known = new Set(hits.filter(recommendable).map((hit) => hit.id));
   const picked: string[] = [];
   const seen = new Set<string>();
   const take = (fit: RerankFit) => {

@@ -47,6 +47,43 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.missingItem = await rejection('get_library_item', { id: '42:absent' });
     const inbox = await invoke('list_inbox', { limit: 1, offset: 0 });
     result.inbox = [inbox.totalCount, inbox.items, inbox.counts.pending];
+    const {trial: initialTrial} = await invoke('get_library_detail', {id:'42:9'});
+    const saved = await invoke('save_trial_record', {request:{original:initialTrial, note:'wire',tags:['fixture']}});
+    const wrong = await rejection('save_trial_record', {request:{original:{...saved,accountId:'other'},note:'x'}});
+    const post = await invoke('get_local_capture_record', {id:'wire-local'});
+    const missing = await rejection('get_local_capture_record', {id:'absent'});
+    result.trial = [saved.note==='wire' && saved.tags[0]==='fixture',
+      String(wrong).includes('账号已变化'), post.body==='demo',String(missing).includes('归档或不存在')];
+    const feedback=await invoke('get_solve_feedback',{ids:['42:9','unknown']});
+    const noCandidates=await rejection('get_solve_feedback',{ids:[]});
+    result.feedback=[feedback.length===1 && feedback[0].trialNote==='wire',String(noCandidates).includes('候选范围')];
+    result.reading=[
+      String(await rejection('open_reading',{sourceRef:{fullName:'bad'}})).includes('公开 GitHub'),
+      String(await rejection('load_reading_image',{documentId:'x',revision:'v',index:0})).includes('重新打开'),
+      String(await rejection('star_reading_project',{documentId:'x',revision:'v',accountId:'42',confirmed:false,repair:false})).includes('重新打开'),
+    ];
+    result.clearReading=[
+      String(await rejection('clear_reading_cache',{confirmed:false})).includes('确认清空'),
+    ];
+    result.translate=[
+      String(await rejection('read_segments',{request:{items:[],requestId:'',lang:'zh',confirmed:false}})).includes('请先确认'),
+      String(await rejection('cancel_reading',{requestId:''})).includes('无效'),
+    ];
+    result.publicSearch=[
+      String(await rejection('discover_intent',{text:'',requestId:'',confirmed:false})).includes('确认'),
+      String(await rejection('search_public_projects',{requestId:'',confirmed:false})).includes('确认'),
+      String(await rejection('verify_public_projects',{request:{requestId:'',ticket:'',confirmed:false,older:false}})).includes('无效'),
+      String(await rejection('cancel_discovery',{requestId:''})).includes('无效'),
+    ];
+    result.discovery_marks=[
+      String(await rejection('list_discovery_marks',{items:[]})).includes('无效'),
+    ];
+    result.channels=[
+      String(await rejection('discovery_channels',{request:{op:'invalid'}})).includes('无效'),
+    ];
+    result.localCheck=[
+      String(await rejection('check_local_search',{})).includes('本机服务未启动'),
+    ];
     const backup = await invoke('create_backup_now');
     const backups = await invoke('list_backups');
     result.backup = [backup.kind, backup.repositoryCount, backup.schemaVersion,
@@ -90,11 +127,23 @@ window.addEventListener('DOMContentLoaded', async () => {
     for (let i = 0; i < 100 && (result.stages.length < 6 || result.searchStream.length < 6 || result.searchProgress.length < 4); i++) {
       await new Promise((done) => setTimeout(done, 20));
     }
+    result.noticeSignals = [];
+    await invoke('plugin:event|listen', {
+      event:'trial-notice-progress', target:{kind:'Any'},
+      handler:transformCallback(({payload})=>{
+        if (payload.checkId !== 71) return;
+        const update=payload.update;
+        result.noticeSignals.push(payload.started ? 'started' : payload.fallbackActive ? 'fallback'
+          : update?.checkId === 71 && update.status === 'available' && update.release.tag);
+      }),
+    });
+    await invoke('plugin:event|emit',{event:'sync-notice-ready',payload:null});
     result.noticeConfig = await invoke('macos_update_notice', { mode: 'config' });
     // 仅默认构建能进入 check；即使误传了发布配置，探针也不访问线上清单。
     if (result.noticeConfig.status === 'unconfigured') {
       result.noticeCheck = await invoke('macos_update_notice', { mode: 'check' });
     }
+    for (let i=0; i<100 && result.noticeSignals.length<3; i++) await new Promise(resolve=>setTimeout(resolve,10));
     result.noticeInvalid = await rejection('macos_update_notice', { mode: 'install' });
     result.noticeExtra = await rejection('macos_update_notice', { mode: 'config', url: 'not-a-source' });
   } catch (error) { result.error = String(error); }

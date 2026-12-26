@@ -143,6 +143,9 @@ fn gist_v1_remaps_placeholder_and_keeps_name_history() {
     let snap = export(&db, "1001");
     db.0.import_repository_library_snapshot("2002", &snap)
         .unwrap();
+    assert!(library_view::get_library_detail(db.0.database_path(), "2002:91").is_err());
+    db.sql("UPDATE github_accounts SET updated_at='2002-01-01' WHERE id='2002'");
+    assert!(library_view::get_library_detail(db.0.database_path(), "1001:91").is_err());
     check(&db, "2002", true, true);
     let mut remapped = export(&db, "2002");
     db.0.import_repository_library_snapshot("2002", &remapped)
@@ -157,6 +160,8 @@ fn gist_v1_remaps_placeholder_and_keeps_name_history() {
         .import_repository_library_snapshot("2002", &remapped)
         .is_err());
     check(&db, "2002", true, true);
+    db.sql("UPDATE github_accounts SET updated_at='2003-01-01' WHERE id='1001'");
+    assert!(library_view::get_library_detail(db.0.database_path(), "2002:91").is_err());
     check(&db, "1001", false, true);
 }
 

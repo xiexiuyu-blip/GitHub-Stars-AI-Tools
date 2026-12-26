@@ -11,6 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod skill_description;
+use skill_description::clean_skill_description;
+
 const SKILL_PREFIX_BYTES: usize = 4096;
 const NAME_MAX_CHARS: usize = 60;
 const ONE_LINER_MAX_CHARS: usize = 80;
@@ -112,6 +115,7 @@ fn read_skill(dir: &Path, home: &Path) -> Option<LocalCapabilityOut> {
     let name = resolve_name(yaml_name, &dir_name)?;
     let one_liner = description
         .and_then(|raw| non_empty_line(&raw))
+        .map(|line| clean_skill_description(&line))
         .map(|line| truncate_with_ellipsis(&line, ONE_LINER_MAX_CHARS))
         .unwrap_or_else(|| SKILL_FALLBACK.to_owned());
     Some(LocalCapabilityOut {

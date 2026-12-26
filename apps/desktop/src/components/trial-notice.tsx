@@ -46,7 +46,7 @@ export function TrialNoticeBody({ state, onCheck, onAuto, onLater, onSkip }: Bod
           自动检查新版
         </label>
       </div>
-      <p role="status" className="text-on-surface-variant">{!state.ready ? '正在读取更新设置…' : state.message || idleMessage}</p>
+      <p role="status" className="text-on-surface-variant">{!state.ready ? '正在读取更新设置…' : state.waiting || state.message || idleMessage}</p>
       {release && (
         <article className="space-y-2 rounded-lg border border-outline-variant/35 bg-surface p-3">
           <h5 className="font-semibold">新版本 {release.version}</h5>
@@ -97,7 +97,7 @@ export function TrialNoticeToast({ onView }: { onView: () => void }) {
     <aside aria-label="新版提醒" className="fixed right-3 bottom-[72px] z-40 max-w-[calc(100%-1.5rem)] space-y-2 rounded-xl border border-card-border bg-surface p-3 text-sm shadow-lg min-[901px]:bottom-4">
       <div className="flex items-center justify-between gap-3">
         <p role="status">有可领取的新版 <strong>{version}</strong></p>
-        <Button variant="text" size="sm" aria-label="本次关闭新版提醒" title="本次关闭新版提醒"
+        <Button variant="text" size="sm" aria-label="关闭本次提示" title="关闭本次提示"
           onClick={notice.controller.dismiss}><span className="text-lg" aria-hidden>×</span></Button>
       </div>
       <div className="flex flex-wrap gap-2">

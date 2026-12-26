@@ -24,7 +24,7 @@ fn rework_restore_reconciles_the_live_044_before_taking_its_preservation_copy() 
     drop(db);
     let ctl = jobs::queue_control_path(p);
     jobs::set_on_demand_budget(&ctl, 50_000).unwrap();
-    backup::request_restore(data, &backups, &saved.file_name, 44).unwrap();
+    backup::request_restore(data, &backups, &saved.file_name, 46).unwrap();
     assert!(
         backup::apply_pending_restore(data, &backups, || jobs::reset_spending_authorization(&ctl))
             .is_err()

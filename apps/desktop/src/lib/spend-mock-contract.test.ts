@@ -43,7 +43,7 @@ describe.each(['acceptance', 'shim'] as const)('%s 费用命令与合成存储',
     [5904, 0, 0, 0, ''],
     [5905, 0, 0, 0, 'AI 额度：本次需预留约 10001 token，超过精选剩余额度 10000 token，按本地排序展示。'],
     [6000, 0, 0, 0, 'AI 额度：本次需预留约 10096 token，超过精选剩余额度 10000 token，按本地排序展示。'],
-    [5904, 1000, 7000, 2001, 'AI 额度：最近 24 小时按需已用 1000，已预留 9001。本次需预留约 10000，会超过 20000 token 的上限，暂未发送。请稍后再试，或到「设置 → 自动整理」调整按需额度。'],
+    [5904, 1000, 7000, 2001, 'AI 额度：最近 24 小时按需已用 1000，已预留 9001。本次需预留约 10000，会超过 20000 token 的上限，暂未发送。请稍后再试，或到「设置 → 额度与自动整理」调整按需额度。'],
   ] as const)('真实预留边界不与实付混算，预计输入 %i（已结 %i、在途 %i、待核对 %i）', async (estimatedInput, onDemandUsed, onDemandReserved, onDemandPending, reason) => {
     const h = host(kind, { providerConfigured: true, onDemandLimit: 20000, estimatedInput, onDemandUsed, onDemandReserved, onDemandPending });
     const result = await h.open()('solve_rerank_v2', { request: { query: '合成查询', candidateIds: ['a', 'b'] } });
@@ -60,7 +60,7 @@ describe.each(['acceptance', 'shim'] as const)('%s 费用命令与合成存储',
     const h = host(kind, { providerConfigured: true, onDemandLimit: 19999, backgroundLimit: 100000 });
     const invoke = h.open();
     expect(await invoke('get_ai_spend_snapshot')).toMatchObject({ onDemandLimit: 19999, onDemandRemaining: 0, rerankRemaining: 0 });
-    expect(await invoke('solve_rerank_v2')).toMatchObject({ status: 'refused', message: 'AI 额度：旧按需额度不足 2 万 token，请到「设置 → 自动整理」重新确认按需额度。' });
+    expect(await invoke('solve_rerank_v2')).toMatchObject({ status: 'refused', message: 'AI 额度：旧按需额度不足 2 万 token，请到「设置 → 额度与自动整理」重新确认按需额度。' });
     expect(await invoke('set_ai_on_demand_budget', { tokens: 0 })).toMatchObject({ onDemandLimit: 0, backgroundLimit: 100000 });
     expect(h.persisted().sentReranks).toBe(0);
   });
@@ -75,7 +75,7 @@ describe.each(['acceptance', 'shim'] as const)('%s 费用命令与合成存储',
         ['get_ai_spend_snapshot', {}], ['solve_rerank_v2', {}], ['test_ai_connection', {}],
         ['set_ai_on_demand_budget', { tokens: 0 }], ['set_all_paid_ai_paused', { paused: false }],
       ] as const) {
-        await expect(invoke(cmd, args)).rejects.toThrow('AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 自动整理」检查设置。');
+        await expect(invoke(cmd, args)).rejects.toThrow('AI 额度：当前无法确认额度与授权状态，为安全起见没有发出付费请求。请重新打开应用，或到「设置 → 额度与自动整理」检查设置。');
       }
       expect(h.storage.getItem(key)).toBe(bad);
     }

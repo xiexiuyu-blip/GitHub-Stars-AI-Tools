@@ -30,6 +30,7 @@ export type AISettings = {
     | 'qwen'
     | 'zhipu'
     | 'siliconflow'
+    | 'gemini'
     | 'ollama'
     | 'lmstudio'
     | 'custom-openai-compatible'

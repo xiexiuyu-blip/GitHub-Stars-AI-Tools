@@ -267,7 +267,7 @@ pub(crate) fn cached_for(conn: &Connection, query: &str, ids: &[String]) -> Opti
     if candidates.len() < 2 {
         return None;
     }
-    read_cache(conn, &cache_key(query.trim(), &candidates))
+    read_cache(conn, &cache_key(query.trim(), &candidates)).map(|r| with_feedback(conn, r))
 }
 
 /// 永远返回结果，不返回 `Err`、不 panic。额度、解析失败、候选不够都折进 `status`。
@@ -323,13 +323,15 @@ pub fn rerank_with_clock(
 
     let key = cache_key(query, &candidates);
     if let Some(result) = read_cache(&connection, &key) {
-        return result;
+        return with_feedback(&connection, result);
     }
 
     // 同一个问题已经有一次在飞：不发模型请求，等它结束，拿到同样的结果
     let guard = match join_flight(db_path, &key) {
         Joined::Leader(guard) => guard,
-        Joined::Follower(flight) => return wait_for_flight(&flight, follower_wait),
+        Joined::Follower(flight) => {
+            return with_feedback(&connection, wait_for_flight(&flight, follower_wait))
+        }
     };
     // 登记以后再读一次缓存：上一次先到的刚好在我们读缓存之后写完、又撤销了登记，这一次就不该再调模型
     let result = match read_cache(&connection, &key) {
@@ -347,6 +349,33 @@ pub fn rerank_with_clock(
         }
     };
     guard.finish(&result);
+    with_feedback(&connection, result)
+}
+
+// 只在回到本机后合并。缓存和并发等待者拿到的仍然是原模型判断。
+fn with_feedback(c: &Connection, mut result: RerankResult) -> RerankResult {
+    if result.items.is_empty() {
+        return result;
+    }
+    let ids = result
+        .items
+        .iter()
+        .map(|r| r.repo_id.clone())
+        .collect::<Vec<_>>();
+    let Ok(status) = crate::storage::trial::feedback(c, &ids) else {
+        return RerankResult::skipped("请重新核对收藏状态");
+    };
+    if status.len() != ids.len() {
+        return RerankResult::skipped("收藏已变化，请重新查找");
+    }
+    result.items.sort_by_key(|item| {
+        let row = status.iter().find(|r| r.id == item.repo_id);
+        (
+            row.is_none_or(|r| r.archived || r.reading_group == "dropped"),
+            Fit::parse(&item.fit).tier(),
+            row.is_none_or(|r| r.reading_group != "in_use"),
+        )
+    });
     result
 }
 
@@ -688,8 +717,14 @@ fn load_candidate(connection: &Connection, id: &str) -> Result<Option<Candidate>
                     repo_ai_documents.source_hash
              FROM repositories
              LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-             WHERE repositories.id = ?1 AND repositories.sync_status = 'active'",
-            [id],
+             WHERE repositories.id = ?1 AND repositories.sync_status = 'active'
+             AND repositories.account_id=?2",
+            params![
+                id,
+                crate::local_captures::delivery::visible(connection)
+                    .map_err(|_| "无法从数据库确认账号")?
+                    .map(|p| p.0)
+            ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -2007,6 +2042,41 @@ mod tests {
         assert_eq!(fresh, 1);
     }
 
+    #[test]
+    fn b2_private_feedback_changes_live_and_cached_order_without_entering_model() {
+        let db = prepare("b2-feedback");
+        two_repos(&db);
+        let c = Connection::open(&db.path).unwrap();
+        c.execute_batch("INSERT INTO annotations(repo_id,account_id,note_md,read_status) VALUES('b','acct','NOTE_SENTINEL','deprecated');
+          INSERT INTO tags(id,account_id,name) VALUES('t','acct','TAG_SENTINEL');
+          INSERT INTO repo_tags(repo_id,tag_id) VALUES('b','t');
+          INSERT INTO local_captures VALUES('s','','POST_SENTINEL','','','其他','RECOMMEND_SENTINEL',0,1);").unwrap();
+        let seen = watch();
+        let req = request("字幕", &["a", "b"]);
+        let ask = || rerank_with(&db.path, &req, "m", seen.answer(Ok(ok_reply())));
+        let first = ask();
+        assert_eq!(first.status, "ok");
+        assert_eq!(first.items[0].repo_id, "a");
+        assert!(!seen.prompt().contains("SENTINEL"));
+        let raw: String = c
+            .query_row("SELECT result_json FROM solve_rerank_cache", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(!raw.contains("SENTINEL"));
+        c.execute(
+            "UPDATE annotations SET read_status='in_use' WHERE repo_id='b'",
+            [],
+        )
+        .unwrap();
+        let cached = ask();
+        assert_eq!(cached.status, "cached");
+        assert_eq!(cached.items[0].repo_id, "b");
+        c.execute("UPDATE repositories SET archived=1 WHERE id='b'", [])
+            .unwrap();
+        assert_eq!(ask().items[0].repo_id, "a");
+        assert_eq!(seen.calls(), 1);
+    }
     #[test]
     fn parses_a_normal_reply() {
         let db = prepare("normal");

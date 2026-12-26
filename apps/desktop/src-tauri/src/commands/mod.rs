@@ -34,5 +34,8 @@ pub(crate) mod vector_build;
 #[cfg(any(windows, test))]
 mod windows_open;
 
+pub(crate) mod discovery_channels;
 #[cfg(test)]
 mod permissions_tests;
+pub(crate) mod public_search;
+pub(crate) mod reading;

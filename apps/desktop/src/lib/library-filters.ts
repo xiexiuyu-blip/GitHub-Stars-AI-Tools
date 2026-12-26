@@ -3,13 +3,14 @@ import { MAINTENANCE_FILTER_HINTS, MAINTENANCE_HINTS, MAINTENANCE_LABELS, MAINTE
 
 /** 资料库页面上的筛选。默认看全部，按收藏时间新到旧。 */
 export type LibraryUiState = {
+  tag: string | null;
   scenario: string | null;
   reading: ReadingGroup | null;
   form: string | null;
   maintenance: MaintenanceTier | null;
   cardState: 'done' | 'pending' | 'all';
   keyword: string;
-  sort: 'starred' | 'stars' | 'updated';
+  sort: 'auto' | 'starred' | 'stars' | 'updated';
 };
 
 export type ScenarioFilterRow = {
@@ -91,6 +92,7 @@ export function formTagLabel(form: string | null | undefined): string | null {
 
 export function createLibraryUiState(): LibraryUiState {
   return {
+    tag: null,
     scenario: null,
     reading: null,
     form: null,
@@ -98,7 +100,7 @@ export function createLibraryUiState(): LibraryUiState {
     // 默认看全部：还没整理的收藏也要能搜到，搜关键词、按场景找都不该漏掉
     cardState: 'all',
     keyword: '',
-    sort: 'starred',
+    sort: 'auto',
   };
 }
 
@@ -119,30 +121,33 @@ export function withInitial(
   return state;
 }
 
-/** 空关键词不传。有关键词且排序还是默认的收藏时间时，改发 relevance。offset 是页码乘每页条数。场景、状态、类型、维护状态为空时不传。 */
+/** 空关键词不传。有关键词且排序为自动时，改发 relevance。offset 是页码乘每页条数。场景、状态、类型、维护状态为空时不传。 */
 export function toFilters(state: LibraryUiState, page: number, pageSize: number): LibraryFilters {
   const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 0;
   const safeSize = Number.isFinite(pageSize) && pageSize > 0 ? Math.floor(pageSize) : 0;
   const filters: LibraryFilters = {
     cardState: state.cardState,
-    sort: state.sort,
+    sort: state.sort === 'auto' ? (state.keyword.trim() ? 'relevance' : 'starred') : state.sort,
     limit: safeSize,
     offset: safePage * safeSize,
   };
+  if (state.tag) filters.tag = state.tag;
   if (state.scenario) filters.scenario = state.scenario;
   if (state.reading) filters.reading = state.reading;
   if (state.form) filters.form = state.form;
   if (state.maintenance) filters.maintenance = state.maintenance;
   const keyword = state.keyword.trim();
   if (keyword) filters.keyword = keyword;
-  // 用户没另选排序时，搜索按相关度。选了星数或最近更新就保持原样。
-  if (keyword && state.sort === 'starred') filters.sort = 'relevance';
   return filters;
 }
 
 /** 搜索框里有词、并且还是默认排序：列表按相关度排。判断条件只走 `toFilters`，不另写一套。 */
 export function isRelevanceSort(state: LibraryUiState): boolean {
   return toFilters(state, 0, 1).sort === 'relevance';
+}
+
+export function toggleTag(state: LibraryUiState, id: string): LibraryUiState {
+  return {...state, tag: state.tag === id ? null : id};
 }
 
 export function toggleScenario(state: LibraryUiState, value: string): LibraryUiState {
@@ -163,26 +168,18 @@ export function toggleMaintenance(state: LibraryUiState, tier: MaintenanceTier):
   return { ...state, maintenance: state.maintenance === tier ? null : tier };
 }
 
-/** 清掉场景、状态、类型、维护状态和关键词，整理状态回到默认。排序保留。 */
-export function clearFilters(state: LibraryUiState): LibraryUiState {
-  return {
-    scenario: null,
-    reading: null,
-    form: null,
-    maintenance: null,
-    cardState: 'all',
-    keyword: '',
-    sort: state.sort,
-  };
+export function clearFilters(_state: LibraryUiState): LibraryUiState {
+  return createLibraryUiState();
 }
 
-/** 决定是否显示「清除筛选」。整理状态不是默认的「全部」、或选了维护状态，也算有筛选。 */
+/** 决定是否显示「清空筛选」。整理状态不是默认的「全部」、或选了维护状态，也算有筛选。 */
 export function hasActiveFilters(state: LibraryUiState): boolean {
-  return Boolean(state.scenario)
+  return Boolean(state.tag) || Boolean(state.scenario)
     || Boolean(state.reading)
     || Boolean(state.form)
     || state.maintenance != null
     || state.keyword.trim() !== ''
+    || state.sort !== 'auto'
     || state.cardState !== 'all';
 }
 

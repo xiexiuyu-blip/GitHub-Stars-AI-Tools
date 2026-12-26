@@ -1,0 +1,1034 @@
+{
+  "version": "card-v4.golden.v1",
+  "schema_id": "fox-stars-lab/ai-card/v2",
+  "schema_source": "docs/rebuild/spec/ai_card.schema.json",
+  "prompt_version": "card-v4",
+  "sample_count": 11,
+  "covered_forms": [
+    "api",
+    "app",
+    "cli",
+    "collection",
+    "library",
+    "mcp",
+    "other",
+    "service",
+    "skill"
+  ],
+  "edge_cases": [
+    "no_readme",
+    "archived_stale"
+  ],
+  "samples": [
+    {
+      "id": "B2-CARD-01",
+      "case_type": "form_skill",
+      "target_form": "skill",
+      "mock_input": {
+        "full_name": "acme-lab/ego-browser-skill",
+        "description": "Chromium browser automation skill for Claude Code and Codex with logged-in session reuse.",
+        "topics": [
+          "claude-code",
+          "codex",
+          "skill",
+          "browser-automation"
+        ],
+        "language": "TypeScript",
+        "stars": 1420,
+        "pushed_on": "2026-12-10",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# ego-browser-skill\n\nReuse your local logged-in Chromium profile inside Claude Code and Codex to inspect pages, fill forms, and take screenshots.\n\n## Quick Start\nRun `ego-browser skill` to register the skill into your agent directory. Free and runs locally on macOS and Linux.\n\n## Limitations\nCAPTCHA and two-factor login challenges still require manual interaction in the visible browser window.\n"
+      },
+      "card": {
+        "one_liner_zh": "让 Claude Code 复用本机浏览器操作网页",
+        "what_it_is": "面向 Claude Code 和 Codex 的浏览器操作 Skill，可复用本机已登录状态打开网页、填表和截图。需先装 ego-browser 并执行安装命令，本地免费运行，支持 macOS 与 Linux。遇到验证码或二次验证时仍需人工接手。",
+        "form": "skill",
+        "platforms": [
+          "macos",
+          "linux"
+        ],
+        "primary_category": "skills-mcp",
+        "secondary_categories": [
+          "browser-scrape"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "复用本机已登录浏览器会话",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "自动打开页面填写表单",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "截取网页画面排查界面状态",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想让 Claude Code 直接查需要登录才能看的后台页面",
+          "我想在调试网页时自动完成填表并截图留档"
+        ],
+        "use_when": [
+          "需要 AI 协助操作已登录网页且不想另配登录凭据时",
+          "要在本地核对前端页面渲染效果时"
+        ],
+        "not_for": [
+          "需要全自动绕过验证码或批量无人值守登录的场景",
+          "仅使用 Windows 且不愿折腾环境的用户"
+        ],
+        "how_to_try": "ego-browser skill",
+        "integrates_with": [
+          "Claude Code",
+          "Codex",
+          "Chromium"
+        ],
+        "alternatives_hint": [
+          "Playwright MCP"
+        ],
+        "inspiration_for_fox": "把登录态留在本机浏览器里，既省去导 Cookie 又降低账号风控。",
+        "maturity": "usable",
+        "zh_friendly": false,
+        "license": "MIT",
+        "risks": [
+          "需安装本地命令行并在终端导入 Skill 目录",
+          "遇到验证码或二次验证时需人工在浏览器内操作"
+        ],
+        "confidence": 0.88,
+        "audience": "mixed",
+        "keywords": [
+          "浏览器自动化",
+          "网页填表",
+          "页面截图",
+          "登录态复用",
+          "Claude Code",
+          "Codex",
+          "Skill"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_form": "skill",
+        "expect_audience": "mixed",
+        "expect_risks_non_empty": true,
+        "expect_scenario_tags_empty": true
+      }
+    },
+    {
+      "id": "B2-CARD-02",
+      "case_type": "form_mcp",
+      "target_form": "mcp",
+      "mock_input": {
+        "full_name": "acme-lab/sqlite-readonly-mcp",
+        "description": "Read-only SQLite MCP server for Cursor, Claude Desktop, and generic MCP clients.",
+        "topics": [
+          "mcp",
+          "sqlite",
+          "claude-desktop",
+          "cursor"
+        ],
+        "language": "TypeScript",
+        "stars": 980,
+        "pushed_on": "2026-11-28",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# sqlite-readonly-mcp\n\nExpose local SQLite databases to Cursor, Claude Desktop, or any MCP client in strict read-only mode.\n\n## Usage\nRun `npx -y @acme-lab/sqlite-readonly-mcp ./data.db` with Node.js 20+. Runs completely offline.\n\n## Notes\nWrite queries (INSERT/UPDATE/DELETE) are rejected by design. Requires editing MCP JSON config.\n"
+      },
+      "card": {
+        "one_liner_zh": "让 Cursor 和桌面 AI 只读查本地 SQLite",
+        "what_it_is": "面向 Cursor、Claude Desktop 等通用 MCP 客户端的本地只读数据库 MCP 服务，可查表结构和运行查询。需安装 Node.js 20+ 并在客户端配置文件填入命令，完全离线免费。按设计禁止写入和改表。",
+        "form": "mcp",
+        "platforms": [
+          "cross"
+        ],
+        "primary_category": "skills-mcp",
+        "secondary_categories": [
+          "dev-infra"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "读取本地 SQLite 数据表结构",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "执行只读查询统计分析数据",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "自动拦截修改和删除语句",
+            "evidence_line": 9
+          }
+        ],
+        "problems_solved": [
+          "我想让 AI 助手查本地数据库内容但绝对不能误改数据",
+          "我想在 Cursor 里直接核对 SQLite 表字段和记录"
+        ],
+        "use_when": [
+          "需要快速分析本地 SQLite 账本或导出数据时",
+          "想给 AI 助手开放只读查库权限但防止写坏文件时"
+        ],
+        "not_for": [
+          "需要由 AI 直接执行建表或批量写入的任务"
+        ],
+        "how_to_try": "npx -y @acme-lab/sqlite-readonly-mcp ./data.db",
+        "integrates_with": [
+          "Cursor",
+          "Claude Desktop",
+          "SQLite"
+        ],
+        "alternatives_hint": [
+          "DBHub MCP"
+        ],
+        "inspiration_for_fox": "把只读权限硬编码在入口层，比靠提示词叮嘱不要删库可靠得多。",
+        "maturity": "mature",
+        "zh_friendly": false,
+        "license": "Apache-2.0",
+        "risks": [
+          "需安装 Node.js 20+ 并手动编辑 MCP 配置文件",
+          "仅限只读查询，不能直接修改数据库内容"
+        ],
+        "confidence": 0.9,
+        "audience": "mixed",
+        "keywords": [
+          "只读查库",
+          "本地数据库",
+          "数据查询",
+          "SQLite",
+          "MCP",
+          "Cursor"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_form": "mcp",
+        "expect_audience": "mixed",
+        "expect_risks_non_empty": true,
+        "expect_scenario_tags_empty": true
+      }
+    },
+    {
+      "id": "B2-CARD-03",
+      "case_type": "form_app",
+      "target_form": "app",
+      "mock_input": {
+        "full_name": "acme-media/subcraft-desktop",
+        "description": "Offline macOS and Windows desktop app to generate bilingual SRT subtitles for videos.",
+        "topics": [
+          "subtitle",
+          "whisper",
+          "video",
+          "macos",
+          "windows"
+        ],
+        "language": "Rust",
+        "stars": 5320,
+        "pushed_on": "2026-12-18",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# SubCraft Desktop\n\n本地离线音视频字幕桌面软件，支持 macOS 与 Windows。拖入视频即可语音转文字并导出 SRT 双语字幕，界面内置简体中文。\n\n## 安装\n前往 Releases 页面下载对应系统安装包，首次打开按提示下载本地语音模型即可离线使用，无需 API Key。\n\n## 注意\n无独立显卡的轻薄本转写 1 小时以上视频速度较慢。\n"
+      },
+      "card": {
+        "one_liner_zh": "在 Mac 和 Windows 本地离线生成双语字幕",
+        "what_it_is": "支持 macOS 和 Windows 的跨平台离线字幕桌面软件，拖入音视频即可生成 SRT 双语字幕。从 Releases 下载安装包并拉取本地语音模型即可免费离线用，无需 API Key。无独显轻薄本转写长视频会较慢。",
+        "form": "app",
+        "platforms": [
+          "macos",
+          "windows"
+        ],
+        "primary_category": "media-gen",
+        "secondary_categories": [
+          "desktop-productivity"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "离线把音视频语音转为字幕",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "导出带时间轴的双语 SRT 文件",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "内置简体中文图形界面操作",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想把口播和访谈视频离线转成可校对的双语字幕",
+          "我想不花云端转写费就批量生成视频 SRT 字幕"
+        ],
+        "use_when": [
+          "剪辑长视频需要快速出带时间轴字幕且不想上传素材时",
+          "网络不稳定但要处理本地录音或录屏时"
+        ],
+        "not_for": [
+          "需要实时同声传译或云端多人协作审校的场景"
+        ],
+        "how_to_try": "前往 Releases 页面下载对应系统安装包，首次打开按提示下载本地语音模型",
+        "integrates_with": [
+          "Whisper",
+          "SRT"
+        ],
+        "alternatives_hint": [
+          "Buzz",
+          "VideoCaptioner"
+        ],
+        "inspiration_for_fox": "首次打开再引导下模型，既控制安装包体积又不劝退新手。",
+        "maturity": "mature",
+        "zh_friendly": true,
+        "license": "GPL-3.0",
+        "risks": [
+          "首次使用需下载较大体积的本地语音模型",
+          "无独立显卡的轻薄本转写长视频耗时较久"
+        ],
+        "confidence": 0.92,
+        "audience": "business",
+        "keywords": [
+          "视频字幕",
+          "双语字幕",
+          "语音转文字",
+          "离线转写",
+          "SRT",
+          "subtitle",
+          "whisper"
+        ],
+        "scenario_tags": [
+          "vid"
+        ],
+        "scenario_evidence": {
+          "vid": "本地离线音视频字幕桌面软件"
+        }
+      },
+      "assertions": {
+        "expect_form": "app",
+        "expect_audience": "business",
+        "expect_scenario_tags": [
+          "vid"
+        ]
+      }
+    },
+    {
+      "id": "B2-CARD-04",
+      "case_type": "form_cli",
+      "target_form": "cli",
+      "mock_input": {
+        "full_name": "acme-media/picdiet-cli",
+        "description": "Fast CLI for batch image compression, resizing, and WebP/AVIF conversion without losing metadata.",
+        "topics": [
+          "image-compression",
+          "webp",
+          "avif",
+          "cli"
+        ],
+        "language": "Rust",
+        "stars": 2180,
+        "pushed_on": "2026-12-05",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# picdiet-cli\n\nBatch compress PNG/JPEG photos and convert them to WebP or AVIF from the terminal while keeping original files intact.\n\n## Install & Run\nInstall via `brew install picdiet-cli` and run `picdiet ./photos --format webp --quality 82`.\n\n## Requirements\nCommand-line only (macOS and Linux). No graphical interface.\n"
+      },
+      "card": {
+        "one_liner_zh": "在终端批量压缩图片并转为 WebP 或 AVIF",
+        "what_it_is": "面向 macOS 和 Linux 的命令行图片批量压缩与格式转换程序，能把 PNG/JPEG 转成 WebP 或 AVIF 并保留原图。通过 Homebrew 安装后完全本地离线免费运行。没有图形界面，需要输入命令参数。",
+        "form": "cli",
+        "platforms": [
+          "macos",
+          "linux"
+        ],
+        "primary_category": "media-gen",
+        "secondary_categories": [
+          "desktop-productivity"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "批量压缩整目录 PNG 和 JPEG",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "转换图片为 WebP 和 AVIF 格式",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "压缩输出同时保留原始图片",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想把文章和网页配图批量压小又不覆盖原图",
+          "我想一键把整个素材目录转成更轻量的 WebP 图片"
+        ],
+        "use_when": [
+          "发布图文或部署静态站前要集中瘦身几十张配图时",
+          "想写脚本定期压缩导出素材时"
+        ],
+        "not_for": [
+          "习惯拖拽操作、完全不想碰终端命令的用户"
+        ],
+        "how_to_try": "brew install picdiet-cli && picdiet ./photos --format webp --quality 82",
+        "integrates_with": [
+          "Homebrew",
+          "WebP",
+          "AVIF"
+        ],
+        "alternatives_hint": [
+          "Squoosh CLI",
+          "ImageOptim"
+        ],
+        "inspiration_for_fox": "默认保留原图不覆写，能避免批量处理参数设错后的不可逆损失。",
+        "maturity": "mature",
+        "zh_friendly": false,
+        "license": "MIT",
+        "risks": [
+          "纯命令行操作，没有图形界面",
+          "README 仅说明支持 macOS 和 Linux"
+        ],
+        "confidence": 0.9,
+        "audience": "mixed",
+        "keywords": [
+          "图片压缩",
+          "批量转格式",
+          "图片瘦身",
+          "配图优化",
+          "WebP",
+          "AVIF",
+          "CLI"
+        ],
+        "scenario_tags": [
+          "img"
+        ],
+        "scenario_evidence": {
+          "img": "Batch compress PNG/JPEG"
+        }
+      },
+      "assertions": {
+        "expect_form": "cli",
+        "expect_audience": "mixed",
+        "expect_scenario_tags": [
+          "img"
+        ]
+      }
+    },
+    {
+      "id": "B2-CARD-05",
+      "case_type": "form_api",
+      "target_form": "api",
+      "mock_input": {
+        "full_name": "acme-docs/doc2md-http-api",
+        "description": "Self-hosted HTTP API that converts uploaded PDF and Word documents into clean Markdown.",
+        "topics": [
+          "pdf",
+          "ocr",
+          "markdown",
+          "http-api",
+          "docker"
+        ],
+        "language": "Python",
+        "stars": 1760,
+        "pushed_on": "2026-12-01",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# doc2md-http-api\n\nSelf-hosted HTTP endpoint converting PDF, Word (.docx), and scanned document images into structured Markdown via POST `/v1/convert`.\n\n## Run\nStart with `docker compose up -d` and call `curl -F file=@report.pdf http://localhost:8080/v1/convert`.\n\n## Limitations\nRequires 8 GB RAM or GPU for fast OCR on scanned PDFs; no built-in user auth.\n"
+      },
+      "card": {
+        "one_liner_zh": "自托管 HTTP 文档转 Markdown 解析接口",
+        "what_it_is": "可自部署的 HTTP 文档转换接口，上传 PDF、Word 或扫描件即可返回结构化 Markdown，方便接入 RAG 或自动化流程。需用 Docker 启动并在代码里发 POST 请求。扫描件识别吃内存或显卡，且接口默认不带鉴权。",
+        "form": "api",
+        "platforms": [
+          "linux",
+          "cross"
+        ],
+        "primary_category": "office-docs",
+        "secondary_categories": [
+          "memory-knowledge"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "解析 PDF 和 Word 输出正文",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "识别扫描件图片里的文字版面",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "用单条 HTTP 接口接入流程",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想在知识库流程里自动把 PDF 和 Word 变成干净 Markdown",
+          "我想把文档解析能力部署在内网供多个脚本统一调用"
+        ],
+        "use_when": [
+          "搭建本地 RAG 或批量处理合同报告需要统一转换接口时"
+        ],
+        "not_for": [
+          "只想偶尔手动转一两份文档、不想装 Docker 的个人用户",
+          "直接暴露在公网但没加网关鉴权的环境"
+        ],
+        "how_to_try": "docker compose up -d && curl -F file=@report.pdf http://localhost:8080/v1/convert",
+        "integrates_with": [
+          "Docker",
+          "HTTP API",
+          "Markdown"
+        ],
+        "alternatives_hint": [
+          "Marker API",
+          "MinerU"
+        ],
+        "inspiration_for_fox": "把文档转换拆成无状态 HTTP 服务，比在每个脚本里重复装重依赖省心。",
+        "maturity": "usable",
+        "zh_friendly": false,
+        "license": "Apache-2.0",
+        "risks": [
+          "需懂 Docker 部署并自行在代码或脚本中调用接口",
+          "默认不带身份鉴权，不可直接裸露到公网",
+          "扫描件 OCR 需至少 8GB 内存或显卡支持"
+        ],
+        "confidence": 0.89,
+        "audience": "developer",
+        "keywords": [
+          "PDF转Markdown",
+          "Word解析",
+          "文档转换接口",
+          "文字识别",
+          "OCR",
+          "Docker",
+          "RAG"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_form": "api",
+        "expect_audience": "developer",
+        "expect_scenario_tags_empty": true
+      }
+    },
+    {
+      "id": "B2-CARD-06",
+      "case_type": "form_library",
+      "target_form": "library",
+      "mock_input": {
+        "full_name": "acme-py/tabulaflow",
+        "description": "Python library for extracting complex multi-page tables from digital PDF files into DataFrames and Markdown.",
+        "topics": [
+          "python",
+          "pdf",
+          "table-extraction",
+          "library"
+        ],
+        "language": "Python",
+        "stars": 3120,
+        "pushed_on": "2026-11-19",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# tabulaflow\n\nPython package that parses merged cells and multi-page tables from digital PDFs into pandas DataFrames or Markdown tables.\n\n## Install\n`pip install tabulaflow` (requires Python 3.10+).\n\n## Caveats\nWorks on text-based PDFs only; scanned image-only PDFs require an external OCR pre-processing step.\n"
+      },
+      "card": {
+        "one_liner_zh": "Python 跨页 PDF 表格解析与结构化导出库",
+        "what_it_is": "面向 Python 开发者的 PDF 表格解析库，专门处理合并单元格与跨页表格，输出 DataFrame 或 Markdown。需 Python 3.10+ 环境通过 pip 安装，本地免费运行。仅支持可选中文字的电子版 PDF，扫描件需先做 OCR。",
+        "form": "library",
+        "platforms": [
+          "cross"
+        ],
+        "primary_category": "office-docs",
+        "secondary_categories": [
+          "dev-infra"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "解析 PDF 中的合并单元格表格",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "自动拼接跨页连续表格数据",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "导出为 DataFrame 或 Markdown",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想在 Python 脚本里稳定抽取财报和规格书里的跨页表格",
+          "我想把电子版 PDF 表格直接洗成结构化数据继续分析"
+        ],
+        "use_when": [
+          "写数据处理脚本被 PDF 跨页断行和合并单元格折磨时"
+        ],
+        "not_for": [
+          "不会写 Python 代码、只想点界面转换文档的用户",
+          "需要直接识别纯拍照扫描件 PDF 的场景"
+        ],
+        "how_to_try": "pip install tabulaflow",
+        "integrates_with": [
+          "Python",
+          "pandas",
+          "Markdown"
+        ],
+        "alternatives_hint": [
+          "pdfplumber",
+          "Camelot"
+        ],
+        "inspiration_for_fox": "明确划清电子版与扫描件边界，能省去大量无效试错时间。",
+        "maturity": "mature",
+        "zh_friendly": false,
+        "license": "MIT",
+        "risks": [
+          "属于 Python 代码库，需具备 Python 3.10+ 与编码能力",
+          "不支持纯图片扫描件 PDF，需额外配合 OCR 预处理"
+        ],
+        "confidence": 0.91,
+        "audience": "developer",
+        "keywords": [
+          "PDF表格提取",
+          "跨页表格",
+          "文档解析库",
+          "财报解析",
+          "Python",
+          "DataFrame",
+          "Markdown"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_form": "library",
+        "expect_audience": "developer",
+        "expect_scenario_tags_empty": true
+      }
+    },
+    {
+      "id": "B2-CARD-07",
+      "case_type": "form_service",
+      "target_form": "service",
+      "mock_input": {
+        "full_name": "acme-selfhost/feedbrief",
+        "description": "Self-hosted RSS and newsletter digest web app with SQLite storage and daily email or Webhook delivery.",
+        "topics": [
+          "rss",
+          "self-hosted",
+          "docker",
+          "digest",
+          "webhook"
+        ],
+        "language": "Go",
+        "stars": 2840,
+        "pushed_on": "2026-12-12",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# FeedBrief\n\nSelf-hosted RSS reader and daily digest web service backed by SQLite. Aggregates subscribed feeds and pushes a morning summary via email or Webhook.\n\n## Deploy\nRun `docker run -p 8090:8090 -v ./data:/data ghcr.io/acme-selfhost/feedbrief:latest` and open `http://localhost:8090`.\n\n## Notes\nOptional AI summary requires your own OpenAI-compatible API key; without it, FeedBrief works as a plain RSS digest.\n"
+      },
+      "card": {
+        "one_liner_zh": "可自部署的 RSS 与资讯摘要网页服务，定时推简报",
+        "what_it_is": "基于 SQLite 存储的自托管 RSS 阅读与每日简报网页服务，能汇总订阅源并通过邮件或 Webhook 推送。用一条 Docker 命令即可在本地或服务器跑起来，不填 AI 密钥也能当普通汇总用。需自备运行环境，且 AI 摘要另需接口密钥。",
+        "form": "service",
+        "platforms": [
+          "linux",
+          "web",
+          "cross"
+        ],
+        "primary_category": "desktop-productivity",
+        "secondary_categories": [
+          "memory-knowledge"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "聚合多路 RSS 与邮件订阅源",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "按日生成简报推送邮件或 Webhook",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "用单个 SQLite 文件保存订阅数据",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想把常看的博客和更新日志汇总成每天一份精简简报",
+          "我想把订阅数据存在自己电脑或服务器上不依赖第三方云"
+        ],
+        "use_when": [
+          "信息源太多刷不过来，想改成每天定时收一份汇总时"
+        ],
+        "not_for": [
+          "不想装 Docker 或维护常驻网页服务的纯桌面用户"
+        ],
+        "how_to_try": "docker run -p 8090:8090 -v ./data:/data ghcr.io/acme-selfhost/feedbrief:latest",
+        "integrates_with": [
+          "Docker",
+          "RSS",
+          "Webhook",
+          "SQLite"
+        ],
+        "alternatives_hint": [
+          "Miniflux",
+          "FreshRSS"
+        ],
+        "inspiration_for_fox": "把 AI 摘要做成可选项，零密钥时核心聚合与推送照样能跑通。",
+        "maturity": "usable",
+        "zh_friendly": false,
+        "license": "MIT",
+        "risks": [
+          "需通过 Docker 自托管部署并在浏览器访问",
+          "开启 AI 摘要功能需自备兼容接口密钥并承担费用"
+        ],
+        "confidence": 0.89,
+        "audience": "mixed",
+        "keywords": [
+          "RSS阅读器",
+          "每日简报",
+          "资讯聚合",
+          "自托管",
+          "Webhook",
+          "Docker",
+          "digest"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_form": "service",
+        "expect_audience": "mixed",
+        "expect_risks_non_empty": true
+      }
+    },
+    {
+      "id": "B2-CARD-08",
+      "case_type": "form_collection",
+      "target_form": "collection",
+      "mock_input": {
+        "full_name": "acme-community/awesome-claude-skills",
+        "description": "Curated directory of practical Claude Code Skills, MCP setups, and verification checklists.",
+        "topics": [
+          "awesome-list",
+          "claude-code",
+          "skills",
+          "mcp"
+        ],
+        "language": null,
+        "stars": 6450,
+        "pushed_on": "2026-12-20",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# Awesome Claude Skills\n\n按前端测试、文档处理、浏览器操作、数据库排查分类整理的开源 Claude Code Skill 与配置清单。全部为静态 Markdown 索引，按需点进对应子目录阅读或复制即可，本身不是可执行程序。\n"
+      },
+      "card": {
+        "one_liner_zh": "Claude Code 实战 Skill 与配置索引清单",
+        "what_it_is": "一份持续更新的开源 Skill 与配置索引清单，按前端测试、文档处理、浏览器操作和数据库排查分类，适合想快速抄作业的 Claude Code 使用者。直接在网页阅读或按需挑单项复制，本身不是可安装软件。收录条目由社区维护，质量需自行核验。",
+        "form": "collection",
+        "platforms": [
+          "web"
+        ],
+        "primary_category": "awesome-lists",
+        "secondary_categories": [
+          "skills-mcp"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "按四类高频场景检索实战 Skill",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "整理可直接参考的配置与核对清单",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "按需挑选单项复制到本地目录",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想找现成好用的 Claude Code 技能配置少从零踩坑",
+          "我想对比别人是怎么组织测试和文档处理 Skill 的"
+        ],
+        "use_when": [
+          "准备给 Claude Code 添新能力、想先翻现成案例时"
+        ],
+        "not_for": [
+          "期待一键安装就能直接运行的独立软件的用户"
+        ],
+        "how_to_try": "",
+        "integrates_with": [
+          "Claude Code",
+          "MCP"
+        ],
+        "alternatives_hint": [],
+        "inspiration_for_fox": "把清单按具体任务而不是按技术栈分类，找起来明显更快。",
+        "maturity": "mature",
+        "zh_friendly": true,
+        "license": "CC0-1.0",
+        "risks": [],
+        "confidence": 0.9,
+        "audience": "mixed",
+        "keywords": [
+          "技能清单",
+          "配置合集",
+          "索引目录",
+          "中文清单",
+          "Claude Code",
+          "Skill",
+          "MCP"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_form": "collection",
+        "expect_how_to_try_empty": true,
+        "expect_risks_empty_allowed": true
+      }
+    },
+    {
+      "id": "B2-CARD-09",
+      "case_type": "form_other",
+      "target_form": "other",
+      "mock_input": {
+        "full_name": "acme-theme/obsidian-clean-reading-css",
+        "description": "Minimal light/dark CSS theme and print typography snippets for Obsidian notes.",
+        "topics": [
+          "obsidian",
+          "css",
+          "theme",
+          "typography"
+        ],
+        "language": "CSS",
+        "stars": 860,
+        "pushed_on": "2026-10-14",
+        "archived": false,
+        "has_readme": true,
+        "readme_markdown": "# Obsidian Clean Reading CSS\n\nA collection of CSS styling snippets and a minimal theme for Obsidian desktop, optimizing Chinese-English mixed typography, callout cards, and PDF export margins.\n\n## Install\nDrop the `.css` files into `.obsidian/snippets/` and enable them in Obsidian Appearance settings.\n"
+      },
+      "card": {
+        "one_liner_zh": "优化 Obsidian 中英混排与 PDF 导出样式包",
+        "what_it_is": "面向 Obsidian 桌面端的极简深浅色 CSS 主题与排版样式片段，专注改善中英混排阅读、提示卡片和 PDF 导出边距。只需把 CSS 文件放进笔记库的 `.obsidian/snippets/` 并在外观设置勾选即可免费离线使用。仅适用于 Obsidian。",
+        "form": "other",
+        "platforms": [
+          "cross"
+        ],
+        "primary_category": "ui-design",
+        "secondary_categories": [
+          "memory-knowledge"
+        ],
+        "capabilities": [
+          {
+            "name_zh": "优化中英混排字距与行高显示",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "统一深浅色模式提示卡片视觉",
+            "evidence_line": 3
+          },
+          {
+            "name_zh": "修正导出 PDF 时的分页和边距",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想让 Obsidian 里的中文长笔记读起来和导出 PDF 都更清爽",
+          "我想按需只开几个轻量样式片段而不是换掉整套主题"
+        ],
+        "use_when": [
+          "觉得默认 Obsidian 字体排版发挤或导出 PDF 错位时"
+        ],
+        "not_for": [
+          "不使用 Obsidian 的笔记软件用户"
+        ],
+        "how_to_try": "把 .css 文件放进 .obsidian/snippets/ 并在 Obsidian 外观设置中开启",
+        "integrates_with": [
+          "Obsidian"
+        ],
+        "alternatives_hint": [
+          "Minimal Theme"
+        ],
+        "inspiration_for_fox": "用独立样式片段拆分排版微调，比整套魔改主题更容易长期维护。",
+        "maturity": "usable",
+        "zh_friendly": true,
+        "license": "MIT",
+        "risks": [],
+        "confidence": 0.85,
+        "audience": "mixed",
+        "keywords": [
+          "阅读主题",
+          "中英排版",
+          "样式片段",
+          "PDF导出",
+          "Obsidian",
+          "CSS"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_form": "other",
+        "expect_risks_empty_allowed": true
+      }
+    },
+    {
+      "id": "B2-CARD-10",
+      "case_type": "no_readme",
+      "target_form": "cli",
+      "mock_input": {
+        "full_name": "acme-exp/quick-audio-split",
+        "description": "Split long podcast recordings by silence thresholds from the command line.",
+        "topics": [
+          "audio",
+          "silence-detection",
+          "cli"
+        ],
+        "language": "Go",
+        "stars": 145,
+        "pushed_on": "2026-09-02",
+        "archived": false,
+        "has_readme": false,
+        "readme_markdown": null
+      },
+      "card": {
+        "one_liner_zh": "按静音阈值切分长播客录音的命令行程序",
+        "what_it_is": "只有 GitHub 简介，没有 README：简介称可在命令行按静音间隔把长录音拆成片段。缺少安装步骤、支持系统和依赖说明，使用前需直接查看源码确认。",
+        "form": "cli",
+        "platforms": [],
+        "primary_category": "media-gen",
+        "secondary_categories": [],
+        "capabilities": [
+          {
+            "name_zh": "按静音间隔切分长段录音"
+          },
+          {
+            "name_zh": "用命令行批处理音频文件"
+          },
+          {
+            "name_zh": "辅助整理播客或访谈原始素材"
+          }
+        ],
+        "problems_solved": [
+          "我想把几小时的录音按停顿自动切成方便剪辑的小段",
+          "我想先判断这个无文档小脚本值不值得看源码再试用"
+        ],
+        "use_when": [
+          "手头有超长录音需要按静音切段、愿意翻源码自编译时"
+        ],
+        "not_for": [
+          "需要开箱即用安装包和完整中文说明的新手"
+        ],
+        "how_to_try": "",
+        "integrates_with": [],
+        "alternatives_hint": [
+          "FFmpeg silencedetect"
+        ],
+        "inspiration_for_fox": "",
+        "maturity": "experimental",
+        "zh_friendly": false,
+        "license": null,
+        "risks": [
+          "没有 README，说明只来自 GitHub 简介",
+          "缺少安装命令和支持系统说明，需自行看源码"
+        ],
+        "confidence": 0.35,
+        "audience": "developer",
+        "keywords": [
+          "音频切分",
+          "静音检测",
+          "播客剪辑",
+          "录音分段",
+          "audio",
+          "CLI"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_confidence_le": 0.4,
+        "expect_how_to_try_empty": true,
+        "expect_what_it_is_prefix": "只有 GitHub 简介，没有 README：",
+        "expect_first_risk": "没有 README，说明只来自 GitHub 简介"
+      }
+    },
+    {
+      "id": "B2-CARD-11",
+      "case_type": "archived_stale",
+      "target_form": "app",
+      "mock_input": {
+        "full_name": "acme-legacy/old-xhs-card-maker",
+        "description": "[Archived] Deprecated desktop app for generating Xiaohongshu cover cards. Moved to v2.",
+        "topics": [
+          "xiaohongshu",
+          "cover",
+          "deprecated"
+        ],
+        "language": "JavaScript",
+        "stars": 1920,
+        "pushed_on": "2023-06-15",
+        "archived": true,
+        "has_readme": true,
+        "readme_markdown": "# Deprecated / Archived\n\nThis repository is archived and no longer maintained. Please do not use it for new projects.\n\nHistorically it was a desktop tool for making Xiaohongshu cover images.\n"
+      },
+      "card": {
+        "one_liner_zh": "【已停更】旧版图文封面制作桌面程序（作者已归档）",
+        "what_it_is": "一款早期的图文封面制作桌面程序，作者已在简介和 README 中明确标为归档停止维护，并提示不再适合新使用。依赖陈旧且不再修复兼容性问题，建议直接改找仍在维护的替代品。",
+        "form": "app",
+        "platforms": [],
+        "primary_category": "content-creation",
+        "secondary_categories": [],
+        "capabilities": [
+          {
+            "name_zh": "生成基础图文封面卡片",
+            "evidence_line": 5
+          },
+          {
+            "name_zh": "导出早期预设模板图片",
+            "evidence_line": 5
+          },
+          {
+            "name_zh": "留作旧版思路历史参考",
+            "evidence_line": 3
+          }
+        ],
+        "problems_solved": [
+          "我想确认早年收藏的这个封面程序还能不能继续用",
+          "我想快速识别已经停更的旧项目避免白花时间安装"
+        ],
+        "use_when": [
+          "排查老收藏并准备清理已停止维护的旧软件时"
+        ],
+        "not_for": [
+          "需要稳定长期使用或兼容最新操作系统的日常创作"
+        ],
+        "how_to_try": "",
+        "integrates_with": [],
+        "alternatives_hint": [],
+        "inspiration_for_fox": "",
+        "maturity": "stale",
+        "zh_friendly": false,
+        "license": "MIT",
+        "risks": [
+          "作者已归档停止维护，不再修复故障和系统兼容问题",
+          "README 明确提示不要在新任务中使用"
+        ],
+        "confidence": 0.9,
+        "audience": "business",
+        "keywords": [
+          "已停更",
+          "已归档",
+          "封面制作",
+          "图文封面",
+          "archived",
+          "cover"
+        ],
+        "scenario_tags": [],
+        "scenario_evidence": {}
+      },
+      "assertions": {
+        "expect_maturity": "stale",
+        "expect_one_liner_prefix": "【已停更】",
+        "expect_scenario_tags_empty": true
+      }
+    }
+  ]
+}

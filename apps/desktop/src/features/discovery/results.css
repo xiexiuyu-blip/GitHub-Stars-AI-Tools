@@ -1,0 +1,25 @@
+.discovery-results{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch}
+.discovery-results.cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,315px),1fr))}
+.discovery-results .discovery-cover{height:148px;flex:none;border-radius:10px;background:linear-gradient(135deg,hsl(var(--cover-h) 62% 93%),hsl(var(--cover-h2) 58% 87%))}
+.dark .discovery-results .discovery-cover{background:linear-gradient(135deg,hsl(var(--cover-h) 34% 18%),hsl(var(--cover-h2) 38% 13%))}
+.discovery-cover>span[aria-hidden=true]{color:var(--color-foreground)!important;opacity:.18}
+.discovery-results.list article{gap:6px;padding:12px 16px}
+.discovery-results.list article>p{min-height:0}
+.discovery-results article{overflow-wrap:anywhere}
+.discovery-results article a{max-width:100%}
+.discovery-results article button{max-width:100%}
+.public-filters{display:flex;flex-wrap:wrap;align-items:center;font-size:13px;gap:6px}
+.public-filters button{cursor:pointer;min-height:28px;overflow-wrap:anywhere;max-width:100%}
+.discovery-input{background:var(--color-surface);border:1px solid var(--color-border);border-radius:8px;padding:8px 12px;min-width:0;font-size:14px;flex:1 1 280px}
+.discovery-input:focus{outline:2px solid var(--color-primary);outline-offset:1px}
+.discovery-evidence{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.discovery-evidence a{text-decoration:underline;text-underline-offset:3px}
+.discovery-evidence summary{cursor:pointer}
+
+.discovery-modal{inset:0;margin:auto;width:min(640px,94vw);max-height:min(760px,94vh);padding:0;border-radius:12px;background:var(--color-card);color:var(--color-foreground);font-size:14px;border:1px solid var(--color-border)}
+.discovery-modal[open]{display:flex;flex-direction:column;overflow:hidden}
+.discovery-modal::backdrop{background:#10162460}
+.discovery-modal :is(header,footer){flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--color-border);padding:12px 16px}
+.discovery-modal header{font-weight:600;justify-content:space-between}
+.discovery-modal footer{background:var(--color-card);justify-content:flex-end;border-top:1px solid var(--color-border);border-bottom:0}
+.discovery-modal :is(input,select){width:100%;margin-top:4px;background:var(--color-surface);padding:7px 9px;border:1px solid var(--color-border);border-radius:8px}

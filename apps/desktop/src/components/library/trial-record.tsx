@@ -1,0 +1,137 @@
+import { invoke } from '@tauri-apps/api/core';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Button, Tag, useToast } from '@/components/kit';
+import { Icon } from '@/components/ui/icon';
+import { describeInvokeError } from '@/lib/api';
+import type { LibraryDetail, TrialSnapshot } from '@/lib/contracts';
+
+function Conclusion({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  const [open, expand] = useState(false);
+  useLayoutEffect(() => {
+    const p = ref.current;
+    if (!p) return;
+    const observer = new ResizeObserver(() => setLong(p.scrollHeight > 4 * parseFloat(getComputedStyle(p).lineHeight) + 1));
+    observer.observe(p);
+    return () => observer.disconnect();
+  }, [text]);
+  return <>
+    <p ref={ref} className={'whitespace-pre-wrap break-words text-[13px] leading-relaxed text-foreground ' + (open ? '' : 'line-clamp-4')}>{text || '还没有写试用结论'}</p>
+    {long && <Button variant="text" size="sm" aria-expanded={open} onClick={() => expand(!open)}>{open ? '收起' : '展开全部'}</Button>}
+  </>;
+}
+
+export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; onTagsSaved?: () => void }) {
+  const [original, setOriginal] = useState(initial);
+  const [draft, edit] = useState<TrialSnapshot | null>(null);
+  const [tag, setTag] = useState('');
+  const [error, warn] = useState('');
+  const [saving, wait] = useState(false);
+  const generation = useRef(0);
+  const toast = useToast();
+  useLayoutEffect(() => () => { generation.current++; }, []);
+  const filled = original.note || original.tags.length;
+  const changed = draft && draft.note !== original.note;
+  const retagged = draft && JSON.stringify(original.tags) !== JSON.stringify(draft.tags);
+
+  function cancel() {
+    if (saving) return;
+    edit(null);
+    warn('');
+    setTag('');
+  }
+  function add() {
+    const name = tag.trim();
+    if (!name || !draft) return;
+    if ([...name].length > 24) return warn('单个标签最多 24 个字');
+    if (draft.tags.some(t => t.trim().toLowerCase() === name.toLowerCase())) return warn('这个标签已经加上了');
+    if (draft.tags.length >= 12) return warn('单个工具最多加 12 个个人标签');
+    edit({...draft, tags: [...draft.tags, name]});
+    setTag('');
+    warn('');
+  }
+  async function save() {
+    if (!draft || saving || (!changed && !retagged)) return;
+    if (changed && [...draft.note].length > 2000) return warn('试用结论最多 2000 个字，请精简后再保存');
+    const request = {original, note: changed ? draft.note : undefined, tags: retagged ? draft.tags : undefined};
+    const serial = ++generation.current;
+    wait(true);
+    try {
+      const result = await invoke<TrialSnapshot>('save_trial_record', {request});
+      if (serial !== generation.current || result.accountId !== original.accountId || result.repoId !== original.repoId) return;
+      setOriginal(result);
+      if (retagged) onTagsSaved?.();
+      cancel();
+      toast.show({title: changed && !result.note && !result.tags.length ? '已清空试用结论（收集备注与推荐出处不受影响）' : '已保存试用记录'});
+    } catch (reason) {
+      if (serial === generation.current) warn('没能保存试用记录：' + describeInvokeError(reason) + '。刚才写的内容还留着，请再试一次。');
+    } finally {
+      if (serial === generation.current) wait(false);
+    }
+  }
+  return <section aria-label="我的试用记录" className="mt-3 rounded-lg border border-card-border bg-card p-3.5 sm:p-4 shadow-xs space-y-2.5 text-[13px]"
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || !draft) return;
+      event.stopPropagation();
+      if (!event.nativeEvent.isComposing && event.keyCode !== 229) cancel();
+    }}>
+    <header className="flex flex-wrap items-center gap-1.5">
+      <Icon name="rate_review" /><strong>我的试用记录</strong>
+      <span className="ml-auto text-xs text-on-surface-variant">同步与 AI 重写不会覆盖</span>
+      {!draft && !!filled && <Button size="sm" variant="text" onClick={() => edit(original)}>编辑</Button>}
+    </header>
+    {!draft ? filled ? <>
+      <Conclusion text={original.note} />
+      <div className="flex flex-wrap gap-1">{original.tags.map(t => <Tag key={t} tone="gray">{t}</Tag>)}</div>
+    </> : <>
+      <p className="text-on-surface-variant">记一句试过的结果或打上个人标签，下次一眼想起为什么留、为什么弃。</p>
+      <Button size="sm" onClick={() => edit(original)}>记试用结论 / 加标签</Button>
+    </> : <fieldset className="min-w-0 space-y-2" disabled={saving}>
+      <div className="flex flex-wrap items-center justify-between">
+        <label htmlFor="trial-note">我的试用结论</label>
+        {draft.note && <Button size="sm" variant="text" onClick={() => edit({...draft,note:''})}>清空结论</Button>}
+      </div>
+      <textarea rows={2} id="trial-note" autoFocus aria-label="我的试用结论" value={draft.note} onChange={e => edit({...draft,note:e.target.value})}
+        placeholder="记一句真实试用结果，比如：Mac 版导出中文正常，但需要自备密钥"
+        className="w-full min-h-[76px] resize-y rounded-md border border-input bg-surface-container-low px-2.5 py-2 text-[13px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring" />
+      <label htmlFor="trial-tag">个人标签</label>
+      <p className="text-xs text-on-surface-variant">仅在本机查找和筛选时使用，不会发给 AI 服务</p>
+      <div className="flex flex-wrap gap-1">
+        {draft.tags.map(t => <span key={t} className="inline-flex h-6.5 max-w-full items-center gap-1 rounded-sm border border-border bg-surface-container-low pl-2 pr-1 text-xs text-foreground">
+          <span className="truncate">{t}</span>
+          <button className="size-5" aria-label={'移除标签 ' + t} title="从当前工具移除（不影响其他工具上的同名标签）" onClick={() => edit({...draft,tags:draft.tags.filter(x => x !== t)})}>×</button>
+        </span>)}
+      </div>
+      <div className="flex items-center gap-2">
+        <input id="trial-tag" aria-label="添加个人标签" placeholder="输入标签名，按回车添加" value={tag} className="min-w-0 flex-1 rounded-md border border-input bg-card p-2"
+          onChange={e => setTag(e.target.value)} onKeyDown={e => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); add(); }
+          }} />
+        <Button size="sm" disabled={!tag.trim()} onClick={add}>添加</Button>
+      </div>
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Button size="sm" onClick={cancel}>取消</Button>
+        <Button size="sm" variant="primary" disabled={saving || !!tag.trim() || !(changed || retagged)} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button>
+      </div>
+    </fieldset>}
+  </section>;
+}
+
+export function LocalSources({ detail, open }: { detail: LibraryDetail; open?: (id:string) => void }) {
+  if (!detail.localCaptureSources?.length) return null;
+  return <section className="rounded-md border border-border bg-surface-container-low p-3 space-y-2 text-[13px]">
+    <strong>本机收集记录</strong>
+    {detail.localCaptureSources.map(s => <div key={s.captureId} className="break-all">
+      {s.matchBasis === 'github_id' && <>
+        <p>{s.title} {s.skillPath}</p>
+        <p>{s.sourceUrl}</p>
+        <p className="whitespace-pre-wrap">{s.note}</p>
+        {s.originalUrls.map(url => <p key={url} className="text-xs text-on-surface-variant">{url}</p>)}
+      </>}
+      {open ? <Button size="sm" variant="text" onClick={() => open(s.captureId)}>{s.matchBasis === 'url_hint' ? '本机有相同链接，查看原帖' : '查看原帖'}</Button>
+        : s.matchBasis === 'url_hint' && <p>本机收集过相同链接，项目身份尚未核实。</p>}
+    </div>)}
+  </section>;
+}

@@ -25,7 +25,7 @@ export function restoreFixture() {
 
 export async function schedule(page, nav) {
   await nav(page, '打开设置');
-  await nav(page, '备份与导出');
+  await nav(page, '备份、恢复与导出');
   await button(page, '恢复到这一份…').click();
   await button(page, '继续恢复').click();
   await page.getByText(waiting, {exact:true}).waitFor();
@@ -75,7 +75,7 @@ export async function runRestoreChecks({run, nav}) {
     await run(id+'-restore-'+platform, async page => {
       await schedule(page, nav);
       await button(page, '稍后重启').click();
-      await nav(page,'账号与同步'); await nav(page,'备份与导出');
+      await nav(page,'GitHub 账号与同步'); await nav(page,'备份、恢复与导出');
       await button(page, submit).waitFor();
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       assert.deepEqual(await calls(page, restart), []);
@@ -102,9 +102,9 @@ export async function runRestoreChecks({run, nav}) {
     await button(page, submit).click();
     await page.getByText('没有等待恢复的备份。',{exact:true}).waitFor();
     for (const [state, expected] of [['unknown','无法确认恢复状态，请先检查备份。'],['failed','恢复未完成，请查看恢复记录。'],['completed','备份已恢复']]) {
-      await nav(page,'账号与同步');
+      await nav(page,'GitHub 账号与同步');
       await page.evaluate(state => { window.__FSL_ACCEPTANCE__.forcedStatus=state; },state);
-      await nav(page,'备份与导出'); await page.getByText(expected,{exact:true}).waitFor();
+      await nav(page,'备份、恢复与导出'); await page.getByText(expected,{exact:true}).waitFor();
       assert.equal(await button(page,submit).count(),0);
     }
     assert.equal((await calls(page,restart)).length,1);

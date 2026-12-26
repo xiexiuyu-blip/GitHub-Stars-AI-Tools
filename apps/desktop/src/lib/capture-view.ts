@@ -1,3 +1,4 @@
+import { postId, sameAddress } from './capture-origin';
 import type { CaptureCommit } from '@/lib/api';
 import type { CapturePreview, CapturePreviewRow, InboxItem, InboxPage, RepoMention } from '@/lib/contracts';
 
@@ -200,7 +201,7 @@ export function inboxContext(sourceContext: string, platform: string): string {
 }
 
 function matchesLineAddress(value: string, url: string): boolean {
-  return value === url || value === url.replace(/^https:\/\//i, '');
+  return sameAddress(value, url) || value === url.replace(/^https:\/\//i, '');
 }
 
 /** 识别粘贴正文附带的单条 X 原帖链接：首行独占直接去首行当正文，含作者/导语时整段保留并回填原帖地址。 */
@@ -216,7 +217,7 @@ export function detectSourceXPost(
   if (firstLinePost) return { post: firstLinePost, stripFirstLine: true };
 
   const xPosts = rows.filter((row) => row.kind === 'x_post' && row.status !== 'blocked');
-  const uniqueUrls = new Set(xPosts.map((row) => row.normalizedUrl));
+  const uniqueUrls = new Set(xPosts.map((row) => postId(row.normalizedUrl) ?? row.normalizedUrl));
   if (uniqueUrls.size === 1 && xPosts[0]) {
     return { post: xPosts[0], stripFirstLine: false };
   }
@@ -358,10 +359,15 @@ export type FetchLine = { tone: 'gray' | 'red'; text: string; spinning?: boolean
  * 还没读时：正在读就转圈，没在读（比如命令没法用）也不说话，免得让人以为它一直在忙。
  */
 export function fetchLine(
-  item: Pick<InboxItem, 'status' | 'fetchStatus' | 'fetchError'>,
+  item: Pick<InboxItem, 'status' | 'fetchStatus' | 'fetchError'> & Partial<Pick<InboxItem, 'itemType' | 'repositoryId'>>,
   fetching: boolean,
 ): FetchLine | null {
   if (item.status === 'archived') return null;
+  if (item.fetchStatus === 'skipped' && item.itemType && REPO_KINDS.has(item.itemType)) {
+    return {tone:'gray',text:item.repositoryId?.trim()
+      ? '已保存项目链接，点「查看资料库」可读项目说明'
+      : '已保存项目链接，项目说明可在详情查看'};
+  }
   if (item.fetchStatus === 'failed') {
     return { tone: 'red', text: plainFetchError(item.fetchError ?? ''), retry: true };
   }

@@ -1,3 +1,4 @@
+import { Choices, type Choice, type OpenExisting } from './selection';
 import type { CapturePreview, CapturePreviewRow } from '@/lib/contracts';
 import { Button, Card, EmptyState, Spinner, Tag } from '@/components/kit';
 import { Icon } from '@/components/ui/icon';
@@ -16,6 +17,8 @@ export function PreviewCard(props: {
   phase: 'idle' | 'loading' | 'error' | 'too-long';
   error: string | null;
   preview: CapturePreview | null;
+  modern?:boolean;
+  choices:Choice[]; picked:string[]; set:(next:string[])=>void; open:OpenExisting;
   canCommit: boolean;
   submitting: boolean;
   onCommit: () => void;
@@ -81,6 +84,17 @@ export function PreviewCard(props: {
     );
   }
 
+  if (props.modern || props.choices.some(row => row.matchState)) {
+    return <Card className="min-w-0">
+      <Choices rows={props.choices} picked={props.picked} set={props.set} busy={props.submitting} open={props.open}/>
+      <div className="flex flex-wrap gap-2 p-2">
+        <Button variant="default" aria-label={!saveSource && !props.picked.length ? '加入收集箱' : undefined} loading={props.submitting} disabled={!props.canCommit} onClick={props.onCommit}>
+          {saveSource ? '只放所选链接（'+props.picked.length+'）' : '加入收集箱（'+props.picked.length+'）'}
+        </Button>
+        {saveSource}
+      </div>
+    </Card>;
+  }
   const summary = previewSummary(props.preview);
   const newCount = props.canCommit ? props.preview.counts.new : 0;
 

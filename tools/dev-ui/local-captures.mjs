@@ -62,9 +62,9 @@ export async function runLocal({run,nav,output}) {
   const repo='https://github.com/demo/helper';
   const one=async(p,title)=>{await input(p).fill(title+'\n'+repo);await p.getByRole('checkbox',{name:/项目 · demo/}).check();await save(p,1);};
   await run('204-discover-local-star',async p=>{
-    await nav(p,'发现');await nav(p,'先放进收集箱');await p.getByText('已在收集箱',{exact:false}).first().waitFor();
+    await nav(p,'发现');await nav(p,'先放进收集箱');await p.getByText('已在本机收集',{exact:false}).first().waitFor();
     assert.equal((await calls(p,'star_local_repository')).length,0);
-    await nav(p,'在 GitHub 收藏');await p.getByText('你已经收藏了').first().waitFor();
+    await nav(p,'在 GitHub 收藏');await p.getByText('已加入资料库').first().waitFor();
     assert.equal((await calls(p,'star_local_repository'))[0].accountId,'1');
     await enter(p);await p.getByText('fixture/daily-star',{exact:true}).first().waitFor();
   },options);
@@ -136,7 +136,7 @@ export async function runLocal({run,nav,output}) {
     assert.equal((await calls(p,'star_local_repository')).length,0);
   },options);
   await run('215-repair-only',async p=>{
-    await nav(p,'发现');await nav(p,'在 GitHub 收藏');await nav(p,'补本机同步');await p.getByText('你已经收藏了').first().waitFor();
+    await nav(p,'发现');await nav(p,'在 GitHub 收藏');await nav(p,'补本机同步');await p.getByText('已加入资料库').first().waitFor();
     assert.deepEqual((await calls(p,'star_local_repository')).map(x=>x.repair),[false,true]);
     assert.equal(await p.evaluate(()=>window.__FSL_ACCEPTANCE__.puts),1);
   },options);

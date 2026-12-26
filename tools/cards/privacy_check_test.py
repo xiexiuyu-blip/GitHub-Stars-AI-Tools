@@ -80,6 +80,19 @@ class RulesTests(unittest.TestCase):
                 self.assertEqual(list(scan.assigned_literals(line)), [TOKEN_VALUE])
                 self.assertIn("credential-literal", list(scan.rules("summary.mjs", line)))
 
+    def test_format_call_and_short_synthetic_api_keys_still_scan_neighbouring_values(self):
+        unit = "on ? format(n) + ' token' : '未开启'"
+        self.assertEqual(list(scan.rules("panel.mjs", unit)), [])
+        key = "api" + "Key: "
+        for path in ("view.test.ts", "src/tests/loopback.rs"):
+            for value in ("k", "fixture"):
+                assignment = key + repr(value)
+                self.assertEqual(list(scan.rules(path, assignment)), [])
+                self.assertIn("credential-literal", list(scan.rules("server.ts", assignment)))
+                for bad in (key + repr(TOKEN_VALUE), "password" + ": 'k'", HEADER + TOKEN_VALUE,
+                            key + repr(value + "suffix")):
+                    self.assertIn("credential-literal", list(scan.rules(path, unit + ", " + assignment + ", " + bad)))
+
     def test_diagnostics_redact_file_names_and_do_not_echo_content(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

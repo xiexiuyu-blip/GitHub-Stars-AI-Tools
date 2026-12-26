@@ -3,6 +3,7 @@ import type { LocalCapabilityInput, PackFormat } from '@/lib/api';
 import { buildReferencePack, describeInvokeError, listScenarios, scanLocalCapabilities, solveRerankV2, solveV2 } from '@/lib/api';
 import type { RerankFit, RerankResult, ScenarioSummary, SolveHit, SolveResult } from '@/lib/contracts';
 import {
+  initialPicks,
   applyRerank,
   promotedHits,
   buildPackRequest,
@@ -30,6 +31,7 @@ import {
 } from '@/lib/solve-view';
 import { readSolveResult } from '@/lib/solve-result';
 import { reconcileSelection, rememberSelection, type ManualSelection } from '@/lib/solve-selection';
+import { refreshFeedback } from '@/lib/solve-feedback';
 import { draftSelection, type SolveDraft, type SolveDraftStore, type SolveRerankPhase } from '@/lib/solve-draft';
 import { currentSolvePack, generateSolvePack, solvePackInput, type SolvePackState } from '@/lib/solve-pack-state';
 import { useSolveAiAccess } from '@/hooks/use-solve-ai-access';
@@ -47,7 +49,7 @@ import { SolveHitRow } from '@/components/solve/solve-hit-row';
 // README 渲染器比较大，只有用到交接单预览时才加载
 const ReadmeRenderer = lazy(() => import('@/components/readme-renderer').then((module) => ({ default: module.ReadmeRenderer })));
 
-const EXAMPLES = ['做小红书封面', '给公众号文章配图', '短视频加字幕', '做 PPT 和文档', '做电商详情页图片'];
+const EXAMPLES = ['把一段录音转成带时间轴的字幕', '批量压缩图片，保留原图'];
 function failedRerank(): RerankResult {
   return {
     status: 'failed',
@@ -242,6 +244,27 @@ export function SolvePage(props: {
     };
   }, []);
 
+  // 从草稿回来、关闭详情或精选返回时只重读本机状态。迟到的回执不得替换用户手选。
+  const recheck = useEffectEvent((active:()=>boolean) => {
+    if (!result || !result.hits.some(h => h.readingGroup)) return;
+    const current = searchSeq.current;
+    void refreshFeedback(result).then(latest => {
+      if (!active() || current !== searchSeq.current) return;
+      setResult(latest);
+      if (!manualRef.current) setPicked(rerankPicks(rerank,latest.hits) ?? initialPicks(latest));
+    }).catch(() => {
+      if (active() && current === searchSeq.current && !manualRef.current) {
+        setPicked([]);
+        setSelectionNotice('暂时无法核对试用状态，请手动勾选。');
+      }
+    });
+  });
+  useEffect(() => {
+    let live=true;
+    if (!openedId) recheck(()=>live);
+    return ()=>{live=false;};
+  },[openedId,rerank]);
+
   const [includeLocal, setIncludeLocal] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -410,7 +433,7 @@ export function SolvePage(props: {
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-auto px-5 pt-4 pb-5 max-[899px]:px-4 max-[899px]:pt-3 max-[899px]:pb-4">
       <PageHeader
         title="找方案"
-        subtitle="说一句你想做的事，从你收藏的里面挑出能用的，再整理成给 AI 助手的交接单。"
+        subtitle="按手头需求从资料库挑出合适工具，一键生成发给 AI 助手的交接单。"
       />
       <Card className="flex shrink-0 flex-col gap-3 p-4">
         <form className="flex gap-2" onSubmit={onSubmit}>
@@ -419,7 +442,7 @@ export function SolvePage(props: {
             <input
               className="h-12 w-full min-w-0 rounded-xl border border-input bg-card pr-3 pl-11 text-base text-foreground shadow-[0_1px_2px_rgba(31,35,41,0.05)] outline-none placeholder:text-on-surface-variant focus:border-primary focus:shadow-[0_0_0_3px_rgba(46,107,240,0.14)]"
               value={query}
-              placeholder="你想解决什么？比如：做小红书封面"
+              placeholder="你想解决什么？比如：把一段录音转成带时间轴的字幕"
               aria-label="你想解决什么"
               autoComplete="off"
               autoFocus={!openingQuery}

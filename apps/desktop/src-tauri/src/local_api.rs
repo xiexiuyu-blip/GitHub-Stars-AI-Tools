@@ -8,7 +8,10 @@
 //!   这把令牌只能往收集箱里放链接，访问其它接口返回 403。两把令牌互不影响。
 //! - 校验 `Host`（防 DNS 重绑定）；带 `Origin` 头的请求一律拒绝（网页脚本发起的请求都会带），
 //!   响应也不带任何 CORS 头，浏览器里的页面既写不进来也读不出去。
-mod control_file;
+pub(crate) mod control_file;
+mod service;
+pub(crate) use service::check_search;
+pub use service::{set_enabled, start_if_enabled, status};
 mod readonly;
 use crate::v2_ops;
 use serde_json::{json, Value};
@@ -38,6 +41,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 static ACTIVE_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
 
 struct Runtime {
+    owner: Option<crate::storage::DatabaseGeneration>,
     address: SocketAddr,
     stop: std::sync::Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -177,64 +181,10 @@ pub fn is_enabled(database_path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-pub fn status(database_path: &Path) -> LocalApiStatus {
-    // 监听线程已经退出（比如出过错）就不算在监听：以前只看有没有线程句柄，界面会一直显示「已开启」
-    let listening = RUNTIME
-        .get()
-        .and_then(|runtime| runtime.lock().ok())
-        .is_some_and(|runtime| {
-            runtime
-                .thread
-                .as_ref()
-                .is_some_and(|thread| !thread.is_finished())
-        });
-    LocalApiStatus {
-        enabled: is_enabled(database_path),
-        host: HOST.to_owned(),
-        port: PORT,
-        listening,
-        has_token: token(database_path).is_some(),
-    }
-}
-
-pub fn set_enabled(database_path: &Path, enabled: bool) -> Result<LocalApiStatus, String> {
-    {
-        let _guard = control_file::lock(&control_path(database_path))?;
-        let mut control = try_read_control(database_path)?;
-        control["enabled"] = json!(enabled);
-        control["host"] = json!(HOST);
-        control["port"] = json!(PORT);
-        let has_token = control
-            .get("token")
-            .and_then(Value::as_str)
-            .is_some_and(|value| value.len() >= 32);
-        if enabled && !has_token {
-            control["token"] = json!(generate_token()?);
-        }
-        write_control(database_path, &control)?;
-    }
-    if enabled {
-        start(database_path.to_path_buf())?;
-    } else {
-        stop();
-    }
-    Ok(status(database_path))
-}
-
-pub fn start_if_enabled(database_path: &Path) -> Result<(), String> {
-    let control = try_read_control(database_path)?;
-    if control["enabled"].as_bool() == Some(true) {
-        if token_value(&control, "token").is_none() {
-            rotate_token(database_path)?;
-        }
-        start(database_path.to_path_buf())?;
-    }
-    Ok(())
-}
-
 fn runtime() -> &'static Mutex<Runtime> {
     RUNTIME.get_or_init(|| {
         Mutex::new(Runtime {
+            owner: None,
             address: loopback_addr(),
             stop: std::sync::Arc::new(AtomicBool::new(false)),
             thread: None,
@@ -242,87 +192,123 @@ fn runtime() -> &'static Mutex<Runtime> {
     })
 }
 
-fn start(database_path: PathBuf) -> Result<(), String> {
-    start_at(database_path, loopback_addr()).map(|_| ())
-}
-
+#[allow(dead_code)] // 隔离原生窗口用随机端口检查挂起与唤回。
 pub(crate) fn start_at(database_path: PathBuf, addr: SocketAddr) -> Result<SocketAddr, String> {
+    start_with(database_path, addr, || Ok(()))
+}
+fn start_with(
+    database_path: PathBuf,
+    addr: SocketAddr,
+    persist: impl FnOnce() -> Result<(), String>,
+) -> Result<SocketAddr, String> {
+    use service::START_FAILED;
     let generation = crate::storage::DatabaseGeneration::capture(&database_path)?;
     refuse_non_loopback(addr)?;
     let mut runtime = runtime()
         .lock()
         .map_err(|_| "本地 API 状态锁损坏".to_owned())?;
-    if runtime
-        .thread
-        .as_ref()
-        .is_some_and(|thread| !thread.is_finished())
-    {
+    if runtime.active() {
+        if runtime.owner.as_ref() != Some(&generation)
+            || (addr != runtime.address && addr.port() != 0)
+        {
+            return Err(START_FAILED.into());
+        }
+        persist()?;
         return Ok(runtime.address);
     }
     // 上一个监听线程已经退出：收掉它，重新开
     if let Some(dead) = runtime.thread.take() {
         let _ = dead.join();
     }
-    let listener = TcpListener::bind(addr)
-        .map_err(|error| format!("本地 API 绑定 127.0.0.1:{PORT} 失败：{error}"))?;
-    let bound = listener
-        .local_addr()
-        .map_err(|e| format!("读回本机监听地址失败：{e}"))?;
-    listener
-        .set_nonblocking(false)
-        .map_err(|error| format!("本地 API 监听设置失败：{error}"))?;
+    let listener = TcpListener::bind(addr).map_err(|_| START_FAILED)?;
+    let bound = listener.local_addr().map_err(|_| START_FAILED)?;
+    if bound.ip() != addr.ip() || (addr.port() != 0 && bound.port() != addr.port()) {
+        return Err(START_FAILED.into());
+    }
     let stop = std::sync::Arc::new(AtomicBool::new(false));
     let stop_for_thread = stop.clone();
-    let thread = thread::spawn(move || {
-        while !stop_for_thread.load(Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((stream, peer)) => {
-                    if stop_for_thread.load(Ordering::Relaxed) {
-                        break;
+    let ready = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let committed = ready.clone();
+    let owner = generation.clone();
+    // 在写配置前就确保线程创建成功。刷盘完成后才让它接收第一条请求。
+    let thread = thread::Builder::new()
+        .spawn(move || {
+            committed.wait();
+            while !stop_for_thread.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((stream, peer)) => {
+                        if stop_for_thread.load(Ordering::Acquire) {
+                            break;
+                        }
+                        if !peer.ip().is_loopback() {
+                            let _ = write_raw(&stream, 403, r#"{"error":"只接受本机连接"}"#);
+                            continue;
+                        }
+                        // 同时处理的连接有上限：满了立刻回 503，不再开新线程。
+                        if ACTIVE_CONNECTIONS.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                            ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
+                            let _ = write_raw(&stream, 503, r#"{"error":"连接太多，请稍后再试"}"#);
+                            continue;
+                        }
+                        // 每个连接单独一个线程：慢客户端占着时限，也不会卡住别的请求。
+                        let database_path = database_path.clone();
+                        let generation = generation.clone();
+                        thread::spawn(move || {
+                            let _release = ConnectionSlot;
+                            let Ok(_db) = generation.enter() else {
+                                let _ = write_raw(&stream, 503, r#"{"error":"资料库正在切换"}"#);
+                                return;
+                            };
+                            handle_connection(stream, &database_path);
+                        });
                     }
-                    if !peer.ip().is_loopback() {
-                        let _ = write_raw(&stream, 403, r#"{"error":"只接受本机连接"}"#);
-                        continue;
-                    }
-                    // 同时处理的连接有上限：满了立刻回 503，不再开新线程。
-                    if ACTIVE_CONNECTIONS.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                        ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
-                        let _ = write_raw(&stream, 503, r#"{"error":"连接太多，请稍后再试"}"#);
-                        continue;
-                    }
-                    // 每个连接单独一个线程：慢客户端占着时限，也不会卡住别的请求。
-                    let database_path = database_path.clone();
-                    let generation = generation.clone();
-                    thread::spawn(move || {
-                        let _release = ConnectionSlot;
-                        let Ok(_db) = generation.enter() else {
-                            let _ = write_raw(&stream, 503, r#"{"error":"资料库正在切换"}"#);
-                            return;
-                        };
-                        handle_connection(stream, &database_path);
-                    });
+                    // 偶发的接受错误（比如文件描述符一时用完）不能让监听线程永久退出：歇一下继续。
+                    Err(_) => thread::sleep(Duration::from_millis(100)),
                 }
-                // 偶发的接受错误（比如文件描述符一时用完）不能让监听线程永久退出：歇一下继续。
-                Err(_) => thread::sleep(Duration::from_millis(100)),
             }
-        }
-    });
+        })
+        .map_err(|_| START_FAILED)?;
+    if let Err(error) = persist() {
+        stop.store(true, Ordering::Release);
+        ready.wait();
+        let _ = thread.join();
+        return Err(error);
+    }
+    runtime.owner = Some(owner);
     runtime.stop = stop;
+    ready.wait();
     runtime.thread = Some(thread);
     runtime.address = bound;
     Ok(bound)
 }
 
-fn stop() {
-    let Ok(mut runtime) = runtime().lock() else {
-        return;
-    };
-    runtime.stop.store(true, Ordering::Relaxed);
-    let _ = TcpStream::connect_timeout(&runtime.address, Duration::from_millis(200));
+fn stop(runtime: &mut Runtime) {
     if let Some(thread) = runtime.thread.take() {
-        drop(runtime);
+        runtime.stop.store(true, Ordering::Release);
+        if !thread.is_finished() {
+            let _ = TcpStream::connect_timeout(&runtime.address, Duration::from_millis(200));
+        }
         let _ = thread.join();
     }
+    runtime.owner = None;
+}
+
+fn probe(address: SocketAddr, key: &str) -> std::io::Result<u16> {
+    let timeout = Duration::from_secs(1);
+    let mut stream = TcpStream::connect_timeout(&address, timeout)?;
+    stream.set_write_timeout(Some(timeout))?;
+    write!(stream,"GET /v1/search?q=fox-stars-readonly-selfcheck HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nAuthorization: Bearer {key}\r\nConnection: close\r\n\r\n")?;
+    let mut line = [0u8; 12];
+    DeadlineReader {
+        stream: &mut stream,
+        deadline: Instant::now() + timeout,
+    }
+    .read_exact(&mut line)?;
+    std::str::from_utf8(&line)
+        .ok()
+        .and_then(|s| s.strip_prefix("HTTP/1.1 "))
+        .and_then(|n| n.parse().ok())
+        .ok_or(std::io::ErrorKind::InvalidData.into())
 }
 
 /// 连接处理结束（含 panic）时把占用的名额还回去。
@@ -496,7 +482,10 @@ fn error_body(message: &str) -> String {
 pub fn route(database_path: &Path, raw: &[u8]) -> (u16, String) {
     let control = read_control(database_path);
     if control["enabled"].as_bool() != Some(true) {
-        return (403, error_body("本地 API 默认关闭"));
+        return (
+            403,
+            error_body("本地 API 默认关闭。可在「设置 → MCP 与外部助手」开启。"),
+        );
     }
     let request = match parse_request(raw) {
         Ok(request) => request,
@@ -790,6 +779,7 @@ fn write_raw(mut stream: &TcpStream, status: u16, body: &str) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
+    mod b2_capture;
     mod control;
     mod readonly;
     use super::*;

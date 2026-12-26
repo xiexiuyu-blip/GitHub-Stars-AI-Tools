@@ -58,7 +58,7 @@ describe('COST-02：按需设置与真实分项', () => {
       { tokens: 300_000, title: '常用', hint: '每 24 小时 30 万 token' },
       { tokens: 1_000_000, title: '充裕', hint: '每 24 小时 100 万 token' },
     ]);
-    expect(onDemandConfirmation(20_001)).toBe('按需额度为每 24 小时 20001 token，其中「找方案」AI 精选最多可用 1 万 token。发送前会先预留，剩余额度不足就不发送。只开启这里不会启动后台自动整理。具体费用以服务商账单为准。');
+    expect(onDemandConfirmation(20_001)).toBe('按需额度为每 24 小时 20,001 token，其中「找方案」AI 精选最多可用 1 万 token。发送前会先预留，剩余额度不足就不发送。只开启这里不会启动后台自动整理。具体费用以服务商账单为准。');
     expect(onDemandConfirmation(2_000_000)).toBe('按需额度为每 24 小时 200 万 token，其中「找方案」AI 精选最多可用 30 万 token。发送前会先预留，剩余额度不足就不发送。只开启这里不会启动后台自动整理。具体费用以服务商账单为准。');
   });
 
@@ -71,27 +71,27 @@ describe('COST-02：按需设置与真实分项', () => {
       queued: 8, running: 4, failed: 3,
     });
     expect(spendMetrics(s)).toEqual({
-      onDemand: { label: '按需额度（24 小时）', value: '还剩 49249 token', sub: '已用 701 · 预留 31 · 上限 50000 token' },
-      background: { label: '每天自动整理额度', value: '还剩 199602 token', sub: '已用 307 · 预留 41 · 上限 200000 token' },
-      queue: { label: '后台队列与 24 小时总计', value: '排队 8 个', sub: '进行中 4 · 失败 3 · 24 小时全部 AI 已用约 1139 token' },
-      detail: '含整理现有收藏 73 · 单项重做 5 · 连接测试 2 · 旧版记录 51',
+      onDemand: { label: '按需额度（24 小时）', value: '还剩 49,249 token', sub: '已用 701 token · 预留 31 token · 上限 5 万 token' },
+      background: { label: '每天自动整理额度', value: '还剩 199,602 token', sub: '已用 307 token · 预留 41 token · 上限 20 万 token' },
+      queue: { label: '后台队列与 24 小时总计', value: '排队 8 个', sub: '进行中 4 · 失败 3 · 24 小时全部 AI 已用约 1,139 token' },
+      detail: '含整理现有收藏 73 token · 单项重做 5 token · 连接测试 2 token · 旧版记录 51 token',
     });
     const onlyProbe = spendMetrics(spendSample({ total24h: 20_001, probe24h: 20_001 }));
-    expect(onlyProbe.detail).toBe('含连接测试 20001');
+    expect(onlyProbe.detail).toBe('含连接测试 20,001 token');
     expect(onlyProbe.queue.value).toBe('排队 0 个');
-    expect(onlyProbe.queue.sub).toBe('进行中 0 · 失败 0 · 24 小时全部 AI 已用约 20001 token');
+    expect(onlyProbe.queue.sub).toBe('进行中 0 · 失败 0 · 24 小时全部 AI 已用约 20,001 token');
     expect(spendMetrics(spendSample()).detail).toBe('');
   });
 
   it('全局停付优先于零额，普通后台暂停不禁用按需，零额不抹去滚动历史', () => {
     const s = spendSample({ paused: true, onDemandUsed: 91, onDemandReserved: 4 });
     expect(spendMetrics({ ...s, pauseAllPaidAi: true }).onDemand).toEqual({
-      label: '按需额度（24 小时）', value: '已全局暂停', sub: '已用 91 · 预留 4 · 上限 0 token',
+      label: '按需额度（24 小时）', value: '已全局暂停', sub: '已用 91 token · 预留 4 token · 上限 0 token',
     });
-    expect(spendMetrics(s).onDemand).toEqual({ label: '按需额度（24 小时）', value: '未开启', sub: '已用 91 · 预留 4 · 上限 0 token' });
-    expect(spendMetrics(spendSample()).onDemand.sub).toBe('已用 0 · 预留 0 · 上限 0 token');
-    expect(spendMetrics({ ...s, onDemandLimit: 20_000, onDemandRemaining: 19_905 }).onDemand.value).toBe('还剩 19905 token');
-    expect(spendMetrics(spendSample({ onDemandReserved: 10_000 })).onDemand.sub).toBe('已用 0 · 预留 10000 · 上限 0 token');
+    expect(spendMetrics(s).onDemand).toEqual({ label: '按需额度（24 小时）', value: '未开启', sub: '已用 91 token · 预留 4 token · 上限 0 token' });
+    expect(spendMetrics(spendSample()).onDemand.sub).toBe('已用 0 token · 预留 0 token · 上限 0 token');
+    expect(spendMetrics({ ...s, onDemandLimit: 20_000, onDemandRemaining: 19_905 }).onDemand.value).toBe('还剩 19,905 token');
+    expect(spendMetrics(spendSample({ onDemandReserved: 10_000 })).onDemand.sub).toBe('已用 0 token · 预留 1 万 token · 上限 0 token');
   });
 });
 

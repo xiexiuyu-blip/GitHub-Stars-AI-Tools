@@ -10,7 +10,7 @@ pub(super) mod windows;
 const MAX_BYTES: usize = 1024 * 1024;
 const PERMISSION_ERROR: &str = "本地 API 配置不可安全读写，请检查当前用户对应用数据目录的权限。";
 
-pub(super) fn read(path: &Path) -> Result<Value, String> {
+pub(crate) fn read(path: &Path) -> Result<Value, String> {
     let file = match open_private(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(json!({})),
@@ -38,7 +38,7 @@ fn directory(path: &Path) -> io::Result<&Path> {
 }
 
 // 锁单独的稳定文件而不是即将被替换的控制文件。锁文件为空，进程退出时 OS 自动解锁。
-pub(super) fn lock(path: &Path) -> Result<File, String> {
+pub(crate) fn lock(path: &Path) -> Result<File, String> {
     directory(path).map_err(|_| PERMISSION_ERROR)?;
     let path = path.with_extension("lock");
     let guard = match create_private(&path) {
@@ -65,7 +65,7 @@ pub(super) fn staging_file(dir: &Path) -> io::Result<NamedTempFile> {
     Ok(staged)
 }
 
-pub(super) fn write(path: &Path, value: &Value) -> Result<(), String> {
+pub(crate) fn write(path: &Path, value: &Value) -> Result<(), String> {
     let dir = directory(path).map_err(|_| PERMISSION_ERROR)?;
     let bytes = serde_json::to_vec(value).map_err(|_| "本地 API 配置编码失败。")?;
     if bytes.len() > MAX_BYTES {

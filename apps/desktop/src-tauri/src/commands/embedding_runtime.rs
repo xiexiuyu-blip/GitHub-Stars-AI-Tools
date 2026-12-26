@@ -226,6 +226,7 @@ pub(crate) fn run_local_embedding_setup(
         let summary = match rebuild_vector_index_worker(
             app_handle.clone(),
             RebuildVectorIndexRequest {
+                confirm_remote: false,
                 account_id: account_id.clone(),
                 embedding_config: Some(local_embedding_config()),
             },

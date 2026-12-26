@@ -1,3 +1,14 @@
+import {updatesFive} from './updates-five.mjs';
+import {serviceFive} from './service-five.mjs';
+import {channelsFive} from './channels-five.mjs';
+import {discoveryFive} from './discovery-five.mjs';
+import {claimGroups,qualifierGroups} from './claim-groups.mjs';
+import {runReadingFour} from './reading-four.mjs';
+import {readingLayout} from './reading-layout.mjs';
+import { runModelsThree } from './three-models.mjs';
+import { runLibraryThree } from './three-library.mjs';
+import { runBatchThree } from './batch-three.mjs';
+import { runBatchTwoReview, runQueryReview } from './batch-two-review.mjs';
 /** 可重复的浏览器旅程验收；测试已构建页面，所有数据和调用由隔离夹具提供。 */
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -10,6 +21,7 @@ import { runReceiptChecks } from './library-receipts.mjs';
 import { runReadingChecks } from './library-reading.mjs';
 import { runNavigationChecks } from './library-navigation.mjs';
 import { runFlowChecks } from './flow.mjs';
+import { runBatchTwo } from './batch-two.mjs';
 import { runRework } from './local-rework.mjs';
 import { runLocal } from './local-captures.mjs';
 import { runMacTrial } from './mac-trial.mjs';
@@ -32,8 +44,8 @@ import { runRestoreChecks } from './restore-checks.mjs';
 import { runWindowsLayout } from './windows-layout.mjs';
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || !['--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
-  throw new Error('用法：tools/cards/run.sh ui-test [--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
+if (args.length && (args.length !== 1 || !['--reading-entry','--claim-qualifiers','--claim-groups','--reading-proof','--b5-update','--b5-service','--b5-channels','--b5','--b4','--b4-layout','--b3-nav','--b3-models','--b3-library','--b3','--b2-query','--b2-review','--b2','--rework','--local','--mac-trial','--reading','--daily', '--upgrade', '--sync-entries', '--sync-reads', '--item-progress', '--inbox', '--inbox-star', '--trial-inbox', '--macos-notice', '--macos-notice-wire', '--windows-layout','--clear','--spend'].includes(args[0]))) {
+  throw new Error('用法：tools/cards/run.sh ui-test [--reading-entry|--claim-qualifiers|--claim-groups|--reading-proof|--b5-update|--b5-service|--b5-channels|--b5|--b4|--b4-layout|--b3-nav|--b3-models|--b3-library|--b3|--b2-query|--b2-review|--b2|--rework|--local|--mac-trial|--daily|--reading|--upgrade|--sync-entries|--sync-reads|--item-progress|--inbox|--inbox-star|--trial-inbox|--macos-notice|--macos-notice-wire|--windows-layout|--clear|--spend]');
 }
 const upgrade = args[0] === '--upgrade';
 const require = createRequire(import.meta.url);
@@ -131,7 +143,41 @@ try {
     await runSpendChecks({run,nav,find,copyButton,output});
     await runRestoreChecks({run,nav});
   }
-  else if (args[0] === '--windows-layout') await runWindowsLayout({run,nav,output});
+  else if (args[0] === '--windows-layout') {
+    await runWindowsLayout({run,nav,output});
+    await runBatchTwo({run,nav,output},true);
+    await runBatchThree({run,nav,output},true);
+    await runLibraryThree({run,nav,output},true);
+    await runModelsThree({run,output},true);
+    await readingLayout({run,output});
+    await discoveryFive({run,nav,output},true);
+    await channelsFive({run,nav,output},true);
+  }
+  else if(args[0]==='--b5-update') await updatesFive({run,nav,output});
+  else if(args[0]==='--b5-service') await serviceFive({run,nav,output});
+  else if(args[0]==='--b5-channels') await channelsFive({run,nav,output});
+  else if(args[0]==='--b5') await discoveryFive({run,nav,output});
+  else if(args[0]==='--b4-layout') await readingLayout({run,output});
+  else if(args[0]==='--claim-qualifiers') await qualifierGroups({run,nav,output});
+  else if(args[0]==='--claim-groups') await claimGroups({run,nav,output});
+  else if(args[0]==='--reading-entry') await runReadingFour({run,nav,find,output,entryOnly:true});
+  else if(args[0]==='--reading-proof') await runReadingFour({run,nav,find,output},true);
+  else if(args[0]==='--b4') await runReadingFour({run,nav,find,output});
+  else if (args[0] === '--b3-nav') {
+    await runNavigationChecks({run,nav});
+    await runMacTrial({run,nav,find,copyButton,output});
+    await runBatchThree({run,nav,output});
+  }
+  else if (args[0] === '--b3-models') await runModelsThree({run,output});
+  else if (args[0] === '--b3-library') await runLibraryThree({run,nav,output});
+  else if (args[0] === '--b3') {
+    await runBatchThree({run,nav,output});
+    await runLibraryThree({run,nav,output});
+    await runModelsThree({run,output});
+  }
+  else if (args[0] === '--b2-query') await runQueryReview({run,nav,output});
+  else if (args[0] === '--b2-review') await runBatchTwoReview({run,nav,output});
+  else if (args[0] === '--b2') {await runBatchTwo({run,nav,output});await runBatchTwoReview({run,nav,output});await runQueryReview({run,nav,output});}
   else if (args[0] === '--rework') await runRework({run,nav,output});
   else if (args[0] === '--local') await runLocal({run,nav,output});
   else if (args[0] === '--mac-trial') await runMacTrial({run,nav,find,copyButton,output});
@@ -189,8 +235,8 @@ async function runBaseline({ run, nav, find, copyButton }) {
   });
   await run('05-ai-settings-destination', async (page) => {
     await page.getByRole('button', { name: '去设置 AI', exact: true }).first().click();
-    await page.getByText('AI 设置', { exact: true }).first().waitFor();
-    await page.getByRole('heading', { name: 'AI 设置', exact: true }).waitFor();
+    await page.getByText('AI 接口与模型', { exact: true }).first().waitFor();
+    await page.getByRole('heading', { name: 'AI 接口与模型', exact: true }).waitFor();
   });
   await run('06-pack-updating-blocks-copy', async (page) => {
     await find(page);
@@ -253,12 +299,12 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await run('13-palette-keyboard-and-focus', async (page) => {
     const opener = page.getByRole('button', { name: '打开命令面板', exact: true });
     await opener.focus(); await page.keyboard.press('Meta+k');
-    const input = page.getByRole('combobox');
+    const input = page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true });
     await input.fill('fixture/');
-    await page.getByRole('option').first().waitFor();
+    await page.getByRole('listbox', { name: '工具搜索结果', exact: true }).getByRole('option', { name: /fixture\/cover(?!-)/ }).waitFor();
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowUp');
-    assert.match(await page.getByRole('option', { selected: true }).innerText(), /fixture\/cover/);
+    assert.match(await page.getByRole('listbox', { name: '工具搜索结果', exact: true }).getByRole('option', { selected: true }).innerText(), /fixture\/cover/);
     await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('button', { name: '关闭', exact: true }).evaluate((element) => element === document.activeElement), true);
     await page.keyboard.press('Tab');
@@ -266,7 +312,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await page.keyboard.press('Escape');
     assert.equal(await opener.evaluate((element) => element === document.activeElement), true);
     await page.keyboard.press('Meta+k'); await input.fill('fixture/');
-    await page.getByRole('option').first().waitFor();
+    await page.getByRole('listbox', { name: '工具搜索结果', exact: true }).getByRole('option', { name: /fixture\/cover(?!-)/ }).waitFor();
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('input[aria-label="搜索资料库"]')?.value === 'fixture/legacy');
   });
@@ -294,7 +340,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await run('16-palette-stale-response', async (page) => {
     await page.evaluate(() => { window.__FSL_ACCEPTANCE__.delaySearches = true; });
     await page.keyboard.press('Meta+k');
-    const input = page.getByRole('combobox');
+    const input = page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true });
     await input.fill('cover');
     await page.waitForFunction(() => window.__FSL_ACCEPTANCE__.pendingSearches.length === 1);
     await input.fill('legacy');
@@ -308,10 +354,10 @@ async function runBaseline({ run, nav, find, copyButton }) {
   });
   await run('17-explicit-same-question-is-new-task', async (page) => {
     await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('?制作封面'); await page.keyboard.press('Enter');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('?制作封面'); await page.keyboard.press('Enter');
     await page.getByRole('button', { name: '加入交接单 fixture/archived', exact: true }).click();
     await nav(page, '今日'); await page.keyboard.press('Meta+k');
-    await page.getByRole('combobox').fill('?制作封面'); await page.keyboard.press('Enter');
+    await page.getByRole('combobox', { name: '搜索工具或输入快捷操作', exact: true }).fill('?制作封面'); await page.keyboard.press('Enter');
     await page.getByRole('button', { name: '加入交接单 fixture/archived', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.__FSL_ACCEPTANCE__.calls.filter((call) => call.command === 'solve_v2').length), 2);
   });
@@ -329,7 +375,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
     await find(page);
     await page.getByText('fixture/pending', { exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: '去设置 AI', exact: true }).click();
-    await page.getByRole('heading', { name: 'AI 设置', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'AI 接口与模型', exact: true }).waitFor();
   });
   await run('20-redo-confirmation-request', async (page) => {
     await nav(page, '资料库');
@@ -341,7 +387,7 @@ async function runBaseline({ run, nav, find, copyButton }) {
   });
   await run('21-discover-stale-search', async (page) => {
     await nav(page, '发现');
-    await page.getByRole('button', { name: '自由搜索', exact: true }).click();
+    await nav(page,'中文找工具');await nav(page,'纯关键词基础搜索');
     await page.evaluate(() => { window.__FSL_ACCEPTANCE__.delayDiscoverSearch = true; });
     const input = page.getByPlaceholder(/搜开源项目或关键词/);
     const searchBtn = page.getByRole('button', { name: '搜索', exact: true });
@@ -459,6 +505,21 @@ async function runBaseline({ run, nav, find, copyButton }) {
   await runMacTrial({run,nav,find,copyButton,output});
   await runLocal({run,nav,output});
   await runRework({run,nav,output});
+  await runBatchTwo({run,nav,output});
+  await runBatchTwoReview({run,nav,output});
+  await runQueryReview({run,nav,output});
+  await runBatchThree({run,nav,output});
+  await runLibraryThree({run,nav,output});
+  await runModelsThree({run,output});
+  await runReadingFour({run,nav,find,output});
+  await readingLayout({run,output});
+  await discoveryFive({run,nav,output});
+  await channelsFive({run,nav,output});
+  await serviceFive({run,nav,output});
+  await updatesFive({run,nav,output});
+  await runReadingFour({run,nav,find,output},true);
+  await claimGroups({run,nav,output});
+  await qualifierGroups({run,nav,output});
   await runNavigationChecks({ run, nav });
   await runTargetChecks({ run, nav });
   await runReadingChecks({ run, nav });

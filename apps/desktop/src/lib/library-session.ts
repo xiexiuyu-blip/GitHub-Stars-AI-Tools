@@ -23,7 +23,7 @@ let currentSession: LibrarySessionSnapshot | null = null;
 let readPosition: (() => Pick<LibrarySessionSnapshot, 'scrollTop' | 'anchor'>) | undefined;
 
 export function saveLibrarySession(snapshot: LibrarySessionSnapshot | null, position?: typeof readPosition): void {
-  currentSession = snapshot;
+  currentSession = snapshot && { ...snapshot, ui: { ...snapshot.ui } };
   readPosition = position;
 }
 

@@ -13,6 +13,8 @@ pub(crate) mod local_clear;
 mod local_id;
 mod models;
 mod process_owner;
+mod public_vector;
+pub(crate) use public_vector::with_private_tag_edit;
 mod recommendation_cache;
 mod recommendations;
 mod rows;
@@ -24,6 +26,7 @@ mod stats;
 mod switching;
 #[cfg(test)]
 mod tests;
+pub(crate) mod trial;
 
 use crate::github::{GitHubRepositoryRecommendation, ReadmeDocument};
 use connection::{query_rows, SqlStep};

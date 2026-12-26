@@ -31,7 +31,7 @@ fn assert_whole(path: &Path) {
             0
         ))
         .unwrap(),
-        "044"
+        "046"
     );
 }
 
@@ -88,7 +88,7 @@ fn rework_physical_044_wal_restart_preserves_post_backup_write() {
             .len()
             > 32
     );
-    backup::request_restore(data, &backups, &saved.file_name, 44).unwrap();
+    backup::request_restore(data, &backups, &saved.file_name, 46).unwrap();
     let ctl = jobs::queue_control_path(path);
     jobs::set_on_demand_budget(&ctl, 50_000).unwrap();
     c.execute_batch("BEGIN; SELECT login FROM github_accounts")
@@ -268,7 +268,7 @@ fn copied_request_id_does_not_accept_receipt_from_pre_restore_generation() {
         sends += 1;
         let id = request_row().0;
         let saved = backup::create_backup(path, &backups, backup::BackupKind::Manual).unwrap();
-        backup::request_restore(data, &backups, &saved.file_name, 44).unwrap();
+        backup::request_restore(data, &backups, &saved.file_name, 46).unwrap();
         // 原库已持久登记未知，允许切换；故意留着旧物理请求的迟到回调。
         spend_guard::ledger::recover(path).unwrap();
         assert!(

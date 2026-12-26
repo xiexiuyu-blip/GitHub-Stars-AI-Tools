@@ -13,10 +13,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 rcgen = { version = "0.13.2", default-features = false, features = ["aws_lc_rs"] }
 rustls = { version = "0.23.40", default-features = false, features = ["std", "aws_lc_rs"] }
 
 [dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tempfile = "3"
 hyper-util = { version = "0.1.20", features = ["client-proxy-system"] }
 base64 = "0.22.1"

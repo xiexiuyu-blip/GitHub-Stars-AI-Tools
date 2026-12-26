@@ -151,7 +151,7 @@ fn store_error(action: &str, _error: Error) -> String {
     } else {
         "请在系统钥匙串提示中允许当前应用访问。"
     };
-    format!("安全凭据{action}失败。{hint}若仍无法读取，请在「账号与同步」重新连接 GitHub，或到「AI 设置」重新填写密钥。")
+    format!("安全凭据{action}失败。{hint}若仍无法读取，请在「GitHub 账号与同步」重新连接 GitHub，或到「AI 设置」重新填写密钥。")
 }
 
 // 独立原生测试进程的拒绝桩必须优先于身份选择和后端初始化。

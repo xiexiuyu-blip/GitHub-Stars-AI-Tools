@@ -6,6 +6,7 @@ use rusqlite::{params, Connection};
 
 mod accounts;
 mod annotations;
+mod b2_unicode;
 mod contracts;
 mod embeddings;
 mod ledger_backup;
@@ -92,3 +93,4 @@ impl AppStorage {
         crate::repository_snapshot::commit_snapshot(self, "1001", rows).map(|_| ())
     }
 }
+mod trial;

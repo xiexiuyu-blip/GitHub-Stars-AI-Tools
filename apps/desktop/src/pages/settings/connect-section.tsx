@@ -35,26 +35,41 @@ export function mcpSetupView(
   };
 }
 
-export function ConnectSection() {
+export function ConnectSection({connected}: {connected?: boolean} = {}) {
   const toast = useToast();
   const [setup, setSetup] = useState<McpSetup | null>(null);
   const [api, setApi] = useState<ApiStatus | null>(null);
   const [checking, setChecking] = useState(true);
   const [changingApi, setChangingApi] = useState(false);
+  const [notice, setNotice] = useState('');
   const revision = useRef(0);
 
   function say(title: string) {
     toast.show({ title });
   }
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (probe = false) => {
     const id = ++revision.current;
     setChecking(true);
+    setNotice('');
+    let message = '';
+    if (probe) {
+      try {
+        await invoke('check_local_search');
+        message = '本机只读检索正常。助手里若仍提示未授权，请更新只读口令。';
+      } catch (e) {
+        const text = e instanceof Error ? e.message : String(e);
+        message = text.includes('未启动') ? '本机服务未启动，请先开启本地接口。'
+          : text.includes('只读检索口令') ? '只读检索口令缺失或已失效，请重新复制口令，并更新助手配置。'
+          : '只读检索暂不可用，请重新检测本地接口和资料库。';
+      }
+    }
     const [nextSetup, nextApi] = await Promise.all([
       invoke<McpSetup>('mcp_setup_status').catch(() => null),
       invoke<ApiStatus>('get_local_api_status').catch(() => null),
     ]);
     if (id !== revision.current) return;
+    setNotice(message);
     setSetup(nextSetup);
     setApi(nextApi);
     setChecking(false);
@@ -67,18 +82,20 @@ export function ConnectSection() {
 
   async function toggleApi() {
     if (!api || checking || changingApi) return;
+    setNotice('');
     setChangingApi(true);
     try {
       setApi(await invoke<ApiStatus>('set_local_api_enabled', { enabled: !api.enabled }));
     } catch (reason) {
-      say(errorText(reason));
+      const text = reason instanceof Error ? reason.message : String(reason);
+      setNotice(text.includes('端口') ? '本机服务未能启动，请检查端口后重试。' : '设置未保存，仍使用之前的配置。');
     } finally {
       setChangingApi(false);
     }
   }
 
   const { config, hint } = mcpSetupView(setup, api, checking || changingApi);
-  const apiLabel = checking ? '检测中…' : !api ? '状态读取失败，请重新检测' : api.enabled ? '已开启' : '已关闭';
+  const apiLabel = checking ? '检测中…' : !api ? '状态读取失败，请重新检测' : api.enabled ? api.listening ? '已开启' : '本机服务未能启动，请检查端口后重试' : '已关闭';
 
   return (
     <div className="space-y-6">
@@ -96,7 +113,8 @@ export function ConnectSection() {
         <p className="m-0 text-sm text-on-surface-variant">
           现在：{apiLabel}。开启后，只在本机地址（127.0.0.1:39217）接收请求，局域网或外网访问不到。
         </p>
-        {api?.enabled ? (
+        {notice && <p className="mt-2 text-sm" role="status">{notice}</p>}
+        {api?.enabled && api.listening ? (
           <div className="mt-3 flex flex-col gap-2.5">
             <TokenRow
               title="收集专用口令（用于本机工具）"
@@ -132,11 +150,12 @@ export function ConnectSection() {
         icon="extension"
         hue={210}
         title="AI 助手只读接入（MCP）"
-        hint="仅接入外部助手时需要 Node.js。平时使用无需安装。"
+        hint={(connected ? "外部助手可以查当前已连接账号的资料库。只存在本机收集箱的内容、试用笔记和个人标签不在检索范围内。" : "还没连接 GitHub，暂时查不到资料库。") + "仅接入外部助手时需要 Node.js。平时使用无需安装。"}
       >
         <p className="mb-2 text-sm" role="status">{hint}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="text" disabled={checking || changingApi} onClick={() => void loadStatus()}>重新检测</Button>
+          <Button disabled={checking || changingApi} onClick={() => void loadStatus(true)}>只读自检</Button>
           <Button disabled={!config} onClick={async () => {
             if (!config) return;
             try {

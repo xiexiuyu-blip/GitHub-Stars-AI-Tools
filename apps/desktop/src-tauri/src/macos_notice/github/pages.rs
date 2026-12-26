@@ -60,7 +60,21 @@ fn list_query(page: usize) -> NoticeResult<Query> {
     Ok(q)
 }
 
+#[cfg(test)]
 pub(super) async fn check<F, T>(path: &Path, platform: &str, get: F) -> NoticeResult<Option<Pick>>
+where
+    F: Fn(Query) -> T,
+    T: Future<Output = NoticeResult<Reply>>,
+{
+    scan(path, platform, get, &mut followup::Reporter::default()).await
+}
+
+pub(super) async fn scan<F, T>(
+    path: &Path,
+    platform: &str,
+    get: F,
+    reporter: &mut followup::Reporter,
+) -> NoticeResult<Option<Pick>>
 where
     F: Fn(Query) -> T,
     T: Future<Output = NoticeResult<Reply>>,
@@ -88,7 +102,8 @@ where
             Ok(r) if page > 1 && !matches!(r.code, 403 | 429) => return Err(ERROR),
             Err(_) if page > 1 || !requests.can_read() => return Err(ERROR),
             _ => {
-                let pick = web::fallback(platform, &mut requests).await?;
+                reporter.fallback();
+                let pick = web::fallback(platform, &mut requests, reporter).await?;
                 if page > 1 && pick.is_none() {
                     return Err(ERROR); // 回退未找到包，不等于尚未读到的旧页已查完。
                 }

@@ -1,6 +1,6 @@
 use crate::{
-    auth, commands, db, durable_followups, item_commands, macos_notice, spend_contract,
-    storage::AppStorage,
+    auth, commands, db, durable_followups, item_commands, local_captures, macos_notice,
+    spend_contract, storage::AppStorage,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,6 +26,7 @@ fn notice_passed(result: &Value, version: &str) -> bool {
     result["noticeConfig"]
         == json!({"status":status,"currentVersion":version,"architecture":std::env::consts::ARCH,"sourceKey":key,"release":null})
         && result.get("noticeCheck").is_none()
+        && result["noticeSignals"] == json!(["started", "fallback", "v2.3.0"])
 }
 
 fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
@@ -51,6 +52,15 @@ fn passed(result: &Value, status: &str, hits: usize, version: &str) -> bool {
             ])
         && result["library"] == json!([1, ["42:9"], []])
         && result["missingItem"] == "没有找到这个条目"
+        && result["reading"] == json!([true, true, true])
+        && result["clearReading"] == json!([true])
+        && result["translate"] == json!([true, true])
+        && result["publicSearch"] == json!([true, true, true, true])
+        && result["discovery_marks"] == json!([true])
+        && result["channels"] == json!([true])
+        && result["localCheck"] == json!([true])
+        && result["feedback"] == json!([true, true])
+        && result["trial"] == json!([true, true, true, true])
         && result["inbox"] == json!([0, [], 0])
         && result["backup"]
             == json!([
@@ -103,11 +113,10 @@ fn observe(app: &tauri::App, path: std::path::PathBuf) {
             )
             .expect("应有测试账号");
         let queued:i64=db.query_row("SELECT count(*) FROM ai_jobs WHERE target_id='42:9' AND status='queued' AND spend_authorized_until IS NULL",[],|r|r.get(0)).expect("应能检查队列");
-        assert_eq!(queued,1);
         let hits = HITS.load(Ordering::SeqCst);
         println!("ACL|result={result}|status={status}|probe_hits={hits}");
         // macOS 窗口循环可能以 0 结束，即使请求了非零退出码；不能把错误回执算作通过。
-        if !passed(&result, &status, hits, &version) {
+        if queued != 1 || !passed(&result, &status, hits, &version) {
             std::process::exit(2);
         }
         #[cfg(target_os="macos")]
@@ -147,6 +156,23 @@ pub(super) fn start() {
             commands::backup::list_backups,
             commands::backup::request_restore_backup,
             commands::backup::restart_for_pending_restore,
+            commands::library::get_library_detail,
+            commands::library::save_trial_record,
+            local_captures::get_local_capture_record,
+            commands::solve::get_solve_feedback,
+            commands::reading::open_reading,
+            commands::reading::load_reading_image,
+            commands::reading::star_reading_project,
+            commands::reading::clear_reading_cache,
+            commands::reading::read_segments,
+            commands::reading::cancel_reading,
+            commands::public_search::discover_intent,
+            commands::public_search::search_public_projects,
+            commands::public_search::verify_public_projects,
+            commands::public_search::cancel_discovery,
+            commands::public_search::list_discovery_marks,
+            commands::discovery_channels::discovery_channels,
+            commands::local_api::check_local_search,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
             commands::spend::set_ai_on_demand_budget,
@@ -177,6 +203,7 @@ pub(super) fn start() {
                  VALUES('42','fixture','none','connected')",
                 [],
             )?;
+            db.execute("INSERT INTO local_captures VALUES('wire-local','fixture','demo','','','其他','',0,1)",[])?;
             let settings=commands::settings::app_settings_path(app.handle())?;
             assert!(settings.starts_with(&home));
             std::fs::create_dir_all(settings.parent().expect("隔离设置目录"))?;
@@ -188,6 +215,8 @@ pub(super) fn start() {
             durable_followups::store::record(&tx,"42",&["42:9".to_owned()],&[],1)?;
             tx.commit()?;
             observe(app, storage.database_path().to_owned());
+            let handle=app.handle().clone();
+            app.once("sync-notice-ready",move |_|macos_notice::probe_progress(handle));
             tauri::WebviewWindowBuilder::new(
                 app,
                 "main",

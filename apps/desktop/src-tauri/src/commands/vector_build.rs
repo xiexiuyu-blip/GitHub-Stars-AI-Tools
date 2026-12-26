@@ -15,6 +15,8 @@ use tauri::Manager;
 pub(crate) struct RebuildVectorIndexRequest {
     pub(crate) account_id: String,
     pub(crate) embedding_config: Option<ai::EmbeddingRequestConfig>,
+    #[serde(default)]
+    pub(crate) confirm_remote: bool,
 }
 
 #[derive(Deserialize)]
@@ -74,12 +76,36 @@ pub(crate) async fn rebuild_vector_index(
     .await
 }
 
+fn confirm_rebuild(provider: &str, confirmed: bool) -> Result<(), String> {
+    if !provider
+        .trim()
+        .eq_ignore_ascii_case(embedding::LOCAL_PROVIDER_ID)
+        && !confirmed
+    {
+        return Err("远端检索输入已更新。重建可能产生费用，请确认后再开始。".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn b2_remote_index_never_upgrades_on_an_implicit_request() {
+    let old: RebuildVectorIndexRequest =
+        serde_json::from_value(serde_json::json!({"accountId":"42"})).unwrap();
+    assert!(!old.confirm_remote);
+    assert!(confirm_rebuild("openai-compatible", old.confirm_remote).is_err());
+    assert!(confirm_rebuild(embedding::LOCAL_PROVIDER_ID, old.confirm_remote).is_ok());
+    let explicit: RebuildVectorIndexRequest =
+        serde_json::from_value(serde_json::json!({"accountId":"42","confirmRemote":true})).unwrap();
+    assert!(confirm_rebuild("openai-compatible", explicit.confirm_remote).is_ok());
+}
+
 pub(crate) fn rebuild_vector_index_worker(
     app_handle: tauri::AppHandle,
     request: RebuildVectorIndexRequest,
 ) -> Result<VectorIndexBuildSummary, String> {
     let config = hydrate_embedding_request_config(&app_handle, request.embedding_config)?
         .ok_or_else(|| "请先在设置中启用并配置向量检索".to_owned())?;
+    confirm_rebuild(&config.provider, request.confirm_remote)?;
     let cache_dir = app_handle
         .path()
         .app_cache_dir()
@@ -95,29 +121,13 @@ pub(crate) fn rebuild_vector_index_worker(
         config.dimensions,
         &storage_version,
     )?;
-    let mut stored_embeddings = storage.list_stored_repository_embeddings(
+    let stored_embeddings = storage.list_stored_repository_embeddings(
         &request.account_id,
         &storage_model,
         config.dimensions,
         &storage_version,
     )?;
-    if stored_embeddings.is_empty()
-        && !config
-            .provider
-            .trim()
-            .eq_ignore_ascii_case(embedding::LOCAL_PROVIDER_ID)
-    {
-        let legacy_records = storage.list_stored_repository_embeddings(
-            &request.account_id,
-            &config.model,
-            config.dimensions,
-            "repository-knowledge-v1",
-        )?;
-        stored_embeddings.extend(legacy_records.into_iter().map(|mut record| {
-            record.model = storage_model.clone();
-            record
-        }));
-    }
+    // 旧远端索引不参与新版本恢复。后台维护只构造本地模型，远端必须显式确认重建。
     let stored_by_repo = stored_embeddings
         .into_iter()
         .map(|record| (record.repo_id.clone(), record))

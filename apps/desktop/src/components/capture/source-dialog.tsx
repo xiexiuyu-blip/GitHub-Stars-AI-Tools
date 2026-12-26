@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { Choices, accountChoices, type OpenExisting } from './selection';
 import { Dialog } from 'radix-ui';
 import { Button, Spinner, Tag } from '@/components/kit';
 import {
@@ -18,6 +19,7 @@ import {
 import type { CaptureSourceView } from '@/lib/contracts';
 
 export function CaptureSourceDialog(props: {
+  openExisting:OpenExisting; viewingLibrary?:boolean;
   id: string;
   editOnOpen: boolean;
   trigger?: HTMLElement;
@@ -48,6 +50,7 @@ export function CaptureSourceDialog(props: {
     return () => { active = false; };
   }, [id, retry]);
 
+  const modern=view?.candidates.some(row=>row.matchState);
   const available = (view?.candidates ?? []).filter((candidate) => !candidate.linked && candidate.status !== 'blocked');
   const draftTooLong = isTooLong(draft);
 
@@ -90,6 +93,7 @@ export function CaptureSourceDialog(props: {
     }
   }
 
+  if (props.viewingLibrary) return null;
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <Dialog.Portal>
@@ -159,7 +163,7 @@ export function CaptureSourceDialog(props: {
                   <div>
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <h3 className="m-0 text-sm font-semibold">候选链接 · {view.candidates.length}</h3>
-                      {available.length > 1 ? (
+                      {!modern && available.length > 1 ? (
                         <Button
                           variant="text"
                           disabled={Boolean(busy)}
@@ -169,6 +173,7 @@ export function CaptureSourceDialog(props: {
                         </Button>
                       ) : null}
                     </div>
+                    {modern ? <Choices rows={accountChoices(view.candidates)} picked={picked} set={setPicked} busy={!!busy} open={props.openExisting} /> :
                     <ul className="m-0 list-none divide-y divide-muted rounded-md border border-muted p-0">
                       {view.candidates.map((row) => {
                         const label = rowLabel(row);
@@ -202,7 +207,7 @@ export function CaptureSourceDialog(props: {
                           </li>
                         );
                       })}
-                    </ul>
+                    </ul>}
                   </div>
                 ) : !edit && (view.body || view.fetchedExcerpt) ? (
                   <p className="m-0 text-sm text-on-surface-variant">这段正文没有可提取的链接。</p>

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { checkWithProgress } from '@/lib/trial-notice-wire';
 import { createTrialNotice, type NoticeReply } from '@/lib/trial-notice';
 
 type Controller = ReturnType<typeof createTrialNotice>;
@@ -14,6 +15,7 @@ const TrialNoticeContext = createContext<Context | null>(null);
 
 export function TrialNoticeProvider({ children }: { children: ReactNode }) {
   const [controller] = useState(() => createTrialNotice({
+    checkWithProgress,
     read: mode => invoke<NoticeReply>('macos_update_notice', { mode }),
     now: () => Date.now(),
     storage: {

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  *
  * 不查的（都不是新界面里看得见的文字，也都在卡 36 的报告里列了出来）：
  * - 测试文件；
- * - 旧兼容工具文件（features/**，components/copy-link-button、app-shell，lib/repository）；
+ * - 旧兼容工具文件（旧的推荐、排名、知识库等页面，components/copy-link-button、app-shell，lib/repository）；
  * - lib/codex-prompts.ts：复制出去给 Codex 的话，不是界面上的字，按卡 31 / 32 / 33 的约定不改；
  * - pages/settings.tsx：设置页有自己的守卫（automation-view.test.ts），那里已经把藏起来的向量面板排除在外。
  */
@@ -15,7 +15,8 @@ const RAW = import.meta.glob(['../**/*.ts', '../**/*.tsx'], { query: '?raw', imp
 
 const SKIPPED = [
   /\.test\.tsx?$/,
-  /\/features\//,
+  /\/features\/(?:knowledge|rankings|repositories|sidebar)\//,
+  /\/features\/discovery\/recommendation-(?:detail-panel|list)\.tsx$/,
   /\/components\/(copy-link-button|app-shell)\.tsx$/,
   /\/lib\/repository\.ts$/,
   /\/lib\/codex-prompts\.ts$/,
@@ -48,6 +49,9 @@ describe('文案守卫：新界面的源码里没有旧叫法', () => {
       '/src/components/app-layout.tsx',
       '/src/components/library/detail-panels.tsx',
       '/src/pages/v2/library.tsx',
+      '/src/pages/v2/discover.tsx',
+      ...['controls.tsx','markdown.tsx','media.tsx','provider.tsx','reading-dialog.tsx','types.ts','use-translation.ts'].map(name=>'/src/features/reading/'+name),
+      ...['channels','conditions','results','search'].map(name=>'/src/features/discovery/'+name+'.tsx'),
       '/src/pages/v2/today.tsx',
       '/src/pages/v2/solve.tsx',
       '/src/pages/v2/capture.tsx',
