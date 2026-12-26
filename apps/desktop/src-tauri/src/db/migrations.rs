@@ -456,9 +456,16 @@ pub(crate) fn has_registered_ledger(conn: &Connection) -> Result<bool, String> {
     Ok(supported)
 }
 
+#[cfg(test)]
 pub(crate) fn validate_restore(conn: &Connection) -> Result<(), String> {
+    check_restore_schema(conn, false)
+}
+
+fn check_restore_schema(conn: &Connection, require_current: bool) -> Result<(), String> {
     if registered_version(conn)? == latest_migration().version {
         crate::storage::schema::verify_schema(conn)?;
+    } else if require_current {
+        return Err("恢复副本未能保持当前结构，已停止恢复。".into());
     }
     foreign_keys(conn)
 }
@@ -478,7 +485,13 @@ pub(crate) fn preflight_restore_copy(copy: &mut Connection) -> Result<(), String
         tx.commit().map_err(|_| "恢复副本无法完成迁移。")?;
     }
     integrity_check(copy, "恢复副本")?;
-    validate_restore(copy)
+    check_restore_schema(copy, true)?;
+    // 结构正确也可能有无法归属的待落账回执。仅在已迁移的私有副本执行启动核账，
+    // 真实备份保持原样，正常重开时仍由原流程逐单落账。
+    crate::spend_guard::ledger::recover_in_connection(copy)
+        .map_err(|_| "备份中的费用记录无法核对，已保留原资料库。")?;
+    integrity_check(copy, "恢复副本费用核对后")?;
+    check_restore_schema(copy, true)
 }
 
 fn validate_version_columns(conn: &Connection, version: &str) -> Result<(), String> {

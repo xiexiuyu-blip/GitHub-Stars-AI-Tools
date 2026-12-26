@@ -35,6 +35,8 @@ fn assert_original(live: &Lab) {
 fn reject_unbootable_before_request_and_before_install() {
     let mut accepted = Vec::new();
     for (version, reason, damage) in [
+        ("046","orphan-receipt",r#"INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
+            VALUES ('orphan','acct','summarize','pending','legacy-charge-due:v1:missing','{"owner":"missing","input":700,"output":300,"pending":0,"at":"2026-01-01"}')"#),
         ("046","column","ALTER TABLE github_recommendation_candidates RENAME COLUMN rationale_zh TO private_fixture_column"),
         ("046","table","DROP TABLE github_recommendation_candidates"),
         ("046","view-as-table","ALTER TABLE repo_readmes RENAME TO private_table; CREATE VIEW repo_readmes AS SELECT * FROM private_table"),
@@ -137,5 +139,53 @@ fn old_and_current_rehearse_without_changing_the_backup() {
             validate_restore(&lab.conn()).unwrap();
         }
         assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn matching_receipt_only_settles_on_the_installed_database_once() {
+    for version in ["043", "044", "046"] {
+        let lab = original();
+        let source = Lab::old(version);
+        source.conn().execute_batch(r#"BEGIN;
+            INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status)
+            VALUES('payer','acct','repo_card','repository','acct:42','running');
+            INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
+            VALUES ('due','acct','summarize','pending','legacy-charge-due:v1:payer','{"owner":"payer","input":700,"output":300,"pending":0,"at":"2026-01-01"}');
+            COMMIT;"#).unwrap();
+        let saved =
+            backup::create_backup(&source.path(), &lab.backups(), BackupKind::Manual).unwrap();
+        let backup_path = lab.backups().join(&saved.file_name);
+        let original_bytes = fs::read(&backup_path).unwrap();
+        backup::request_restore(&lab.0, &lab.backups(), &saved.file_name, 46).unwrap();
+        assert_original(&lab);
+        let result = backup::apply_pending_restore(&lab.0, &lab.backups(), || Ok(()))
+            .unwrap()
+            .unwrap();
+        assert!(result.ok);
+        assert_eq!(
+            int(&lab.conn(), "SELECT count(*) FROM jobs WHERE id='due'"),
+            1
+        );
+        assert_eq!(
+            text(&lab.conn(), "SELECT status FROM ai_jobs WHERE id='payer'"),
+            "running"
+        );
+        for _ in 0..2 {
+            migrate_database(&lab.path()).unwrap();
+            crate::spend_guard::ledger::recover(&lab.path()).unwrap();
+            assert_eq!(
+                int(&lab.conn(), "SELECT count(*) FROM jobs WHERE id='due'"),
+                0
+            );
+            assert_eq!(
+                int(
+                    &lab.conn(),
+                    "SELECT sum(input_tokens+output_tokens) FROM ai_jobs WHERE status='succeeded'"
+                ),
+                1000
+            );
+        }
+        assert_eq!(fs::read(&backup_path).unwrap(), original_bytes);
     }
 }

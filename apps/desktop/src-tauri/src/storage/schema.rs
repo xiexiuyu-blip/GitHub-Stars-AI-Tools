@@ -281,19 +281,25 @@ pub(crate) fn verify_schema(db: &Connection) -> Result<(), String> {
             return Err(missing_schema(&format!("缺少列 {table}.{column}")));
         }
     }
-    for (name,columns) in [
-        ("v_public_contract","contract_version,schema_version"),
-        ("v_public_repositories","id,account_id,full_name,description,language,topics_json,html_url,stars_count,starred_at,pushed_at,one_liner_zh,summary_zh,keywords_json,card_json,coverage_status,read_status,rating,note_md,categories_json,tags_json"),
-        ("v_public_tools","id,account_id,name,summary,homepage_url,selection_status,origin,ai_card_json,forms_json,repository_ids_json"),
-        ("v_public_graph_edges","account_id,src_type,src_id,relation,dst_type,dst_id,confidence,status"),
+    for name in [
+        "v_public_contract",
+        "v_public_repositories",
+        "v_public_tools",
+        "v_public_graph_edges",
     ] {
         if !is_object(db, name, "view")? {
             return Err(missing_schema(&format!("缺少视图 {name}")));
         }
-        // 只解析应用声明的固定投影，确保依赖仍可读。不拉取用户记录。
-        db.prepare(&format!("SELECT {columns} FROM main.{name} LIMIT 0"))
-          .map_err(|e|schema_read_error(&format!("视图 {name} 不可读"),e))?;
     }
+    // 仅解析固定投影，核对各视图及其依赖，不拉取用户记录。
+    db.prepare("SELECT contract_version,schema_version FROM main.v_public_contract LIMIT 0")
+        .map_err(|e| schema_read_error("视图 v_public_contract 不可读", e))?;
+    db.prepare("SELECT id,account_id,full_name,description,language,topics_json,html_url,stars_count,starred_at,pushed_at,one_liner_zh,summary_zh,keywords_json,card_json,coverage_status,read_status,rating,note_md,categories_json,tags_json FROM main.v_public_repositories LIMIT 0")
+        .map_err(|e| schema_read_error("视图 v_public_repositories 不可读", e))?;
+    db.prepare("SELECT id,account_id,name,summary,homepage_url,selection_status,origin,ai_card_json,forms_json,repository_ids_json FROM main.v_public_tools LIMIT 0")
+        .map_err(|e| schema_read_error("视图 v_public_tools 不可读", e))?;
+    db.prepare("SELECT account_id,src_type,src_id,relation,dst_type,dst_id,confidence,status FROM main.v_public_graph_edges LIMIT 0")
+        .map_err(|e| schema_read_error("视图 v_public_graph_edges 不可读", e))?;
     Ok(())
 }
 
