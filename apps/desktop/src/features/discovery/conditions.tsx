@@ -45,12 +45,12 @@ export function Proof({plan,checks,verify,busy}:{plan:Plan;checks:Check[];verify
      ? 'border-dashed border-warning-border bg-warning-soft'
      : 'border-success-border bg-success-soft';
  return <div className={'discovery-evidence rounded-lg border p-2.5 ' + tone}>
-   <details className="group"><summary>{['已核实依据','待确认','条件冲突'][status]} · {checks.length} 项</summary>
+   <details><summary>{['已核实依据','待确认','条件冲突'][status]} · {checks.length} 项</summary>
    {checks.map(c=><div key={c.key} className="mt-2">
     <b>{labels.get(c.key)} · {c.state==='satisfied'?'满足':c.state==='conflict'?'冲突':'待确认'} </b>
     <a href={c.href} target="_blank" rel="noreferrer">{c.line}</a>
     <small className="block">{[c.os,c.arch,c.tag].filter(Boolean).join(' · ')} 核对于 {new Date(c.checkedAt*1000).toLocaleString()}{Date.now()/1000-c.checkedAt>3600?' · 证据已过期':''}</small>
    </div>)}</details>
-   {review&&<div><span className="group-has-[details[open]]:hidden">{pending[0]?.line} </span><button className="cursor-pointer font-medium text-primary disabled:opacity-50" disabled={busy} onClick={()=>verify(!!pkg?.tag)}>{pkg?.tag?'查更早正式版':pkg?'核验此项目安装包':'核验此项目说明'}</button></div>}
+   {review&&<div><span className="discovery-brief">{pending[0]?.line} </span><button className="cursor-pointer font-medium text-primary disabled:opacity-50" disabled={busy} onClick={()=>verify(!!pkg?.tag)}>{pkg?.tag?'查更早正式版':pkg?'核验此项目安装包':'核验此项目说明'}</button></div>}
  </div>
 }

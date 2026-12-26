@@ -54,7 +54,7 @@ export function ItemRow(props: {
       <div className="min-w-0">
         <div className="flex min-w-0 items-baseline gap-2">
           {/* 名字太长会被省略成一样的前缀（agency-agents-zh / agency-agents 都变成 agency-agen…）：悬停显示全名 */}
-          <b className="min-w-0 shrink truncate text-[15px] leading-[1.35] font-semibold text-foreground" title={props.item.fullName}>{repo || props.item.fullName}</b>
+          <b className="min-w-0 shrink truncate text-[0.9375rem] leading-[1.35] font-semibold text-foreground" title={props.item.fullName}>{repo || props.item.fullName}</b>
           {owner ? <span className="min-w-0 truncate text-xs text-subtle">{owner}</span> : null}
         </div>
         {text ? (

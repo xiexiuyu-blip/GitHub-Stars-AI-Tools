@@ -1,7 +1,7 @@
 import { CodeBlock,Word,textSlots } from '@/features/reading/markdown';
 import { PublicImage } from '@/features/reading/media';
 import { match,type ReadingDocument } from '@/features/reading/types';
-import { memo,isValidElement, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react';
+import { cloneElement,memo,isValidElement, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
@@ -48,8 +48,10 @@ export const ReadmeRenderer=memo(function ReadmeRenderer(props: ReadmeRendererPr
     },
     pre({children}){return <CodeBlock code={extractPlainText(children)}>{children}</CodeBlock>},
     blockquote({children}){
-      const mark=extractPlainText(children).trimStart().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/)?.[1];
-      return <blockquote data-alert={mark}>{mark ? <span className="reader-alert-badge" aria-hidden="true">{ALERT_LABELS[mark]}</span> : null}{children}</blockquote>
+      const prefix=extractPlainText(children).match(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/);
+      if(!prefix) return <blockquote>{children}</blockquote>;
+      const mark=prefix[1];
+      return <blockquote data-alert={mark}><span className="reader-alert-badge">{ALERT_LABELS[mark]}</span>{withoutPrefix(children,prefix[0].length)}</blockquote>
     },
     p({children,node}){
       const start=node?.position?.start.offset,end=node?.position?.end.offset;
@@ -149,6 +151,24 @@ function createGithubHeadingSlug(text: string) {
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
+}
+
+// 只移除提示标记的可见文字，保留格式、原文偏移和译文槽位。
+function withoutPrefix(children: ReactNode, length: number): ReactNode {
+  let left = length;
+  function trim(node: ReactNode): ReactNode {
+    if (!left) return node;
+    if (typeof node === 'string') {
+      const rest = node.slice(left);
+      left = Math.max(0, left - node.length);
+      return rest;
+    }
+    if (Array.isArray(node)) return node.map(trim);
+    if (isValidElement<{children?: ReactNode}>(node) && node.props.children != null)
+      return cloneElement(node, {}, trim(node.props.children));
+    return node;
+  }
+  return trim(children);
 }
 
 function extractPlainText(node: ReactNode): string {

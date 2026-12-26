@@ -15,6 +15,7 @@
 .discovery-evidence{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .discovery-evidence a{text-decoration:underline;text-underline-offset:3px}
 .discovery-evidence summary{cursor:pointer}
+.discovery-evidence details[open] + div .discovery-brief{display:none}
 
 .discovery-modal{inset:0;margin:auto;width:min(640px,94vw);max-height:min(760px,94vh);padding:0;border-radius:12px;background:var(--color-card);color:var(--color-foreground);font-size:14px;border:1px solid var(--color-border)}
 .discovery-modal[open]{display:flex;flex-direction:column;overflow:hidden}

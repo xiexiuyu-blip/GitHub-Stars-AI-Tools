@@ -17,7 +17,7 @@ function Conclusion({ text }: { text: string }) {
     return () => observer.disconnect();
   }, [text]);
   return <>
-    <p ref={ref} className={'whitespace-pre-wrap break-words text-[13px] leading-relaxed text-foreground ' + (open ? '' : 'line-clamp-4')}>{text || '还没有写试用结论'}</p>
+    <p ref={ref} className={'whitespace-pre-wrap break-words text-[0.8125rem] leading-relaxed text-foreground ' + (open ? '' : 'line-clamp-4')}>{text || '还没有写试用结论'}</p>
     {long && <Button variant="text" size="sm" aria-expanded={open} onClick={() => expand(!open)}>{open ? '收起' : '展开全部'}</Button>}
   </>;
 }
@@ -70,7 +70,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
       if (serial === generation.current) wait(false);
     }
   }
-  return <section aria-label="我的试用记录" className={draft || filled ? 'mt-2.5 space-y-2 rounded-lg border border-card-border bg-card p-3 text-[13px] shadow-xs' : 'mt-2.5 rounded-lg border border-dashed border-input bg-surface-container-low px-3 py-1.5 text-[13px]'}
+  return <section aria-label="我的试用记录" className={draft || filled ? 'mt-2.5 space-y-2 rounded-lg border border-card-border bg-card p-3 text-[0.8125rem] shadow-xs' : 'mt-2.5 rounded-lg border border-dashed border-input bg-surface-container-low px-3 py-1.5 text-[0.8125rem]'}
     onKeyDown={event => {
       if (event.key !== 'Escape' || !draft) return;
       event.stopPropagation();
@@ -107,7 +107,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
           }
         }}
         placeholder="记一句真实试用结果，比如：Mac 版导出中文正常，但需要自备密钥（⌘/Ctrl+Enter 保存）"
-        className="w-full min-h-[72px] resize-y rounded-md border border-input bg-surface-container-low px-2.5 py-2 text-[13px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring" />
+        className="w-full min-h-[72px] resize-y rounded-md border border-input bg-surface-container-low px-2.5 py-2 text-[0.8125rem] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring" />
       <label htmlFor="trial-tag">个人标签</label>
       <p className="text-xs text-on-surface-variant">仅在本机查找和筛选时使用，不会发给 AI 服务</p>
       <div className="flex flex-wrap gap-1">
@@ -134,7 +134,7 @@ export function TrialRecord({ initial, onTagsSaved }: { initial: TrialSnapshot; 
 
 export function LocalSources({ detail, open }: { detail: LibraryDetail; open?: (id:string) => void }) {
   if (!detail.localCaptureSources?.length) return null;
-  return <section className="rounded-md border border-border bg-surface-container-low p-3 space-y-2 text-[13px]">
+  return <section className="rounded-md border border-border bg-surface-container-low p-3 space-y-2 text-[0.8125rem]">
     <strong>本机收集记录</strong>
     {detail.localCaptureSources.map(s => <div key={s.captureId} className="break-all">
       {s.matchBasis === 'github_id' && <>

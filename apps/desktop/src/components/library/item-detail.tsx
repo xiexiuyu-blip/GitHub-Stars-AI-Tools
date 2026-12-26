@@ -175,7 +175,7 @@ function DetailBody(props: Parameters<typeof ItemDetail>[0] & { detail: LibraryD
             <RepoAvatar name={detail.fullName} size="md" className="size-11 shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <h2 className="m-0 text-[20px] leading-[1.25] font-bold tracking-tight break-words text-foreground">{repo || detail.fullName}</h2>
+                <h2 className="m-0 text-[1.25rem] leading-[1.25] font-bold tracking-tight break-words text-foreground">{repo || detail.fullName}</h2>
                 {owner ? <span className="text-[13px] text-on-surface-variant">{owner}</span> : null}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -580,7 +580,7 @@ export function PendingNote(props: { local?: boolean; fullName: string; descript
         ) : null}
       </div>
       {note.text ? <p className="mt-1.5 text-sm text-on-surface-variant">{note.text}</p> : null}
-      <p className="mt-1.5 text-[15px] leading-[1.75] text-foreground">{cleanDescription(props.description) || '作者没写简介'}</p>
+      <p className="mt-1.5 text-[0.9375rem] leading-[1.75] text-foreground">{cleanDescription(props.description) || '作者没写简介'}</p>
       {explainers.length > 0 ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2.5 text-xs text-on-surface-variant">
           <span>想先了解它？看别人生成的解读：</span>

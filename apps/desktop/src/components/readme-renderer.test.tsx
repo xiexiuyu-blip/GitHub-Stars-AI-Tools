@@ -49,3 +49,16 @@ describe('B-57 ReadmeRenderer 相对链接与协议安全', () => {
     expect(html).toContain('<span>危险脚本</span>');
   });
 });
+
+describe('B-60 站内阅读提示', () => {
+  it.each([
+    ['NOTE', '注意'], ['TIP', '提示'], ['IMPORTANT', '重要'], ['WARNING', '警告'], ['CAUTION', '当心'],
+  ])('只将开头的 %s 标记换成中文徽标，保留正文格式与后续原文', (mark, label) => {
+    const html = renderToStaticMarkup(
+      <ReadmeRenderer markdown={'> [!' + mark + ']\n> **正文** 内的 [!NOTE] 保留。'} repositoryFullName="fox/demo" sourcePath="README.md" />,
+    );
+    expect(html).toContain('class="reader-alert-badge">' + label + '</span>');
+    expect(html).toContain('<strong>正文</strong> 内的 [!NOTE] 保留。');
+    expect(html.match(/\[!\w+\]/g)).toEqual(['[!NOTE]']);
+  });
+});

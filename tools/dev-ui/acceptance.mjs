@@ -563,6 +563,8 @@ async function runB55Checks({ run, nav }) {
     assert.equal(await page.getByRole('link', { name: '危险脚本', exact: true }).count(), 0);
     assert.equal(await page.locator('.readme-rendered span').filter({ hasText: /^危险脚本$/ }).count(), 1);
     assert.equal(await page.locator('.readme-rendered blockquote[data-alert="NOTE"] .reader-alert-badge').textContent(), '注意');
+    const quote = await page.locator('.readme-rendered blockquote').innerText();
+    assert.ok(!quote.includes('[!NOTE]') && quote.includes('注意事项正文。'), quote);
     await page.evaluate(() => {
       const state = window.__FSL_ACCEPTANCE__;
       state.readmeSourcePath = 'docs/README.md';
@@ -575,10 +577,38 @@ async function runB55Checks({ run, nav }) {
     assert.equal(await page.getByRole('link', { name: '上级日志', exact: true }).getAttribute('href'), 'https://github.com/fixture/cover/blob/HEAD/CHANGELOG.md');
   });
   await run('447-large-font-narrow-layout', async (page) => {
-    await nav(page, '设置');
-    await page.getByRole('button', { name: '外观与关于', exact: true }).click();
-    await page.getByRole('button', { name: '大', exact: true }).click();
-    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--reading-scale').trim() === '1.15');
+    const selectSize = async (label, scale) => {
+      await nav(page, '设置');
+      await nav(page, '外观与关于');
+      await nav(page, label);
+      await page.waitForFunction(expected => getComputedStyle(document.documentElement)
+        .getPropertyValue('--reading-scale').trim() === expected, scale);
+    };
+    const measure = async () => {
+      await nav(page, '资料库');
+      const row = page.locator('[data-repo-id="fixture:1"]:visible');
+      const tab = page.getByRole('tab', { name: /项目说明/ }).first();
+      await row.or(tab).first().waitFor();
+      if (await row.isVisible()) await row.click();
+      await tab.click();
+      const paragraph = page.locator('.readme-rendered p').first();
+      await paragraph.waitFor();
+      const size = el => el.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+      return {
+        text: await size(paragraph),
+        title: await size(page.getByRole('heading', {name:'cover', exact:true}).first()),
+      };
+    };
+    const normal = await measure();
+    await selectSize('小', '0.92');
+    const small = await measure();
+    await selectSize('大', '1.15');
+    const large = await measure();
+    await page.locator('.readme-rendered p').first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(output, '447-large-font-narrow-layout.png') });
+    for (const key of ['text', 'title']) {
+      assert.ok(small[key] < normal[key] && normal[key] < large[key], JSON.stringify({key, small, normal, large}));
+    }
     for (const label of ['今日', '资料库', '找方案', '收集', '发现']) {
       await nav(page, label);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -586,5 +616,6 @@ async function runB55Checks({ run, nav }) {
     }
     const labelWidth = await page.locator('.app-search-label').evaluate((el) => el.getBoundingClientRect().width);
     assert.ok(labelWidth >= 42, `窄窗搜索文字宽度不足: ${labelWidth}`);
+    return { small, normal, large, labelWidth };
   }, { viewport: { width: 720, height: 560 } });
 }
