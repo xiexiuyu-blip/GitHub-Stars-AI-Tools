@@ -4,16 +4,16 @@
 
 ## 接下来，你能用它做什么
 
-**已经可用**　v2.2.2 提供 [Mac](release/mac-trial-checklist.md) 和 [Windows 11 x64](release/windows-x64.md) 安装包。可先本机收集，连接 GitHub 后整理 Stars，按用途找方案。以下计划面向 Mac 和 Windows。顺序供参考，具体版本和日期以实际发布为准。
+**已经可用**　v2.2.2 提供 [Mac](release/mac-trial-checklist.md) 和 [Windows 11 x64](release/windows-x64.md) 安装包。可先本机收集，连接 GitHub 后整理 Stars，按用途找方案。下表的 v2.3.0 候选功能已进入双端打包与恢复验证，下载仍指向公开版。顺序供参考，具体版本和日期以实际发布为准。
 
 | 顺序 | 想解决的事 | 怎么知道有用 |
 |---|---|---|
 | Windows 首发后跟进 | [Windows 11 x64](backlog/release.md#b052) 的安装、联网、升级与保留资料 | 托管环境已通过。干净电脑首次安装、桌面缩放和连续收集时的实际体验仍待验证 |
-| 下一步 · 控制花费 | [按需 AI 与后台整理分开](backlog/organize.md#b068)，同时支持[记下试用结论](backlog/review.md#b028) | 只想翻译或搜索时无需启动后台整理。试过的工具可以直接写下为什么选它 |
-| 优先 · 中文找工具 | [用一句话搜 GitHub](backlog/explore.md#b055)，先找没收藏过的项目 | 说清想用的系统和硬条件，查看原文、安装包线索和待核实项 |
-| 同期 · 连续阅读 | [中文与原文切换](backlog/explore.md#b056)，先看简介和详情首段，再补齐长文 | 翻页能继续读，复制命令不变。已有译文可离线查看 |
-| 深入 · 找回与比较 | [本机统一找回](backlog/library.md#b024)、[按证据筛选](backlog/library.md#b025)、合并收藏与在线结果、继续追问 | 不用重复输入全部要求，能对比两三个工具并核对推荐依据 |
-| 然后 · 发现 | [图文卡](backlog/explore.md#b057)、[常用频道](backlog/library.md#b047) | 保持原来的阅读位置，编辑筛选条件后反复使用 |
+| 候选 · 控制花费 | [按需 AI 与后台整理分开](backlog/organize.md#b068)，同时支持[记下试用结论](backlog/review.md#b028) | 只想翻译或搜索时无需启动后台整理。试过的工具可以直接写下为什么选它 |
+| 候选 · 中文找工具 | [用一句话搜 GitHub](backlog/explore.md#b055)，先找没收藏过的项目 | 说清想用的系统和硬条件，查看原文、安装包线索和待核实项 |
+| 候选 · 连续阅读 | [中文与原文切换](backlog/explore.md#b056)，支持长文分段阅读 | 翻页能继续读，复制命令不变。已有译文可离线查看 |
+| 候选 · 发现 | [图文卡](backlog/explore.md#b057)、[常用频道](backlog/library.md#b047) | 保持原来的阅读位置，编辑筛选条件后反复使用 |
+| 后续 · 找回与比较 | [本机统一找回](backlog/library.md#b024)、[按证据筛选](backlog/library.md#b025)、合并收藏与在线结果、跨来源追问 | 不用重复输入全部要求，能对比两三个工具并核对推荐依据 |
 | 评估中 | [本次会话最近看过](backlog/explore.md#b058)、[许可出处](backlog/daily.md#b062)、[应用内更新](backlog/release.md#b067) | 先验证实际需要和升级可靠性 |
 
 [告诉我们你卡在哪一步](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/issues/new?template=issue.yml) · [查已收录的建议](backlog/README.md) · [查看所有正式版本](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases)
@@ -119,11 +119,11 @@
 | ID | 体验目标 | 拆分与依赖 | 需求 |
 |---|---|---|---|
 | DESK-01 | Mac 关窗驻留、唤回原窗口与显式退出 | 待原生复核；Windows 维持直接退出 | [B069](backlog/daily.md#b069) |
-| COST-02 | 按需 AI 费用与后台整理独立控制 · 待验收 | 两端迁移与停止线先验，再开放 AI 搜索和阅读 | [B068](backlog/organize.md#b068) [B061](backlog/daily.md#b061) |
-| UX-03 | 详情原地写试用结论 | 先做笔记和标签，收集只选新增独立交付。不加首启向导 | [B028](backlog/review.md#b028) [B032](backlog/capture.md#b032) |
-| READ-01 | 全局中文阅读 | COST-02 后与搜索 A 段相邻交付，先可见文字再长文。全文验完再关闭反馈 | [B056](backlog/explore.md#b056) |
-| FIND-03 | 中文找项目与追问 | A 段在 COST-02 后先做公开 GitHub 检索。B 段等 FIND-01、FIND-02 后做双源与追问 | [B055](backlog/explore.md#b055) |
-| DISC-02 | 通过图片和可编辑频道找项目 | 先试卡片和普通筛选。依赖 DISC-01 的来源说明，AI 起草规则另验费用 | [B057](backlog/explore.md#b057) [B047](backlog/library.md#b047) |
+| COST-02 | 按需 AI 费用与后台整理独立控制 · 候选 | 044 费用账本，后台暂停不影响已授权的按需请求 | [B068](backlog/organize.md#b068) [B061](backlog/daily.md#b061) |
+| UX-03 | 详情原地写试用结论 | 候选含笔记和个人标签筛选，收集可只选新项目 | [B028](backlog/review.md#b028) [B032](backlog/capture.md#b032) |
+| READ-01 | 全局中文阅读 | 候选含五页阅读和长文分段，保留命令和原文链接 | [B056](backlog/explore.md#b056) |
+| FIND-03 | 中文找项目与追问 | 候选含公开 GitHub 检索、同轮修改与追问。跨来源比较和追问留待后续 | [B055](backlog/explore.md#b055) |
+| DISC-02 | 通过图片和可编辑频道找项目 | 候选含图文卡、手动频道和缓存回看。AI 起草规则另行评估 | [B057](backlog/explore.md#b057) [B047](backlog/library.md#b047) |
 
 ## 取舍与推进方式
 
