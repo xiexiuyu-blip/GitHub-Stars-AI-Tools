@@ -4,15 +4,23 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { join, win32 } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
 
 export function browserCommand(platform, env) {
   if (platform !== 'win32') return ['tools/cards/run.sh', ['rust-test', 'local_browser_session']];
   // PowerShell 已核对本次构建的可执行文件和摘要，Node 不借助 shell、PATH 或文件关联。
-  const file = env.FSL_WIN01_BROWSER_EXE;
-  const root = env.CARGO_TARGET_DIR;
-  if (!file || !root || !win32.isAbsolute(root) || !win32.isAbsolute(file) ||
-      win32.relative(win32.join(root, 'x86_64-pc-windows-msvc', 'release', 'deps'), win32.dirname(file)) !== '' ||
-      !/^gsat_desktop_lib-[0-9a-f]+\.exe$/.test(win32.basename(file))) {
+  const normal = value => {
+    if (typeof value !== 'string' || !/^[a-z]:[\\/]/i.test(value)) return null;
+    const path = win32.normalize(value);
+    return value.replaceAll('/', '\\') === path ? path : null;
+  };
+  const file = normal(env.FSL_WIN01_BROWSER_EXE);
+  const root = normal(env.CARGO_TARGET_DIR);
+  const id = file && /^gsat_desktop_lib-([0-9a-f]+)\.exe$/.exec(win32.basename(file))?.[1];
+  if (!root || !id) throw Error('缺少本次 Windows x64 构建的 Rust 测试程序。');
+  const release = win32.join(root, 'x86_64-pc-windows-msvc', 'release');
+  const exact = (...parts) => win32.relative(win32.join(release, ...parts), win32.dirname(file)) === '';
+  if (!exact('deps') && !(id.length === 16 && exact('build', 'gsat-desktop', id, 'out'))) {
     throw Error('布局测试需要本次 Windows x64 构建的 Rust 测试程序。');
   }
   // 与 run.sh 保持一致。单线程 libtest 会把测试名拼在首条 FSL: 回执之前。
@@ -23,6 +31,10 @@ export function browserCommand(platform, env) {
 // 每个旅程新建一份真实迁移库，标准流只连接当前测试进程。
 export function startBackend() {
   const [file, args] = browserCommand(process.platform, process.env);
+  if (process.platform === 'win32' &&
+      (!lstatSync(file).isFile() || win32.relative(file, realpathSync.native(file)) !== '')) {
+    throw Error('布局测试程序路径已变化。');
+  }
   const child=spawn(file,args,{
     shell:false,windowsHide:true,
     env:{...process.env,FSL_LOCAL_BROWSER:'stdio',RUST_TEST_NOCAPTURE:'1'},stdio:['pipe','pipe','inherit']

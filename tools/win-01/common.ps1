@@ -55,12 +55,36 @@ function Get-Sha([string]$File) {
     (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-function Confirm-Win01TestPath([string]$File) {
+function Confirm-Win01TestPath([object]$File) {
+    $errorText = '测试程序不在本轮隔离的 Cargo 输出中。'
+    if ($File -isnot [string] -or ![IO.Path]::IsPathFullyQualified($File) -or
+        $File -notmatch '\A[A-Za-z]:[\\/]') { throw $errorText }
+    # Cargo 的路径可能混用两种分隔符。只接受规范路径，禁止借 .. 折返。
     $full = [IO.Path]::GetFullPath($File)
+    $name = [regex]::Match([IO.Path]::GetFileName($full), '\Agsat_desktop_lib-([0-9a-f]+)\.exe\z')
+    if (!$name.Success -or $File.Replace('/', '\') -cne $full) { throw $errorText }
+    $id = $name.Groups[1].Value
+    $dir = [IO.Path]::GetDirectoryName($full)
     $deps = [IO.Path]::Combine($ExpectedCargo, $Target, 'release', 'deps')
-    if (![IO.Path]::IsPathFullyQualified($File) -or [IO.Path]::GetDirectoryName($full) -ne $deps -or
-        [IO.Path]::GetFileName($full) -notmatch '^gsat_desktop_lib-[0-9a-f]+\.exe$' -or
-        !(Test-Path -LiteralPath $full -PathType Leaf)) { throw '测试程序不在本轮隔离的 Cargo 输出中。' }
+    $build = [IO.Path]::Combine($ExpectedCargo, $Target, 'release', 'build')
+    $outDir = [IO.Path]::Combine($build, 'gsat-desktop', $id, 'out')
+    if (!$dir.Equals($deps, [StringComparison]::OrdinalIgnoreCase) -and
+        ($id.Length -ne 16 -or !$dir.Equals($outDir, [StringComparison]::OrdinalIgnoreCase))) {
+        throw $errorText
+    }
+    # 从受控 Cargo 根逐级检查，禁止借目录联接、符号链接或其他重解析点跳出。
+    $parts = [IO.Path]::GetRelativePath($ExpectedCargo, $full).Split('\')
+    $current = $ExpectedCargo
+    for ($i = 0; $i -le $parts.Count; $i++) {
+        if ($i -gt 0) { $current = [IO.Path]::Combine($current, $parts[$i - 1]) }
+        $attrs = [IO.File]::GetAttributes($current)
+        if (($attrs -band [IO.FileAttributes]::ReparsePoint) -or
+            ($attrs -band [IO.FileAttributes]::Device) -or
+            ([bool]($attrs -band [IO.FileAttributes]::Directory) -ne ($i -lt $parts.Count))) {
+            throw $errorText
+        }
+    }
+    if (!(Test-Path -LiteralPath $full -PathType Leaf)) { throw $errorText }
     return $full
 }
 
