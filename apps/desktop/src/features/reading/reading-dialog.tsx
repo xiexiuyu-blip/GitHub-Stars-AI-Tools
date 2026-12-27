@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {useReader} from '@/hooks/use-reading-language';
+import {ToastDock} from '@/components/kit/toast';
 import {Button,CoverImage} from '@/components/kit';
 import {LocalSources,TrialRecord} from '@/components/library/trial-record';
 import {ReadingSegmented} from '@/components/library/reading-segmented';
@@ -42,6 +43,7 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
     onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>{
       if(e.key==='Escape'&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();e.stopPropagation();close()}
     }}>
+    <ToastDock position="dialog"/>
     <header className="reader-heading">
       <Button size="sm" variant="text" onClick={close}>返回列表</Button>
       <strong className="truncate flex-1">{source.fullName}</strong>
@@ -154,7 +156,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
       <aside className="reader-aside">
         {cover&&<CoverImage asset={cover} seed={doc.fullName} fit="contain" className="rounded-lg w-full h-32 mb-3"/>}
         {detail&&<div className="mb-4"><ReadingSegmented value={detail.readingGroup} onChange={change}/>
-          {detail.trial&&<TrialRecord key={detail.id} initial={detail.trial}/>}<LocalSources detail={detail}/></div>}
+          {detail.trial&&<TrialRecord key={detail.id} initial={detail.trial}/>}<LocalSources detail={detail} open={r.onOpenLocal}/></div>}
         <nav aria-label="项目说明目录"><b>目录</b>{doc.headings.map(h=><button key={h.id} onClick={()=>content.current?.querySelector('#'+CSS.escape(h.originalSlug))?.scrollIntoView({block:'start'})}>{h.title}</button>)}</nav>
       </aside>
     </div>

@@ -18,10 +18,14 @@ type ToastApi = {
 const ToastContext = createContext<ToastApi | null>(null);
 const ToastVisibility = createContext(false);
 type DockPosition = 'page' | 'dialog';
-const ToastDockRef = createContext<Record<DockPosition, (node: HTMLDivElement | null) => void> | null>(null);
+type RegisterDock = (position: DockPosition, node: HTMLDivElement) => () => void;
+const ToastDockRef = createContext<RegisterDock | null>(null);
 
 export function ToastDock({ position = 'page' }: { position?: DockPosition }) {
-  const ref = useContext(ToastDockRef)?.[position];
+  const register = useContext(ToastDockRef);
+  const ref = useCallback((node: HTMLDivElement | null) => {
+    if (node && register) return register(position, node);
+  }, [position, register]);
   return (
     <div
       ref={ref}
@@ -41,9 +45,18 @@ export function useToast(): ToastApi {
 }
 
 export function ToastProvider(props: { children: ReactNode }) {
+  // 抽屉上还可以打开阅读窗。只移动同一组提示，关闭某一层时只注销它自己的节点。
+  const [dialogs, setDialogs] = useState<HTMLDivElement[]>([]);
   const [pageDock, setPageDock] = useState<HTMLDivElement | null>(null);
-  const [dialogDock, setDialogDock] = useState<HTMLDivElement | null>(null);
-  const dockRefs = useMemo(() => ({ page: setPageDock, dialog: setDialogDock }), []);
+  const register = useCallback<RegisterDock>((position, node) => {
+    if (position === 'page') {
+      setPageDock(node);
+      return () => setPageDock(current => current === node ? null : current);
+    }
+    setDialogs(current => [...current, node]);
+    return () => setDialogs(current => current.filter(item => item !== node));
+  }, []);
+  const dialogDock = dialogs.at(-1);
   const dock = dialogDock ?? pageDock;
   const [items, setItems] = useState<ToastRecord[]>([]);
   const itemsRef = useRef<ToastRecord[]>([]);
@@ -163,7 +176,7 @@ export function ToastProvider(props: { children: ReactNode }) {
   );
   return (
     <ToastContext.Provider value={api}>
-      <ToastDockRef.Provider value={dockRefs}>
+      <ToastDockRef.Provider value={register}>
         <ToastVisibility.Provider value={items.length > 0}>{props.children}</ToastVisibility.Provider>
       </ToastDockRef.Provider>
       {dock ? createPortal(rack, dock) : rack}

@@ -159,7 +159,7 @@ export function TrialRecord({ initial }: { initial: TrialSnapshot }) {
         </span>)}
       </div>
       <div className="flex items-center gap-2">
-        <input id={'trial-tag'+suffix} aria-label="添加个人标签" placeholder="输入标签名，按回车添加" value={tag} className="min-w-0 flex-1 rounded-md border border-input bg-card p-2"
+        <input id={'trial-tag'+suffix} aria-label="添加个人标签" placeholder="标签名，回车添加" value={tag} className="min-w-0 flex-1 rounded-md border border-input bg-card p-2"
           onChange={e => store.edit(draft,{tag:e.target.value})} onKeyDown={e => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); add(); }
           }} />
