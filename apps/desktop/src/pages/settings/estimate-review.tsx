@@ -5,7 +5,7 @@ import { formatReadableTokens } from '@/lib/ai-spend-view';
 import { errorText } from './shared';
 
 const sources: Record<string, string> = {
-  read: '阅读翻译', search: '中文找工具', 'solve-rerank': 'AI 精选', probe: '连接测试',
+  read: '阅读翻译', search: '中文找工具', 'solve-rerank': 'AI 精选', probe: '连接测试，不占按需额度',
   legacy: '旧版记录', background: '每天自动整理', 'single-redo': '单项重做', 'full-scan': '整理现有收藏',
 };
 type Entry = { scope: string; requestedAt: number; known: number; reserved: number; withinWindow: boolean };
@@ -44,7 +44,7 @@ function ReviewGroup({ title, rows }: { title: string; rows: Entry[] }) {
           <li className="flex flex-wrap gap-x-3 py-1 leading-relaxed" key={i}>
             <span>{new Date(requestedAt * 1000).toLocaleString('zh-CN', { hour12: false })} · {sources[scope]}</span>
             <span>已知 {formatReadableTokens(known)} token · 预留 {formatReadableTokens(reserved)} token</span>
-            <span>{withinWindow ? '仍在 24 小时内' : '已满 24 小时，确认后不再占额'}</span>
+            <span>{withinWindow ? '仍在 24 小时内' : scope === 'probe' ? '已满 24 小时' : '已满 24 小时，确认后不再占额'}</span>
           </li>)}
       </ul>}
     </div>
@@ -120,7 +120,8 @@ export function EstimateReview({ busy, lock, unlock, refresh, onPreview, say }: 
         <h4 id="estimate-title" className="m-0 text-base font-semibold">历史用量待核对</h4>
         {!review && <Button disabled={busy} onClick={() => void request(false)}>按预留量结转</Button>}
       </div>
-      <p className="mt-1 mb-0 text-on-surface-variant">先预览，再确认。只有已结束、缺少完整用量的请求可以结转。未确认的记录会继续占用额度。</p>
+      <p className="mt-1 mb-0 text-on-surface-variant">有些请求已结束，服务商还没返回完整用量。你可以先预览，再确认。</p>
+      <p className="mt-1 mb-0 text-on-surface-variant">确认前，缺少用量的部分会继续预留。确认后，从原请求发出时算满 24 小时就释放预留。结转不会重发请求或额外扣费。</p>
       {empty && <p role="status" className="mt-2 mb-0">暂时没有可结转的记录。仍在请求或记账的用量请稍后再核对。</p>}
       {problem && <p role="alert" className="mt-2 mb-0 text-error">{problem}</p>}
       {review && <div ref={panel} tabIndex={-1} role="group" aria-label="预览结转记录" className="mt-3 rounded-md bg-surface-container-low p-3">

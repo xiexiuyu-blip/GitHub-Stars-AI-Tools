@@ -35,6 +35,12 @@ function prepare() {
       if (state.next === 'busy') throw '还有请求正在处理或等待落账，请稍后再核对。';
       if (state.next === 'invalid') return { previewId: 'bad', onDemand: entries.background, background: [] };
       if (state.next === 'empty') return { previewId: null, onDemand: [], background: [] };
+      if (state.next === 'probes') {
+        entries.onDemand.push(
+          { scope: 'probe', requestedAt: now - 1, known: 4, reserved: 17, withinWindow: true },
+          { scope: 'probe', requestedAt: now - 90_000, known: 0, reserved: 9, withinWindow: false },
+        );
+      }
       state.current = 'batch-' + ++state.previewCount;
       return { previewId: state.current, ...entries };
     }
@@ -127,4 +133,27 @@ export async function runSpendReview({ run, nav, output }) {
     await success(p);
     return verify(p, [preview, confirm('batch-1'), preview, preview, preview, preview, confirm('batch-2')], 1);
   }, { prepare, desktopPlatform: 'windows', viewport: {width: 720, height: 560} });
+
+  await run('478-review-original-time-and-probes', async p => {
+    await open(p);
+    await start(p).waitFor();
+    const guidance = await p.getByRole('region', { name: '历史用量待核对' }).innerText();
+    await p.evaluate(() => { window.review.next = 'probes'; });
+    await start(p).click();
+    const rows = panel(p).getByRole('listitem');
+    await rows.first().waitFor();
+    const probes = await rows.filter({hasText:'连接测试'}).allInnerTexts();
+    await panel(p).scrollIntoViewIfNeeded();
+    await p.screenshot({path:join(output,'478-probes.png')});
+    assert.equal(probes.length,2);
+    for (const text of probes) assert.match(text,/连接测试.*不占按需额度/);
+    assert.match(probes[0],/预留 17 token/);
+    assert.match(probes[1],/预留 9 token/);
+    assert.equal(await rows.filter({hasText:'不占按需额度'}).count(),2);
+    assert.match(guidance,/服务商.*完整用量/);
+    assert.match(guidance,/原请求.*24 小时/);
+    assert.match(guidance,/不会重发.*扣费/);
+    await button(panel(p),'取消').click();
+    return {guidance, probes, ...await verify(p, [preview], 0)};
+  }, {prepare, viewport:{width:980,height:790}});
 }
