@@ -183,7 +183,11 @@ fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>,
              THEN json_extract(j.payload_json,'$.requestedAt')
              WHEN a.started_at IS NOT NULL THEN a.started_at
              WHEN a.finished_at IS NOT NULL THEN a.finished_at
-             WHEN a.status='queued' AND a.job_type='repo_card' AND a.updated_at<=j.created_at
+             WHEN a.status='queued' AND a.job_type='repo_card' AND f.id IS NOT NULL
+               AND json_extract(f.payload_json,'$.repo')=a.target_id
+               AND json_extract(f.payload_json,'$.scope')=a.spend_scope
+             THEN json_extract(f.payload_json,'$.claimed')
+             WHEN a.status='queued' AND a.job_type='repo_card' AND f.id IS NULL AND a.updated_at<=j.created_at
                AND ((a.attempts=0 AND a.not_before IS NULL AND a.error_message IS NULL)
                     OR (a.attempts>0 AND a.not_before IS NOT NULL AND a.error_kind IN ('interrupted','other','timeout','bad_json','schema')))
              THEN a.updated_at END,
@@ -204,7 +208,11 @@ fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>,
           AND json_type(j.payload_json,'$.carriedTokens')='integer' AND json_type(j.payload_json,'$.carriedKnown')='integer'
           AND json_extract(j.payload_json,'$.carriedTokens')=json_extract(j.payload_json,'$.tokens')
           AND json_extract(j.payload_json,'$.carriedKnown')=json_extract(j.payload_json,'$.known'),
-        sum(json_extract(j.payload_json,'$.tokens')+json_extract(j.payload_json,'$.known')) OVER(PARTITION BY a.id)<=a.input_tokens+a.output_tokens, json_extract(j.payload_json,'$.carriedAt')
+        sum(json_extract(j.payload_json,'$.tokens')+json_extract(j.payload_json,'$.known')) OVER(PARTITION BY a.id)<=a.input_tokens+a.output_tokens,
+        json_extract(j.payload_json,'$.carriedAt'),
+        CASE WHEN json_type(j.payload_json,'$.requestedAt') IS NULL AND a.started_at IS NULL
+          AND a.status='queued' AND f.id IS NOT NULL THEN a.id END AS legacy_claim_owner,
+        json_extract(f.payload_json,'$.attempt') AS claim_attempt, json_extract(f.payload_json,'$.nonce') AS claim_nonce
         FROM jobs j LEFT JOIN ai_jobs a ON a.id=json_extract(j.payload_json,'$.owner')
         LEFT JOIN jobs f ON f.idempotency_key='spend-claim:v1:'||a.id
         WHERE j.idempotency_key GLOB 'spend-estimate:v1:*' AND json_extract(j.payload_json,'$.tokens') IS NOT 0
@@ -213,6 +221,20 @@ fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>,
     let mut rows = stmt.query([]).map_err(invalid)?;
     while let Some(row) = rows.next().map_err(invalid)? {
         let item = read(row, cutoff)?;
+        // 认领行会被下一次尝试复用，只有完整的原估算键能证明它仍指向同一次请求。
+        if let Some(id) = row
+            .get::<_, Option<String>>("legacy_claim_owner")
+            .map_err(invalid)?
+        {
+            let attempt = row.get("claim_attempt").map_err(invalid)?;
+            let nonce: String = row.get("claim_nonce").map_err(invalid)?;
+            let original = jobs::estimates::claim_key(&id, attempt, Some(&nonce));
+            if nonce.is_empty()
+                || item.key.strip_prefix("spend-estimate:v1:") != Some(original.as_str())
+            {
+                return Err(INVALID.into());
+            }
+        }
         if !row.get::<_, bool>(6).map_err(invalid)?
             || !row.get::<_, bool>(9).map_err(invalid)?
             || !matches!(

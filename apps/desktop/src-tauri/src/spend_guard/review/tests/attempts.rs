@@ -254,3 +254,63 @@ fn b070_reclaim_or_late_receipt_invalidates_prior_preview() {
         assert_eq!(ledger::snapshot(d.path()).unwrap().background_carried, 0);
     }
 }
+
+#[test]
+fn b070_old_auto_retry_prefers_matching_claim_to_later_requeue_time() {
+    // 046 自动重排时 started_at 已被清空。上次尝试跨过了 24 小时边界，
+    // 有同一认领凭据时应用其时间，不能改按结束时刻占用今天的额度。
+    for with_claim in [true, false] {
+        let d = fixture();
+        let mut c = Connection::open(d.path()).unwrap();
+        queue(&c);
+        let now = jobs::now_db_time();
+        let started = jobs::shift_db_time(&now, -jobs::DAY_SECS - 30).unwrap();
+        let finished = jobs::shift_db_time(&now, -jobs::DAY_SECS + 30).unwrap();
+        let j = claim(&mut c, &started);
+        jobs::admit_card_send(d.path(), &j, 1, 0, 12000).unwrap();
+        jobs::finish_job(
+            d.path(),
+            &j,
+            &finished,
+            Err(JobFailure::Retryable {
+                kind: ErrorKind::Timeout,
+                message: "等待回包超时".into(),
+                retry_after_secs: None,
+            }),
+            0.,
+        )
+        .unwrap();
+        let n = c
+            .execute(
+                "UPDATE jobs SET payload_json=json_remove(payload_json,'$.requestedAt')
+                     WHERE idempotency_key GLOB 'spend-estimate:v1:*'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+        if with_claim {
+            // 仅改掉原始凭据的一部分，不得串用其他尝试的认领时间或退回更新时间。
+            let original: String = c.query_row("UPDATE jobs SET payload_json=json_set(payload_json,'$.nonce','later') WHERE idempotency_key='spend-claim:v1:j' RETURNING id",[],|r|r.get(0)).unwrap();
+            assert!(review(d.path(), None, false).is_err());
+            assert!(disposable(&c).is_err());
+            c.execute(
+                "UPDATE jobs SET payload_json=json_set(payload_json,'$.nonce',?1) WHERE id=?2",
+                rusqlite::params![j.claim_nonce, original],
+            )
+            .unwrap();
+        } else {
+            c.execute(
+                "DELETE FROM jobs WHERE idempotency_key='spend-claim:v1:j'",
+                [],
+            )
+            .unwrap();
+        }
+        confirm(
+            &d,
+            &c,
+            if with_claim { &started } else { &finished },
+            0,
+            jobs::TIMEOUT_ATTEMPT_TOKEN_ESTIMATE as u64,
+        );
+    }
+}
