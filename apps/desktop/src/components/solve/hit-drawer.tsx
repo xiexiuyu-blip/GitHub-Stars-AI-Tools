@@ -50,7 +50,7 @@ export function HitDrawer(props: {
     closeRef.current?.focus({ preventScroll: true });
     function onKey(event: KeyboardEvent) {
       // 阅读窗在顶层时，包含提示按钮在内的键盘操作都由它处理。
-      if (event.defaultPrevented || document.querySelector('dialog:modal')) return;
+      if (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('dialog[open]'))) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         closeFromKeyboard();
