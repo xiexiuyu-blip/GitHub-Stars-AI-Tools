@@ -138,7 +138,7 @@ fn invalid(_: rusqlite::Error) -> String {
 fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
     let busy:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM ai_spend_requests WHERE settled_at IS NULL OR status IN ('reserved','sent'))
         OR EXISTS(SELECT 1 FROM ai_jobs WHERE status='running' OR reserved_tokens<>0)
-        OR EXISTS(SELECT 1 FROM jobs WHERE idempotency_key GLOB 'spend-claim:v1:*' AND json_extract(payload_json,'$.closed')=0)",
+        OR EXISTS(SELECT 1 FROM jobs WHERE idempotency_key GLOB 'spend-claim:v1:*' AND json_extract(payload_json,'$.closed') IS NOT 1)",
         [],|r|r.get(0)).map_err(invalid)?;
     if busy || jobs::spend_blocked_by_unsettled(c).map_err(|_| INVALID)? {
         return Err(BUSY.into());
@@ -170,26 +170,49 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
             batch.demand.push(item);
         }
     }
+    batch.jobs = background_candidates(c, &cutoff)?;
+    Ok(batch)
+}
+
+fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>, String> {
+    // 估算属于已经结束的尝试。下一次尝试排队不会使它重新变成在途。
+    // 旧版 046 无 requestedAt。仅在重试确实保留了原费用时刻时使用 updated_at，
+    // 不允许用其他任务的更新时间、后来改过的时间或损坏的显式字段代替。
     let mut stmt=c.prepare("SELECT j.idempotency_key,a.spend_scope,
-        coalesce(json_extract(j.payload_json,'$.requestedAt'),a.started_at,a.finished_at),
+        CASE WHEN json_type(j.payload_json,'$.requestedAt') IS NOT NULL
+             THEN json_extract(j.payload_json,'$.requestedAt')
+             WHEN a.started_at IS NOT NULL THEN a.started_at
+             WHEN a.finished_at IS NOT NULL THEN a.finished_at
+             WHEN a.status='queued' AND a.job_type='repo_card' AND a.updated_at<=j.created_at
+               AND ((a.attempts=0 AND a.not_before IS NULL AND a.error_message IS NULL)
+                    OR (a.attempts>0 AND a.not_before IS NOT NULL AND a.error_kind IN ('interrupted','other','timeout','bad_json','schema')))
+             THEN a.updated_at END,
         json_extract(j.payload_json,'$.known'),json_extract(j.payload_json,'$.tokens'),
-        json_array(j.account_id,j.id,j.payload_json,a.status,a.input_tokens,a.output_tokens,a.finished_at,a.attempts),
+        json_array(j.account_id,j.id,j.payload_json,a.status,a.input_tokens,a.output_tokens,
+            a.started_at,a.finished_at,a.updated_at,a.attempts,a.not_before,a.target_id,f.payload_json),
         j.type='summarize' AND j.status='succeeded' AND j.account_id=a.account_id
+          AND a.reserved_tokens=0 AND json_type(j.payload_json,'$.owner')='text'
+          AND (f.id IS NULL OR (f.account_id=a.account_id AND f.type='summarize' AND f.status='succeeded'
+            AND json_extract(f.payload_json,'$.closed')=1))
           AND ((a.status IN ('succeeded','failed','cancelled','skipped') AND a.finished_at IS NOT NULL)
-               OR (a.status='queued' AND a.finished_at IS NULL AND json_type(j.payload_json,'$.carriedAt')='text'))
+               OR (a.status='queued' AND a.finished_at IS NULL))
           AND json_type(j.payload_json,'$.known')='integer' AND json_type(j.payload_json,'$.tokens')='integer',
-        json_type(j.payload_json,'$.carriedAt') IS NOT NULL,
+        json_type(j.payload_json,'$.carriedAt') IS NOT NULL
+          OR json_type(j.payload_json,'$.carriedKnown') IS NOT NULL
+          OR json_type(j.payload_json,'$.carriedTokens') IS NOT NULL,
         json_type(j.payload_json,'$.carriedAt')='text' AND json_type(j.payload_json,'$.requestedAt')='text'
           AND json_type(j.payload_json,'$.carriedTokens')='integer' AND json_type(j.payload_json,'$.carriedKnown')='integer'
           AND json_extract(j.payload_json,'$.carriedTokens')=json_extract(j.payload_json,'$.tokens')
           AND json_extract(j.payload_json,'$.carriedKnown')=json_extract(j.payload_json,'$.known'),
         sum(json_extract(j.payload_json,'$.tokens')+json_extract(j.payload_json,'$.known')) OVER(PARTITION BY a.id)<=a.input_tokens+a.output_tokens, json_extract(j.payload_json,'$.carriedAt')
         FROM jobs j LEFT JOIN ai_jobs a ON a.id=json_extract(j.payload_json,'$.owner')
+        LEFT JOIN jobs f ON f.idempotency_key='spend-claim:v1:'||a.id
         WHERE j.idempotency_key GLOB 'spend-estimate:v1:*' AND json_extract(j.payload_json,'$.tokens') IS NOT 0
         ORDER BY j.idempotency_key").map_err(invalid)?;
+    let mut result = Vec::new();
     let mut rows = stmt.query([]).map_err(invalid)?;
     while let Some(row) = rows.next().map_err(invalid)? {
-        let item = read(row, &cutoff)?;
+        let item = read(row, cutoff)?;
         if !row.get::<_, bool>(6).map_err(invalid)?
             || !row.get::<_, bool>(9).map_err(invalid)?
             || !matches!(
@@ -205,10 +228,10 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
                 return Err(INVALID.into());
             }
         } else {
-            batch.jobs.push(item);
+            result.push(item);
         }
     }
-    Ok(batch)
+    Ok(result)
 }
 
 fn read(row: &rusqlite::Row<'_>, cutoff: &str) -> Result<Candidate, String> {

@@ -175,3 +175,37 @@ fn v231_explicit_review_is_required_before_clear_then_the_old_library_retires() 
     assert!(!p.exists());
     assert!(!p.parent().unwrap().join("backups").exists());
 }
+
+#[test]
+fn b070_retry_before_review_blocks_clear_until_explicit_confirmation() {
+    use crate::spend_guard::{
+        ledger,
+        review::{disposable, review},
+    };
+    for original_start in [Some("2025-01-01T02:03:04.000Z"), None] {
+        let d = Dir::new();
+        let p = d.path();
+        let c = Connection::open(p).unwrap();
+        c.execute("INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,attempts,input_tokens,spend_scope,started_at,finished_at,updated_at)
+            VALUES('job','acct','repo_card','repository','repo','failed',1,12000,'background',?1,'2025-01-01T02:04:00.000Z','2025-01-01T03:05:00.000Z')",[original_start]).unwrap();
+        c.execute_batch("INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
+            VALUES('estimate','acct','summarize','succeeded','spend-estimate:v1:3:job:1:',json_object('owner','job','tokens',12000,'known',0))").unwrap();
+        assert_eq!(
+            crate::v2_ops::retry_failed_row(&c, "job", &jobs::day_ago_db_time()).unwrap(),
+            1
+        );
+        let eligible = disposable(&c);
+        drop(c);
+        assert!(clear_after_revocation(p).is_err());
+        assert!(p.exists());
+        assert_eq!(ledger::snapshot(p).unwrap().background_pending, 12000);
+        assert_eq!(eligible, Ok(false));
+        let batch = serde_json::to_value(review(p, None, false).unwrap()).unwrap();
+        assert_eq!(batch["background"][0]["reserved"], 12000);
+        assert_eq!(batch["background"][0]["withinWindow"], false);
+        review(p, Some(batch["previewId"].as_str().unwrap().into()), true).unwrap();
+        assert!(disposable(&Connection::open(p).unwrap()).unwrap());
+        clear_after_revocation(p).unwrap();
+        assert!(!p.exists());
+    }
+}

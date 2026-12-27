@@ -333,6 +333,18 @@ fn v231_requeued_unconfirmed_or_damaged_history_cannot_be_written_off() {
             review(d.path(), Some(preview(&d)), true).unwrap();
         }
         crate::v2_ops::retry_failed_row(&c, "j", &jobs::day_ago_db_time()).unwrap();
+        if bad == "missing" {
+            // 从未确认过的完整前次估算可以预览，但未经确认不能清空。
+            assert_eq!(disposable(&c), Ok(false));
+            let pending = review(d.path(), None, false).unwrap();
+            assert_eq!(
+                (pending.background[0].known, pending.background[0].reserved),
+                (700, 11300)
+            );
+            review(d.path(), pending.preview_id, true).unwrap();
+            assert_eq!(disposable(&c), Ok(true));
+            continue;
+        }
         let update=match bad {
             "time"=>"UPDATE jobs SET payload_json=json_set(payload_json,'$.carriedAt','bad') WHERE id='est'",
             "tokens"=>"UPDATE jobs SET payload_json=json_set(payload_json,'$.carriedTokens','11300') WHERE id='est'",
@@ -340,10 +352,12 @@ fn v231_requeued_unconfirmed_or_damaged_history_cannot_be_written_off() {
             "account"=>"INSERT INTO github_accounts(id,login,token_ref,connection_status) VALUES('other','second','none','disconnected');
                 UPDATE jobs SET account_id='other' WHERE id='est'",
             "amount"=>"UPDATE ai_jobs SET input_tokens=11999 WHERE id='j'",
-            _=>"",
+            _=>unreachable!(),
         };
         c.execute_batch(update).unwrap();
         assert!(review(d.path(), None, false).is_err(), "{bad}");
         assert!(disposable(&c).is_err(), "{bad}");
     }
 }
+
+mod attempts;

@@ -910,8 +910,9 @@ fn finish_once(
         estimates::mark(&tx, &job.id, &estimates::key(job), pending, known)
             .map_err(|e| e.to_string())?;
     }
+    // 自动重排在同一事务内先保存本次开始时间，再清理排队行。
     tx.execute(
-        "UPDATE ai_jobs SET reserved_tokens=0 WHERE id=?1",
+        "UPDATE ai_jobs SET reserved_tokens=0,started_at=CASE WHEN status='queued' THEN NULL ELSE started_at END WHERE id=?1",
         [&job.id],
     )
     .map_err(|e| e.to_string())?;
@@ -987,7 +988,6 @@ fn requeue_job(
                  error_kind = ?1,
                  error_message = ?2,
                  not_before = ?3,
-                 started_at = NULL,
                  finished_at = NULL,
                  input_tokens = MAX(input_tokens - ?6, 0) + ?7,
                  updated_at = ?4
