@@ -47,8 +47,12 @@ fn v231_review_two_pools_roll_at_original_request_and_replace_once() {
     assert!(r.on_demand[0].within_window && r.background[0].within_window);
     let before = clock(&at_boundary);
     assert_eq!(
-        (before.on_demand_pending, before.background_pending),
-        (10000, 11300)
+        (
+            before.on_demand_used,
+            before.on_demand_pending,
+            before.background_pending
+        ),
+        (0, 9997, 11300)
     );
     let c = Connection::open(d.path()).unwrap();
     assert!(!disposable(&c).unwrap());
@@ -361,3 +365,4 @@ fn v231_requeued_unconfirmed_or_damaged_history_cannot_be_written_off() {
 }
 
 mod attempts;
+mod window;

@@ -147,7 +147,7 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
     let mut batch = Batch::default();
     let sql=format!("WITH {} SELECT request_id,usage_scope,sent_at,known,amount-known,
         json_array(account_id,status,reserved_tokens,input_tokens,output_tokens,reserved_at,settled_at),
-        status IN ('cancelled','succeeded') AND reserved_tokens>0 AND reserved_at<=sent_at AND settled_at>=sent_at,
+        reviewable,
         carry IS NOT NULL,confirmed=amount
         FROM requests WHERE estimated=1 ORDER BY request_id",ledger::DEMAND_CTE);
     let mut stmt = c.prepare(&sql).map_err(invalid)?;

@@ -69,27 +69,41 @@ fn error(e: rusqlite::Error) -> String {
 pub(super) const DEMAND_CTE:&str = "details AS (
  SELECT json_extract(payload_json,'$.request') AS rid,
  max(CASE WHEN event_type='ai.partial.v1' THEN json_extract(payload_json,'$.amount') END) AS partial,
+ max(CASE WHEN event_type='ai.partial.v1' THEN payload_json END) AS receipt,
  max(CASE WHEN event_type='ai.carry.v1' THEN payload_json END) AS carry
  FROM event_outbox WHERE delivered_at IS NOT NULL AND event_type IN ('ai.partial.v1','ai.carry.v1')
  GROUP BY rid),
+ charges AS (
+ SELECT a.*,partial,carry,max(reserved_tokens,input_tokens+output_tokens,coalesce(partial,0)) AS amount,
+   CASE WHEN estimated=1 OR partial IS NOT NULL OR carry IS NOT NULL
+     THEN status IN ('cancelled','succeeded') AND reserved_tokens>0
+     AND reserved_at<=sent_at AND sent_at<=settled_at
+     AND strftime('%Y-%m-%dT%H:%M:%fZ',reserved_at,'+0 seconds')=reserved_at
+     AND strftime('%Y-%m-%dT%H:%M:%fZ',sent_at,'+0 seconds')=sent_at
+     AND strftime('%Y-%m-%dT%H:%M:%fZ',settled_at,'+0 seconds')=settled_at END AS ended,
+   receipt IS NULL OR (typeof(partial)='integer' AND partial>=reserved_tokens
+     AND ((json_type(receipt,'$.input')='null' AND input_tokens=0 AND json_extract(receipt,'$.output')=output_tokens)
+       OR (json_type(receipt,'$.output')='null' AND output_tokens=0 AND json_extract(receipt,'$.input')=input_tokens))) AS matches_receipt
+ FROM ai_spend_requests a LEFT JOIN details ON a.request_id=details.rid),
+ estimates AS (
+ SELECT charges.*, estimated=1 AND ended AND matches_receipt AS reviewable FROM charges),
  requests AS (
- SELECT a.*, CASE WHEN estimated=1 AND partial IS NOT NULL THEN input_tokens+output_tokens ELSE 0 END known,
- max(reserved_tokens,input_tokens+output_tokens,coalesce(partial,0)) AS amount,carry,
- CASE WHEN json_extract(carry,'$.at')=sent_at AND json_extract(carry,'$.scope')=usage_scope
+ SELECT estimates.*, CASE WHEN reviewable AND partial IS NOT NULL THEN input_tokens+output_tokens ELSE 0 END known,
+ CASE WHEN reviewable AND json_extract(carry,'$.at')=sent_at AND json_extract(carry,'$.scope')=usage_scope
    AND json_extract(carry,'$.input')=input_tokens AND json_extract(carry,'$.output')=output_tokens
-   AND json_extract(carry,'$.reserve')=reserved_tokens AND settled_at IS NOT NULL
-   AND status IN ('cancelled','succeeded') THEN json_extract(carry,'$.amount') END AS confirmed
- FROM ai_spend_requests a LEFT JOIN details ON a.request_id=details.rid)";
+   AND json_extract(carry,'$.reserve')=reserved_tokens THEN json_extract(carry,'$.amount') END AS confirmed
+ FROM estimates)";
 
 pub(super) fn usage(c: &Connection, cutoff: &str, exclude: &str) -> Result<Usage, String> {
     let mut u = Usage::default();
+    // 只让已知部分按发送时间滚出。未确认的缺口与预览一致，时间不可信时整笔保护。
     let sql=format!("WITH {DEMAND_CTE}
          SELECT usage_scope,
-            sum(CASE WHEN estimated=0 AND (CASE WHEN carry IS NOT NULL THEN sent_at ELSE settled_at END)>?1 THEN input_tokens+output_tokens
+            sum(CASE WHEN estimated=0 AND (CASE WHEN ended AND (carry IS NOT NULL OR partial IS NOT NULL) THEN sent_at ELSE settled_at END)>?1 THEN input_tokens+output_tokens
                      WHEN estimated=1 AND settled_at IS NOT NULL AND sent_at>?1 THEN known ELSE 0 END),
             sum(CASE WHEN settled_at IS NULL AND status IN ('reserved','sent') THEN reserved_tokens ELSE 0 END),
             sum(CASE WHEN settled_at IS NULL AND status IN ('cancelled','succeeded') AND sent_at IS NOT NULL THEN amount
-                     WHEN estimated=1 AND confirmed IS NOT amount THEN amount - CASE WHEN sent_at>?1 THEN known ELSE 0 END ELSE 0 END),
+                     WHEN estimated=1 AND confirmed IS NOT amount THEN amount-known ELSE 0 END),
             sum(CASE WHEN estimated=1 AND confirmed=amount AND sent_at>?1 THEN amount-known ELSE 0 END)
          FROM requests WHERE request_id<>?2 AND (settled_at IS NULL OR estimated=1 OR settled_at>?1)
          GROUP BY usage_scope");
