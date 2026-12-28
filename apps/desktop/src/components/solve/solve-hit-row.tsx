@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { ReadLink, Description } from '@/features/reading/controls';
 import type { RerankFit, ScenarioSummary, SolveHit } from '@/lib/contracts';
 import { formLabel } from '@/lib/library-filters';
@@ -26,6 +27,7 @@ export function SolveHitRow(props: {
   ai?: { fit: RerankFit; reason: string };
 }) {
   const { hit } = props;
+  const opener = useRef<HTMLButtonElement>(null);
   const cover = useRepoCover(hit.id, hit.fullName);
   const badge = matchBadge(hit, props.intents);
   const oneLiner = hit.oneLiner?.trim() ?? '';
@@ -46,7 +48,10 @@ export function SolveHitRow(props: {
         recommendable(hit) ? 'bg-card' : 'bg-surface-container-low opacity-80',
         props.ai?.fit === 'poor' && 'opacity-60',
       )}
-      onClick={props.onOpen}
+      onClick={props.onOpen && (() => {
+        opener.current?.focus({ preventScroll: true });
+        props.onOpen?.();
+      })}
     >
       <button
         type="button"
@@ -71,7 +76,7 @@ export function SolveHitRow(props: {
       <RepoAvatar name={hit.fullName} size="md" />
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-baseline gap-2">
-          <span className="text-left text-sm font-semibold break-words text-foreground [overflow-wrap:anywhere]">{hit.fullName}</span>
+          <button type="button" ref={opener} disabled={!props.onOpen} className="text-left text-sm font-semibold break-words text-foreground [overflow-wrap:anywhere]">{hit.fullName}</button>
           <StarCount value={hit.starsCount} />
           {props.pressed && props.isMain ? <Tag tone="blue">主参考</Tag> : null}
           {props.pressed && props.isMain ? <span className="text-xs text-on-surface-variant">AI 助手会优先用它，其余是备选</span> : null}

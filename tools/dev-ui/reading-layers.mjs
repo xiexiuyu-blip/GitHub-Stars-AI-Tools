@@ -192,5 +192,65 @@ export async function readingLayers({run,nav,find,output}){
       const api=window.__TAURI_INTERNALS__,raw=api.invoke;
       api.invoke=(cmd,args)=>cmd==='open_reading'?window.captureIPC(cmd,{...args,fixture:4}):raw(cmd,args);
     }});
+    for(const [id,width,height] of [[479,1280,820],[480,720,560]]){
+      await backend('start',{guest:false});await backend('reader_seed',{origin:false});
+      await run(id+'-reader-keyboard-'+width,async p=>{
+        await find(p);
+        const opener=p.getByRole('main').getByText('fixture/cover',{exact:true}).first();
+        await opener.click();
+        const drawer=p.getByRole('dialog',{name:'fixture/cover 的详情'});
+        const trigger=button(drawer,'看项目说明');
+        const r=reader(p);
+        await button(drawer,'想试').click();
+        await button(drawer,'撤销').waitFor();
+        const states=[];
+        for(const action of ['dismiss','article','cancel','save','tab']){
+          await trigger.click();
+          await r.locator('.reader-text').waitFor();
+          if(action==='dismiss'){
+            await button(r,'关闭提示').click();
+            await button(r,'关闭提示').waitFor({state:'detached'});
+          }else if(action==='article'){
+            await r.locator('.reader-text').click();
+          }else if(action==='save'||action==='cancel'){
+            await button(trial(r),'记试用结论 / 加标签').click();
+            if(action==='save')await note(r).fill('本机验证');
+            await button(trial(r),action==='save'?'保存':'取消').click();
+            await note(r).waitFor({state:'detached'});
+            if(action==='save')await trial(r).getByText('本机验证',{exact:true}).waitFor();
+          }else{
+            await p.evaluate(()=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true,cancelable:true})));
+            for(const key of ['Shift+Tab','Tab','Tab','Shift+Tab']){
+              await p.keyboard.press(key);
+              assert.ok(await focused(r),key);
+            }
+          }
+          await shot(p,id+'-'+action);
+          await p.keyboard.press('Escape');
+          await settle(p);
+          const state={action,reader:await r.count(),drawer:await drawer.count()};
+          assert.deepEqual(state,{action,reader:0,drawer:1});
+          assert.ok(await trigger.evaluate(el=>el===document.activeElement),action);
+          states.push(state);
+        }
+        await p.keyboard.press('Escape');
+        await drawer.waitFor({state:'detached'});
+        assert.ok(await opener.evaluate(el=>el===document.activeElement&&el.isConnected));
+        return {width,height,states};
+      },{backend,viewport:{width,height},prepare:()=>{
+        const api=window.__TAURI_INTERNALS__,raw=api.invoke;
+        let saved;
+        api.invoke=async(cmd,args)=>{
+          if(cmd==='open_reading')return {...await window.captureIPC(cmd,{...args,fixture:4}),libraryId:'fixture:1'};
+          if(cmd==='save_trial_record')return saved={...args.request.original,note:args.request.note};
+          const data=await raw(cmd,args);
+          if(cmd==='get_library_detail'){
+            const auth=await raw('get_github_auth_state');
+            data.trial=saved??{accountId:String(auth.user?.id??1),connected:true,repoId:data.id,note:'',tags:[]};
+          }
+          return data;
+        };
+      }});
+    }
   }finally{await close()}
 }

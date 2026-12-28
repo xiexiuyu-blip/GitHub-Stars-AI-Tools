@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
+import {useEffect,useEffectEvent,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {useReader} from '@/hooks/use-reading-language';
 import {ToastDock} from '@/components/kit/toast';
@@ -22,10 +22,38 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
   const [doc,set]=useState<ReadingDocument>();
   const [error,warn]=useState('');
   const [attempt,retry]=useState(0);
+  const dismiss=useEffectEvent(close);
   useLayoutEffect(()=>{
     const el=dialog.current!;
+    const trigger=document.activeElement;
     el.showModal();
-    return ()=>el.close();
+    // 提示、编辑按钮消失后焦点可能落到 body。只接管顶层阅读窗的导航键。
+    function navigate(event:KeyboardEvent){
+      if(event.defaultPrevented||!el.open||!el.matches(':modal'))return;
+      const target=event.target;
+      if(target!==document.body&&target!==document&&!(target instanceof Node&&el.contains(target)))return;
+      if(target instanceof Element&&target.closest('dialog:modal')!==el&&target!==document.body)return;
+      if(event.key==='Escape'){
+        event.preventDefault();
+        if(!event.isComposing&&event.keyCode!==229&&!event.repeat)dismiss();
+      }else if(event.key==='Tab'&&!event.isComposing){
+        const items=Array.from(el.querySelectorAll<HTMLElement>('button,a[href],input,select,textarea,[tabindex]'))
+          .filter(node=>node.tabIndex>=0&&!node.matches(':disabled')&&node.getClientRects().length>0);
+        const first=items[0],last=items.at(-1);
+        if(!first||!last)return;
+        if(!items.includes(document.activeElement as HTMLElement)||document.activeElement===(event.shiftKey?first:last)){
+          event.preventDefault();
+          (event.shiftKey?last:first).focus();
+        }
+      }
+    }
+    window.addEventListener('keydown',navigate);
+    return ()=>{
+      window.removeEventListener('keydown',navigate);
+      el.close();
+      if(trigger instanceof HTMLElement&&trigger.isConnected&&!trigger.matches(':disabled')&&trigger.getClientRects().length)
+        trigger.focus({preventScroll:true});
+    };
   },[]);
   useEffect(()=>{
     let live=true;
@@ -40,9 +68,7 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
     }
   }),[source]);
   return <dialog ref={dialog} className="reader-dialog" aria-modal="true" aria-label="站内项目说明"
-    onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>{
-      if(e.key==='Escape'&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();e.stopPropagation();close()}
-    }}>
+    onCancel={e=>{e.preventDefault();close()}}>
     <ToastDock position="dialog"/>
     <header className="reader-heading">
       <Button size="sm" variant="text" onClick={close}>返回列表</Button>
