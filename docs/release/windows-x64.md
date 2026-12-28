@@ -1,18 +1,29 @@
 # Fox Stars Lab · Windows 11 x64 安装与更新
 
-**[下载 Windows v2.3.0](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.3.0/Fox-Stars-Lab_2.3.0_x64-setup.exe)** · [发布说明](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.3.0) · [SHA256SUMS](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.3.0/SHA256SUMS)
+**[下载 Windows v2.3.1](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.3.1/Fox-Stars-Lab_2.3.1_x64-setup.exe)** · [发布说明](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/tag/v2.3.1) · [SHA256SUMS](https://github.com/xiexiuyu-blip/GitHub-Stars-AI-Tools/releases/download/v2.3.1/SHA256SUMS)
 
-适用于 Windows 11 x64，暂不支持 Windows ARM64。已在托管的 Windows Server 2022 环境验证安装、模拟升级和重装。干净的 Windows 11 真机安装和桌面交互仍待验证。已安装 v2.2.2 的用户请先看[升级步骤](#从-v222-升级)。
+适用于 Windows 11 x64，暂不支持 Windows ARM64。已在托管的 Windows Server 2022 环境验证安装、模拟升级和重装。干净的 Windows 11 真机安装和桌面交互仍待验证。已有旧版，请先看[从 v2.3.0 升级](#从-v230-升级)或[从 v2.2.2 升级](#从-v222-升级)。
 
-1. **核对来源。** 在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath '.\Fox-Stars-Lab_2.3.0_x64-setup.exe'`，把结果与上方 `SHA256SUMS` 中同名文件的摘要逐位核对。不一致时请停止安装。
+1. **核对来源。** 在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath '.\Fox-Stars-Lab_2.3.1_x64-setup.exe'`，把结果与上方 `SHA256SUMS` 中同名文件的摘要逐位核对。不一致时请停止安装。
 2. **安装。** 双击安装程序，按提示为当前用户安装。安装程序和应用均未签名，可能出现「未知发布者」或 SmartScreen 提醒。不要关闭系统防护，遇到组织策略拦截请联系管理员。安装包已包含离线 WebView2 安装器和必要运行库。主应用无需开发工具，只有可选的 MCP 服务需要 Node.js。
 3. **开始使用。** 从开始菜单打开 Fox Stars Lab。可以先在「收集」粘贴一条链接，无需登录。要同步收藏，请在设置中连接 GitHub。调用自己配置的 AI 服务可能产生费用。
 
+## 从 v2.3.0 升级
+
+在「设置 → 备份、恢复与导出」点「现在备份」。正常覆盖安装会沿用原资料库（046 → 046），保留按需和后台两项额度。之前已授权、仍在排队的整理任务，重新打开应用后可能继续并产生用量。
+
+如需阻止新的付费请求，请在升级前到「设置 → 额度与自动整理」点「暂停全部付费 AI」。已经发出的请求仍可能计费。
+
 ## 从 v2.2.2 升级
 
-1. 在 v2.2.2 打开「设置 → 备份与导出」，点「现在备份」。等整库备份完成后退出应用。
-2. 用本页顶部的 v2.3.0 安装包覆盖安装，保留用户资料。请勿使用带有 `VERIFY` 标记的测试包更新日常版本，两者使用不同的资料目录。
-3. 首次启动会把资料库从 043 升到 046。请核对收藏、笔记和标签。原有后台整理额度保留，新增的按需额度默认关闭，可在「设置 → 额度与自动整理」中调整。新版备份入口叫「备份、恢复与导出」。
+在「设置 → 备份与导出」点「现在备份」。首次打开新版时，资料库会从 043 升到 046。原后台整理额度保留，新增的按需额度默认关闭，可在「设置 → 额度与自动整理」中调整。新版的备份入口叫「备份、恢复与导出」。
+
+## 备份完成后覆盖安装
+
+1. 完全退出应用。从本页顶部下载 v2.3.1，核对摘要后覆盖安装，保留用户资料。
+2. 从开始菜单打开新版，核对收藏、笔记、标签和额度。请勿用带有 `VERIFY` 标记的测试包更新日常版本，两者使用不同的资料目录。
+
+正常升级无需手动恢复。只有选择用整库备份替换当前资料库时，按需和后台两项日额度才会清零，旧的单张重做和整批整理授权也会失效。历史费用记录会保留。确实需要恢复时，先确认备份时间和来源，再按提示点「立即重启并完成恢复」。
 
 如需回退，先退出应用，保留升级后的完整资料和费用记录。旧程序只能配升级前对应的整库备份，不要直接打开新版资料库。缺少配套备份时先联系维护者。
 
