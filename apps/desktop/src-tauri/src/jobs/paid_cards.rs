@@ -12,9 +12,13 @@ pub(super) fn archive_prior(
         "SELECT spend_scope,coalesce((SELECT json_extract(payload_json,'$.batch') FROM jobs
         WHERE idempotency_key='spend-claim:v1:'||ai_jobs.id),''),updated_at,input_tokens,output_tokens
         FROM ai_jobs WHERE id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(|e|e.to_string())?;
-    if input + output == 0
-        || (prior == scope && at.as_str() > cutoff && (prior != "full-scan" || old_batch == batch))
-    {
+    if input + output == 0 {
+        return Ok(());
+    }
+    // 下一次认领可能复用同一序号，甚至在同一毫秒发生。先在原事务内留住
+    // 能精确对应的旧凭据，再改用途、归档或覆盖认领行。
+    estimates::preserve_claim_time(tx, id).map_err(|e| e.to_string())?;
+    if prior == scope && at.as_str() > cutoff && (prior != "full-scan" || old_batch == batch) {
         return Ok(());
     }
     let history = format!("queue-cost:v1:{old_batch}|");

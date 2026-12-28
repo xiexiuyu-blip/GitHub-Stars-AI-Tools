@@ -74,6 +74,27 @@ pub(crate) fn mark_retry(c: &Connection, key: &str, id: &str, attempt: i64) -> R
     Ok(())
 }
 
+pub(super) fn preserve_claim_time(c: &Connection, id: &str) -> Result<()> {
+    let original:Option<(i64,String,String)>=c.query_row(
+        "SELECT json_extract(f.payload_json,'$.attempt'),json_extract(f.payload_json,'$.nonce'),
+            json_extract(f.payload_json,'$.claimed')
+         FROM ai_jobs a JOIN jobs f ON f.idempotency_key='spend-claim:v1:'||a.id
+         WHERE a.id=?1 AND f.account_id=a.account_id AND f.type='summarize' AND f.status='succeeded'
+           AND json_extract(f.payload_json,'$.closed')=1 AND json_extract(f.payload_json,'$.repo')=a.target_id
+           AND json_extract(f.payload_json,'$.scope')=a.spend_scope AND json_extract(f.payload_json,'$.attempt')>0
+           AND json_extract(f.payload_json,'$.seq')>=0 AND length(json_extract(f.payload_json,'$.nonce'))=32
+           AND json_extract(f.payload_json,'$.nonce') NOT GLOB '*[^0-9a-f]*'",
+        [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+    if let Some((attempt, nonce, at)) = original {
+        let key = claim_key(id, attempt, Some(&nonce));
+        c.execute("UPDATE jobs SET payload_json=json_set(payload_json,'$.requestedAt',?3)
+            WHERE idempotency_key='spend-estimate:v1:'||?2 AND json_extract(payload_json,'$.owner')=?1
+              AND json_type(payload_json,'$.requestedAt') IS NULL AND json_extract(payload_json,'$.tokens')>0
+              AND account_id=(SELECT account_id FROM ai_jobs WHERE id=?1)",params![id,key,at])?;
+    }
+    Ok(())
+}
+
 /// 当前任务换用途或过窗后，原用量按旧时间归档。估值也随原费用行移动。
 pub(super) fn move_to(c: &Connection, old: &str, new: &str) -> Result<()> {
     c.execute(

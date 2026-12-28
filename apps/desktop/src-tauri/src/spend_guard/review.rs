@@ -1,4 +1,5 @@
 //! 人工确认只改变估算的滚动方式。原行、发送依据和迟到回执的幂等键均保留。
+mod history;
 use super::ledger;
 use crate::{jobs, storage::DatabaseGeneration};
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -20,6 +21,7 @@ const LIFETIME: Duration = Duration::from_secs(300);
 struct Entry {
     scope: String,
     requested_at: i64,
+    by_booking_time: bool,
     known: u64,
     reserved: u64,
     within_window: bool,
@@ -153,7 +155,7 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
     let mut stmt = c.prepare(&sql).map_err(invalid)?;
     let mut rows = stmt.query([]).map_err(invalid)?;
     while let Some(row) = rows.next().map_err(invalid)? {
-        let item = read(row, &cutoff)?;
+        let item = read(row, &cutoff, row.get(2).map_err(invalid)?, false)?;
         if !row.get::<_, bool>(6).map_err(invalid)?
             || !matches!(
                 item.entry.scope.as_str(),
@@ -176,24 +178,11 @@ fn candidates(c: &Connection, now: &str) -> Result<Batch, String> {
 
 fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>, String> {
     // 估算属于已经结束的尝试。下一次尝试排队不会使它重新变成在途。
-    // 旧版 046 无 requestedAt。仅在重试确实保留了原费用时刻时使用 updated_at，
-    // 不允许用其他任务的更新时间、后来改过的时间或损坏的显式字段代替。
     let mut stmt=c.prepare("SELECT j.idempotency_key,a.spend_scope,
-        CASE WHEN json_type(j.payload_json,'$.requestedAt') IS NOT NULL
-             THEN json_extract(j.payload_json,'$.requestedAt')
-             WHEN a.started_at IS NOT NULL THEN a.started_at
-             WHEN a.finished_at IS NOT NULL THEN a.finished_at
-             WHEN a.status='queued' AND a.job_type='repo_card' AND f.id IS NOT NULL
-               AND json_extract(f.payload_json,'$.repo')=a.target_id
-               AND json_extract(f.payload_json,'$.scope')=a.spend_scope
-             THEN json_extract(f.payload_json,'$.claimed')
-             WHEN a.status='queued' AND a.job_type='repo_card' AND f.id IS NULL AND a.updated_at<=j.created_at
-               AND ((a.attempts=0 AND a.not_before IS NULL AND a.error_message IS NULL)
-                    OR (a.attempts>0 AND a.not_before IS NOT NULL AND a.error_kind IN ('interrupted','other','timeout','bad_json','schema')))
-             THEN a.updated_at END,
+        json_extract(j.payload_json,'$.requestedAt'),
         json_extract(j.payload_json,'$.known'),json_extract(j.payload_json,'$.tokens'),
         json_array(j.account_id,j.id,j.payload_json,a.status,a.input_tokens,a.output_tokens,
-            a.started_at,a.finished_at,a.updated_at,a.attempts,a.not_before,a.target_id,f.payload_json),
+            a.started_at,a.finished_at,a.updated_at,a.attempts,a.not_before,a.target_id,f.payload_json,j.created_at,a.error_kind,a.job_type),
         j.type='summarize' AND j.status='succeeded' AND j.account_id=a.account_id
           AND a.reserved_tokens=0 AND json_type(j.payload_json,'$.owner')='text'
           AND (f.id IS NULL OR (f.account_id=a.account_id AND f.type='summarize' AND f.status='succeeded'
@@ -210,9 +199,13 @@ fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>,
           AND json_extract(j.payload_json,'$.carriedKnown')=json_extract(j.payload_json,'$.known'),
         sum(json_extract(j.payload_json,'$.tokens')+json_extract(j.payload_json,'$.known')) OVER(PARTITION BY a.id)<=a.input_tokens+a.output_tokens,
         json_extract(j.payload_json,'$.carriedAt'),
-        CASE WHEN json_type(j.payload_json,'$.requestedAt') IS NULL AND a.started_at IS NULL
-          AND a.status='queued' AND f.id IS NOT NULL THEN a.id END AS legacy_claim_owner,
-        json_extract(f.payload_json,'$.attempt') AS claim_attempt, json_extract(f.payload_json,'$.nonce') AS claim_nonce
+        json_type(j.payload_json,'$.requestedAt') AS explicit_time,
+        a.id AS owner,a.job_type,a.target_id,a.status,a.attempts,a.started_at,a.finished_at,a.updated_at,
+        j.created_at AS booked,f.payload_json AS funding,
+        count(*) OVER(PARTITION BY a.id) AS parts,
+        a.status='queued' AND a.job_type='repo_card' AND
+          ((a.attempts=0 AND a.not_before IS NULL AND a.error_message IS NULL)
+            OR (a.attempts>0 AND a.not_before IS NOT NULL AND a.error_kind IN ('interrupted','other','timeout','bad_json','schema'))) AS preserved
         FROM jobs j LEFT JOIN ai_jobs a ON a.id=json_extract(j.payload_json,'$.owner')
         LEFT JOIN jobs f ON f.idempotency_key='spend-claim:v1:'||a.id
         WHERE j.idempotency_key GLOB 'spend-estimate:v1:*' AND json_extract(j.payload_json,'$.tokens') IS NOT 0
@@ -220,21 +213,8 @@ fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>,
     let mut result = Vec::new();
     let mut rows = stmt.query([]).map_err(invalid)?;
     while let Some(row) = rows.next().map_err(invalid)? {
-        let item = read(row, cutoff)?;
-        // 认领行会被下一次尝试复用，只有完整的原估算键能证明它仍指向同一次请求。
-        if let Some(id) = row
-            .get::<_, Option<String>>("legacy_claim_owner")
-            .map_err(invalid)?
-        {
-            let attempt = row.get("claim_attempt").map_err(invalid)?;
-            let nonce: String = row.get("claim_nonce").map_err(invalid)?;
-            let original = jobs::estimates::claim_key(&id, attempt, Some(&nonce));
-            if nonce.is_empty()
-                || item.key.strip_prefix("spend-estimate:v1:") != Some(original.as_str())
-            {
-                return Err(INVALID.into());
-            }
-        }
+        let (at, by_booking_time) = history::time(row)?;
+        let item = read(row, cutoff, at, by_booking_time)?;
         if !row.get::<_, bool>(6).map_err(invalid)?
             || !row.get::<_, bool>(9).map_err(invalid)?
             || !matches!(
@@ -256,8 +236,12 @@ fn background_candidates(c: &Connection, cutoff: &str) -> Result<Vec<Candidate>,
     Ok(result)
 }
 
-fn read(row: &rusqlite::Row<'_>, cutoff: &str) -> Result<Candidate, String> {
-    let at: String = row.get(2).map_err(invalid)?;
+fn read(
+    row: &rusqlite::Row<'_>,
+    cutoff: &str,
+    at: String,
+    by_booking_time: bool,
+) -> Result<Candidate, String> {
     let requested_at = jobs::parse_db_time(&at)
         .map_err(|_| INVALID)?
         .unix_timestamp();
@@ -268,6 +252,7 @@ fn read(row: &rusqlite::Row<'_>, cutoff: &str) -> Result<Candidate, String> {
     let entry = Entry {
         scope: row.get(1).map_err(invalid)?,
         requested_at,
+        by_booking_time,
         reserved,
         known: row.get(3).map_err(invalid)?,
         within_window: at.as_str() > cutoff,
@@ -296,8 +281,8 @@ fn carry(tx: &rusqlite::Transaction<'_>, batch: &Batch, now: &str) -> rusqlite::
     for v in &batch.jobs {
         let changed = tx.execute(
             "UPDATE jobs SET payload_json=json_set(payload_json,'$.requestedAt',?2,
-             '$.carriedAt',?3,'$.carriedTokens',?4,'$.carriedKnown',?5) WHERE idempotency_key=?1",
-            params![v.key, v.at, now, v.entry.reserved, v.entry.known],
+             '$.byBookingTime',json(CASE WHEN ?6 THEN 'true' ELSE 'false' END),'$.carriedAt',?3,'$.carriedTokens',?4,'$.carriedKnown',?5) WHERE idempotency_key=?1",
+            params![v.key, v.at, now, v.entry.reserved, v.entry.known, v.entry.by_booking_time],
         )?;
         if changed != 1 {
             return Err(rusqlite::Error::QueryReturnedNoRows);

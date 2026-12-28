@@ -8,7 +8,7 @@ const sources: Record<string, string> = {
   read: '阅读翻译', search: '中文找工具', 'solve-rerank': 'AI 精选', probe: '连接测试，不占按需额度',
   legacy: '旧版记录', background: '每天自动整理', 'single-redo': '单项重做', 'full-scan': '整理现有收藏',
 };
-type Entry = { scope: string; requestedAt: number; known: number; reserved: number; withinWindow: boolean };
+type Entry = { scope: string; requestedAt: number; byBookingTime?: boolean; known: number; reserved: number; withinWindow: boolean };
 type Review = { previewId: string | null; onDemand: Entry[]; background: Entry[] };
 type Props = {
   busy: boolean;
@@ -31,7 +31,7 @@ function sameEntries(expected: Entry[], actual: Entry[]) {
   return expected.length === actual.length && expected.every((entry, i) => {
     const next = actual[i];
     return entry.scope === next.scope && entry.requestedAt === next.requestedAt &&
-      entry.known === next.known && entry.reserved === next.reserved && entry.withinWindow === next.withinWindow;
+      entry.byBookingTime === next.byBookingTime && entry.known === next.known && entry.reserved === next.reserved && entry.withinWindow === next.withinWindow;
   });
 }
 
@@ -40,9 +40,9 @@ function ReviewGroup({ title, rows }: { title: string; rows: Entry[] }) {
     <div>
       <h5 className="mt-2 mb-1 text-sm font-semibold">{title} · {rows.length} 条</h5>
       {rows.length > 0 && <ul aria-label={title} className="m-0 list-none divide-y divide-border p-0 text-xs">
-        {rows.map(({ scope, requestedAt, known, reserved, withinWindow }, i) =>
+        {rows.map(({ scope, requestedAt, byBookingTime, known, reserved, withinWindow }, i) =>
           <li className="flex flex-wrap gap-x-3 py-1 leading-relaxed" key={i}>
-            <span>{new Date(requestedAt * 1000).toLocaleString('zh-CN', { hour12: false })} · {sources[scope]}</span>
+            <span>{new Date(requestedAt * 1000).toLocaleString('zh-CN', { hour12: false })}{byBookingTime && '（按记账时间）'} · {sources[scope]}</span>
             <span>已知 {formatReadableTokens(known)} token · 预留 {formatReadableTokens(reserved)} token</span>
             <span>{withinWindow ? '仍在 24 小时内' : scope === 'probe' ? '已满 24 小时' : '已满 24 小时，确认后不再占额'}</span>
           </li>)}

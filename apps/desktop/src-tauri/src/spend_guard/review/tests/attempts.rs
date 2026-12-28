@@ -314,3 +314,5 @@ fn b070_old_auto_retry_prefers_matching_claim_to_later_requeue_time() {
         );
     }
 }
+
+mod history;
