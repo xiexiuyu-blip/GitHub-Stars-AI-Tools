@@ -3,7 +3,9 @@ use crate::{auth, github, readme_follow::FetchLimits, v2_ops::open_db, AppStorag
 
 /// 仅在恢复、迁移成功后运行，不扫描缺卡历史，也不调用旧仓全库刷新。
 pub(crate) fn start(storage: AppStorage) {
-    let storage = storage.into_idle_handle();
+    let Ok(storage) = storage.bind_github() else {
+        return;
+    };
     std::thread::spawn(move || {
         let Ok(_guard) = crate::acquire_background_task("恢复收藏后续步骤") else {
             return;

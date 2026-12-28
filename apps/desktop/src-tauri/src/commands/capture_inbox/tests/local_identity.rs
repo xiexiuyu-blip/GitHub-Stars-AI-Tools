@@ -232,3 +232,104 @@ fn reading_timeout_then_repeated_repair_only_reads_remote() {
     assert_eq!(remote.put_count.load(SeqCst), 1);
     println!("READING first_put=1 repairs=3 repair_puts=0 final=imported");
 }
+
+#[test]
+fn d231_discovery_renamed_star_requires_current_name_id_account_and_explicit_click() {
+    let db = TestDb::new();
+    let remote = MockGitHub::default();
+    let save = |name: &str| {
+        let url = format!("https://github.com/{name}");
+        let target =
+            crate::local_captures::candidates::target(capture::source_url_link(&url).unwrap());
+        let draft = serde_json::from_value(json!({
+            "requestId":format!("discover-{}",target.id),"body":url,"title":name,"channel":"发现",
+            "githubRepositoryId":"42","selected":[target.id]
+        }))
+        .unwrap();
+        (
+            target.id,
+            crate::local_captures::save_for_test(&db.path, &draft).unwrap(),
+        )
+    };
+    let (original, source) = save("fox/canonical");
+    let (renamed, replay) = save("fox/renamed");
+    assert_eq!(source, replay);
+    assert_eq!(db.query::<i64>("SELECT count(*) FROM local_targets"), 1);
+    assert_eq!(db.query::<i64>("SELECT count(*) FROM inbox_items"), 0);
+    assert_eq!(remote.put_count.load(SeqCst), 0);
+    assert!(local::bind(&db.path, "other", &renamed, &remote).is_err());
+    assert_eq!(remote.id_reads.load(SeqCst), 0);
+    // 名称尚未改动和同名换号都不能借用旧的请求回执。
+    assert!(local::bind(&db.path, "acct", &renamed, &remote).is_err());
+    assert!(local::bind(&db.path, "acct", &original, &ReusedName).is_err());
+    assert_eq!(db.query::<i64>("SELECT count(*) FROM inbox_items"), 0);
+    remote.renamed.store(true, SeqCst);
+    struct Switch<'a>(&'a TestDb, &'a MockGitHub);
+    impl StarRemote for Switch<'_> {
+        fn repository(
+            &self,
+            account: &str,
+            lookup: RepositoryLookup<'_>,
+        ) -> Result<github::StarredRepository, String> {
+            self.0
+                .connection()
+                .execute(
+                    "UPDATE github_accounts SET connection_status='disconnected'",
+                    [],
+                )
+                .unwrap();
+            self.1.repository(account, lookup)
+        }
+        fn is_starred(&self, _: &str) -> Result<bool, String> {
+            panic!("断开后不应查询收藏")
+        }
+        fn star(&self, _: &str) -> Result<(), auth::PutError> {
+            panic!("断开后不应收藏")
+        }
+    }
+    assert!(local::bind(&db.path, "acct", &renamed, &Switch(&db, &remote)).is_err());
+    assert_eq!(db.query::<i64>("SELECT count(*) FROM inbox_items"), 0);
+    db.connection()
+        .execute(
+            "UPDATE github_accounts SET connection_status='connected'",
+            [],
+        )
+        .unwrap();
+    db.connection().execute_batch("CREATE TRIGGER reject_alias BEFORE UPDATE ON local_origins BEGIN SELECT raise(ABORT,'stop'); END;").unwrap();
+    assert!(local::bind(&db.path, "acct", &renamed, &remote).is_err());
+    assert_eq!(db.query::<i64>("SELECT count(*) FROM inbox_items"), 0);
+    assert_eq!(db.query::<i64>("SELECT count(*) FROM local_targets"), 1);
+    db.connection()
+        .execute_batch("DROP TRIGGER reject_alias;")
+        .unwrap();
+    let item = local::bind(&db.path, "acct", &renamed, &remote).unwrap();
+    assert_eq!(remote.put_count.load(SeqCst), 0);
+    assert_eq!(db.run(&item, &remote).status, ImportStatus::Imported);
+    assert_eq!(
+        local::bind(&db.path, "acct", &renamed, &remote).unwrap(),
+        item
+    );
+    assert_eq!(db.run(&item, &remote).status, ImportStatus::Imported);
+    assert_eq!(remote.put_count.load(SeqCst), 1);
+    assert_eq!(db.query::<i64>("SELECT count(*) FROM local_targets"), 1);
+    assert_eq!(
+        db.query::<String>("SELECT body FROM local_captures"),
+        CANONICAL_URL
+    );
+    assert_eq!(
+        db.query::<String>("SELECT url FROM local_project_urls"),
+        CANONICAL_URL
+    );
+    assert_eq!(
+        db.query::<String>("SELECT id FROM local_targets WHERE github_repository_id='42'"),
+        renamed
+    );
+    let detail = library_view::get_library_detail(&db.path, REPO_ID).unwrap();
+    assert_eq!(detail.local_capture_sources.len(), 1);
+    assert_eq!(detail.local_capture_sources[0].capture_id, source);
+    assert_eq!(
+        detail.local_capture_sources[0].original_urls,
+        [CANONICAL_URL]
+    );
+    println!("RENAMED STAR confirmed_put=1 repeated_put=0 original_url_kept=true");
+}

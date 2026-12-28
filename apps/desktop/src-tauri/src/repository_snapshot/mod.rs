@@ -85,7 +85,7 @@ pub(super) fn commit_snapshot(
     rows: &[StarredRepository],
 ) -> Result<Receipt, String> {
     let snapshot = Snapshot::validate(account, rows)?;
-    store::commit(storage.database_path(), account, &snapshot)
+    store::commit(storage, account, &snapshot)
 }
 
 pub(super) fn finish(

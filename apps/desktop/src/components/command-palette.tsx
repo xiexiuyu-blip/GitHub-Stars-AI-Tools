@@ -8,7 +8,7 @@ type Hit = { kind: string; id: string; title: string; subtitle: string };
 
 const COMMANDS = [
   { id: 'sync', label: '同步我的收藏', hint: '>同步' },
-  { id: 'export', label: '导出成文档（存到「下载」文件夹）', hint: '>导出' },
+  { id: 'export', label: '导出当前资料库成文档（存到「下载」文件夹）', hint: '>导出' },
   { id: 'pause', label: '暂停自动整理', hint: '>暂停' },
   { id: 'resume', label: '继续自动整理', hint: '>继续' },
   { id: 'retry', label: '重试失败的整理（受每天额度限制）', hint: '>重试失败的整理' },
@@ -120,7 +120,7 @@ export function CommandPalette(props: {
       }
       return;
     }
-    setMessage('可用命令：同步我的收藏、导出成文档、暂停自动整理、继续自动整理、重试失败的整理（受每天额度限制）');
+    setMessage('可用命令：同步我的收藏、导出当前资料库成文档、暂停自动整理、继续自动整理、重试失败的整理（受每天额度限制）');
   }
 
   function openLibrary(hit?: Hit) {

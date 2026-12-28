@@ -52,6 +52,7 @@ impl Late {
         let first = env.claim().unwrap();
         assert_eq!(first.target_id, NEW);
         let success = jobs::JobSuccess {
+            estimated_tokens: 0,
             input_tokens: 100,
             output_tokens: 10,
             provider: "fixture".into(),

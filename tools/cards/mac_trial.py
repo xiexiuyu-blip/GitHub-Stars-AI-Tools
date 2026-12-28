@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import tempfile
 
+import release_target
+
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / 'apps/desktop'
 CONFIG = json.loads((APP / 'src-tauri/tauri.conf.json').read_text())
@@ -207,6 +209,9 @@ def clean_commit():
 def build(candidate=False):
     check_config()
     commit = clean_commit()
+    if candidate:
+        branch = subprocess.check_output(['git', 'branch', '--show-current'], cwd=ROOT, text=True).strip()
+        release_target.candidate(ROOT, branch)
     base = ROOT/'target/verification'
     base.mkdir(parents=True,exist_ok=True)
     out = Path(tempfile.mkdtemp(dir=base,prefix='candidate-mac-' if candidate else 'trial-mac-'))

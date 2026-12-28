@@ -2,6 +2,7 @@
 pub(crate) mod deadline_trace;
 pub(crate) mod on_demand;
 mod parameters;
+mod stream;
 pub(crate) use parameters::credential_scope;
 
 use serde::{Deserialize, Serialize};
@@ -47,11 +48,8 @@ pub(crate) const SOLVE_RERANK_TIMEOUT_SECONDS: u64 = 90;
 /// （原来走旧功能的 `execute_json_post`：3 次尝试 × 120 秒，超时也重试）。失败就如实说「这次按本地排序」，要再试由用户再点一次。
 const SOLVE_RERANK_MAX_ATTEMPTS: usize = 1;
 
-/// 一次对话请求的调用选项。`Default` 就是旧功能一直在用的行为：OpenAI 兼容路径不带 `max_tokens`、
-/// 等响应头最多 `AI_REQUEST_TIMEOUT_SECONDS` 秒（读响应体另给一个同样的时限）、最多 `AI_API_MAX_ATTEMPTS` 次尝试（429 / 5xx / 超时都会重试）、
-/// 重定向照常跟随、等了很久才失败的也只留提示词那部分。
-/// 旧功能（`request_openai`、`request_anthropic`、`execute_json_post`……）都用 `Default`，行为和以前一模一样；
-/// 只有「找方案」的 AI 精选用 `AiCallOptions::SOLVE_RERANK`。
+/// AI 精选只发一次，连接到读完响应体共用一段时限。普通调用可按限流回执重试，
+/// 发送后断线、超时或网关异常均保留原预留，不能自动再发送。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AiCallOptions {
     /// OpenAI 兼容路径请求体里的 `max_tokens`；`None` 就不带（旧行为）。
@@ -273,35 +271,12 @@ struct OpenAiChatResponse {
     usage: Option<serde_json::Value>,
 }
 
-/// 从 `usage` 对象里取（输入，输出）token 数；取不到或为 0 就返回 `None`（改按文字估）。
-fn usage_from_json(
-    usage: &serde_json::Value,
-    input_key: &str,
-    output_key: &str,
-) -> Option<(u64, u64)> {
-    let count = |key: &str| -> Option<u64> {
-        let value = usage.get(key)?;
-        if let Some(whole) = value.as_u64() {
-            return Some(whole);
-        }
-        if let Some(float) = value.as_f64() {
-            if float.is_finite() && float >= 0.0 {
-                return Some(float as u64);
-            }
-            return None;
-        }
-        value.as_str()?.trim().parse::<u64>().ok()
-    };
-    usage_pair(count(input_key), count(output_key))
-}
+pub(crate) mod receipt;
+use receipt::Receipt;
 
-fn usage_pair(input: Option<u64>, output: Option<u64>) -> Option<(u64, u64)> {
-    let pair = (input.unwrap_or(0), output.unwrap_or(0));
-    if pair.0.saturating_add(pair.1) > 0 {
-        Some(pair)
-    } else {
-        None
-    }
+#[cfg(test)]
+fn usage_from_json(v: &serde_json::Value, i: &str, o: &str) -> Option<(u64, u64)> {
+    Receipt::new(receipt::count(v, i), receipt::count(v, o)).full()
 }
 
 #[derive(Deserialize)]
@@ -627,7 +602,7 @@ pub fn answer_search_results(
 /// **一次调用恰好一个 HTTP 请求**（`AiCallOptions::SOLVE_RERANK`）：200 空内容、429、500、3xx、网络错误、超时，都不重试、不回退到别的请求、
 /// 不跟随重定向，reqwest 自带的协议层重试也关掉；请求体带 `max_tokens = 4096`，整个请求（含读响应体）合计最多等 90 秒。
 /// 等了很久才失败、没拿到可用回复的那一次（最终超时、等了一阵才回的 5xx、等了一阵才断开、响应体读不完），账本里按
-/// `max(1 万, 提示词估计 + 4096)` 记（`spend_guard::account_slow_failure`）；服务商直接拒绝（4xx）、没连上、几秒内的 5xx 整笔退回。
+/// `max(1 万, 提示词估计 + 4096)` 记（`spend_guard::account_slow_failure`）；服务商明确拒绝或没连上时整笔退回。
 pub fn complete_solve_rerank(config: &AiRequestConfig, prompt: &str) -> Result<String, String> {
     complete_solve_rerank_with(config, prompt, &AiCallOptions::SOLVE_RERANK)
 }
@@ -1035,40 +1010,20 @@ fn is_private_network_ai_host(host: &str) -> bool {
 /// 4xx 是服务商在处理之前就拒绝的（密钥 / 模型 / 额度 / 参数不对、限流）：不计费。
 /// 5xx、408（代理等不到上游就回的超时）和别的状态不确定，当作可能计费。
 fn status_may_be_billed(http_code: Option<u16>) -> bool {
-    !matches!(http_code, Some(400..=407 | 409..=499))
+    !matches!(
+        http_code,
+        Some(301..=303 | 307 | 308 | 400..=407 | 409..=499)
+    )
 }
 
-/// 请求没有到服务商那里：连接没建起来（拒绝连接、解析不了域名、握手失败），
-/// 或者在建立连接的时限内就超时了——后一种在没有 `is_connect` 标记的网络栈上也算没发出去。
-/// 别的传输错误（读响应时断了、等响应超时）请求已经发出去了，服务商可能已经开始计费。
-fn transport_error_is_unsent(is_connect: bool, is_timeout: bool, elapsed: Duration) -> bool {
+// 只有明确的连接建立失败可以证明未发出。耗时和是否收到响应头都不能证明。
+fn transport_error_is_unsent(is_connect: bool, _timeout: bool, _elapsed: Duration) -> bool {
     is_connect
-        || (is_timeout && elapsed <= Duration::from_secs(u64::from(AI_CONNECT_TIMEOUT_SECONDS) + 1))
 }
 
-/// 几秒内就失败的请求（5xx、连接被断开）是网关 / 过载保护在模型开始跑之前挡下的：没有计费。
-/// 等了一阵才失败（网关超时、生成到一半断了、等响应超时）才可能已经计费。
-/// 服务商故障时（持续 503）一批请求会连着快速失败，不能把每一次都记成花了钱，把额度锁 24 小时。
-const FAST_FAILURE_SECONDS: u64 = 10;
-
-#[cfg(test)]
-thread_local! {
-    /// 测试里假服务马上就回；要模拟「等了很久才失败」就把这个时限改成 0。
-    static FAST_FAILURE_LIMIT: std::cell::Cell<Option<Duration>> =
-        const { std::cell::Cell::new(None) };
-}
-
-fn fast_failure_limit() -> Duration {
-    #[cfg(test)]
-    if let Some(limit) = FAST_FAILURE_LIMIT.with(std::cell::Cell::get) {
-        return limit;
-    }
-    Duration::from_secs(FAST_FAILURE_SECONDS)
-}
-
-/// 服务商回了一个失败状态：这次尝试可能已经计费吗？
-fn response_may_be_billed(http_code: Option<u16>, answered_after: Duration) -> bool {
-    status_may_be_billed(http_code) && answered_after >= fast_failure_limit()
+/// 仅据明确拒收做释放判断。网关返回错误时，耗时不能证明上游是否处理了请求。
+fn response_may_be_billed(http_code: Option<u16>, _answered_after: Duration) -> bool {
+    status_may_be_billed(http_code)
 }
 
 /// 请求根本没发出去：连接没建起来，或者连请求都没拼成（密钥里夹了控制字符、地址写错了）。
@@ -1076,9 +1031,9 @@ fn request_error_is_unsent(error: &reqwest::Error, elapsed: Duration) -> bool {
     error.is_builder() || transport_error_is_unsent(error.is_connect(), error.is_timeout(), elapsed)
 }
 
-/// 传输层出错：这次尝试可能已经计费吗？没发出去的、几秒内就断开的都不会。
+/// 可能已送达的断线交给账本待核对。
 fn request_error_may_be_billed(error: &reqwest::Error, elapsed: Duration) -> bool {
-    !request_error_is_unsent(error, elapsed) && elapsed >= fast_failure_limit()
+    !request_error_is_unsent(error, elapsed)
 }
 
 fn request_openai(config: &AiRequestConfig, prompt: &str) -> Result<String, String> {
@@ -1121,12 +1076,15 @@ fn request_openai_measured(
         Ok(parsed) => parsed,
         Err(error) => {
             // 请求已经成功，服务商可能已经计费，读不懂回复也要记一笔
-            crate::spend_guard::record_after_request(
+            let receipt = serde_json::from_str::<serde_json::Value>(&response.body)
+                .map(|v| Receipt::from_usage(&v["usage"], false))
+                .unwrap_or_default();
+            crate::spend_guard::record_receipt(
                 &config.provider,
                 &config.model,
                 prompt,
                 "",
-                None,
+                receipt,
             )?;
             return Err(format!("OpenAI 响应解析失败：{error}"));
         }
@@ -1134,13 +1092,14 @@ fn request_openai_measured(
     let usage = parsed
         .usage
         .as_ref()
-        .and_then(|value| usage_from_json(value, "prompt_tokens", "completion_tokens"));
+        .map(|v| Receipt::from_usage(v, false))
+        .unwrap_or_default();
     let content = parsed
         .choices
         .into_iter()
         .filter_map(|choice| choice.message.content.and_then(openai_content_to_text))
         .find(|content| !content.trim().is_empty());
-    crate::spend_guard::record_after_request(
+    crate::spend_guard::record_receipt(
         &config.provider,
         &config.model,
         prompt,
@@ -1148,7 +1107,7 @@ fn request_openai_measured(
         usage,
     )?;
     content
-        .map(|text| (text, usage))
+        .map(|text| (text, usage.full()))
         .ok_or_else(|| "OpenAI 响应中没有摘要内容".to_owned())
 }
 
@@ -1159,55 +1118,7 @@ fn request_openai_streaming(
     emit: &mut AiStreamCallback<'_>,
 ) -> Result<String, String> {
     let _permit = crate::spend_guard::check_before_request(prompt)?;
-    let request = build_openai_chat_request(config, prompt, true);
-    match execute_sse_post(
-        &request.endpoint,
-        &request.headers,
-        &request.body,
-        |data, full_text| {
-            if let Some(delta) = extract_openai_stream_delta(data)? {
-                full_text.push_str(&delta);
-                emit(stage, "delta", Some(&delta), Some(full_text), None);
-            }
-            Ok(())
-        },
-    ) {
-        Ok(content) if !content.trim().is_empty() => {
-            // 流式回复里没有用量，按文字估
-            crate::spend_guard::record_after_request(
-                &config.provider,
-                &config.model,
-                prompt,
-                &content,
-                None,
-            )?;
-            Ok(content)
-        }
-        Ok(_) => {
-            crate::spend_guard::record_after_request(
-                &config.provider,
-                &config.model,
-                prompt,
-                "",
-                None,
-            )?;
-            Err("OpenAI 流式响应中没有摘要内容".to_owned())
-        }
-        Err(stream_error) => {
-            // 流式那次可能已经计费，回退的普通请求再花一次：两次都要记
-            crate::spend_guard::account_failed_stream();
-            emit(
-                stage,
-                "fallback",
-                None,
-                None,
-                Some("当前服务未返回可用的流式响应，正在改用普通请求。"),
-            );
-            request_openai(config, prompt).map_err(|fallback_error| {
-                format!("{stream_error}；普通请求也失败：{fallback_error}")
-            })
-        }
-    }
+    stream::request(config, prompt, stage, emit, stream::Protocol::OpenAi)
 }
 
 fn request_anthropic(
@@ -1251,12 +1162,15 @@ fn request_anthropic_measured(
     let parsed = match serde_json::from_str::<AnthropicMessageResponse>(&response.body) {
         Ok(parsed) => parsed,
         Err(error) => {
-            crate::spend_guard::record_after_request(
+            let receipt = serde_json::from_str::<serde_json::Value>(&response.body)
+                .map(|v| Receipt::from_usage(&v["usage"], true))
+                .unwrap_or_default();
+            crate::spend_guard::record_receipt(
                 &config.provider,
                 &config.model,
                 prompt,
                 "",
-                None,
+                receipt,
             )?;
             return Err(format!("Anthropic 响应解析失败：{error}"));
         }
@@ -1264,7 +1178,8 @@ fn request_anthropic_measured(
     let usage = parsed
         .usage
         .as_ref()
-        .and_then(|value| usage_from_json(value, "input_tokens", "output_tokens"));
+        .map(|v| Receipt::from_usage(v, true))
+        .unwrap_or_default();
     let content = parsed
         .content
         .into_iter()
@@ -1272,7 +1187,7 @@ fn request_anthropic_measured(
         .collect::<Vec<_>>()
         .join("\n");
     let content = normalize_text(Some(&content));
-    crate::spend_guard::record_after_request(
+    crate::spend_guard::record_receipt(
         &config.provider,
         &config.model,
         prompt,
@@ -1280,7 +1195,7 @@ fn request_anthropic_measured(
         usage,
     )?;
     content
-        .map(|text| (text, usage))
+        .map(|text| (text, usage.full()))
         .ok_or_else(|| "Anthropic 响应中没有摘要内容".to_owned())
 }
 
@@ -1292,53 +1207,13 @@ fn request_anthropic_streaming(
     emit: &mut AiStreamCallback<'_>,
 ) -> Result<String, String> {
     let _permit = crate::spend_guard::check_before_request(prompt)?;
-    let request = build_anthropic_message_request(config, prompt, max_tokens, true);
-    match execute_sse_post(
-        &request.endpoint,
-        &request.headers,
-        &request.body,
-        |data, full_text| {
-            if let Some(delta) = extract_anthropic_stream_delta(data)? {
-                full_text.push_str(&delta);
-                emit(stage, "delta", Some(&delta), Some(full_text), None);
-            }
-            Ok(())
-        },
-    ) {
-        Ok(content) if !content.trim().is_empty() => {
-            crate::spend_guard::record_after_request(
-                &config.provider,
-                &config.model,
-                prompt,
-                &content,
-                None,
-            )?;
-            Ok(content)
-        }
-        Ok(_) => {
-            crate::spend_guard::record_after_request(
-                &config.provider,
-                &config.model,
-                prompt,
-                "",
-                None,
-            )?;
-            Err("Anthropic 流式响应中没有摘要内容".to_owned())
-        }
-        Err(stream_error) => {
-            crate::spend_guard::account_failed_stream();
-            emit(
-                stage,
-                "fallback",
-                None,
-                None,
-                Some("当前服务未返回可用的流式响应，正在改用普通请求。"),
-            );
-            request_anthropic(config, prompt, max_tokens).map_err(|fallback_error| {
-                format!("{stream_error}；普通请求也失败：{fallback_error}")
-            })
-        }
-    }
+    stream::request(
+        config,
+        prompt,
+        stage,
+        emit,
+        stream::Protocol::Anthropic(max_tokens),
+    )
 }
 
 fn list_openai_models(config: &AiRequestConfig) -> Result<Vec<AiModelOption>, String> {
@@ -2312,7 +2187,7 @@ fn execute_gated_post(
         #[cfg(test)]
         deadline_trace::mark("send-check");
         live()?;
-        crate::spend_guard::before_send()?;
+        crate::spend_guard::before_send_checked(live)?;
         #[cfg(test)]
         deadline_trace::mark("send");
         on_send();
@@ -2330,19 +2205,19 @@ fn execute_gated_post(
                         options.timeout_secs,
                     );
                 let may_be_billed = waited_out || request_error_may_be_billed(&error, elapsed);
-                if should_retry_ai_transport_error_within(&error, attempt, max_attempts) {
-                    // 这次可能已经发出去、被计费了：重试成功后账本里也要有它
-                    if may_be_billed {
-                        crate::spend_guard::account_failed_attempt();
-                    }
+                if !may_be_billed
+                    && should_retry_ai_transport_error_within(&error, attempt, max_attempts)
+                {
                     sleep_before_ai_retry(attempt);
                     continue;
                 }
                 if may_be_billed && options.bill_slow_failures {
                     // 等了很久才失败（最终超时、等了一阵才断开）：服务商多半已经在算，已经写出来的会计费
                     crate::spend_guard::account_slow_failure(output_cap);
-                } else if !may_be_billed {
-                    // 没发出去、或几秒内就被断开：模型没有开始跑，没有计费
+                } else if may_be_billed {
+                    crate::spend_guard::retain_reservation();
+                } else {
+                    // 明确未送达，释放本次预留
                     crate::spend_guard::release_unbilled();
                 }
                 return Err(format_ai_request_error_after(error, options.timeout_secs));
@@ -2363,6 +2238,8 @@ fn execute_gated_post(
                 // 服务商多半已经写了不少（只有 `bill_slow_failures` 才单独记）
                 if options.bill_slow_failures {
                     crate::spend_guard::account_slow_failure(output_cap);
+                } else {
+                    crate::spend_guard::retain_reservation();
                 }
                 return Err(error);
             }
@@ -2375,22 +2252,19 @@ fn execute_gated_post(
         let failed_may_be_billed = !api_response.status_success
             && response_may_be_billed(api_response.http_code, answered_after);
 
-        if should_retry_ai_response_within(&api_response, attempt, max_attempts) {
-            // 限流（429）、几秒内的 5xx 没有计费；等了一阵才回的 5xx 不确定，可能已经计费
-            if failed_may_be_billed {
-                crate::spend_guard::account_failed_attempt();
-            }
+        if !failed_may_be_billed
+            && should_retry_ai_response_within(&api_response, attempt, max_attempts)
+        {
             sleep_before_ai_retry(attempt);
             continue;
         }
-
         if !api_response.status_success {
             if !failed_may_be_billed {
-                // 服务商在处理之前就拒绝了（4xx、限流），或几秒内就回了 5xx：这一次没有计费，预留退回去
                 crate::spend_guard::release_unbilled();
             } else if options.bill_slow_failures {
-                // 等了一阵才回的 5xx：多半是网关等不到模型、模型还在写，已经写出来的会计费
                 crate::spend_guard::account_slow_failure(output_cap);
+            } else {
+                crate::spend_guard::retain_reservation();
             }
         }
         return Ok(api_response);
@@ -2425,9 +2299,9 @@ where
     let response = match request.body(body.to_owned()).send() {
         Ok(response) => response,
         Err(error) => {
-            // 没发出去、或几秒内就断开：没有计费；否则请求可能已经发出去了，回退到普通请求时要记上这一笔
+            // 未连上可以改用普通请求，上传后的断线保留原预留。
             if request_error_may_be_billed(&error, sent_at.elapsed()) {
-                crate::spend_guard::mark_possibly_billed();
+                crate::spend_guard::retain_reservation();
             }
             return Err(format_ai_request_error(error));
         }
@@ -2436,15 +2310,15 @@ where
     let status = response.status();
     if !status.is_success() {
         if response_may_be_billed(Some(status.as_u16()), answered_after) {
-            crate::spend_guard::mark_possibly_billed();
+            crate::spend_guard::retain_reservation();
         }
         let body = read_limited_response_text(response, MAX_AI_RESPONSE_BYTES).unwrap_or_default();
         return Err(format_ai_http_error("AI", Some(status.as_u16()), &body));
     }
     // 收到了成功的状态行：服务商已经开始生成，之后不管怎么断掉都可能已经计费
-    crate::spend_guard::mark_possibly_billed();
-
+    // 先标记已受理，是否需要保留整笔预留由上层按已收到的用量帧决定。
     read_sse_response(response, MAX_AI_RESPONSE_BYTES, on_data)
+        .inspect_err(|_| crate::spend_guard::mark_possibly_billed())
 }
 
 fn read_sse_response<F>(reader: impl Read, limit: usize, mut on_data: F) -> Result<String, String>
@@ -2835,13 +2709,20 @@ mod card_chat {
 
     #[derive(Debug, Clone, PartialEq)]
     pub enum ChatErrorKind {
-        RateLimit { retry_after_secs: Option<u64> },
+        RateLimit {
+            retry_after_secs: Option<u64>,
+        },
         Auth,
         Timeout,
         Network,
         ContentTooLarge,
         Budget,
         Uncertain,
+        Rejected(u16),
+        Received {
+            usage: super::Receipt,
+            truncated: bool,
+        },
         Other,
     }
 
@@ -3077,7 +2958,7 @@ mod card_chat {
             &request.headers,
             &request.body,
             config.api_key.trim(),
-            parse_openai_chat_reply,
+            false,
             call_timeout_seconds(max_output_tokens),
             before_send,
         )
@@ -3103,7 +2984,7 @@ mod card_chat {
             &request.headers,
             &request.body,
             config.api_key.trim(),
-            parse_anthropic_reply,
+            true,
             call_timeout_seconds(max_output_tokens),
             before_send,
         )
@@ -3121,7 +3002,7 @@ mod card_chat {
         headers: &[(&str, String)],
         body: &str,
         api_key: &str,
-        parse: fn(&str) -> Result<ChatReply, ChatError>,
+        anthropic: bool,
         timeout_seconds: u64,
         before_send: &dyn Fn() -> Result<(), String>,
     ) -> Result<ChatReply, ChatError> {
@@ -3168,7 +3049,10 @@ mod card_chat {
             })?;
             let response = client.execute(request).map_err(|error| {
                 let mut e = map_transport_error(&error, api_key, timeout_seconds);
-                if !error.is_connect() && !error.is_builder() {
+                if error.is_connect() {
+                    // 即使连接超时也尚未发送。交回普通网络失败分支，不生成已发估算。
+                    e.kind = ChatErrorKind::Network;
+                } else if !error.is_builder() {
                     e.kind = ChatErrorKind::Uncertain;
                 }
                 e
@@ -3218,15 +3102,26 @@ mod card_chat {
                     && super::response_may_be_billed(Some(status.as_u16()), start.elapsed()))
             {
                 error.kind = ChatErrorKind::Uncertain;
+            } else if status.is_client_error()
+                && matches!(error.kind, ChatErrorKind::Other | ChatErrorKind::Timeout)
+            {
+                // 保留真实拒收状态，不能依赖提示文字判定已取消任务的费用。
+                error.kind = ChatErrorKind::Rejected(status.as_u16());
             }
             error.message = redact_api_key(&error.message, api_key);
             return Err(error);
         }
-        parse(&response_body).map_err(|mut error| {
-            // 已收到 2xx 但不能解析账单，不把它当成可免费重发的网络故障。
-            if !error.message.contains("结束原因 length") {
-                error.kind = ChatErrorKind::Uncertain;
-            }
+        let parsed = if anthropic {
+            parse_anthropic_reply(&response_body)
+        } else {
+            parse_openai_chat_reply(&response_body)
+        };
+        parsed.map_err(|mut error| {
+            // 内容不可读也要核算回执，截断原因和数字均取结构化字段，不能从远端错误文本猜测。
+            let v = serde_json::from_str::<Value>(&response_body).unwrap_or_default();
+            let usage = super::Receipt::from_usage(&v["usage"], anthropic);
+            let truncated = !anthropic && v["choices"][0]["finish_reason"] == "length";
+            error.kind = ChatErrorKind::Received { usage, truncated };
             error.message = redact_api_key(&error.message, api_key);
             error
         })
@@ -3312,20 +3207,7 @@ mod card_chat {
     }
 
     fn read_u64(value: &Value, key: &str) -> Option<u64> {
-        let number = value.get(key)?;
-        if let Some(parsed) = number.as_u64() {
-            return Some(parsed);
-        }
-        if let Some(parsed) = number.as_i64() {
-            return u64::try_from(parsed).ok();
-        }
-        number.as_f64().and_then(|parsed| {
-            if parsed.is_finite() && parsed >= 0.0 {
-                Some(parsed as u64)
-            } else {
-                None
-            }
-        })
+        super::receipt::count(value, key)
     }
 
     fn parse_retry_after(value: Option<&str>) -> Option<u64> {
@@ -4245,10 +4127,10 @@ mod tests {
     }
 
     #[test]
-    fn execute_json_post_retries_transient_server_errors() {
+    fn execute_json_post_retries_explicit_rate_limits() {
         let (url, request_handle) = spawn_http_sequence_server(vec![
             (
-                "500 Internal Server Error",
+                "429 Too Many Requests",
                 r#"{"error":{"message":"temporary"}}"#,
             ),
             ("200 OK", r#"{"ok":true}"#),
@@ -4258,7 +4140,7 @@ mod tests {
             &[("Content-Type", "application/json".to_owned())],
             "{}",
         )
-        .expect("AI POST 遇到 5xx 临时错误时应自动重试");
+        .expect("AI POST 遇到明确限流可重试");
         let requests = request_handle.join().expect("本地 HTTP 服务应完成请求");
 
         assert!(response.status_success);
@@ -4984,7 +4866,7 @@ mod tests {
             json!({"prompt_tokens": -1, "completion_tokens": null}),
             json!("n/a"),
             json!({}),
-            json!({"prompt_tokens": 0, "completion_tokens": 0}),
+            json!({"prompt_tokens": 0, "completion_tokens": 0.5}),
         ] {
             assert_eq!(
                 usage_from_json(&bad, "prompt_tokens", "completion_tokens"),
@@ -4997,7 +4879,15 @@ mod tests {
             serde_json::from_str(reply).expect("usage 写成什么都不能让整个回复解析失败");
         assert_eq!(parsed.choices.len(), 1);
         // 离谱的大数不能在相加时 panic
-        assert!(usage_pair(Some(u64::MAX), Some(u64::MAX)).is_some());
+        assert_eq!(Receipt::new(Some(u64::MAX), Some(u64::MAX)).full(), None);
+        assert_eq!(
+            usage_from_json(
+                &json!({"prompt_tokens":0,"completion_tokens":0}),
+                "prompt_tokens",
+                "completion_tokens"
+            ),
+            Some((0, 0))
+        );
     }
 
     #[test]
@@ -5098,8 +4988,8 @@ mod tests {
             "连接阶段的错误不管多久都是没发出去"
         );
         assert!(
-            transport_error_is_unsent(false, true, secs(15)),
-            "没有连接标记、但在建立连接的时限内超时：算没发出去"
+            !transport_error_is_unsent(false, true, secs(15)),
+            "缺少连接失败证据，不能按时长退回"
         );
         assert!(
             !transport_error_is_unsent(false, true, secs(120)),
@@ -5158,22 +5048,6 @@ mod tests {
             requests
         });
         (format!("http://{address}/test"), handle)
-    }
-
-    /// 把「几秒内失败就算没计费」的时限改成 0：测试里假服务马上就回，要模拟「等了很久才失败」就用它。
-    struct SlowFailures;
-
-    impl SlowFailures {
-        fn enter() -> Self {
-            FAST_FAILURE_LIMIT.with(|limit| limit.set(Some(Duration::ZERO)));
-            Self
-        }
-    }
-
-    impl Drop for SlowFailures {
-        fn drop(&mut self) {
-            FAST_FAILURE_LIMIT.with(|limit| limit.set(None));
-        }
     }
 
     /// 回完状态行和响应头（声明的 Content-Length 比实际多）就断开：响应体读到一半断了。返回真正回过的次数。
@@ -5236,17 +5110,11 @@ mod tests {
         // 4xx 在处理之前就被拒绝，多慢都不计费
         assert!(!response_may_be_billed(Some(401), secs(60)));
         assert!(!response_may_be_billed(Some(429), secs(60)));
-        // 几秒内回的 5xx / 408 是网关或过载保护挡下的；等了一阵才回的才可能已经计费
-        assert!(!response_may_be_billed(Some(503), secs(1)));
-        assert!(!response_may_be_billed(Some(408), secs(1)));
-        assert!(response_may_be_billed(Some(504), secs(60)));
-        assert!(response_may_be_billed(Some(408), secs(60)));
-        assert!(
-            response_may_be_billed(Some(503), secs(10)),
-            "10 秒整就不算快了"
-        );
-        assert!(!response_may_be_billed(None, secs(1)));
-        assert!(response_may_be_billed(None, secs(60)));
+        for status in [Some(503), Some(408), Some(504), None] {
+            for time in [0, 1, 10, 60] {
+                assert!(response_may_be_billed(status, secs(time)));
+            }
+        }
     }
 
     // 同一进程内每个假服务用独立端口。拒绝连接测试丢弃监听器后，重试也不会被其他假服务接走。
@@ -5269,7 +5137,6 @@ mod tests {
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
         let address = test_listener().local_addr().unwrap();
-        let _slow = SlowFailures::enter();
         let error = ask(format!("http://{address}/test")).expect_err("没人监听应失败");
         assert!(error.contains("请求失败"), "{error}");
         assert_eq!(ledger(&dir), ("cancelled".to_owned(), 0, 0));
@@ -5282,7 +5149,6 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let _slow = SlowFailures::enter();
         let mut config = loopback_config("http://127.0.0.1:9/test".to_owned());
         config.api_key = "sk-\u{7}broken".to_owned();
         let error =
@@ -5293,66 +5159,64 @@ mod tests {
 
     #[test]
     fn a_connection_lost_after_a_long_wait_stays_on_the_books() {
-        // 等了很久才断开：服务商可能已经处理了。三次尝试都是这样，每次都按提示词的估计记一笔
-        let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(SPEND_BUDGET);
-        let _scope = dir.use_in_this_thread();
-        let _slow = SlowFailures::enter();
-        let (url, server) = spawn_mixed_server(vec![None; AI_API_MAX_ATTEMPTS]);
-        let error = ask(url).expect_err("服务商一直不回应应失败");
-        assert_eq!(
-            server.join().expect("假服务应正常结束").len(),
-            AI_API_MAX_ATTEMPTS
-        );
-        assert!(error.contains("请求失败"), "{error}");
-        assert_eq!(
-            ledger(&dir),
-            ("cancelled".to_owned(), 3 * 1000, 0),
-            "三次尝试都可能已经计费"
-        );
+        uncertain_post(Reply::DelayedHangUp, false, "请求失败");
     }
 
-    #[test]
-    fn a_connection_dropped_within_seconds_is_not_billed() {
-        // 几秒内就被断开：网关 / 过载保护在模型开始跑之前挡下的。服务商故障时一批请求会连着这样失败，
-        // 不能把每一次都记成花了钱（15 次就把 10 万额度锁死 24 小时）
+    fn uncertain_post(reply: Reply, stream: bool, message: &str) {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let (url, server) = spawn_mixed_server(vec![None; AI_API_MAX_ATTEMPTS]);
-        let error = ask(url).expect_err("应失败");
+        let server = CountingServer::start(vec![reply, Reply::Full("200 OK", SPEND_REPLY)]);
+        let result = if stream {
+            ask_streaming(server.url.clone())
+        } else {
+            ask(server.url.clone())
+        };
+        let error = result.expect_err("已发请求不得自动重发");
+        assert!(error.contains(message), "{error}");
+        let calls = server.finish();
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].starts_with("POST "));
+        assert_eq!(ledger(&dir), ("cancelled".to_owned(), 4000, 0));
+        let s = crate::spend_guard::ledger::snapshot(dir.path()).unwrap();
         assert_eq!(
-            server.join().expect("假服务应正常结束").len(),
-            AI_API_MAX_ATTEMPTS
-        );
-        assert!(error.contains("请求失败"), "{error}");
-        assert_eq!(ledger(&dir), ("cancelled".to_owned(), 0, 0));
-        assert_eq!(dir.used(), 0);
-    }
-
-    #[test]
-    fn a_rejection_after_an_earlier_slow_server_error_keeps_the_earlier_attempt() {
-        // 第一次 503（等了很久，可能已计费）→ 重试被限流 429（没计费）→ 再试被 401 拒绝（没计费）：账本里只该有第一次那笔
-        let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(SPEND_BUDGET);
-        let _scope = dir.use_in_this_thread();
-        let _slow = SlowFailures::enter();
-        let (url, server) = spawn_http_sequence_server(vec![
-            BUSY,
             (
-                "429 Too Many Requests",
-                r#"{"error":{"message":"slow down"}}"#,
+                s.background_used,
+                s.background_pending,
+                s.background_reserved
             ),
-            ("401 Unauthorized", r#"{"error":{"message":"bad key"}}"#),
-        ]);
-        let error = ask(url).expect_err("密钥错误应失败");
-        assert_eq!(server.join().expect("假服务应正常结束").len(), 3);
-        assert!(error.contains("401"), "{error}");
-        assert_eq!(
-            ledger(&dir),
-            ("cancelled".to_owned(), 1000, 0),
-            "只留 503 那次的提示词估计：后两次在处理之前就被拒绝"
+            (0, 4000, 0)
         );
+    }
+
+    #[test]
+    fn a_connection_dropped_within_seconds_is_pending() {
+        let dir = crate::spend_guard::testing::Dir::new();
+        dir.control(SPEND_BUDGET);
+        let _scope = dir.use_in_this_thread();
+        let (url, server) = spawn_mixed_server(vec![None]);
+        assert!(ask(url).unwrap_err().contains("请求失败"));
+        let sent = server.join().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert!(request_json_body(&sent[0]).get("messages").is_some());
+        assert_eq!(ledger(&dir), ("cancelled".into(), 4000, 0));
+        assert_eq!(dir.used(), 4000);
+        uncertain_post(Reply::HangUp, false, "请求失败");
+    }
+
+    #[test]
+    fn an_ambiguous_first_response_cannot_be_retried_into_a_rejection() {
+        let dir = crate::spend_guard::testing::Dir::new();
+        dir.control(SPEND_BUDGET);
+        let _scope = dir.use_in_this_thread();
+        let server = CountingServer::start(vec![
+            Reply::Delayed(BUSY.0, BUSY.1),
+            Reply::Full("429 Too Many Requests", "{}"),
+            Reply::Full("401 Unauthorized", "{}"),
+        ]);
+        assert!(ask(server.url.clone()).unwrap_err().contains("503"));
+        assert_eq!(server.finish().len(), 1);
+        assert_eq!(ledger(&dir), ("cancelled".to_owned(), 4000, 0));
     }
 
     #[test]
@@ -5360,7 +5224,6 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let _slow = SlowFailures::enter();
         let (url, server) =
             spawn_http_server("401 Unauthorized", r#"{"error":{"message":"bad key"}}"#);
         let error = ask(url).expect_err("应失败");
@@ -5370,20 +5233,8 @@ mod tests {
     }
 
     #[test]
-    fn a_retry_that_succeeds_after_a_slow_failure_pays_for_it() {
-        // 第一次 503（等了很久，可能已计费）、重试成功：账本里是两次的总和，不是只有成功那次
-        let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(SPEND_BUDGET);
-        let _scope = dir.use_in_this_thread();
-        let _slow = SlowFailures::enter();
-        let (url, server) = spawn_http_sequence_server(vec![BUSY, ("200 OK", SPEND_REPLY)]);
-        assert_eq!(ask(url).expect("重试后应成功"), "好的");
-        server.join().expect("假服务应正常结束");
-        assert_eq!(
-            ledger(&dir),
-            ("succeeded".to_owned(), 700 + 1000, 50),
-            "成功那次的真实用量，加上 503 那次的提示词估计"
-        );
+    fn a_slow_failure_blocks_automatic_retry_even_if_next_would_succeed() {
+        uncertain_post(Reply::Delayed(BUSY.0, BUSY.1), false, "503");
     }
 
     #[test]
@@ -5421,72 +5272,46 @@ mod tests {
     }
 
     #[test]
-    fn a_retry_that_succeeds_after_a_fast_failure_costs_only_the_real_usage() {
-        let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(SPEND_BUDGET);
-        let _scope = dir.use_in_this_thread();
-        let (url, server) = spawn_http_sequence_server(vec![BUSY, ("200 OK", SPEND_REPLY)]);
-        assert_eq!(ask(url).expect("重试后应成功"), "好的");
-        server.join().expect("假服务应正常结束");
-        assert_eq!(ledger(&dir), ("succeeded".to_owned(), 700, 50));
-    }
-
-    #[test]
-    fn a_provider_outage_that_fails_fast_never_locks_the_budget() {
-        // 服务商故障：一批请求都连着 503，每个请求 3 次尝试都立刻失败。10 个仓库这样失败也不该在账本里留下任何用量
-        let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(SPEND_BUDGET);
-        let _scope = dir.use_in_this_thread();
-        for _ in 0..10 {
-            let (url, server) = spawn_http_sequence_server(vec![BUSY; AI_API_MAX_ATTEMPTS]);
-            let error = ask(url).expect_err("持续 503 应失败");
-            let requests = server.join().expect("假服务应正常结束");
-            assert_eq!(
-                requests
-                    .iter()
-                    .map(|q| q.split_whitespace().next())
-                    .collect::<Vec<_>>(),
-                vec![Some("POST"); AI_API_MAX_ATTEMPTS]
-            );
-            assert!(error.contains("503"), "{error}");
-        }
-        assert_eq!(dir.used(), 0, "快速失败的 5xx 没有计费");
-    }
-
-    #[test]
-    fn a_provider_outage_that_fails_slowly_is_paid_for_every_attempt() {
-        // 每次都是等了很久才失败（网关超时）：三次尝试都可能已经计费，宁多勿少
-        let dir = crate::spend_guard::testing::Dir::new();
-        dir.control(SPEND_BUDGET);
-        let _scope = dir.use_in_this_thread();
-        let _slow = SlowFailures::enter();
-        let (url, server) = spawn_http_sequence_server(vec![BUSY; AI_API_MAX_ATTEMPTS]);
-        let error = ask(url).expect_err("持续 503 应失败");
-        assert_eq!(
-            server.join().expect("假服务应正常结束").len(),
-            AI_API_MAX_ATTEMPTS
-        );
-        assert!(error.contains("503"), "{error}");
-        assert_eq!(ledger(&dir), ("cancelled".to_owned(), 3 * 1000, 0));
-    }
-
-    #[test]
-    fn a_broken_stream_and_its_fallback_are_both_paid_for() {
-        // 流式回复收到了状态行但内容读不懂（服务商已经开始生成）→ 回退到普通请求成功：两次都要记
+    fn a_retry_after_a_rate_limit_costs_only_the_real_usage() {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
         let (url, server) = spawn_http_sequence_server(vec![
-            ("200 OK", "data: not-json\n\n"),
+            ("429 Too Many Requests", "{}"),
             ("200 OK", SPEND_REPLY),
         ]);
-        assert_eq!(ask_streaming(url).expect("回退的普通请求应成功"), "好的");
-        server.join().expect("假服务应正常结束");
-        assert_eq!(
-            ledger(&dir),
-            ("succeeded".to_owned(), 700 + 1000, 50),
-            "回退成功那次的真实用量，加上流式那次的提示词估计"
-        );
+        assert_eq!(ask(url).unwrap(), "好的");
+        assert_eq!(server.join().unwrap().len(), 2);
+        assert_eq!(ledger(&dir), ("succeeded".to_owned(), 700, 50));
+    }
+
+    #[test]
+    fn a_provider_outage_that_fails_fast_keeps_each_request_pending() {
+        let dir = crate::spend_guard::testing::Dir::new();
+        dir.control(SPEND_BUDGET);
+        let _scope = dir.use_in_this_thread();
+        for _ in 0..10 {
+            let server = CountingServer::start(vec![Reply::Full(BUSY.0, BUSY.1)]);
+            assert!(ask(server.url.clone()).unwrap_err().contains("503"));
+            let calls = server.finish();
+            assert_eq!(calls.len(), 1);
+            assert!(calls[0].starts_with("POST "));
+        }
+        assert_eq!(dir.used(), 40000);
+        let s = crate::spend_guard::ledger::snapshot(dir.path()).unwrap();
+        assert_eq!((s.background_used, s.background_pending), (0, 40000));
+    }
+
+    #[test]
+    fn a_provider_outage_that_fails_slowly_is_pending_once() {
+        uncertain_post(Reply::Delayed(BUSY.0, BUSY.1), false, "503");
+        uncertain_post(Reply::Delayed("408 Request Timeout", "{}"), false, "408");
+    }
+
+    #[test]
+    fn a_broken_stream_never_falls_back_after_acceptance() {
+        uncertain_post(Reply::Full("200 OK", "data: not-json\n\n"), true, "响应");
+        uncertain_post(Reply::Truncated("200 OK", "data: "), true, "读取失败");
     }
 
     #[test]
@@ -5495,7 +5320,6 @@ mod tests {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let _slow = SlowFailures::enter();
         let (url, server) = spawn_http_sequence_server(vec![
             (
                 "400 Bad Request",
@@ -5509,149 +5333,96 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_stream_followed_by_a_rejected_fallback_keeps_only_the_stream() {
+    fn a_broken_stream_cannot_be_retried_into_a_rejected_fallback() {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
-        let (url, server) = spawn_http_sequence_server(vec![
-            ("200 OK", "data: not-json\n\n"),
-            ("401 Unauthorized", r#"{"error":{"message":"bad key"}}"#),
+        let server = CountingServer::start(vec![
+            Reply::Full("200 OK", "data: not-json\n\n"),
+            Reply::Full("401 Unauthorized", "{}"),
         ]);
-        let error = ask_streaming(url).expect_err("两次都失败");
-        server.join().expect("假服务应正常结束");
-        assert!(error.contains("普通请求也失败"), "{error}");
-        assert_eq!(
-            ledger(&dir),
-            ("cancelled".to_owned(), 1000, 0),
-            "流式那次可能已计费，被拒的回退请求没有"
-        );
+        assert!(ask_streaming(server.url.clone()).is_err());
+        assert_eq!(server.finish().len(), 1);
+        assert_eq!(ledger(&dir), ("cancelled".to_owned(), 4000, 0));
     }
 
     #[test]
-    fn a_stream_that_failed_with_a_slow_server_error_is_paid_for_a_fast_one_is_not() {
-        let slow = {
-            let dir = crate::spend_guard::testing::Dir::new();
-            dir.control(SPEND_BUDGET);
-            let _scope = dir.use_in_this_thread();
-            let _slow = SlowFailures::enter();
-            let (url, server) = spawn_http_sequence_server(vec![BUSY, ("200 OK", SPEND_REPLY)]);
-            ask_streaming(url).expect("回退的普通请求应成功");
-            server.join().expect("假服务应正常结束");
-            ledger(&dir)
-        };
-        assert_eq!(
-            slow,
-            ("succeeded".to_owned(), 700 + 1000, 50),
-            "等了很久才 503 的流式请求可能已经计费"
-        );
-        let fast = {
-            let dir = crate::spend_guard::testing::Dir::new();
-            dir.control(SPEND_BUDGET);
-            let _scope = dir.use_in_this_thread();
-            let (url, server) = spawn_http_sequence_server(vec![BUSY, ("200 OK", SPEND_REPLY)]);
-            ask_streaming(url).expect("回退的普通请求应成功");
-            server.join().expect("假服务应正常结束");
-            ledger(&dir)
-        };
-        assert_eq!(
-            fast,
-            ("succeeded".to_owned(), 700, 50),
-            "几秒内就 503 的流式请求没有计费"
-        );
+    fn a_stream_server_error_is_pending_at_any_speed() {
+        for reply in [Reply::Full(BUSY.0, BUSY.1), Reply::Delayed(BUSY.0, BUSY.1)] {
+            uncertain_post(reply, true, "503");
+        }
     }
 
     #[test]
-    fn a_stream_connection_lost_after_a_long_wait_is_paid_for_a_fast_drop_is_not() {
-        let slow = {
-            let dir = crate::spend_guard::testing::Dir::new();
-            dir.control(SPEND_BUDGET);
-            let _scope = dir.use_in_this_thread();
-            let _slow = SlowFailures::enter();
-            let (url, server) = spawn_mixed_server(vec![None, Some(("200 OK", SPEND_REPLY))]);
-            ask_streaming(url).expect("回退的普通请求应成功");
-            server.join().expect("假服务应正常结束");
-            ledger(&dir)
-        };
-        assert_eq!(slow, ("succeeded".to_owned(), 700 + 1000, 50));
-        let fast = {
-            let dir = crate::spend_guard::testing::Dir::new();
-            dir.control(SPEND_BUDGET);
-            let _scope = dir.use_in_this_thread();
-            let (url, server) = spawn_mixed_server(vec![None, Some(("200 OK", SPEND_REPLY))]);
-            ask_streaming(url).expect("回退的普通请求应成功");
-            server.join().expect("假服务应正常结束");
-            ledger(&dir)
-        };
-        assert_eq!(fast, ("succeeded".to_owned(), 700, 50));
+    fn a_stream_connection_lost_at_any_speed_is_pending_once() {
+        for reply in [Reply::DelayedHangUp, Reply::HangUp] {
+            uncertain_post(reply, true, "请求失败");
+        }
     }
 
     #[test]
     fn anthropic_requests_are_accounted_like_openai_ones() {
-        // 同一个 execute_json_post：被拒绝 / 快速失败退回，慢失败和重试成功都要记，不能因为换了服务商就漏
-        const ANTHROPIC_REPLY: &str = r#"{"content":[{"type":"text","text":"好的"}],"usage":{"input_tokens":700,"output_tokens":50}}"#;
-        let ask_anthropic = |url: String| {
-            request_anthropic(
-                &AiRequestConfig {
-                    provider: "anthropic".to_owned(),
-                    api_key: "ant-test".to_owned(),
-                    base_url: Some(url),
-                    model: "claude-test".to_owned(),
-                },
+        for (reply, status, amount) in [
+            (Reply::Full("401 Unauthorized", "{}"), "401", 0),
+            (Reply::Full(BUSY.0, BUSY.1), "503", 4000),
+            (Reply::Delayed(BUSY.0, BUSY.1), "503", 4000),
+            (Reply::HangUp, "请求失败", 4000),
+        ] {
+            let d = crate::spend_guard::testing::Dir::new();
+            d.control(SPEND_BUDGET);
+            let _scope = d.use_in_this_thread();
+            let server = CountingServer::start(vec![reply, Reply::Full("200 OK", ANTHROPIC_OK)]);
+            let result = request_anthropic(
+                &anthropic_loopback_config(server.url.clone()),
                 &prompt_of_1000_tokens(),
                 ANTHROPIC_SUMMARY_MAX_TOKENS,
+            );
+            assert!(result.unwrap_err().contains(status));
+            assert_eq!(server.finish().len(), 1);
+            assert_eq!(ledger(&d), ("cancelled".to_owned(), amount, 0));
+            let s = crate::spend_guard::ledger::snapshot(d.path()).unwrap();
+            assert_eq!(
+                (s.background_used, s.background_pending),
+                (0, amount as u64)
+            );
+        }
+        let d = crate::spend_guard::testing::Dir::new();
+        d.control(SPEND_BUDGET);
+        let _scope = d.use_in_this_thread();
+        let server = CountingServer::start(vec![
+            Reply::Full("429 Too Many Requests", "{}"),
+            Reply::Full("200 OK", ANTHROPIC_OK),
+        ]);
+        assert_eq!(
+            request_anthropic(
+                &anthropic_loopback_config(server.url.clone()),
+                &prompt_of_1000_tokens(),
+                ANTHROPIC_SUMMARY_MAX_TOKENS
             )
-        };
-        let run = |slow: bool, steps: Vec<(&'static str, &'static str)>| {
-            let dir = crate::spend_guard::testing::Dir::new();
-            dir.control(SPEND_BUDGET);
-            let _scope = dir.use_in_this_thread();
-            let _slow = slow.then(SlowFailures::enter);
-            let (url, server) = spawn_http_sequence_server(steps);
-            let result = ask_anthropic(url);
-            server.join().expect("假服务应正常结束");
-            (result, ledger(&dir))
-        };
-        // 密钥错误：整笔退回
-        let (result, row) = run(
-            true,
-            vec![("401 Unauthorized", r#"{"error":{"message":"bad key"}}"#)],
+            .unwrap(),
+            "好的"
         );
-        assert!(result.expect_err("应失败").contains("401"));
-        assert_eq!(row, ("cancelled".to_owned(), 0, 0));
-        // 持续快速 503：没有计费；持续慢 503：三次尝试都记
-        let (result, row) = run(false, vec![BUSY; AI_API_MAX_ATTEMPTS]);
-        assert!(result.expect_err("应失败").contains("503"));
-        assert_eq!(row, ("cancelled".to_owned(), 0, 0));
-        let (result, row) = run(true, vec![BUSY; AI_API_MAX_ATTEMPTS]);
-        assert!(result.expect_err("应失败").contains("503"));
-        assert_eq!(row, ("cancelled".to_owned(), 3 * 1000, 0));
-        // 慢 503 后重试成功：真实用量加上失败那次
-        let (result, row) = run(true, vec![BUSY, ("200 OK", ANTHROPIC_REPLY)]);
-        assert_eq!(result.expect("重试后应成功"), "好的");
-        assert_eq!(row, ("succeeded".to_owned(), 700 + 1000, 50));
+        assert_eq!(server.finish().len(), 2);
+        assert_eq!(ledger(&d), ("succeeded".to_owned(), 700, 50));
     }
 
     #[test]
-    fn a_failed_status_whose_body_cannot_be_read_is_still_released() {
-        // 401 / 503 的响应体读到一半断了：照样按状态码处理——401 退回，503 重试到终败（快失败）后也退回
-        for (status, connections) in [
-            ("401 Unauthorized", 1),
-            ("503 Service Unavailable", AI_API_MAX_ATTEMPTS),
-        ] {
+    fn a_truncated_error_body_releases_only_explicit_rejections() {
+        for (status, amount) in [("401 Unauthorized", 0), ("503 Service Unavailable", 4000)] {
             let dir = crate::spend_guard::testing::Dir::new();
             dir.control(SPEND_BUDGET);
             let _scope = dir.use_in_this_thread();
-            let (url, server) = spawn_truncated_server(connections, status, r#"{"error":"#);
-            let error = ask(url).expect_err("应失败");
-            assert_eq!(server.join().expect("假服务应正常结束"), connections);
-            assert!(error.contains(&status[..3]), "{status}：{error}");
-            assert_eq!(ledger(&dir), ("cancelled".to_owned(), 0, 0), "{status}");
+            let (url, server) = spawn_truncated_server(1, status, r#"{"error":"#);
+            let error = ask(url).unwrap_err();
+            assert_eq!(server.join().unwrap(), 1);
+            assert!(error.contains(&status[..3]), "{error}");
+            assert_eq!(ledger(&dir), ("cancelled".to_owned(), amount, 0));
         }
     }
 
     #[test]
     fn a_success_status_whose_body_cannot_be_read_stays_on_the_books() {
-        // 200 的响应体读到一半断了：服务商已经生成完了，只是我们没收到——不能退回，留提示词那部分
+        // 2xx 响应体未读完，保留原请求的预留量。
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
@@ -5659,7 +5430,7 @@ mod tests {
         let error = ask(url).expect_err("应失败");
         assert_eq!(server.join().expect("假服务应正常结束"), 1);
         assert!(error.contains("响应读取失败"), "{error}");
-        assert_eq!(ledger(&dir), ("cancelled".to_owned(), 1000, 0));
+        assert_eq!(ledger(&dir), ("cancelled".to_owned(), 4000, 0));
     }
 
     #[test]
@@ -5795,6 +5566,8 @@ mod tests {
     enum Reply {
         /// 状态行 + 内容，回完就断开
         Full(&'static str, &'static str),
+        Delayed(&'static str, &'static str),
+        DelayedHangUp,
         /// 声明的内容比实际多 500 字节，只回 `partial` 就断开（响应体读到一半断了）
         Truncated(&'static str, &'static str),
         /// 收到完整请求后什么也不回就断开
@@ -5882,6 +5655,13 @@ mod tests {
                                             partial.len() + 500,
                                             partial,
                                         );
+                                    }
+                                    Reply::Delayed(status, body) => {
+                                        thread::sleep(Duration::from_millis(80));
+                                        write_response(&mut stream, status, body.len(), body);
+                                    }
+                                    Reply::DelayedHangUp => {
+                                        thread::sleep(Duration::from_millis(80))
                                     }
                                     Reply::HangUp => {}
                                     Reply::Silent => held.push(stream),
@@ -6100,16 +5880,15 @@ mod tests {
     }
 
     #[test]
-    fn the_old_entry_point_still_retries_a_server_error() {
+    fn the_old_entry_point_stops_at_an_uncertain_server_error() {
         let server = CountingServer::start(vec![
             Reply::Full("500 Internal Server Error", ERROR_BODY),
             Reply::Full("200 OK", SPEND_REPLY),
         ]);
-        let content =
-            request_openai(&loopback_config(server.url.clone()), "提示词").expect("重试以后应成功");
-        assert_eq!(content, "好的");
+        let error = request_openai(&loopback_config(server.url.clone()), "提示词").unwrap_err();
+        assert!(error.contains("500"));
         let requests = server.finish();
-        assert_eq!(requests.len(), 2, "旧功能遇到 500 还是会重试");
+        assert_eq!(requests.len(), 1, "旧功能遇到 500 不自动重发");
         assert!(requests
             .iter()
             .all(|request| request_json_body(request).get("max_tokens").is_none()));
@@ -6135,7 +5914,7 @@ mod tests {
                 "500",
                 Reply::Full("500 Internal Server Error", ERROR_BODY),
                 "500",
-                ("cancelled", 0, 0),
+                ("cancelled", 10000, 0),
             ),
             (
                 "400",
@@ -6154,7 +5933,7 @@ mod tests {
                 "连接被直接断开",
                 Reply::HangUp,
                 "请求失败",
-                ("cancelled", 0, 0),
+                ("cancelled", 10_000, 0),
             ),
         ];
         for (name, reply, expected_error, (status, input, output)) in cases {
@@ -6206,7 +5985,18 @@ mod tests {
             assert!(error.contains(expected_error), "{name}：{error}");
             assert_eq!(
                 rerank_ledger(&dir),
-                ("cancelled".to_owned(), 0, 0),
+                (
+                    "cancelled".to_owned(),
+                    if matches!(
+                        reply,
+                        Reply::HangUp | Reply::Full("500 Internal Server Error", _)
+                    ) {
+                        10000
+                    } else {
+                        0
+                    },
+                    0
+                ),
                 "{name}"
             );
         }
@@ -6305,9 +6095,7 @@ mod tests {
     }
 
     #[test]
-    fn without_the_rerank_flags_a_short_total_timeout_is_still_refunded_like_before() {
-        // 旧分类按「连接时限（15 秒 + 1）内的超时 = 没发出去」：整体时限只有 1 秒时，这一次会被当成连接超时、整笔退回。
-        // 90 秒的真实时限不会碰到这条；这条测试钉住「没开 bill_slow_failures 时，行为和以前一样」
+    fn a_short_total_timeout_without_rerank_flags_still_keeps_the_original_reservation() {
         let dir = crate::spend_guard::testing::Dir::new();
         dir.control(SPEND_BUDGET);
         let _scope = dir.use_in_this_thread();
@@ -6324,7 +6112,12 @@ mod tests {
         )
         .expect_err("一直不回应应超时");
         assert_eq!(server.finish().len(), 1);
-        assert_eq!(rerank_ledger(&dir), ("cancelled".to_owned(), 0, 0));
+        assert_eq!(rerank_ledger(&dir), ("cancelled".to_owned(), 10000, 0));
+        let snapshot = crate::spend_guard::ledger::snapshot(dir.path()).unwrap();
+        assert_eq!(
+            (snapshot.on_demand_used, snapshot.on_demand_pending),
+            (0, 10000)
+        );
     }
 
     #[test]
@@ -6408,8 +6201,8 @@ mod tests {
         );
         assert_eq!(
             rerank_ledger(&dir),
-            ("cancelled".to_owned(), 1000, 0),
-            "旧功能读不完响应体：照旧只留提示词那部分"
+            ("cancelled".to_owned(), 10000, 0),
+            "读不完响应体仍保留精选原预留，不能按实付入账"
         );
     }
 
@@ -6452,36 +6245,35 @@ mod tests {
 
     #[test]
     fn a_failure_after_a_long_wait_is_booked_like_a_timeout_but_a_rejection_never_is() {
-        // `SlowFailures`：假服务马上就回，要模拟「等了很久才失败」就把「几秒内算快」的时限改成 0
         for (name, reply, expected_error, expected_ledger) in [
             (
                 "等了一阵才回 500",
-                Reply::Full("500 Internal Server Error", ERROR_BODY),
+                Reply::Delayed("500 Internal Server Error", ERROR_BODY),
                 "500",
                 ("cancelled", 10_000, 0),
             ),
             (
                 "等了一阵才回 504",
-                Reply::Full("504 Gateway Timeout", ERROR_BODY),
+                Reply::Delayed("504 Gateway Timeout", ERROR_BODY),
                 "504",
                 ("cancelled", 10_000, 0),
             ),
             (
                 "等了一阵才断开",
-                Reply::HangUp,
+                Reply::DelayedHangUp,
                 "请求失败",
                 ("cancelled", 10_000, 0),
             ),
             // 4xx 是服务商在处理之前就拒绝的：多慢都不计费
             (
                 "等了一阵才回 429",
-                Reply::Full("429 Too Many Requests", ERROR_BODY),
+                Reply::Delayed("429 Too Many Requests", ERROR_BODY),
                 "429",
                 ("cancelled", 0, 0),
             ),
             (
                 "等了一阵才回 401",
-                Reply::Full("401 Unauthorized", ERROR_BODY),
+                Reply::Delayed("401 Unauthorized", ERROR_BODY),
                 "401",
                 ("cancelled", 0, 0),
             ),
@@ -6489,7 +6281,6 @@ mod tests {
             let dir = crate::spend_guard::testing::Dir::new();
             dir.control(SPEND_BUDGET);
             let _scope = dir.use_in_this_thread();
-            let _slow = SlowFailures::enter();
             let server = CountingServer::start(vec![reply]);
             let error = complete_solve_rerank(
                 &loopback_config(server.url.clone()),

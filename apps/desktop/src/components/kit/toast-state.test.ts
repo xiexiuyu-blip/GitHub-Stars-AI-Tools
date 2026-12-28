@@ -85,3 +85,15 @@ describe('重复提示合并去重', () => {
     expect(undoB.next).toHaveLength(2);
   });
 });
+
+it('动作与撤销已经占满四条时，错误和警告仍然显示，并保留每个已有动作', () => {
+  const actions = ['a','b','c','d'].map((id,i) => ({
+    ...toast(id), undo: i % 2 === 0, actions:[{label:'重试', onClick:() => {}}],
+  }));
+  const error = {...toast('error'), tone:'error' as const};
+  const warning = {...toast('warning'), tone:'warning' as const};
+  expect(pushToast(actions, error)).toEqual([...actions, error]);
+  const after = pushToast([...actions, error], warning);
+  expect(after).toEqual([...actions, warning]);
+  expect(pushToast(after, toast('普通提醒'))).toEqual(after);
+});

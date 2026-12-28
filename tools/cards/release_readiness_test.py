@@ -1,6 +1,8 @@
 """只用临时构建、内存报告与仓内源文件，禁止执行发布步骤。"""
 import copy
 import hashlib
+import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -52,10 +54,17 @@ class ReadinessTests(unittest.TestCase):
                 rel.validate_report(bad, good["commit"], stamp)
 
     def test_package_requires_matching_digest(self):
-        package = self.root / "sample.dmg"
+        package = self.root / "Fox-Stars-Lab_2.3.1_aarch64.dmg"
         package.write_bytes(b"fixture")
         digest = hashlib.sha256(b"fixture").hexdigest()
         self.assertEqual(rel.package_stamp(package, digest)["bytes"], 7)
+        for name in ["sample.dmg", "Fox-Stars-Lab_2.3.0_aarch64.dmg",
+                     "Fox-Stars-Lab-VERIFY_2.3.1_x64-setup.exe",
+                     "Fox-Stars-Lab_2.3.1_x64-setup.exe-copy.exe"]:
+            unexpected = self.root / name
+            unexpected.write_bytes(package.read_bytes())
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                rel.package_stamp(unexpected, digest)
         for invalid in (None, "0"*64):
             with self.assertRaises(ValueError):
                 rel.package_stamp(package, invalid)
@@ -113,3 +122,82 @@ class ReadinessTests(unittest.TestCase):
                             rel.check_version(candidate)
                     finally:
                         path.write_text(upgraded, encoding="utf-8")
+
+    def test_same_migration_requires_ancestry_matching_release_and_unchanged_blobs(self):
+        previous, candidate = rel.release_target.PREVIOUS_COMMIT, "b" * 40
+        folder = rel.ROOT / "packages/storage/migrations/fox"
+        files = [f"100644 blob {'c'*40}\t{p.relative_to(rel.ROOT).as_posix()}"
+                 for p in sorted(folder.glob("*.sql"))]
+        registry = rel.REGISTRY.read_text(encoding="utf8")
+        schema = rel.REGISTRY.relative_to(rel.ROOT).as_posix()
+        original = "\n".join(files)
+
+        def validate(old=previous, new=candidate, version="2.3.0", target="2.3.1",
+                     tree=original, source=registry, ancestor=True):
+            def git(*args):
+                if args == ("merge-base", "--is-ancestor", old, new):
+                    if not ancestor:
+                        raise subprocess.CalledProcessError(1, "git merge-base")
+                    return ""
+                for sha, package, entries, code in [(old, version, original, registry), (new, target, tree, source)]:
+                    if args == ("show", f"{sha}:apps/desktop/src-tauri/tauri.conf.json"):
+                        return json.dumps(dict(version=package))
+                    if args == ("show", f"{sha}:{schema}"):
+                        return code
+                    if args == ("ls-tree", "-r", sha, "--", "packages/storage/migrations/fox"):
+                        return entries
+                raise AssertionError(args)
+
+            with patch.object(rel, "git", side_effect=git):
+                return rel.validate_pair(old, new)
+
+        result = validate()
+        self.assertTrue(result["sameSchema"])
+        self.assertEqual((result["before"], result["after"], result["migrationBlobs"]), ("046", "046", 46))
+        with self.assertRaises(subprocess.CalledProcessError):
+            validate(ancestor=False)
+        for wrong in (dict(old=candidate), dict(old="a"*40), dict(new="b"*39),
+                      dict(version="2.3.1"), dict(version="2.3.2"), dict(version="2.2.2"),
+                      dict(target="2.3.1-extra"), dict(version="2.03.0"),
+                      dict(tree=original.replace("c"*40, "d"*40, 1)),
+                      dict(tree=original.replace("046_discover_saved_channels", "046_renamed")),
+                      dict(tree="\n".join(files[:-1])),
+                      dict(source=registry.replace('name: "initial_schema"', 'name: "changed"'))):
+            with self.subTest(changed=tuple(wrong)), self.assertRaises(ValueError):
+                validate(**wrong)
+
+    def test_candidate_requires_the_official_repository_version_and_branch(self):
+        branch = rel.release_target.BRANCH
+        rel.release_target.candidate(rel.ROOT, branch)
+        for bad in ("main", "release/v2.3.0-dual-platform", branch+"-fork"):
+            with self.subTest(branch=bad), self.assertRaises(ValueError):
+                rel.release_target.candidate(rel.ROOT, bad)
+        config = self.root / "apps/desktop/src-tauri/tauri.conf.json"
+        config.parent.mkdir(parents=True)
+        config.write_text((rel.TAURI / config.name).read_text(encoding="utf8"), encoding="utf8")
+        manifest = rel.read(rel.ROOT / "package.json")
+        for change in (dict(version="2.3.0"), dict(repository=dict(url="https://example.invalid/fork.git"))):
+            (self.root / "package.json").write_text(json.dumps({**manifest, **change}), encoding="utf8")
+            with self.subTest(field=tuple(change)), self.assertRaises(ValueError):
+                rel.release_target.candidate(self.root, branch)
+
+    def test_formal_readiness_needs_the_full_046_release_even_for_a_valid_045_ancestor(self):
+        from argparse import Namespace
+        import upgrade_rehearsal as rehearsal
+
+        current = "b" * 40
+        heads = {("rev-parse", "HEAD"): current, ("status", "--porcelain"): "",
+                 ("branch", "--show-current"): rel.release_target.BRANCH}
+        valid = dict(sourceVersion="2.3.0", targetVersion="2.3.1", before="046", after="046",
+                     sourceMigration="discover_saved_channels", migrationBlobs=46, sameSchema=True)
+        historical = dict(valid, sourceVersion="2.2.2", before="045", migrationBlobs=45,
+                          sameSchema=False, sourceMigration="reading_translation_cache")
+        old = rel.release_target.PREVIOUS_COMMIT
+        for sha, pair in ((rehearsal.OLD["045"], historical), ("a"*40, valid),
+                          (old, dict(valid, sameSchema=False)), (old, dict(valid, migrationBlobs=45))):
+            args = Namespace(commit=current, version="2.3.1", schema="046", recovery_commit=sha)
+            with self.subTest(previous=sha, pair=pair), patch.object(rel, "git", side_effect=lambda *args: heads[args]), \
+                    patch.object(rel, "validate_pair", return_value=pair), \
+                    patch.object(verify, "web_artifact", side_effect=AssertionError("未核准的基线进入报告核验")), \
+                    self.assertRaisesRegex(ValueError, "已发版"):
+                rel.inspect(args)

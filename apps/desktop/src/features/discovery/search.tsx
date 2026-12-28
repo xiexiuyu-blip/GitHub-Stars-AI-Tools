@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Button,Card } from '@/components/kit';
-import { chips,Conditions,type Plan,Proof,stateOf } from './conditions';
+import { requiredKeys,requiredChecks,Conditions,type Plan,Proof,stateOf } from './conditions';
 import { anchor,fromRemote,Results,type CardActions,type RemoteRow,type View,useAnchor } from './results';
 import {onWithdrawal,withdrawn} from '@/features/reading/types';
 import {useReader} from '@/hooks/use-reading-language';
@@ -11,13 +11,13 @@ type Snapshot={plan:Plan;ticket:string;items:RemoteRow[];query:string;view:View;
 const unavailable='搜索条件已保留，暂时没能从 GitHub 取回结果。';
 const sent='AI 请求已发出，没能生成可用条件，可能产生费用。可以改用关键词搜索。';
 function ranked(items:RemoteRow[],p:Plan){
- const keys=new Set(chips(p).map(t=>t.key));
+ const verify=requiredChecks(p);
  const recent=p.preferences.some(x=>/活跃|维护|更新|近期/.test(x));
  function score(row:RemoteRow){
   const raw=[row.fullName,row.description,...row.topics].join(' ').toLowerCase();
   return p.preferences.reduce((n,w)=>n+Number(raw.includes(w.toLowerCase())||w.includes('中文')&&/[一-龥]/.test(raw)),0);
  }
- return items.map(r=>({...r,checks:r.checks.filter(c=>keys.has(c.key))})).sort((a,b)=>
+ return items.map(r=>({...r,checks:verify(r.checks)})).sort((a,b)=>
    stateOf(a.checks)-stateOf(b.checks)||score(b)-score(a)||(recent?(b.pushedAt??'').localeCompare(a.pushedAt??''):0))
 }
 function stop(id:string){if(id)void invoke('cancel_discovery',{requestId:id}).catch(()=>{})}
@@ -103,6 +103,7 @@ export function PublicSearch({actions,visible,view,hide,basic}:Props){
  const plan=failed??state?.plan;
  const rows=state?.items??[];
  // 补证还在等用户确认排序时，卡片原位显示状态，不能把变化后的项目悄悄挪进另一个组。
+ const keywords=!!state&&!requiredKeys(state.plan).length;
  const ordered=rows.every((r,i)=>i===0||stateOf(rows[i-1].checks)<=stateOf(r.checks));
  return <div hidden={!visible} className="min-h-0 flex-1 overflow-auto" ref={root} data-public-search>
   <div className="flex flex-col gap-3 pb-4">
@@ -131,14 +132,14 @@ export function PublicSearch({actions,visible,view,hide,basic}:Props){
       <Button size="sm" onClick={()=>{show({...state,items:pending});delay(undefined);back({name:undefined,y:0,offset:0})}}>应用新排序</Button>
       <Button size="sm" onClick={()=>{save();delay(undefined)}}>保持当前位置</Button></div>}
    {state&&<div className="flex items-center justify-between gap-2 text-sm">
-     <span>{failed?'保留上次结果 · ':''}公开 GitHub · 满足 {rows.filter(r=>!stateOf(r.checks)).length} · 待确认 {rows.filter(r=>stateOf(r.checks)===1).length} · 冲突 {rows.filter(r=>stateOf(r.checks)===2).length} {proof?'· 正在核验公开依据…':''}</span>
+     <span>{failed?'保留上次结果 · ':''}公开 GitHub · {keywords?'关键词命中 '+rows.length:<>满足 {rows.filter(r=>stateOf(r.checks)===0).length} · 待确认 {rows.filter(r=>stateOf(r.checks)===1).length} · 冲突 {rows.filter(r=>stateOf(r.checks)===2).length}</>} {proof?'· 正在核验公开依据…':''}</span>
      <button className="cursor-pointer shrink-0 text-primary" aria-pressed={actions.hideMine} onClick={()=>hide(!actions.hideMine)}>只看未收藏</button>
    </div>}
-   {state&&(ordered?[0,1,2]:[-1]).map(group=>{
+   {state&&(ordered?[0,1,2,3]:[-1]).map(group=>{
       const list=group<0?rows:rows.filter(r=>stateOf(r.checks)===group);
       if(!list.length)return null;
       return <section key={group} className="space-y-2">
-        {group>=0&&<h3 className="text-sm font-semibold">{['满足当前条件','待确认的项目','与条件冲突的项目'][group]}</h3>}
+        {group>=0&&<h3 className="text-sm font-semibold">{['满足当前条件','待确认的项目','与条件冲突的项目','关键词命中'][group]}</h3>}
         <Results items={list.map(fromRemote)} actions={actions} child={row=>
           <Proof plan={state.plan} checks={row.checks??[]} verify={older=>void inspect(state,row.repoId,older)} busy={proof||!!busy||timedOut}/>}/>
       </section>

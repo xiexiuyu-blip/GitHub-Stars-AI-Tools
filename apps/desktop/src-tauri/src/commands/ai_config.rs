@@ -1,7 +1,6 @@
 use crate::commands::credentials::{read_ai_api_key_for_provider, read_embedding_api_key};
-use crate::commands::settings::app_settings_path;
+use crate::commands::settings::read_app_settings_value;
 use crate::{ai, embedding};
-use std::fs;
 
 pub(crate) fn hydrate_ai_request_config(
     app_handle: &tauri::AppHandle,
@@ -102,29 +101,14 @@ fn is_local_ai_base_url(base_url: &str) -> bool {
 fn load_saved_ai_request_config(
     app_handle: &tauri::AppHandle,
 ) -> Result<Option<ai::AiRequestConfig>, String> {
-    let settings_path = app_settings_path(app_handle)?;
-    if !settings_path.exists() {
-        return Ok(None);
-    }
-
-    let content =
-        fs::read_to_string(settings_path).map_err(|error| format!("应用设置读取失败：{error}"))?;
-    let settings = serde_json::from_str::<serde_json::Value>(&content)
-        .map_err(|error| format!("应用设置解析失败：{error}"))?;
+    let settings = read_app_settings_value(app_handle)?;
     Ok(ai_request_config_from_settings_value(&settings))
 }
 
 pub(crate) fn load_saved_embedding_request_config(
     app_handle: &tauri::AppHandle,
 ) -> Result<Option<ai::EmbeddingRequestConfig>, String> {
-    let settings_path = app_settings_path(app_handle)?;
-    if !settings_path.exists() {
-        return Ok(None);
-    }
-    let content =
-        fs::read_to_string(settings_path).map_err(|error| format!("应用设置读取失败：{error}"))?;
-    let settings = serde_json::from_str::<serde_json::Value>(&content)
-        .map_err(|error| format!("应用设置解析失败：{error}"))?;
+    let settings = read_app_settings_value(app_handle)?;
     Ok(embedding_request_config_from_settings_value(&settings))
 }
 

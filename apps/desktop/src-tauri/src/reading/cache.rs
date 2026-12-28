@@ -131,7 +131,7 @@ fn load_inner(
         ON CONFLICT(repo_id,source_kind) DO UPDATE SET full_name=excluded.full_name,source_path=excluded.source_path,
         git_ref=excluded.git_ref,revision=excluded.revision,markdown=excluded.markdown,fetched_at=excluded.fetched_at,etag=excluded.etag",
         params![data.repo_id,data.full_name,data.source_kind,data.source_path,data.git_ref,data.revision,data.original_markdown,data.fetched_at,data.etag]).map_err(|_|ERROR)?;
-    tx.execute("DELETE FROM reading_sources WHERE rowid IN (SELECT rowid FROM reading_sources ORDER BY fetched_at DESC,rowid DESC LIMIT -1 OFFSET 128)",[]).map_err(|_|ERROR)?;
+    tx.execute("DELETE FROM reading_sources WHERE rowid IN (SELECT rowid FROM reading_sources WHERE source_kind=?1 ORDER BY fetched_at DESC,rowid DESC LIMIT -1 OFFSET 128)",[&data.source_kind]).map_err(|_|ERROR)?;
     tx.commit().map_err(|_| ERROR)?;
     source::register(path, data, false, epoch, &flight)
 }
@@ -160,7 +160,7 @@ pub fn save(path: &Path, doc: &Document, hash: &str, json: &str) -> Result<(), S
     tx.execute("INSERT INTO reading_translations(scope,repo_id,source_kind,source_path,segment_hash,target_language,segmentation_version,prompt_version,translated_json,saved_at)
         VALUES('public',?1,?2,?3,?4,'zh-CN',?5,?6,?7,?8) ON CONFLICT DO UPDATE SET translated_json=excluded.translated_json,saved_at=excluded.saved_at",
         params![s.repo_id,s.source_kind,s.source_path,hash,SEGMENTATION,PROMPT,json,now()]).map_err(|_|ERROR)?;
-    tx.execute("DELETE FROM reading_translations WHERE rowid IN (SELECT rowid FROM reading_translations ORDER BY saved_at DESC,rowid DESC LIMIT -1 OFFSET 2048)",[]).map_err(|_|ERROR)?;
+    tx.execute("DELETE FROM reading_translations WHERE rowid IN (SELECT rowid FROM reading_translations WHERE source_kind=?1 ORDER BY saved_at DESC,rowid DESC LIMIT -1 OFFSET 2048)",[&s.source_kind]).map_err(|_|ERROR)?;
     tx.commit().map_err(|_| ERROR.into())
 }
 

@@ -2,7 +2,7 @@ use crate::{ai, auth};
 mod ai_target;
 use crate::commands::accounts::run_keychain_blocking;
 use crate::storage::local_clear::{Step, PROCESS};
-pub(super) use ai_target::{observe_settings, pin_legacy_address};
+pub(super) use ai_target::{observe_settings, observe_snapshot, pin_legacy_address};
 #[cfg(test)]
 pub(crate) use ai_target::{resolve, serialize};
 use serde::{Deserialize, Serialize};

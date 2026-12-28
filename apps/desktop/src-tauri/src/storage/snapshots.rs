@@ -141,7 +141,7 @@ impl AppStorage {
         account_id: &str,
         snapshot: &AnnotationSnapshot,
     ) -> Result<AnnotationImportSummary, String> {
-        crate::repository_snapshot::import::annotations(self.database_path(), account_id, snapshot)
+        crate::repository_snapshot::import::annotations(self, account_id, snapshot)
     }
 
     pub fn export_repository_library_snapshot(
@@ -156,7 +156,7 @@ impl AppStorage {
         account_id: &str,
         snapshot: &RepositoryLibrarySnapshot,
     ) -> Result<RepositoryLibraryImportSummary, String> {
-        crate::repository_snapshot::import::library(self.database_path(), account_id, snapshot)
+        crate::repository_snapshot::import::library(self, account_id, snapshot)
     }
 }
 

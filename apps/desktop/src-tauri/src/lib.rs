@@ -90,69 +90,78 @@ fn enforce_dev_data_isolation(app: &tauri::AppHandle) -> Result<(), Box<dyn std:
     Ok(())
 }
 
+enum Startup {
+    Clearing,
+    RestoreFailed,
+    Ready(AppStorage),
+}
+
+// 先独占目录、续办清空或恢复，再激活。额度保护安装前不启动任何工作线程。
+fn prepare_startup(app: &tauri::AppHandle) -> Result<Startup, Box<dyn std::error::Error>> {
+    AppStorage::claim_process(app)?;
+    if storage::local_clear::PROCESS.resume(&AppStorage::database_path_from_app_handle(app)?)? {
+        return Ok(Startup::Clearing);
+    }
+    let restore_ready = apply_pending_restore_at_startup(app)?;
+    if !restore_ready {
+        return Ok(Startup::RestoreFailed);
+    }
+    AppStorage::activate_process(app)?;
+    let storage = AppStorage::from_app_handle(app)?;
+    spend_guard::ledger::recover(storage.database_path())?;
+    spend_guard::install(&storage)?;
+    Ok(Startup::Ready(storage))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let built = tauri::Builder::default()
         .on_window_event(desktop_lifecycle::window_event)
         .setup(|app| {
             enforce_dev_data_isolation(app.handle())?;
-            // 恢复必须在任何数据库连接之前：后面的嵌入维护和 AppStorage 都会开库。
-            AppStorage::claim_process(app.handle())?;
-            if storage::local_clear::PROCESS
-                .resume(&AppStorage::database_path_from_app_handle(app.handle())?)?
-            {
-                return Ok(());
-            }
-            let restore_ready = apply_pending_restore_at_startup(app.handle())?;
+            let storage = match prepare_startup(app.handle()) {
+                Ok(Startup::Ready(storage)) => storage,
+                Ok(Startup::Clearing) => return Ok(()),
+                Ok(Startup::RestoreFailed) => {
+                    return commands::backup::show_failed_restore(app.handle())
+                }
+                Err(_) => return commands::backup::show_failed_startup(app.handle()),
+            };
             if dev_guard::is_dev_identifier(&app.config().identifier) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_title("Fox Stars Lab Dev");
                 }
             }
-            // 旧版 AI 功能（整批解析、标签网络、AI 搜索……）和队列共用同一个每日额度：
-            // 必须在起任何后台线程、打开数据库之前装上闸，并且只靠路径，不依赖数据库能不能打开。
-            // 以前装在「打开数据库成功」的分支里，那一步失败时闸门就一直是开着的。
-            if !restore_ready {
-                return commands::backup::show_failed_restore(app.handle());
-            }
-            AppStorage::activate_process(app.handle())?;
-            let storage = AppStorage::from_app_handle(app.handle())?;
-            spend_guard::ledger::recover(storage.database_path())?;
-            spend_guard::install(&storage)?;
             let generation = storage.generation().clone();
             start_embedding_maintenance(app.handle().clone(), generation.clone());
-            if let Ok(storage) = AppStorage::from_app_handle(app.handle()) {
-                let _ = local_api::start_if_enabled(storage.database_path());
-                let database_path = storage.database_path().to_path_buf();
-                let settings_handle = app.handle().clone();
-                // 闭包只被放进处理器，这里不调用，所以启动时不读钥匙串。
-                let handler = card_handler::RepoCardHandler::new(Arc::new(move || {
-                    load_card_ai_config(&settings_handle)
-                }));
-                item_commands::observe(app.handle().clone());
-                let worker = jobs::start_worker_for_storage(&storage, vec![Arc::new(handler)]);
-                app.manage(worker);
-                if restore_ready {
-                    durable_followups::start(storage);
+            let _ = local_api::start_if_enabled(storage.database_path());
+            let database_path = storage.database_path().to_path_buf();
+            let settings_handle = app.handle().clone();
+            // 闭包只被放进处理器，这里不调用，所以启动时不读钥匙串。
+            let handler = card_handler::RepoCardHandler::new(Arc::new(move || {
+                load_card_ai_config(&settings_handle)
+            }));
+            item_commands::observe(app.handle().clone());
+            let worker = jobs::start_worker_for_storage(&storage, vec![Arc::new(handler)]);
+            app.manage(worker);
+            durable_followups::start(storage);
+            // 场景：补种子，库里还没有规则归类时给全部有效仓库做一次（不联网、不读钥匙串、不花钱）。
+            // 放在后台线程里，失败只记日志，不挡启动。
+            let scenarios_db = database_path.clone();
+            let scenarios_generation = generation.clone();
+            std::thread::spawn(move || {
+                let Ok(_db) = scenarios_generation.enter() else {
+                    return;
+                };
+                match scenarios::ensure_initial_classification(&scenarios_db) {
+                    Ok(Some(stats)) => eprintln!(
+                        "场景首次归类完成：{} 个仓库，写入 {} 条",
+                        stats.repositories, stats.assigned
+                    ),
+                    Ok(None) => {}
+                    Err(error) => eprintln!("场景首次归类没有完成：{error}"),
                 }
-                // 场景：补种子，库里还没有规则归类时给全部有效仓库做一次（不联网、不读钥匙串、不花钱）。
-                // 放在后台线程里，失败只记日志，不挡启动。
-                let scenarios_db = database_path.clone();
-                let scenarios_generation = generation.clone();
-                std::thread::spawn(move || {
-                    let Ok(_db) = scenarios_generation.enter() else {
-                        return;
-                    };
-                    match scenarios::ensure_initial_classification(&scenarios_db) {
-                        Ok(Some(stats)) => eprintln!(
-                            "场景首次归类完成：{} 个仓库，写入 {} 条",
-                            stats.repositories, stats.assigned
-                        ),
-                        Ok(None) => {}
-                        Err(error) => eprintln!("场景首次归类没有完成：{error}"),
-                    }
-                });
-            }
+            });
             start_auto_backup(app.handle().clone(), generation);
             Ok(())
         })
@@ -330,6 +339,7 @@ pub fn run() {
             commands::public_search::list_discovery_marks,
             commands::discovery_channels::discovery_channels,
             commands::local_api::check_local_search,
+            commands::spend::review_ai_estimates,
         ])
         .build(tauri::generate_context!());
     match built {

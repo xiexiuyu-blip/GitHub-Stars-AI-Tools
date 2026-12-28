@@ -1,5 +1,6 @@
 use super::*;
 mod browser;
+mod discovery;
 use crate::db::migrations;
 fn draft(key: &str) -> Draft {
     Draft {

@@ -5,10 +5,10 @@ import { CandidateCard } from '@/components/discover';
 import type { ComponentProps } from 'react';
 import './results.css';
 
-type Mark={local:boolean;inbox:boolean;library?:string};
-export type Check={key:string;state:'satisfied'|'unverified'|'conflict';line:string;href:string;checkedAt:number;tag?:string;os?:string;arch?:string};
+type Mark={local:boolean;localId?:string|null;inbox:boolean;library?:string};
+export type Check={key:string;state:'satisfied'|'unverified'|'conflict';line:string;href?:string;checkedAt?:number;tag?:string;os?:string;arch?:string};
 export type RemoteRow=Omit<DiscoverCardItem,'mine'|'inInbox'|'fetchedAt'>&{fetchedAt:number;repoId:string;checks:Check[]};
-export type Row=DiscoverCardItem&{repoId?:string;checks?:Check[]};
+export type Row=DiscoverCardItem&{localId?:string|null;repoId?:string;checks?:Check[]};
 export type View='list'|'cards';
 export type CardActions={view:View;active:boolean;hideMine:boolean;onLibrary:(name:string,id?:string)=>void;
   propsFor:(item:Row)=>ComponentProps<typeof CandidateCard>};
@@ -54,7 +54,7 @@ export function Results({items,actions,child}:{items:Row[];actions:CardActions;c
  },[list,actions.active,version]);
  const cards=items.map(row=>{
     const key=row.repoId||row.fullName,m=state[key];
-    const item=m?{...row,mine:!!m.library,inInbox:m.local||m.inbox}:row;
+    const item=m?{...row,mine:!!m.library,inInbox:m.local||m.inbox,localId:m.localId}:row;
     const props=actions.propsFor(item);
     if(actions.hideMine&&(props.status==='mine'||props.starred))return null;
     return <CandidateCard key={key} {...props} local={m?.local} accountInbox={m?.inbox} visual={actions.view==='cards'}

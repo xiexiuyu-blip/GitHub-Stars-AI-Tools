@@ -25,13 +25,14 @@ pub(crate) async fn sync_github_stars(
     app_handle: tauri::AppHandle,
     request_id: Option<u32>,
 ) -> Result<StarSyncSummary, String> {
+    let storage = sync_handle(AppStorage::from_app_handle(&app_handle)?)?;
     let progress_handle = app_handle.clone();
     run_background_task_with_failure_progress(
         "Stars 同步",
         progress_handle,
         "sync-stars",
         "sync",
-        move || sync_github_stars_worker(app_handle, request_id),
+        move || sync_github_stars_worker(app_handle, request_id, storage),
     )
     .await
 }
@@ -51,6 +52,7 @@ pub(crate) fn sync_complete_message(
 fn sync_github_stars_worker(
     app_handle: tauri::AppHandle,
     request_id: Option<u32>,
+    storage: AppStorage,
 ) -> Result<StarSyncSummary, String> {
     emit_task_progress(
         &app_handle,
@@ -64,7 +66,7 @@ fn sync_github_stars_worker(
             None,
         ),
     );
-    let storage = AppStorage::from_app_handle(&app_handle)?;
+    storage.check_github()?;
     let token = match auth::require_github_token() {
         Ok(token) => token,
         Err(error) => {
@@ -74,7 +76,9 @@ fn sync_github_stars_worker(
     };
     let user = verify_github_token_for_required_action(&storage, &token)?;
     let account_id = user.id.to_string();
-    storage.upsert_github_account(&user)?;
+    if storage.check_github()? != account_id {
+        return Err("GitHub 身份已变化，请重新连接。".into());
+    }
     emit_task_progress(
         &app_handle,
         TaskProgressEvent::running(
@@ -91,7 +95,9 @@ fn sync_github_stars_worker(
     let lock = github::star_reconciliation_lock(storage.database_path(), &account_id)?;
     let guard = lock.lock().map_err(|_| "收藏同步暂不可用".to_owned())?;
     let repositories = collect_authoritative_star_pages(github::starred_page_size(), |page| {
+        storage.check_github()?;
         let page_items = github::fetch_starred_repositories_page(&token, &account_id, page)?;
+        storage.check_github()?;
         let page_len = page_items.len();
         scanned_count += page_len;
         let estimated_total = if page_len < github::starred_page_size() {
@@ -113,7 +119,9 @@ fn sync_github_stars_worker(
         );
         Ok(page_items)
     })?;
-    repository_snapshot::finish(
+    // 后处理仍有按路径使用的读写器。分页等待期间不阻塞换库，进入写入与后处理后持有本代凭证。
+    let _active = storage.generation().enter()?;
+    let result = repository_snapshot::finish(
         &storage,
         account_id.clone(),
         user.login,
@@ -121,16 +129,30 @@ fn sync_github_stars_worker(
         &repositories,
         |completed| {
             drop(guard);
-            emit_task_progress(&app_handle, completed)
+            if storage.check_github().is_ok() {
+                emit_task_progress(&app_handle, completed)
+            }
         },
         |created_ids, on_scenarios_changed| {
+            if storage.check_github().is_err() {
+                return;
+            }
             run_post_sync_steps(
                 &mut PostSyncFlow {
                     on_scenarios_changed,
                     storage: &storage,
                     account_id: &account_id,
-                    emit: &|event| emit_task_progress(&app_handle, event),
-                    fetch: &|repo_id, full_name| github::fetch_readme(&token, repo_id, full_name),
+                    emit: &|event| {
+                        if storage.check_github().is_ok() {
+                            emit_task_progress(&app_handle, event)
+                        }
+                    },
+                    fetch: &|repo_id, full_name| {
+                        storage.check_github()?;
+                        let response = github::fetch_readme(&token, repo_id, full_name);
+                        storage.check_github()?;
+                        response
+                    },
                     now: &std::time::Instant::now,
                     new_star_limits: readme_follow::FetchLimits::for_new_stars(),
                     limits: readme_follow::FetchLimits::for_sync(),
@@ -139,9 +161,17 @@ fn sync_github_stars_worker(
             );
         },
         |commit| {
-            let _ = app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT, commit);
+            if storage.check_github().is_ok() {
+                let _ = app_handle.emit(SYNC_SCENARIOS_CHANGED_EVENT, commit);
+            }
         },
-    )
+    )?;
+    storage.check_github()?;
+    Ok(result)
+}
+
+fn sync_handle(storage: AppStorage) -> Result<AppStorage, String> {
+    storage.bind_github()
 }
 
 pub(crate) fn collect_authoritative_star_pages<T, FetchPage>(

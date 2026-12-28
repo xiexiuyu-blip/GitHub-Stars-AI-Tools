@@ -44,8 +44,8 @@ export function ConnectSection({connected}: {connected?: boolean} = {}) {
   const [notice, setNotice] = useState('');
   const revision = useRef(0);
 
-  function say(title: string) {
-    toast.show({ title });
+  function say(title: string, tone: 'success' | 'error' = 'success') {
+    toast.show({ title, tone });
   }
 
   const loadStatus = useCallback(async (probe = false) => {
@@ -119,14 +119,14 @@ export function ConnectSection({connected}: {connected?: boolean} = {}) {
             <TokenRow
               title="收集专用口令（用于本机工具）"
               hint="复制后粘到外部工具的设置里。它只能往「收集」里放链接，看不到你的资料库。"
-              onCopy={() => void invoke<string>('get_local_api_capture_token').then((token) => navigator.clipboard.writeText(token)).then(() => say('收集专用口令已复制')).catch((reason: unknown) => say(errorText(reason)))}
-              onReset={() => void invoke<string>('rotate_local_api_capture_token').then(() => say('收集专用口令已重置，旧的立刻失效，请把新的粘回对应工具')).catch((reason: unknown) => say(errorText(reason)))}
+              onCopy={() => void invoke<string>('get_local_api_capture_token').then((token) => navigator.clipboard.writeText(token)).then(() => say('收集专用口令已复制')).catch((reason: unknown) => say(errorText(reason), 'error'))}
+              onReset={() => void invoke<string>('rotate_local_api_capture_token').then(() => say('收集专用口令已重置，旧的立刻失效，请把新的粘回对应工具')).catch((reason: unknown) => say(errorText(reason), 'error'))}
             />
             <TokenRow
               title="只读检索口令（用于外部 AI 助手查库）"
               hint="复制后填到只读 MCP 配置（FSL_MCP_READ_TOKEN）。它只能按关键词查资料库标题和中文说明，不能写入，也看不到私密备注。"
-              onCopy={() => void invoke<string>('get_local_api_search_token').then((token) => navigator.clipboard.writeText(token)).then(() => {loadStatus(); say('只读检索口令已复制');}).catch((reason: unknown) => say(errorText(reason)))}
-              onReset={() => void invoke<string>('rotate_local_api_search_token').then(() => {loadStatus(); say('只读检索口令已重置，旧的立刻失效，请把新的填回 AI 助手配置');}).catch((reason: unknown) => say(errorText(reason)))}
+              onCopy={() => void invoke<string>('get_local_api_search_token').then((token) => navigator.clipboard.writeText(token)).then(() => {loadStatus(); say('只读检索口令已复制');}).catch((reason: unknown) => say(errorText(reason), 'error'))}
+              onReset={() => void invoke<string>('rotate_local_api_search_token').then(() => {loadStatus(); say('只读检索口令已重置，旧的立刻失效，请把新的填回 AI 助手配置');}).catch((reason: unknown) => say(errorText(reason), 'error'))}
             />
             <details className="group">
               <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-on-surface-variant [&::-webkit-details-marker]:hidden">
@@ -137,8 +137,8 @@ export function ConnectSection({connected}: {connected?: boolean} = {}) {
                 <TokenRow
                   title="完整令牌"
                   hint="这串口令能读你的资料库。只填进你信得过的本机程序，不要发给别人，也不要贴到网页或聊天里。程序怎么填，按它自己的说明来。"
-                  onCopy={() => void invoke<string>('get_local_api_token').then((token) => navigator.clipboard.writeText(token)).then(() => say('完整令牌已复制')).catch((reason: unknown) => say(errorText(reason)))}
-                  onReset={() => void invoke<string>('rotate_local_api_token').then(() => { say('完整令牌已重置，旧的立即失效'); loadStatus(); }).catch((reason: unknown) => say(errorText(reason)))}
+                  onCopy={() => void invoke<string>('get_local_api_token').then((token) => navigator.clipboard.writeText(token)).then(() => say('完整令牌已复制')).catch((reason: unknown) => say(errorText(reason), 'error'))}
+                  onReset={() => void invoke<string>('rotate_local_api_token').then(() => { say('完整令牌已重置，旧的立即失效'); loadStatus(); }).catch((reason: unknown) => say(errorText(reason), 'error'))}
                 />
               </div>
             </details>
@@ -162,7 +162,7 @@ export function ConnectSection({connected}: {connected?: boolean} = {}) {
               await navigator.clipboard.writeText(config);
               say('配置已复制，口令留空');
             } catch {
-              say('未能复制，请重试');
+              say('未能复制，请重试', 'error');
             }
           }}>复制只读配置</Button>
         </div>

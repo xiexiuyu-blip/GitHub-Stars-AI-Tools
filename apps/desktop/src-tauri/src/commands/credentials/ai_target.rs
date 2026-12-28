@@ -62,21 +62,26 @@ fn original_scope(settings: &Value) -> Option<String> {
 }
 
 // 旧版记录不带地址。只从首次覆盖前的磁盘设置取一次，绝不接收界面回传的指纹。
-// 空库、缺失或无法解析时拒用旧记录。自动保存、重启均不能重新认领旧密钥。
+// 只有确实缺文件才能记为空。暂时无法读取时保留未初始化状态，下一次再核实。
 pub(in crate::commands) fn observe_settings(path: &Path) {
-    ORIGINAL.get_or_init(|| {
-        let bytes = std::fs::read(path).ok()?;
-        original_scope(&serde_json::from_slice(&bytes).ok()?)
-    });
+    if ORIGINAL.get().is_none() {
+        if let Ok(settings) = crate::local_api::control_file::read_optional(path) {
+            observe_snapshot(settings.as_ref());
+        }
+    }
+}
+
+pub(in crate::commands) fn observe_snapshot(settings: Option<&Value>) {
+    ORIGINAL.get_or_init(|| settings.and_then(original_scope));
 }
 
 pub(super) fn legacy_scope() -> Option<&'static str> {
     ORIGINAL.get().and_then(|scope| scope.as_deref())
 }
 
-pub(in crate::commands) fn pin_legacy_address(settings: &mut Value) {
+pub(in crate::commands) fn pin_legacy_address(settings: &mut Value, previous: &Value) {
     if let Some(map) = settings.as_object_mut() {
-        map.insert(LEGACY.to_owned(), Value::from(legacy_scope()));
+        map.insert(LEGACY.to_owned(), Value::from(original_scope(previous)));
     }
 }
 

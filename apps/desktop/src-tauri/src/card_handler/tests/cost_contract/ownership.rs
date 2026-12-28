@@ -46,6 +46,7 @@ fn settle_at(db: &TempDb, job: &JobRecord, amount: u64, at: &str) -> bool {
         job,
         at,
         Ok(JobSuccess {
+            estimated_tokens: 0,
             input_tokens: amount - 300,
             output_tokens: 300,
             provider: "fake".into(),

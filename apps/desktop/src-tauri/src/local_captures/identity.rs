@@ -9,6 +9,8 @@ pub(crate) fn confirm_project(
     url: &str,
     github_id: &str,
 ) -> Result<(), String> {
+    discovery::check_target(tx, target, github_id)?;
+    discovery::link_confirmed(tx, target, url, github_id)?;
     let prior: Option<String> = tx
         .query_row(
             "SELECT id FROM local_targets WHERE github_repository_id=?1 AND id<>?2",

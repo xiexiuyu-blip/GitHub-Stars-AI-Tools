@@ -39,7 +39,7 @@ export function LocalHistory({ editor, list, account, onOpenRepository, busy, se
   }
   async function archive(row:Original) {
     try {await archiveLocal(row.id,!row.archived); list.refresh();}
-    catch(reason){toast.show({title:describeInvokeError(reason)});}
+    catch(reason){toast.show({tone:'error', title:describeInvokeError(reason)});}
   }
   async function star(id:string) {
     if(!account || busy)return;
@@ -48,10 +48,10 @@ export function LocalHistory({ editor, list, account, onOpenRepository, busy, se
       const state=await starLocal(account,id,!!pending[id]);
       setDone(old=>({...old,[id]:state.done}));
       setPending(old=>({...old,[id]:state.repair}));
-      toast.show({title:state.message});
+      toast.show({title:state.message, tone:state.done?'success':state.repair?'warning':'error'});
       list.refresh();
       refreshAccount();
-    } catch(reason) {toast.show({title:describeInvokeError(reason)});}
+    } catch(reason) {toast.show({tone:'error', title:describeInvokeError(reason)});}
     finally {setBusy(false);}
   }
   return <>

@@ -219,13 +219,13 @@ export function GeneralAboutSection({
                 try {
                   await invoke('open_data_directory');
                 } catch {
-                  toast.show({ title: `无法打开目录。请点「复制路径」，再到${desktop.fileManager}中打开。` });
+                  toast.show({ tone: 'error', title: `无法打开目录。请点「复制路径」，再到${desktop.fileManager}中打开。` });
                 } finally {
                   setOpeningDirectory(false);
                 }
               }}>在{desktop.fileManager}中打开</Button>
               <Button variant="text" disabled={!appIdentity?.dataDir} onClick={() => appIdentity?.dataDir && void navigator.clipboard.writeText(appIdentity.dataDir)
-                .then(() => toast.show({ title: '路径已复制' })).catch(() => toast.show({ title: '复制失败，请手动选择路径。' }))}>复制路径</Button>
+                .then(() => toast.show({ title: '路径已复制' })).catch(() => toast.show({ tone: 'error', title: '复制失败，请手动选择路径。' }))}>复制路径</Button>
             </div>
             <HandoffProfile />
           </div>
@@ -247,7 +247,7 @@ export function GeneralAboutSection({
               ];
               void navigator.clipboard.writeText(lines.filter(line => !/[\\/]/.test(line)).join('\n'))
                 .then(() => toast.show({ title: '诊断信息已复制' }))
-                .catch((reason: unknown) => toast.show({ title: errorText(reason) }));
+                .catch((reason: unknown) => toast.show({ tone: 'error', title: errorText(reason) }));
             }}
           >
             复制诊断信息

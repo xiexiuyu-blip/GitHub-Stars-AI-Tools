@@ -104,13 +104,20 @@ pub struct LlmError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LlmErrorKind {
-    RateLimit { retry_after_secs: Option<u64> },
+    RateLimit {
+        retry_after_secs: Option<u64>,
+    },
     Auth,
     Timeout,
     Network,
     ContentTooLarge,
     Budget,
     Uncertain,
+    Rejected(u16),
+    Received {
+        usage: crate::ai::receipt::Receipt,
+        truncated: bool,
+    },
     Other,
 }
 
@@ -151,6 +158,10 @@ fn llm_error_from_chat(error: ChatError) -> LlmError {
             ChatErrorKind::ContentTooLarge => LlmErrorKind::ContentTooLarge,
             ChatErrorKind::Budget => LlmErrorKind::Budget,
             ChatErrorKind::Uncertain => LlmErrorKind::Uncertain,
+            ChatErrorKind::Rejected(status) => LlmErrorKind::Rejected(status),
+            ChatErrorKind::Received { usage, truncated } => {
+                LlmErrorKind::Received { usage, truncated }
+            }
             ChatErrorKind::Other => LlmErrorKind::Other,
         },
         message: error.message,
@@ -220,7 +231,9 @@ pub struct CardRunReport {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardRunErrorKind {
-    RateLimit { retry_after_secs: Option<u64> },
+    RateLimit {
+        retry_after_secs: Option<u64>,
+    },
     Auth,
     Timeout,
     Network,
@@ -232,6 +245,9 @@ pub enum CardRunErrorKind {
     Database,
     Budget,
     Uncertain,
+    Rejected(u16),
+    /// 内容不可用，实际费用已由完整回执确定。
+    Received,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -429,12 +445,18 @@ pub fn validate_card(
 
 /// 模型这一次因为输出额度用完（结束原因 length）被截断：`ai.rs` 在「只有思考没有正文」时写的就是这样一句。
 fn output_was_cut_off(error: &LlmError) -> bool {
+    if let LlmErrorKind::Received { usage, truncated } = error.kind {
+        return truncated && usage.full().is_some();
+    }
     matches!(error.kind, LlmErrorKind::Other) && error.message.contains("结束原因 length")
 }
 
 /// 被截断的那一次调用已经计费，但我们读不到真实用量：输出取错误信息里写的（「这次输出了 N token」），读不到就按额度算；
 /// 输入按提示词长度估（和 `TokenSum` 缺用量时一样除以 3）。
 fn cut_off_spend(request: &LlmRequest, error: &LlmError) -> u64 {
+    if let LlmErrorKind::Received { usage, .. } = error.kind {
+        return usage.input.unwrap_or_default() + usage.output.unwrap_or_default();
+    }
     let usage = |marker: &str| {
         error.message.split_once(marker).and_then(|(_, tail)| {
             let end = tail
@@ -460,7 +482,7 @@ struct CutOffRetry {
 fn output_limit_rejected(error: &LlmError) -> bool {
     matches!(
         error.kind,
-        LlmErrorKind::Other | LlmErrorKind::ContentTooLarge
+        LlmErrorKind::Other | LlmErrorKind::ContentTooLarge | LlmErrorKind::Rejected(_)
     ) && error.message.contains(crate::ai::OUTPUT_LIMIT_REJECTED)
 }
 
@@ -539,7 +561,7 @@ fn complete_with_room(
                 };
                 let transient = !matches!(
                     second.kind,
-                    LlmErrorKind::Other | LlmErrorKind::ContentTooLarge
+                    LlmErrorKind::Other | LlmErrorKind::ContentTooLarge | LlmErrorKind::Rejected(_)
                 );
                 let reported = if transient || cut_off_again {
                     second
@@ -2844,9 +2866,13 @@ fn from_llm(error: LlmError) -> CardRunError {
         LlmErrorKind::Auth => CardRunErrorKind::Auth,
         LlmErrorKind::Timeout => CardRunErrorKind::Timeout,
         LlmErrorKind::Network => CardRunErrorKind::Network,
+        LlmErrorKind::Rejected(status) => CardRunErrorKind::Rejected(status),
         LlmErrorKind::ContentTooLarge => CardRunErrorKind::ContentTooLarge,
         LlmErrorKind::Budget => CardRunErrorKind::Budget,
-        LlmErrorKind::Uncertain => CardRunErrorKind::Uncertain,
+        LlmErrorKind::Received { usage, .. } if usage.full().is_some() => {
+            CardRunErrorKind::Received
+        }
+        LlmErrorKind::Uncertain | LlmErrorKind::Received { .. } => CardRunErrorKind::Uncertain,
         LlmErrorKind::Other => CardRunErrorKind::Other,
     };
     CardRunError {

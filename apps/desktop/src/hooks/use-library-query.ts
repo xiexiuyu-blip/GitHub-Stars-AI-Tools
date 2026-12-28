@@ -142,7 +142,7 @@ export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObje
         const firstDisplay = refreshing && revision.requestId !== appliedRevision.current?.requestId;
         appliedRevision.current = revision;
         if (firstDisplay && revision.createdCount && hasActiveFilters(state) && read.totalCount < (read.counts?.total ?? 0)) {
-          toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清空筛选可查看全部收藏。' });
+          toast.show({ tone: 'info', title: `新增 ${revision.createdCount} 个收藏，当前筛选会隐藏不符合条件的新增项目。`, sub: '清空筛选可查看全部收藏。' });
         }
       };
       const match = exactMatch(exact.current, selectedIdRef.current, state.keyword, read);
@@ -263,7 +263,7 @@ export function useLibraryQuery(props: LibraryQueryProps, listScrollRef: RefObje
     scenarios, scenarioStatus, scenarioError,
     retryScenarios: () => pages.page.refreshError ? pages.reload() : setScenarioReloadKey(key => key + 1),
     page: pages.page, hasMore: pages.hasMore, reload: pages.reload,
-    loadMore: () => pages.append(reason => toast.show({ title: describeInvokeError(reason) })),
+    loadMore: () => pages.append(reason => toast.show({ tone: 'error', title: describeInvokeError(reason) })),
     items, missingTarget, detailOpen, setDetailOpen, selectManually, pickRow,
     selectedId, selectedIdRef, select, detail, setDetail, detailRef, detailError, offPage, shownDetail, progress, findItem,
   };

@@ -284,3 +284,126 @@ fn readonly_tag_parameters_and_private_edits_cannot_change_rows_order_or_totals(
         }
     }
 }
+
+#[test]
+fn e231_readonly_public_dictionary_and_provenance_do_not_use_private_fields() {
+    let (lab, read) = sample();
+    let db = &lab.0;
+    let c = v2_ops::open_db(db).unwrap();
+    c.execute_batch(
+        r#"BEGIN;
+        UPDATE repo_ai_documents SET one_liner_zh='离线抠图';
+        UPDATE repositories SET description='Background Removal for portraits' WHERE id='acct:2';
+        COMMIT;"#,
+    )
+    .unwrap();
+    let before = find(db, &read, "抠图");
+    println!("public-only read={before}");
+    assert_eq!(before["totalCount"], 2);
+    assert_eq!(before["items"][0]["matchedFields"], json!(["description"]));
+    assert_eq!(before["items"][1]["matchedFields"], json!(["oneLiner"]));
+    assert_eq!(find(db, &read, "rembg")["totalCount"], 2);
+    c.execute_batch(
+        r#"BEGIN;
+        UPDATE tags SET name='rembg';
+        UPDATE local_captures SET note='rembg',body='抠图';
+        UPDATE capture_sources SET body='rembg';
+        UPDATE inbox_items SET user_note='rembg';
+        UPDATE annotations SET note_md='试用 rembg';
+        UPDATE repo_readmes SET raw_markdown='rembg';
+        COMMIT;"#,
+    )
+    .unwrap();
+    assert_eq!(find(db, &read, "抠图"), before);
+    c.execute_batch(
+        r#"BEGIN;
+        UPDATE repo_ai_documents SET one_liner_zh='~/private/rembg',keywords_json='["rembg"]';
+        UPDATE repositories SET description='CI / CD',topics_json='["D:/projects/rembg"]';
+        COMMIT;"#,
+    )
+    .unwrap();
+    assert_eq!(find(db, &read, "抠图"), json!({"items":[],"totalCount":0}));
+    c.execute(
+        "UPDATE repositories SET topics_json='[\"rembg\"]' WHERE id='acct:1'",
+        [],
+    )
+    .unwrap();
+    let page = find(db, &read, "抠图");
+    assert_eq!(page["totalCount"], 1);
+    assert_eq!(page["items"][0]["matchedFields"], json!(["topics"]));
+    assert!(!page.to_string().contains("/private/"));
+    c.execute(
+        "UPDATE github_accounts SET connection_status='disconnected' WHERE id='acct'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(find(db, &read, "抠图")["totalCount"], 0);
+}
+
+#[test]
+fn e231_readonly_unicode_path_boundaries_do_not_change_public_projection() {
+    let (lab, read) = sample();
+    let db = &lab.0;
+    let c = v2_ops::open_db(db).unwrap();
+    let empty = json!({"items":[],"totalCount":0});
+    c.execute(
+        "UPDATE repo_ai_documents SET one_liner_zh='file:///private-marker'",
+        [],
+    )
+    .unwrap();
+    let public = find(db, &read, "公开词");
+    let by_name = find(db, &read, "vector");
+    assert_eq!(public["totalCount"], 2);
+    assert_eq!(by_name["items"][0]["oneLiner"], "公开摘要");
+    assert_eq!(by_name["items"][0]["matchedFields"], json!(["fullName"]));
+
+    for boundary in [
+        "：", "　", "\u{00a0}", "\u{200b}", "“", "‘", "＇", "「", "『", "（", "【", "《", "，",
+        "。", "、", "；", "→", "·", "…",
+    ] {
+        let text = format!("目录{boundary}/workspace/private-marker");
+        c.execute("UPDATE repo_ai_documents SET one_liner_zh=?1", [&text])
+            .unwrap();
+        let leaked = find(db, &read, "private-marker");
+        assert_eq!(leaked, empty, "{text}");
+        assert_eq!(find(db, &read, "目录"), empty, "{text}");
+        assert_eq!(find(db, &read, "vector"), by_name, "{text}");
+
+        let text = format!("公开词 vector · CI / CD　目录{boundary}/another-folder/rembg");
+        c.execute("UPDATE repo_ai_documents SET one_liner_zh=?1", [&text])
+            .unwrap();
+        assert_eq!(find(db, &read, "抠图"), empty, "{text}");
+        assert_eq!(find(db, &read, "vector"), by_name, "{text}");
+        assert_eq!(find(db, &read, "公开词"), public, "{text}");
+    }
+    let path = "保存到“/another-folder/rembg”";
+    c.execute(
+        "UPDATE repositories SET description=?1,language=?1,topics_json=?2 WHERE id='acct:1'",
+        rusqlite::params![path, json!([path]).to_string()],
+    )
+    .unwrap();
+    c.execute(
+        "UPDATE repo_ai_documents SET summary_zh=?1,one_liner_zh=?1",
+        [path],
+    )
+    .unwrap();
+    assert_eq!(find(db, &read, "抠图"), empty);
+    let row = &find(db, &read, "vector")["items"][0];
+    assert_eq!(row["matchedFields"], json!(["fullName"]));
+    for key in ["oneLiner", "language", "description"] {
+        assert!(row[key].is_null(), "{key}");
+    }
+    for text in [
+        "CI / CD with public/guide",
+        "前端　/　后端 CI",
+        "参考：https://example.invalid/资料/CI",
+        "开源项目“https://example.invalid/public-docs/CI”",
+    ] {
+        c.execute("UPDATE repo_ai_documents SET one_liner_zh=?1", [text])
+            .unwrap();
+        let result = find(db, &read, "CI");
+        assert_eq!(result["totalCount"], 1, "{text}");
+        assert_eq!(result["items"][0]["matchedFields"], json!(["oneLiner"]));
+        assert_eq!(result["items"][0]["oneLiner"], text);
+    }
+}

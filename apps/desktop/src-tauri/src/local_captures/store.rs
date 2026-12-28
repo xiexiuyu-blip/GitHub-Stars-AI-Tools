@@ -1,7 +1,10 @@
 use super::*;
 #[cfg(test)]
-pub(super) fn save(path: &Path, d: &Draft) -> Result<String, String> {
+pub(crate) fn save(path: &Path, d: &Draft) -> Result<String, String> {
     save_with_state(path, d).map(|r| r.id)
+}
+pub(super) fn request_hash(d: &Draft) -> Result<String, String> {
+    Ok(digest(&serde_json::to_vec(d).map_err(|_| "无法核对原文")?))
 }
 pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String> {
     let post = candidates::origin(d)?;
@@ -11,22 +14,49 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
     {
         return Err("请粘贴原文或链接后再保存。".into());
     }
-    let hash = digest(&serde_json::to_vec(d).map_err(|_| "无法核对原文")?);
+    let hash = request_hash(d)?;
     let mut c = v2_ops::open_db(path)?;
     let tx = c
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(failure)?;
-    if let Some((prev, id, archived)) = tx
+    let discovery_key = discovery::key(&tx, d)?;
+    let previous = tx
         .query_row(
             "SELECT digest,source_id,archived FROM local_receipts JOIN local_captures ON id=source_id WHERE request_id=?1",
             [&d.request_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get(1)?,r.get(2)?)),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_,String>(1)?,r.get::<_,bool>(2)?)),
         )
         .optional()
-        .map_err(failure)?
-    {
-        if hash == prev {
-            return Ok(Receipt{id,archived,duplicate:true});
+        .map_err(failure)?;
+    if let Some((_, id, archived)) = previous.as_ref().filter(|(prev, _, _)| *prev == hash) {
+        return Ok(Receipt {
+            id: id.clone(),
+            archived: *archived,
+            duplicate: true,
+        });
+    }
+    if let Some(key) = discovery_key.as_deref() {
+        if let Some(found) = discovery::previous(&tx, key)? {
+            if let Some((_, id, _)) = &previous {
+                if id != &found.id || digest(d.request_id.as_bytes()) != *id {
+                    return Err("同一次提交内容已变化，请刷新后重新保存。".into());
+                }
+            } else {
+                tx.execute(
+                    "INSERT INTO local_receipts VALUES(?1,?2,?3)",
+                    params![d.request_id, hash, found.id],
+                )
+                .map_err(failure)?;
+            }
+            discovery::register(&tx, key, &found.id)?;
+            tx.commit().map_err(failure)?;
+            return Ok(found);
+        }
+    }
+    if let Some((previous_hash, source, _)) = previous {
+        // 旧版发现记录只有地址，今天同名的项目可能已换主。即使原文相同，也不补绑身份。
+        if discovery_key.is_some() && source == digest(d.request_id.as_bytes()) {
+            return Err(discovery::unmatched(d, &previous_hash)?);
         }
         return Err("同一次提交内容已变化，请刷新后重新保存。".into());
     }
@@ -64,6 +94,9 @@ pub(super) fn save_with_state(path: &Path, d: &Draft) -> Result<Receipt, String>
         params![d.request_id, hash, id],
     )
     .map_err(failure)?;
+    if let Some(key) = discovery_key {
+        discovery::register(&tx, &key, &id)?;
+    }
     tx.commit().map_err(failure)?;
     Ok(Receipt {
         id,

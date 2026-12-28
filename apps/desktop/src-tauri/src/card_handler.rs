@@ -56,6 +56,7 @@ struct RetryBudgetClient<'a> {
     seq: std::cell::Cell<i64>,
     spent: std::cell::Cell<u64>,
     last_estimate: std::cell::Cell<u64>,
+    partial: std::cell::Cell<Option<(u64, u64)>>,
 }
 
 impl LlmClient for RetryBudgetClient<'_> {
@@ -75,7 +76,7 @@ impl LlmClient for RetryBudgetClient<'_> {
             self.last_estimate.set(estimate);
             Ok(())
         };
-        match &self.inner {
+        let result = match &self.inner {
             CardBackend::Model(config) => {
                 card_pipeline::complete_queued_json(config, request, &admit)
             }
@@ -86,13 +87,55 @@ impl LlmClient for RetryBudgetClient<'_> {
                 })?;
                 client.complete_json(request)
             }
+        };
+        // 流程可以用估值展示缺失用量，费用账本只结算有凭据的部分。
+        let observed = match &result {
+            Ok(reply) => Some((
+                crate::ai::receipt::Receipt::new(reply.input_tokens, reply.output_tokens),
+                false,
+            )),
+            Err(card_pipeline::LlmError {
+                kind: card_pipeline::LlmErrorKind::Received { usage, truncated },
+                ..
+            }) => Some((*usage, !truncated)),
+            _ => None,
+        };
+        if let Some((receipt, unusable)) = observed {
+            if receipt.full().is_none() || unusable {
+                let known = self
+                    .spent
+                    .get()
+                    .saturating_add(receipt.input.unwrap_or_default())
+                    .saturating_add(receipt.output.unwrap_or_default());
+                let pending = if receipt.full().is_some() {
+                    0
+                } else {
+                    let missing = match (receipt.input, receipt.output) {
+                        (None, Some(_)) => {
+                            estimate.saturating_sub(u64::from(request.max_output_tokens))
+                        }
+                        (Some(_), None) => u64::from(request.max_output_tokens),
+                        _ => estimate,
+                    };
+                    jobs::estimates::unresolved(self.job.reserved, self.extra.get(), known, missing)
+                        .max(1)
+                };
+                self.partial.set(Some((known, pending)));
+            }
         }
+        result
     }
     fn before_retry(
         &self,
         spent: u64,
         _request: &card_pipeline::LlmRequest,
     ) -> Result<(), card_pipeline::LlmError> {
+        if self.partial.get().is_some() {
+            return Err(card_pipeline::LlmError {
+                kind: card_pipeline::LlmErrorKind::Uncertain,
+                message: "上次调用用量不完整，待核对。".into(),
+            });
+        }
         // 只传递前次累计实付；预算与状态判断不缓存，紧贴下一次物理发送。
         self.spent.set(spent);
         Ok(())
@@ -242,6 +285,7 @@ impl JobHandler for RepoCardHandler {
             seq: std::cell::Cell::new(0),
             spent: std::cell::Cell::new(0),
             last_estimate: std::cell::Cell::new(0),
+            partial: std::cell::Cell::new(None),
         };
         let mut conn = open_db(db_path).map_err(|message| JobFailure::Retryable {
             kind: ErrorKind::Other,
@@ -267,10 +311,31 @@ impl JobHandler for RepoCardHandler {
             },
         )
         .map_err(|error| {
-            if matches!(error.kind, CardRunErrorKind::Uncertain) {
+            if let Some((spent_tokens, estimated_tokens)) = client.partial.get() {
+                return JobFailure::UnknownReceipt {
+                    spent_tokens,
+                    estimated_tokens,
+                    message: error.message,
+                };
+            }
+            if matches!(
+                error.kind,
+                CardRunErrorKind::Uncertain | CardRunErrorKind::Received
+            ) {
+                // 已读到完整用量的截断是内容失败。和缺回执一样在 finish_job 的同一事务收尾。
+                let estimated_tokens = if error.kind == CardRunErrorKind::Received {
+                    0
+                } else {
+                    jobs::estimates::unresolved(
+                        job.reserved,
+                        client.extra.get(),
+                        error.spent_tokens,
+                        client.last_estimate.get(),
+                    )
+                };
                 return JobFailure::UnknownReceipt {
                     spent_tokens: error.spent_tokens,
-                    estimated_tokens: client.last_estimate.get(),
+                    estimated_tokens,
                     message: error.message,
                 };
             }
@@ -293,6 +358,10 @@ impl JobHandler for RepoCardHandler {
                                 | CardRunErrorKind::Budget
                                 | CardRunErrorKind::Database
                                 | CardRunErrorKind::Uncertain
+                                | CardRunErrorKind::Rejected(_)
+                                | CardRunErrorKind::ContentTooLarge
+                                | CardRunErrorKind::RateLimit { .. }
+                                | CardRunErrorKind::Auth
                         ),
                     };
                 }
@@ -305,6 +374,13 @@ impl JobHandler for RepoCardHandler {
             self.mark_proven(fingerprint);
         }
         if let Err(message) = apply_scenario_tags(&mut conn, &job.account_id, repo_id) {
+            if let Some((spent_tokens, estimated_tokens)) = client.partial.get() {
+                return Err(JobFailure::UnknownReceipt {
+                    spent_tokens,
+                    estimated_tokens,
+                    message,
+                });
+            }
             let spent = report.input_tokens.saturating_add(report.output_tokens);
             if spent > 0 {
                 jobs::add_charge(db_path, &job.id, job.reserved, spent).map_err(|message| {
@@ -329,9 +405,14 @@ impl JobHandler for RepoCardHandler {
         } else {
             report.model
         };
+        let (input_tokens, output_tokens, estimated_tokens) = match client.partial.get() {
+            Some((known, pending)) => (known, 0, pending),
+            None => (report.input_tokens, report.output_tokens, 0),
+        };
         Ok(JobSuccess {
-            input_tokens: report.input_tokens,
-            output_tokens: report.output_tokens,
+            estimated_tokens,
+            input_tokens,
+            output_tokens,
             provider: config.provider,
             model,
             prompt_version: report.prompt_version,
@@ -820,7 +901,7 @@ fn map_card_error(error: CardRunError) -> JobFailure {
             message,
             retry_after_secs: error.retry_after_secs,
         },
-        CardRunErrorKind::Uncertain => JobFailure::Fatal {
+        CardRunErrorKind::Uncertain | CardRunErrorKind::Received => JobFailure::Fatal {
             kind: ErrorKind::Recorded,
             message,
         },
@@ -828,7 +909,11 @@ fn map_card_error(error: CardRunError) -> JobFailure {
             kind: ErrorKind::Auth,
             message,
         },
-        CardRunErrorKind::ContentTooLarge => JobFailure::Fatal {
+        CardRunErrorKind::Rejected(402 | 404) => JobFailure::PauseQueue {
+            kind: ErrorKind::Recorded,
+            message,
+        },
+        CardRunErrorKind::Rejected(_) | CardRunErrorKind::ContentTooLarge => JobFailure::Fatal {
             kind: ErrorKind::ContentTooLarge,
             message,
         },
@@ -1957,6 +2042,7 @@ mod tests {
             fn run(&self, _job: &JobRecord, _db_path: &Path) -> Result<JobSuccess, JobFailure> {
                 self.0.fetch_add(1, Ordering::SeqCst);
                 Ok(JobSuccess {
+                    estimated_tokens: 0,
                     input_tokens: 0,
                     output_tokens: 0,
                     provider: "fake".to_owned(),
@@ -1977,6 +2063,7 @@ mod tests {
             fn run(&self, _job: &JobRecord, _db_path: &Path) -> Result<JobSuccess, JobFailure> {
                 self.0.fetch_add(1, Ordering::SeqCst);
                 Ok(JobSuccess {
+                    estimated_tokens: 0,
                     input_tokens: 3,
                     output_tokens: 4,
                     provider: "fake".to_owned(),

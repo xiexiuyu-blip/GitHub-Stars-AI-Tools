@@ -48,12 +48,12 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
     workspace.isImportingRepositoryLibrary;
   const importHint = gistImportHint(isConnected, Boolean(workspace.gistIdDraft.trim()));
 
-  function say(title: string) {
-    toast.show({ title });
+  function say(title: string, tone: 'success' | 'error' = 'success') {
+    toast.show({ title, tone });
   }
 
   useEffect(() => {
-    invoke<BackupInfo[]>('list_backups').then(setBackups).catch((reason: unknown) => say(errorText(reason)));
+    invoke<BackupInfo[]>('list_backups').then(setBackups).catch((reason: unknown) => say(errorText(reason), 'error'));
   }, []);
 
   function backupNow() {
@@ -64,7 +64,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
         return invoke<BackupInfo[]>('list_backups').then(setBackups);
       })
       .then(restore.refresh)
-      .catch((reason: unknown) => say(errorText(reason)))
+      .catch((reason: unknown) => say(errorText(reason), 'error'))
       .finally(() => setBackingUp(false));
   }
 
@@ -77,7 +77,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
         setConfirmName(null);
         return restore.refresh();
       })
-      .catch((reason: unknown) => say(errorText(reason)))
+      .catch((reason: unknown) => say(errorText(reason), 'error'))
       .finally(() => setScheduling(false));
   }
 
@@ -87,7 +87,7 @@ export function BackupSection({ workspace }: { workspace: ReturnType<typeof useW
       const count = await invoke<number>(command, { destination });
       say(exportSavedText(count, fileName));
     } catch (reason: unknown) {
-      say(errorText(reason));
+      say(errorText(reason), 'error');
     }
   }
 

@@ -3,6 +3,7 @@ mod job_usage;
 pub(crate) mod ledger;
 pub(crate) mod legacy_receipts;
 pub(crate) mod policy;
+pub(crate) mod review;
 #[cfg(test)]
 mod scope_tests;
 
@@ -23,7 +24,7 @@ const MAX_RECORDED_TOKENS: u64 = 5_000_000;
 
 /// 一次调用的真实用量超过这个数就不信（比最大的模型上下文窗口还大）：
 /// 一个离谱的 `usage` 会把当天额度整个占满，改按文字估。
-const MAX_PLAUSIBLE_CALL_TOKENS: u64 = 300_000;
+pub(crate) const MAX_PLAUSIBLE_CALL_TOKENS: u64 = 300_000;
 
 /// 拒绝时的前缀。调用方用 `is_refusal` 认它。
 pub const REFUSAL_PREFIX: &str = "AI 额度：";
@@ -327,13 +328,29 @@ pub fn release_unbilled() {
 }
 
 /// 最近这次尝试可能已经到了服务商那里（流式请求收到了状态行；超时或读到一半断了）。
-/// 之后如果请求还要继续（回退到普通请求），再调 `account_failed_stream` 把它记下来。
+/// 只有明确拒绝才可回退。
 pub fn mark_possibly_billed() {
     MAYBE_BILLED.with(|flag| flag.set(true));
 }
 
+pub(crate) fn possibly_billed() -> bool {
+    MAYBE_BILLED.with(Cell::get)
+}
+
+/// 普通请求被接受与否不明，按此次授权时实际预留量保护，不能扩大成新的请求额度。
+pub(crate) fn retain_reservation() {
+    mark_possibly_billed();
+    RESERVATION.with(|slot| {
+        if let Some(r) = slot.borrow().as_ref() {
+            let amount = r.reserved_total.saturating_sub(r.input_estimate);
+            EXTRA_TOKENS.with(|value| value.set(amount.max(value.get())));
+        }
+    })
+}
+
 /// 一次可能已计费的尝试失败了，但请求还会继续（5xx 后重试、流式失败后回退到普通请求）：
 /// 把这次尝试提示词的估计用量记下，最后结算（或收尾）时一起算进去——否则只有最后一次的用量进账本。
+#[cfg(test)]
 pub fn account_failed_attempt() {
     let input = RESERVATION.with(|slot| {
         slot.borrow()
@@ -345,6 +362,7 @@ pub fn account_failed_attempt() {
 }
 
 /// 流式请求失败、马上要回退到普通请求：流式那次如果可能已经计费，就把它记下。
+#[cfg(test)]
 pub fn account_failed_stream() {
     if MAYBE_BILLED.with(Cell::get) {
         account_failed_attempt();
@@ -408,6 +426,23 @@ fn record(
     record_checked(database, provider, model, prompt, content, usage).unwrap();
 }
 
+pub(crate) fn record_receipt(
+    provider: &str,
+    model: &str,
+    prompt: &str,
+    content: &str,
+    receipt: crate::ai::receipt::Receipt,
+) -> Result<(), String> {
+    record_parts(
+        database_in_use().as_deref(),
+        provider,
+        model,
+        prompt,
+        content,
+        receipt,
+    )
+}
+
 fn record_checked(
     database: Option<&Path>,
     provider: &str,
@@ -415,6 +450,25 @@ fn record_checked(
     prompt: &str,
     content: &str,
     usage: Option<(u64, u64)>,
+) -> Result<(), String> {
+    record_parts(
+        database,
+        provider,
+        model,
+        prompt,
+        content,
+        usage
+            .map(|(i, o)| crate::ai::receipt::Receipt::new(Some(i), Some(o)))
+            .unwrap_or_default(),
+    )
+}
+fn record_parts(
+    database: Option<&Path>,
+    provider: &str,
+    model: &str,
+    prompt: &str,
+    content: &str,
+    receipt: crate::ai::receipt::Receipt,
 ) -> Result<(), String> {
     let Some(database) = database else {
         return if cfg!(test) {
@@ -431,26 +485,43 @@ fn record_checked(
     }
     // 此凭证跨过网络等待；直到此处才进入原世代，迟到包不能写入同路径的新库。
     let _active = r.generation.enter()?;
-    let real =
-        usage.filter(|(i, o)| (1..=MAX_PLAUSIBLE_CALL_TOKENS).contains(&i.saturating_add(*o)));
+    let real = receipt.full();
+    let known = receipt.input.unwrap_or(0) + receipt.output.unwrap_or(0);
     let (i, o) = real.unwrap_or_else(|| {
-        let input = estimate_tokens(prompt);
-        (
-            input,
-            estimate_tokens(content).max(r.reserved_total.saturating_sub(input)),
-        )
+        if receipt.partial() {
+            let missing = if receipt.input.is_none() {
+                estimate_tokens(prompt)
+            } else {
+                estimate_tokens(content)
+            };
+            // 单边回执保留原方向，未知侧至少补足本次预留，不能吞掉已知量。
+            let hold = missing.max(1).max(r.reserved_total.saturating_sub(known));
+            (
+                receipt.input.unwrap_or(hold),
+                receipt.output.unwrap_or(hold),
+            )
+        } else {
+            let input = estimate_tokens(prompt);
+            (
+                input,
+                estimate_tokens(content).max(r.reserved_total.saturating_sub(input)),
+            )
+        }
     });
     let earlier = EXTRA_TOKENS.with(Cell::take);
     let input = i.saturating_add(earlier);
     MAYBE_BILLED.with(|v| v.set(false));
     let now = jobs::now_db_time();
     if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
+        if receipt.partial() {
+            return ledger::partial(database, &r.id, &now, receipt, input + o);
+        }
         return ledger::finish(database, &r.id, &now, input, o, true, real.is_none());
     }
     let pending = if real.is_some() {
         earlier
     } else {
-        input.saturating_add(o)
+        input.saturating_add(o).saturating_sub(known)
     };
     match legacy_receipts::settle(&r, &now, provider, model, input, o, pending) {
         Ok(true) => Ok(()),
@@ -467,6 +538,10 @@ fn record_checked(
 
 /// 同步线程仅携带请求身份，每次物理发送仍须在控制锁内重新取得许可。
 pub(crate) fn before_send() -> Result<(), String> {
+    before_send_checked(&|| Ok(()))
+}
+
+pub(crate) fn before_send_checked(live: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     let reservation = RESERVATION.with(|slot| slot.borrow().clone());
     let Some(r) = reservation else {
         return if cfg!(test) && database_in_use().is_none() {
@@ -475,7 +550,7 @@ pub(crate) fn before_send() -> Result<(), String> {
             Err(policy::UNCERTAIN.into())
         };
     };
-    let result = before_send_for(&r, EXTRA_TOKENS.with(Cell::get));
+    let result = before_send_for(&r, EXTRA_TOKENS.with(Cell::get), live);
     if result.is_err() && !matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
         release_unbilled();
     }
@@ -486,16 +561,20 @@ pub(crate) fn redirect_gate() -> impl Fn() -> Result<(), String> + Send + Sync +
     let reservation = RESERVATION.with(|slot| slot.borrow().clone());
     let earlier = EXTRA_TOKENS.with(Cell::get);
     move || match &reservation {
-        Some(r) => before_send_for(r, earlier),
+        Some(r) => before_send_for(r, earlier, &|| Ok(())),
         None => Ok(()),
     }
 }
 
-fn before_send_for(r: &Reservation, earlier: u64) -> Result<(), String> {
+fn before_send_for(
+    r: &Reservation,
+    earlier: u64,
+    live: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
     let _active = r.generation.enter()?;
     let now = jobs::now_db_time();
     if matches!(r.tag, SOLVE_RERANK_TAG | "probe" | "read" | "search") {
-        return ledger::send(&r.database, &r.id, &now);
+        return ledger::send_checked(&r.database, &r.id, &now, live);
     }
     jobs::with_paid_control(&jobs::queue_control_path(&r.database), |ctl| {
         let mut c = jobs::open_db(&r.database)?;
@@ -515,6 +594,7 @@ fn before_send_for(r: &Reservation, earlier: u64) -> Result<(), String> {
         let used = jobs::daily_tokens_used(&tx, ctl, &now)?.max(0) as u64;
         let need = r.reserved_total.saturating_add(earlier);
         refusal_for(ctl, used.saturating_sub(held), need, false)?;
+        live()?;
         tx.execute("UPDATE ai_jobs SET started_at=coalesce(started_at,?4),input_tokens=input_tokens+?2,reserved_tokens=max(reserved_tokens,?3)
             WHERE id=?1 AND status='running' AND (started_at IS NULL OR reserved_tokens<?3)",
             params![r.id,need.saturating_sub(held),need,now]).map_err(|e|e.to_string())?;

@@ -4,8 +4,13 @@ import json
 from contextlib import closing
 from itertools import zip_longest
 from pathlib import Path
+import re
 import sqlite3
+import subprocess
 import sys
+
+import release_readiness
+import release_target
 
 # 只比较升级前已经存在的业务列。新列和历史改名回执单独核对。
 TABLES = ("repositories", "annotations", "tags", "repo_tags", "repo_ai_documents",
@@ -65,7 +70,9 @@ def equal(left, right):
     return all(a == b for a,b in zip_longest(left,right,fillvalue=missing))
 
 
-def compare_table(a,b,table,empty=False):
+def compare_table(a,b,table,empty=False,*,keep_renames=False):
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+        raise ValueError
     cols = [row[1] for row in a.execute(f'PRAGMA table_info("{table}")')]
     if empty:
         return b.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0] == 0
@@ -74,16 +81,46 @@ def compare_table(a,b,table,empty=False):
     names = ",".join('"'+x.replace('"','""')+'"' for x in cols)
     sql = f'SELECT {names} FROM "{table}"'
     order = " ORDER BY "+",".join(f"{i+1} COLLATE BINARY" for i in range(len(cols)))
-    where = " WHERE coalesce(idempotency_key,'') NOT GLOB 'stars-rename:v1:*'" if table=="jobs" else ""
+    where = " WHERE coalesce(idempotency_key,'') NOT GLOB 'stars-rename:v1:*'" if table=="jobs" and not keep_renames else ""
     return equal(a.execute(sql+where+order),b.execute(sql+order))
 
 
-def compare(before,after):
+def same_schema_checks(a, b):
+    # 同结构时连登记、旧改名回执和未迁移的其他业务表一起检查。只输出固定字段名。
+    rows = release_readiness.migration_rows(release_readiness.REGISTRY.read_text(encoding="utf8"))
+    for db in (a, b):
+        if db.execute("SELECT version,name FROM schema_migrations ORDER BY version").fetchall() != rows:
+            raise ValueError
+    definition = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
+    if not equal(a.execute(definition), b.execute(definition)):
+        raise ValueError
+    tables = {row[0] for row in a.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    known = set(TABLES + SOURCES + (
+        "schema_migrations", "github_accounts", "reading_sources", "reading_translations",
+        "ai_spend_requests", "discover_channels", "discover_channel_snapshots", "local_project_urls",
+        "local_captures", "local_receipts", "local_targets", "local_origins",
+        "repository_renames", "capture_star_imports"))
+    if not known.issubset(tables):
+        raise ValueError
+    checks = {name: compare_table(a, b, name, keep_renames=True) for name in sorted(known)}
+    checks["account"] = checks["github_accounts"]
+    checks["otherTables"] = all(compare_table(a, b, name) for name in tables - known)
+    return checks
+
+
+def compare(before,after,*,versions=None):
     first,second = map(check_path,(before,after))
     if first.samefile(second):
         raise ValueError
     with closing(connect(first)) as a, closing(connect(second)) as b:
         av,bv = version(a),version(b)
+        if versions is not None:
+            release_target.check_versions(*versions, same_schema=av == bv)
+        if av == bv == 46:
+            if versions is None:
+                raise ValueError
+            checks = same_schema_checks(a, b)
+            return dict(before=av, after=bv, checks=checks, ok=all(checks.values()))
         if av not in (39,40,41,42,43,44,45) or bv not in (41,42,43,44,45,46) or bv<=av:
             raise ValueError
         checks = {t:compare_table(a,b,t) for t in TABLES}
@@ -127,11 +164,23 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--isolated-before",required=True)
     parser.add_argument("--isolated-after",required=True)
+    parser.add_argument("--recovery-commit", help="同为 046 时须与候选提交一并指定完整 SHA")
+    parser.add_argument("--candidate-commit")
     args=parser.parse_args()
     try:
-        result=compare(args.isolated_before,args.isolated_after)
-    except (ValueError, TypeError, AttributeError, OSError, RuntimeError, sqlite3.Error):
-        result=dict(ok=False,error="仅接受单账号 039–045 到较新的 041–046 的独立完整快照，请检查版本、完整性及旁路日志")
+        pair = None
+        versions = None
+        if args.recovery_commit is not None or args.candidate_commit is not None:
+            pair = release_readiness.validate_pair(args.recovery_commit, args.candidate_commit)
+            versions = pair["sourceVersion"], pair["targetVersion"]
+        result=compare(args.isolated_before,args.isolated_after,versions=versions)
+        if pair:
+            if (result["before"], result["after"]) != (int(pair["before"]), int(pair["after"])):
+                raise ValueError
+            result["pair"] = pair
+    except (ValueError, TypeError, AttributeError, KeyError, OSError, RuntimeError,
+            subprocess.CalledProcessError, sqlite3.Error):
+        result=dict(ok=False,error="只接受单账号独立完整快照，旧版 039–045 须升结构，同为 046 须提供配套升版提交")
     print(json.dumps(result,ensure_ascii=False))
     return 0 if result["ok"] else 1
 

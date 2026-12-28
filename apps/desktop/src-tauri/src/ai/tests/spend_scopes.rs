@@ -144,3 +144,286 @@ fn sent_connection_probe_without_headers_keeps_one_bounded_estimate() {
         ("requests".into(), 1, 1)
     );
 }
+
+#[test]
+fn v231_demand_receipt_distinguishes_zero_partial_and_disconnect() {
+    use crate::spend_guard::{ledger, testing::Dir, Demand};
+    let mut actual = vec![];
+    for reply in [
+        Reply::Full(
+            "200 OK",
+            r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":0,"completion_tokens":3}}"#,
+        ),
+        Reply::Full(
+            "200 OK",
+            r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"completion_tokens":3}}"#,
+        ),
+        Reply::Full(
+            "200 OK",
+            r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":0,"completion_tokens":0}}"#,
+        ),
+        Reply::Full("200 OK", r#"{"choices":[{"message":{"content":"ok"}}]}"#),
+        Reply::HangUp,
+        Reply::Truncated("200 OK", "{"),
+        Reply::Full("401 Unauthorized", "{}"),
+    ] {
+        let d = Dir::new();
+        let _scope = d.use_in_this_thread();
+        d.control(r#"{"onDemandDailyBudgetTokens":20000}"#);
+        let server = CountingServer::start(vec![reply]);
+        let cfg = loopback_config(server.url.clone());
+        let _ = on_demand::ask(&cfg, Demand::Read, "rules", "public", 4000, &|| Ok(()));
+        assert_eq!(server.finish().len(), 1);
+        let s = ledger::snapshot(d.path()).unwrap();
+        assert_eq!(s.on_demand_reserved, 0);
+        let (_, flag, count) = d.row("SELECT 'receipt',estimated,count(*) FROM ai_spend_requests");
+        assert_eq!(count, 1);
+        ledger::recover(d.path()).unwrap();
+        let again = ledger::snapshot(d.path()).unwrap();
+        assert_eq!(
+            (s.on_demand_used, s.on_demand_pending),
+            (again.on_demand_used, again.on_demand_pending)
+        );
+        actual.push((s.on_demand_used, s.on_demand_pending, flag));
+    }
+    println!("demand explicit, partial, zero, absent, hangup, truncated, rejected {actual:?}");
+    assert_eq!(
+        actual,
+        [
+            (3, 0, 0),
+            (3, 9997, 1),
+            (0, 0, 0),
+            (0, 10000, 1),
+            (0, 10000, 1),
+            (0, 10000, 1),
+            (0, 0, 0)
+        ]
+    );
+}
+
+#[test]
+fn v231_demand_zero_and_single_sided_usage_survive_the_second_write_failing() {
+    use crate::spend_guard::{ledger, testing::Dir, Demand};
+    for (anthropic, text, known, pending) in [
+        (
+            false,
+            r#"{"choices":[{"message":{"content":"a"}}],"usage":{"prompt_tokens":0,"completion_tokens":0}}"#,
+            0,
+            0,
+        ),
+        (
+            true,
+            r#"{"content":[{"text":"b","type":"text"}],"usage":{"input_tokens":0,"output_tokens":0}}"#,
+            0,
+            0,
+        ),
+        (
+            true,
+            r#"{"content":[{"text":"c","type":"text"}],"usage":{"output_tokens":3}}"#,
+            3,
+            9997,
+        ),
+        (
+            true,
+            r#"{"content":[{"text":"d","type":"text"}],"usage":{"input_tokens":0,"output_tokens":3}}"#,
+            3,
+            0,
+        ),
+        (
+            false,
+            r#"{"choices":[],"usage":{"prompt_tokens":-3,"completion_tokens":4}}"#,
+            4,
+            9996,
+        ),
+    ] {
+        let d = Dir::new();
+        let _scope = d.use_in_this_thread();
+        d.control(r#"{"onDemandDailyBudgetTokens":20000}"#);
+        let c = rusqlite::Connection::open(d.path()).unwrap();
+        c.execute_batch("CREATE TRIGGER fail_second BEFORE UPDATE OF settled_at ON ai_spend_requests BEGIN SELECT RAISE(ABORT,'blocked');END").unwrap();
+        let server = CountingServer::start(vec![Reply::Full("200 OK", text)]);
+        let cfg = if anthropic {
+            anthropic_loopback_config(server.url.clone())
+        } else {
+            loopback_config(server.url.clone())
+        };
+        assert!(on_demand::ask(&cfg, Demand::Search, "rules", "public", 4000, &|| Ok(())).is_err());
+        assert_eq!(server.finish().len(), 1);
+        assert!(crate::spend_guard::review::review(d.path(), None, false).is_err());
+        c.execute_batch("DROP TRIGGER fail_second").unwrap();
+        for _ in 0..2 {
+            ledger::recover(d.path()).unwrap();
+            let s = ledger::snapshot(d.path()).unwrap();
+            assert_eq!(
+                (s.on_demand_used, s.on_demand_pending, s.on_demand_reserved),
+                (known, pending, 0)
+            );
+        }
+    }
+}
+
+#[test]
+fn v231_final_stream_usage_distinguishes_zero_and_incomplete_summary() {
+    for (anthropic,text,paid,held) in [
+        (false,"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0}}\n\n",0,0),
+        (true,"data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"ok\"}}\n\n",3,3997),
+        (true,"data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3}}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"ok\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":8}}\n\n",11,0),
+    ]{
+        let d=crate::spend_guard::testing::Dir::new();
+        d.control(SPEND_BUDGET);let _scope=d.use_in_this_thread();
+        let server=CountingServer::start(vec![Reply::Full("200 OK",text)]);
+        let got=if anthropic{request_anthropic_streaming(&anthropic_loopback_config(server.url.clone()),&prompt_of_1000_tokens(),1024,"test",&mut |_,_,_,_,_|{})}else{ask_streaming(server.url.clone())};
+        assert_eq!(got.unwrap(),"ok");assert_eq!(server.finish().len(),1);
+        let s=crate::spend_guard::ledger::snapshot(d.path()).unwrap();
+        assert_eq!((s.background_used,s.background_pending),(paid,held));
+    }
+}
+
+#[test]
+fn v231_queued_malformed_content_preserves_structured_receipt_not_error_text() {
+    for (anthropic, body, input, output, truncated) in [
+        (
+            false,
+            r#"{"choices":[{"finish_reason":"length"}],"usage":{"prompt_tokens":70,"completion_tokens":12}}"#,
+            Some(70),
+            Some(12),
+            true,
+        ),
+        (
+            false,
+            r#"{"choices":[{"finish_reason":"length"}],"usage":{"completion_tokens":3}}"#,
+            None,
+            Some(3),
+            true,
+        ),
+        (
+            true,
+            r#"{"content":[],"usage":{"input_tokens":70,"output_tokens":0}}"#,
+            Some(70),
+            Some(0),
+            false,
+        ),
+        (
+            false,
+            r#"{"choices":[{"finish_reason":"stop 结束原因 length 这次输出了 400 token"}],"usage":{"completion_tokens":0}}"#,
+            None,
+            Some(0),
+            false,
+        ),
+    ] {
+        let server = CountingServer::start(vec![Reply::Full("200 OK", body)]);
+        let cfg = if anthropic {
+            anthropic_loopback_config(server.url.clone())
+        } else {
+            loopback_config(server.url.clone())
+        };
+        let error = card_chat::chat_json(&cfg, "s", "u", 4096, &|| Ok(())).unwrap_err();
+        assert_eq!(server.finish().len(), 1);
+        assert_eq!(
+            error.kind,
+            card_chat::ChatErrorKind::Received {
+                usage: Receipt::new(input, output),
+                truncated
+            }
+        );
+    }
+}
+
+#[test]
+fn v231_reopen_broken_stream_keeps_every_observed_receipt_once() {
+    use crate::spend_guard::{ledger, testing::Dir};
+    macro_rules! frames {
+        ($($event:literal),+) => {{
+            const GOOD: &str=concat!($("data: ",$event,"\n\n",)+);
+            const BAD: &str=concat!($("data: ",$event,"\n\n",)+ "data: {bad}\n\n");
+            [Reply::Full("200 OK",BAD),Reply::Truncated("200 OK",GOOD)]
+        }};
+    }
+    let mut results = vec![];
+    for (anthropic, replies, paid, pending) in [
+        (
+            true,
+            frames!(
+                r#"{"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":0}}}"#
+            ),
+            3,
+            3997,
+        ),
+        (
+            true,
+            frames!(
+                r#"{"type":"message_start","message":{"usage":{"input_tokens":3}}}"#,
+                r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":8}}"#
+            ),
+            11,
+            0,
+        ),
+        (
+            false,
+            frames!(r#"{"choices":[],"usage":{"prompt_tokens":3}}"#),
+            3,
+            3997,
+        ),
+        (
+            false,
+            frames!(r#"{"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":8}}"#),
+            11,
+            0,
+        ),
+        (
+            false,
+            frames!(r#"{"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}"#),
+            0,
+            0,
+        ),
+    ] {
+        for reply in replies {
+            let truncated = matches!(reply, Reply::Truncated(..));
+            let d = Dir::new();
+            d.control(SPEND_BUDGET);
+            let scope = d.use_in_this_thread();
+            let server = CountingServer::start(vec![reply]);
+            let got = if anthropic {
+                request_anthropic_streaming(
+                    &anthropic_loopback_config(server.url.clone()),
+                    &prompt_of_1000_tokens(),
+                    1024,
+                    "test",
+                    &mut |_, _, _, _, _| {},
+                )
+            } else {
+                ask_streaming(server.url.clone())
+            };
+            let message = got.unwrap_err();
+            assert!(
+                message.contains(if truncated {
+                    "读取失败"
+                } else {
+                    "解析失败"
+                }),
+                "{message}"
+            );
+            assert_eq!(server.finish().len(), 1);
+            drop(scope);
+            let snapshot = || {
+                let s = ledger::snapshot(d.path()).unwrap();
+                (
+                    s.background_used,
+                    s.background_pending,
+                    s.background_reserved,
+                    s.total24h,
+                )
+            };
+            let actual = snapshot();
+            for _ in 0..2 {
+                ledger::recover(d.path()).unwrap();
+                assert_eq!(snapshot(), actual);
+            }
+            println!("broken stream anthropic={anthropic} truncated={truncated} totals={actual:?}");
+            results.push((actual, (paid, pending, 0, paid)));
+        }
+    }
+    for (actual, expected) in results {
+        assert_eq!(actual, expected);
+    }
+}

@@ -56,7 +56,8 @@ export function dailyBudgetMetric(s: AiSpendSnapshot) {
   return {
     label: '每天自动整理额度',
     value: s.pauseAllPaidAi ? '已全局暂停' : s.backgroundLimit === 0 ? '未开启' : `还剩 ${amount(s.backgroundRemaining)}`,
-    sub: (s.paused ? '已暂停 · ' : '') + bucket(s.backgroundUsed, s.backgroundReserved, s.backgroundPending, s.backgroundLimit),
+    sub: (s.paused ? '已暂停 · ' : '') + bucket(s.backgroundUsed, s.backgroundReserved, s.backgroundPending, s.backgroundLimit) +
+      (s.backgroundCarried ? ' · 后台共结转 ' + amount(s.backgroundCarried) : ''),
   };
 }
 
@@ -71,7 +72,8 @@ export function spendMetrics(s: AiSpendSnapshot) {
       label: '按需额度（24 小时）',
       value: s.pauseAllPaidAi ? '已全局暂停' : needsBudgetConfirmation(s.onDemandLimit) ? '状态待确认' :
         s.onDemandLimit === 0 ? '未开启' : `还剩 ${amount(s.onDemandRemaining)}`,
-      sub: bucket(s.onDemandUsed, s.onDemandReserved, s.onDemandPending, s.onDemandLimit),
+      sub: bucket(s.onDemandUsed, s.onDemandReserved, s.onDemandPending, s.onDemandLimit) +
+        (s.onDemandCarried ? ' · 已结转 ' + amount(s.onDemandCarried) : ''),
     },
     background: dailyBudgetMetric(s),
     queue: {

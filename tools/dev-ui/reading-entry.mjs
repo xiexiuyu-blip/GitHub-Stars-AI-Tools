@@ -24,7 +24,7 @@ export async function readingEntry({journey,open,dialog,back,info,nav,output}){
    for(const text of ['本机对账origin','https://example.org/posts/origin','https://github.com/fox/canonical']){
      await root.getByText(text,{exact:true}).first().waitFor();
    }
-   assert.equal(await button(root,'查看原帖').count(),0);
+   assert.equal(await button(root.getByText('本机对账origin',{exact:true}).locator('..'),'查看原帖').count(),1);
    await p.evaluate(text=>window.reader.origins=text,await root.locator('.reader-aside').innerText());
    assert.equal((await info(p)).puts,1);
  },fixture);

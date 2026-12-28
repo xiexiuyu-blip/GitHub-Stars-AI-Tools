@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryCounts, LibraryDetail, ReadingGroup } from '@/lib/contracts';
 import { DROP_HINT_LIBRARY } from '@/lib/item-format';
 import { confirmLibraryCard, describeInvokeError } from '@/lib/api';
@@ -12,7 +12,7 @@ import { useAiAutomation } from '@/hooks/use-ai-automation';
 import { useLibraryQuery, type LibraryQueryProps } from '@/hooks/use-library-query';
 import { useItemCopy } from '@/hooks/use-item-copy';
 import { useRegenerate } from '@/hooks/use-regenerate';
-import { shouldIgnoreKey, useListKeys } from '@/hooks/use-list-keys';
+import { ignoreListEvent, useListKeys } from '@/hooks/use-list-keys';
 import { Button, EmptyState, Kbd, Segmented, useToast } from '@/components/kit';
 import { DetailBack } from '@/components/library/detail-back';
 import { AutomationBanner, ItemDetail, ItemRow } from '@/components/library';
@@ -42,8 +42,8 @@ export function LibraryPage(props: LibraryPageProps) {
   const [editingSearch, setEditingSearch] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRootRef = useRef<HTMLDivElement>(null);
-  const belowFilter = useMaxWidth(1099);
-  const narrow = useMaxWidth(899);
+  const belowFilter = useMedia('(max-width: 1099px)');
+  const narrow = useMedia('(max-width: 899px)');
   const layout = narrow ? 'narrow' : belowFilter ? 'medium' : 'wide';
   const {
     ui, setUi, keywordDraft, editKeyword, clearAll, chooseCardState, showFallbackHint,
@@ -61,36 +61,47 @@ export function LibraryPage(props: LibraryPageProps) {
     if (layout === 'wide') setFilterOpen(false);
   }, [layout]);
 
-  useEffect(() => {
-    if (!filterOpen) return undefined;
-    function onPointer(event: MouseEvent) {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (filterRootRef.current?.contains(target)) return;
-      setFilterOpen(false);
+  useLayoutEffect(() => {
+    const root = filterRootRef.current;
+    const panel = root?.querySelector<HTMLElement>('#library-filters');
+    const section = root?.closest('section');
+    if (!filterOpen || !root || !panel || !section) return;
+    function fit() {
+      if (!panel || !section || !root) return;
+      // 可用高度受更新提示、信息栏、底部导航和缩放影响，取工作区的实际下边界。
+      const area = section.getBoundingClientRect();
+      const rect = root.getBoundingClientRect();
+      panel.style.maxHeight = Math.max(0, area.bottom - rect.bottom - 16) + 'px';
+      panel.style.left = Math.min(0, area.right - rect.left - panel.offsetWidth - 8) + 'px';
     }
-    document.addEventListener('mousedown', onPointer);
-    return () => document.removeEventListener('mousedown', onPointer);
+    function onPointer(event: MouseEvent) {
+      if (event.target instanceof Node && !root?.contains(event.target)) setFilterOpen(false);
+    }
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
+      event.preventDefault();
+      setFilterOpen(false);
+      root?.querySelector<HTMLButtonElement>('[aria-controls="library-filters"]')?.focus();
+    }
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(section);
+    if (root.parentElement) observer.observe(root.parentElement);
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onEscape);
+    };
   }, [filterOpen]);
 
   useEffect(() => {
-    // use-list-keys 处理 J/K、T、U、X、C。`/` 在这里补上。
     function onKeyDown(event: KeyboardEvent) {
-      if (event.isComposing || event.keyCode===229 || event.repeat || event.defaultPrevented || document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) return;
-      const element = event.target instanceof Element ? event.target : null;
-      const typing = shouldIgnoreKey({
-        tagName: element?.tagName,
-        isContentEditable: element instanceof HTMLElement ? element.isContentEditable : false,
-        metaKey: event.metaKey,
-        ctrlKey: event.ctrlKey,
-        altKey: event.altKey,
-      });
-      if (event.key === '/') {
-        if (typing) return;
-        event.preventDefault();
-        searchRef.current?.focus();
-        return;
-      }
+      if (event.key !== '/' || event.repeat || ignoreListEvent(event)) return;
+      event.preventDefault();
+      searchRef.current?.focus();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -100,6 +111,7 @@ export function LibraryPage(props: LibraryPageProps) {
   const itemCopy = useItemCopy({ id: selectedId, detail, labelOf, hidden: hideDetail });
 
   useListKeys({
+    list: listScrollRef,
     ids: items.map((item) => item.id),
     currentId: selectedId,
     onMove: selectManually,
@@ -128,7 +140,7 @@ export function LibraryPage(props: LibraryPageProps) {
         progress?.refresh?.();
       }
     } catch (reason) {
-      toast.show({ title: describeInvokeError(reason) });
+      toast.show({ tone: 'error', title: describeInvokeError(reason) });
     }
   }
 
@@ -174,6 +186,37 @@ export function LibraryPage(props: LibraryPageProps) {
         ? 'grid-cols-[minmax(300px,1fr)_minmax(420px,520px)]'
         : 'grid-cols-1';
 
+  const compact = useMedia('(max-height: 490px)');
+  const automationHintPanel = hint ? (
+    <div className="shrink-0 border-b border-border px-3 py-2">
+      <AutomationBanner hint={hint} onAction={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
+    </div>
+  ) : null;
+  const keyboard = !emptyWorkspace ? (
+    <div className="shrink-0 border-t border-border bg-surface-container-lowest px-3 py-1.5 text-xs text-on-surface-variant">
+      <button
+        type="button"
+        aria-expanded={shortcutsOpen}
+        className="inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs text-on-surface-variant hover:bg-muted hover:text-foreground"
+        onClick={() => setShortcutsOpen((open) => !open)}
+      >
+        <Icon name="keyboard" size={14} />
+        <span>快捷键</span>
+        <Icon name={shortcutsOpen ? 'expand_less' : 'expand_more'} size={14} />
+      </button>
+      {shortcutsOpen ? (
+        <div className="mt-1 flex flex-wrap gap-2.5 px-1 pb-1">
+          <span className="inline-flex items-center gap-1"><Kbd>/</Kbd> 搜索</span>
+          <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
+          <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
+          <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
+          <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
+          <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <section className={cn('grid h-full min-h-0 overflow-hidden bg-background', gridClass)}>
       {layout === 'wide' ? (
@@ -182,7 +225,7 @@ export function LibraryPage(props: LibraryPageProps) {
         </aside>
       ) : null}
       <div className={cn('flex min-h-0 flex-col overflow-hidden bg-background', !emptyWorkspace && layout !== 'narrow' && 'border-r border-border', hideList && 'hidden')}>
-        <header className="sticky top-0 z-20 flex shrink-0 flex-col gap-2 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur-sm">
+        <header className={cn('sticky top-0 z-20 flex shrink-0 flex-col border-b border-border bg-background/95 px-4 backdrop-blur-sm', compact?'gap-1 py-1':'gap-2 py-2.5')}>
           <div className="flex min-h-7 flex-wrap items-center gap-2">
             <h1 className="text-[15px] font-semibold tracking-tight text-foreground">资料库</h1>
             <span className="text-xs text-on-surface-variant tabular-nums">{totalText} 个收藏</span>
@@ -245,10 +288,8 @@ export function LibraryPage(props: LibraryPageProps) {
                   筛选
                 </Button>
                 {filterOpen ? (
-                  <div id="library-filters" className="absolute top-full left-0 z-30 mt-2 w-[240px]">
-                    <div className="flex max-h-[70vh] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-lg">
-                      {renderFilters()}
-                    </div>
+                  <div id="library-filters" className="absolute top-full left-0 z-30 mt-2 flex w-[240px] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-lg">
+                    {renderFilters()}
                   </div>
                 ) : null}
               </div>
@@ -288,11 +329,7 @@ export function LibraryPage(props: LibraryPageProps) {
             <Button variant="text" size="sm" onClick={reload}>重试刷新</Button>
           </div>
         )}
-        {hint ? (
-          <div className="shrink-0 border-b border-border px-3 py-2">
-            <AutomationBanner hint={hint} onAction={props.onOpenToolbox} onOpenAiSettings={props.onOpenAiSettings} />
-          </div>
-        ) : null}
+        {!compact && automationHintPanel}
         {showFallbackHint ? (
           <p className="shrink-0 border-b border-muted px-4 py-2 text-xs text-on-surface-variant">
             还没有 AI 整理好的中文说明，先显示全部收藏。
@@ -304,36 +341,15 @@ export function LibraryPage(props: LibraryPageProps) {
           className="min-h-0 flex-1 overflow-auto"
         >
           {renderListBody()}
+          {compact && automationHintPanel}
+          {compact && keyboard}
           {hasMore ? (
             <div className="flex justify-center px-4 py-3">
               <Button variant="default" loading={loadingMore} disabled={listPhase === 'loading' || Boolean(refreshError)} onClick={() => { void loadMore(); }}>加载更多</Button>
             </div>
           ) : null}
         </div>
-        {!emptyWorkspace ? (
-          <div className="shrink-0 border-t border-border bg-surface-container-lowest px-3 py-1.5 text-xs text-on-surface-variant">
-            <button
-              type="button"
-              aria-expanded={shortcutsOpen}
-              className="inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs text-on-surface-variant hover:bg-muted hover:text-foreground"
-              onClick={() => setShortcutsOpen((open) => !open)}
-            >
-              <Icon name="keyboard" size={14} />
-              <span>快捷键</span>
-              <Icon name={shortcutsOpen ? 'expand_less' : 'expand_more'} size={14} />
-            </button>
-            {shortcutsOpen ? (
-              <div className="mt-1 flex flex-wrap gap-2.5 px-1 pb-1">
-                <span className="inline-flex items-center gap-1"><Kbd>/</Kbd> 搜索</span>
-                <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd> / <Kbd>↓</Kbd> 或 <Kbd>J</Kbd> / <Kbd>K</Kbd> 切换</span>
-                <span className="inline-flex items-center gap-1"><Kbd>T</Kbd> 想试</span>
-                <span className="inline-flex items-center gap-1"><Kbd>U</Kbd> 标记为在用</span>
-                <span className="inline-flex items-center gap-1"><Kbd>X</Kbd> 不要了</span>
-                <span className="inline-flex items-center gap-1"><Kbd>C</Kbd> 复制给 AI 助手</span>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        {!compact && keyboard}
       </div>
       {!emptyWorkspace ? (
         <div className={cn('flex min-h-0 flex-col overflow-hidden bg-card', hideDetail && 'hidden')}>
@@ -458,8 +474,7 @@ function countOf(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
-function useMaxWidth(px: number): boolean {
-  const query = `(max-width: ${px}px)`;
+function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => (
     typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches
   ));

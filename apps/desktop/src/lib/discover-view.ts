@@ -30,9 +30,11 @@ export function scenarioLead(scenario: DiscoverScenario | null | undefined, now:
 export type CandidateStatus = 'mine' | 'inbox' | 'new';
 
 /** 候选现在处于哪种状态：已收藏 / 已在收集箱（含这次刚放进去的）/ 还没放。 */
-export function candidateStatus(candidate: DiscoverCandidate, addedNow: ReadonlySet<string>): CandidateStatus {
+export function candidateStatus(candidate: DiscoverCandidate & {repoId?:string;localId?:string|null}, addedNow: ReadonlySet<string>): CandidateStatus {
   if (candidate.mine) return 'mine';
-  if (candidate.inInbox || addedNow.has(candidate.fullName)) return 'inbox';
+  // 刚保存的回执可用于回读前的即时反馈。后端明确返回空值时，该记录可能已经归档。
+  const local = candidate.localId === undefined ? addedNow.has(candidate.repoId || candidate.fullName) : !!candidate.localId;
+  if (candidate.inInbox || local) return 'inbox';
   return 'new';
 }
 

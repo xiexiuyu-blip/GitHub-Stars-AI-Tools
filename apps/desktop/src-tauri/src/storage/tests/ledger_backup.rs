@@ -218,6 +218,7 @@ fn claim_card(
 
 fn billed(input_tokens: u64, output_tokens: u64) -> jobs::JobSuccess {
     jobs::JobSuccess {
+        estimated_tokens: 0,
         input_tokens,
         output_tokens,
         provider: "fixture".into(),

@@ -462,7 +462,7 @@ function TopbarNotificationPanel(props: {
         )}
         {props.taskProgress && (
           <TopbarNoticeItem
-            icon={props.taskProgress.status === 'running' ? 'progress_activity' : 'task_alt'}
+            icon={props.taskProgress.status === 'running' ? 'progress_activity' : props.taskProgress.status === 'failed' ? 'error' : props.taskProgress.status === 'partial' ? 'warning' : 'task_alt'}
             tone={props.taskProgress.status === 'failed' ? 'error' : props.taskProgress.status === 'partial' ? 'warning' : 'primary'}
             title={props.taskProgress.status === 'running' ? '任务执行中' : '最近任务'}
             message={props.taskProgress.message}
@@ -548,7 +548,7 @@ export function TaskProgressCard(props: {
                   : 'bg-success/10 text-success'
           }`}
         >
-          <Icon name={isRunning ? 'progress_activity' : isPartial ? 'warning' : iconName} size={15} className={isRunning ? 'animate-spin' : ''} />
+          <Icon name={isRunning ? 'progress_activity' : isFailed ? 'error' : isPartial ? 'warning' : iconName} size={15} className={isRunning ? 'animate-spin' : ''} />
         </span>
         <div className={`min-w-0 flex-1 ${isSucceeded ? 'flex items-center gap-2' : ''}`}>
           <p className="shrink-0 truncate text-xs font-semibold text-on-surface">

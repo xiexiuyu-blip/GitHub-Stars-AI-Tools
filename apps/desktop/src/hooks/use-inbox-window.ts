@@ -210,7 +210,7 @@ export function useInboxWindow(
         if (!current() || await refreshSilently(target) !== 'stale') return;
       }
     } catch (reason: unknown) {
-      if (current() && before === session.repositoryRevision) toast.show({ title: describeInvokeError(reason) });
+      if (current() && before === session.repositoryRevision) toast.show({ tone: 'error', title: describeInvokeError(reason) });
     } finally {
       if (current()) {
         loadingMoreRef.current = false;
@@ -229,6 +229,7 @@ export function useInboxWindow(
         clearRepositoryFeedback();
         const { title, repositoryId } = inboxFeedback(result);
         dismissFeedback.current = toast.show({ title, sub: result.view.fullName,
+          tone: repositoryId ? 'success' : result.rejected || result.view.state === 'failed' ? 'error' : 'warning',
           actions: repositoryId && openRepositoryRef.current
             ? [{ label: '查看资料库', onClick: () => openRepositoryInFilter(repositoryId, result.id, result.filter) }] : undefined });
       }

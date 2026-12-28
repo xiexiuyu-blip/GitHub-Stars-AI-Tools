@@ -703,7 +703,7 @@ export function exportSavedText(count: number, fileName: string): string {
 }
 
 /** 「导出成文档 / 表格」区块下面的说明：存在哪、同名会怎样，以及表格用 Excel 打开中文不会乱码（表格文件开头带了编码标记）。 */
-export const EXPORT_SECTION_HINT = '把资料库导成文件，方便存档或给别的工具读。文件会保存在「下载」文件夹里，同名的会被覆盖。导出的表格用 Excel 打开中文不会乱码。';
+export const EXPORT_SECTION_HINT = '只导出当前资料库的全部项目，不含其他账号的收藏。断开后仍可导出上次使用的资料库。文件会保存在「下载」文件夹里，同名的会被覆盖。导出的表格用 Excel 打开中文不会乱码。';
 
 /** 本机备份的时间行。没有备份、或时间读不懂，就说还没有。 */
 export function backupTimeLine(lastAutoAt: string | null | undefined): string {

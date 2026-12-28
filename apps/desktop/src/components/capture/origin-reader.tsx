@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Dialog } from 'radix-ui';
 import { useEffect, useState } from 'react';
 import { Button, Tag, useToast } from '@/components/kit';
+import { ToastDock } from '@/components/kit/toast';
 import { Icon } from '@/components/ui/icon';
 import type { OriginRef } from '@/hooks/use-capture-draft';
 import type { Original } from '@/lib/local-captures';
@@ -47,10 +48,13 @@ export function OriginReader({ target, close }: { target: OriginRef; close: () =
     return () => { current = false; };
   }, [target, attempt]);
 
-  function copyLink(url: string) {
-    navigator.clipboard?.writeText(url)
-      .then(() => toast.show({ title: '已复制链接' }))
-      .catch(() => toast.show({ title: '复制失败，请手动复制' }));
+  async function copyLink(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.show({ title: '已复制链接' });
+    } catch {
+      toast.show({ tone: 'error', title: '复制失败，请手动复制' });
+    }
   }
 
   return (
@@ -58,6 +62,7 @@ export function OriginReader({ target, close }: { target: OriginRef; close: () =
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/35" />
         <Dialog.Content aria-describedby={undefined} className="fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(92vw,38rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+          <ToastDock position="dialog" />
           <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface-container-low px-4 py-3">
             <Tag tone={target.kind === 'local' ? 'gray' : 'blue'}>{target.kind === 'local' ? '本机' : '账号'}</Tag>
             <Dialog.Title className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">

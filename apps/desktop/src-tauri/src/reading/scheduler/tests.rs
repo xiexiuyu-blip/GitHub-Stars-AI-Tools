@@ -308,3 +308,136 @@ fn legacy_picture_cache_keeps_only_verified_prose_without_sending() {
     assert_eq!(rows[0].text_by_slot, v.segments[0].cached_text_by_slot);
     assert_eq!(model.calls.load(SeqCst), 0);
 }
+
+#[test]
+fn v231_cancel_last_reader_behind_lock_or_after_send() {
+    use crate::ai::{on_demand, AiRequestConfig};
+    use crate::spend_guard::{ledger, Demand};
+    use std::{
+        cell::Cell,
+        io::{Read, Write},
+        net::TcpListener,
+        sync::mpsc,
+        thread,
+        time::Duration,
+    };
+    for (another, after) in [(true, false), (false, true), (false, false)] {
+        let dir = Dir::new();
+        let _guard = dir.use_in_this_thread();
+        dir.control(r#"{"onDemandDailyBudgetTokens":20000}"#);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = AiRequestConfig {
+            provider: "openai-compatible".into(),
+            model: "local".into(),
+            api_key: String::new(),
+            base_url: Some(format!("http://{}/v1", listener.local_addr().unwrap())),
+        };
+        let group = format!("locked-{another}-{after}");
+        let key = format!("first-{group}");
+        let ticket = Ticket::join(group.clone(), key.clone()).unwrap();
+        let _reader =
+            another.then(|| Ticket::join(group.clone(), format!("second-{group}")).unwrap());
+        let (start, wait) = mpsc::channel();
+        let (locked, ready) = mpsc::channel();
+        let (done, quit) = mpsc::channel();
+        let path = dir.path();
+        let count = Cell::new(0);
+        let sent = Cell::new(0);
+        let (result, http) = thread::scope(|s| {
+            let server=s.spawn(move||{
+                let mut received=0;
+                while matches!(quit.recv_timeout(Duration::from_millis(3)),Err(mpsc::RecvTimeoutError::Timeout)){
+                    if let Ok((mut stream,_))=listener.accept(){
+                        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                        let mut req=String::new();
+                        while !req.contains("public"){let mut buf=[0;4096];let n=stream.read(&mut buf).unwrap();assert!(n>0);req.push_str(&String::from_utf8_lossy(&buf[..n]));}
+                        received+=1;
+                        let body=r#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":500,"completion_tokens":3}}"#;
+                        write!(stream,"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
+                    }
+                }
+                received
+            });
+            let revoke = key.clone();
+            let blocker = s.spawn(move || {
+                if after {
+                    return;
+                }
+                wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                let db = rusqlite::Connection::open(path).unwrap();
+                db.execute_batch("BEGIN IMMEDIATE").unwrap();
+                locked.send(()).unwrap();
+                thread::sleep(Duration::from_millis(110));
+                assert!(cancel(revoke));
+                db.execute_batch("ROLLBACK").unwrap();
+            });
+            let result = on_demand::tracked(
+                &config,
+                Demand::Read,
+                "rules",
+                "public",
+                4000,
+                &|| {
+                    let active = ticket.active();
+                    let n = count.get();
+                    count.set(n + 1);
+                    if n == 1 && !after {
+                        start.send(()).unwrap();
+                        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+                    }
+                    active.then_some(()).ok_or_else(|| "cancelled".into())
+                },
+                &|| {
+                    sent.set(sent.get() + 1);
+                    if after {
+                        assert!(cancel(key.clone()));
+                    }
+                },
+            );
+            done.send(()).unwrap();
+            blocker.join().unwrap();
+            (result, server.join().unwrap())
+        });
+        let expected = usize::from(another || after);
+        let snap = ledger::snapshot(path).unwrap();
+        println!("reader another={another} after={after} hooks={} http={http} used={} pending={} reserved={}",sent.get(),snap.on_demand_used,snap.on_demand_pending,snap.on_demand_reserved);
+        assert_eq!(
+            (sent.get(), http, result.is_ok()),
+            (expected, expected, expected == 1)
+        );
+        assert_eq!(
+            (
+                snap.on_demand_used,
+                snap.on_demand_pending,
+                snap.on_demand_reserved
+            ),
+            (expected as u64 * 503, 0, 0)
+        );
+    }
+}
+
+#[test]
+fn v231_detached_reader_keeps_only_valid_paid_translation() {
+    struct Detach;
+    impl model::Model for Detach {
+        fn ask(
+            &self,
+            s: &str,
+            u: &str,
+            cap: u32,
+            live: &dyn Fn() -> Result<(), String>,
+        ) -> Result<String, String> {
+            let answer = Stub::default().ask(s, u, cap, live)?;
+            assert!(cancel("close-after-http".into()));
+            Ok(answer)
+        }
+    }
+    let d = Dir::new();
+    let (api, r) = cache::tests::example();
+    let doc = cache::load(d.path(), &r, Some(&api), generation()).unwrap();
+    let req = request(vec![target(&doc, 0)], "close-after-http");
+    let reply = read(d.path(), req, &api, &Detach).unwrap();
+    assert!(reply[0].retryable && reply[0].text_by_slot.is_none());
+    assert_eq!(view(d.path(), &doc).unwrap().estimate.uncached_segments, 0);
+}

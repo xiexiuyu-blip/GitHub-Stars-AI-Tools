@@ -6,20 +6,19 @@ use crate::storage::{
     RepositoryLibraryImportSummary, RepositoryLibrarySnapshot, RepositoryLibrarySnapshotRepository,
 };
 use rusqlite::{params, Transaction, TransactionBehavior};
-use std::{
-    collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
-};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn transaction<T>(
-    path: &Path,
+    storage: &crate::storage::AppStorage,
     account: &str,
     apply: impl FnOnce(&Transaction<'_>, &Targets) -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut conn = crate::v2_ops::open_db(path)?;
+    let _active = storage.generation().enter()?;
+    let mut conn = crate::v2_ops::open_db(storage.database_path())?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
+    storage.check_session_in(&tx, Some(account))?;
     let targets = Targets::load(&tx, account)?;
     let result = apply(&tx, &targets)?;
     tx.commit().map_err(|e| format!("提交备份失败：{e}"))?;
@@ -27,14 +26,14 @@ fn transaction<T>(
 }
 
 pub(crate) fn library(
-    path: &Path,
+    storage: &crate::storage::AppStorage,
     account: &str,
     snapshot: &RepositoryLibrarySnapshot,
 ) -> Result<RepositoryLibraryImportSummary, String> {
     if snapshot.schema_version != 1 {
         return Err("不支持的仓库快照版本".into());
     }
-    transaction(path, account, |tx, targets| {
+    transaction(storage, account, |tx, targets| {
         let mut ids = HashMap::new();
         let mut names = HashSet::new();
         let mut plan = Vec::new();
@@ -96,14 +95,14 @@ pub(crate) fn library(
 }
 
 pub(crate) fn annotations(
-    path: &Path,
+    storage: &crate::storage::AppStorage,
     account: &str,
     snapshot: &AnnotationSnapshot,
 ) -> Result<AnnotationImportSummary, String> {
     if snapshot.schema_version != 1 {
         return Err("不支持的注解快照版本".into());
     }
-    transaction(path, account, |tx, targets| {
+    transaction(storage, account, |tx, targets| {
         let mut plan = HashMap::new();
         let mut skipped = 0;
         for row in &snapshot.repositories {

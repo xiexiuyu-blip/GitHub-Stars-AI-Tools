@@ -13,8 +13,10 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "target/verification/data-016-dispatch"
-REPO = "xiexiuyu-blip/GitHub-Stars-AI-Tools"
-BRANCH = "release/v2.3.0-dual-platform"
+sys.path.insert(0, str(ROOT / "tools/cards"))
+import release_target as target
+
+REPO, BRANCH = target.REPO, target.BRANCH
 CASE = "storage::tests::win01_upgrade::exchange::data_016"
 # 只识别 046 固定夹具。比较时抹除易变时间戳和本轮标志，原始备份始终逐字节传递。
 SIZE = 1_159_168
@@ -80,7 +82,6 @@ def git(*args):
 
 
 def native(directory, commit, stage, origin):
-    sys.path.insert(0, str(ROOT / "tools/cards"))
     from offline_runtime import offline_cargo_env
     manifest = ROOT / "apps/desktop/src-tauri/Cargo.toml"
     clean = {key: os.environ[key] for key in ("PATH", "HOME")}
@@ -101,7 +102,8 @@ def same(path, data):
 
 def mac(mode, commit, bridge):
     require(platform.system() == "Darwin" and platform.machine() == "arm64")
-    require(git("branch", "--show-current") == BRANCH and not git("status", "--porcelain"))
+    target.candidate(ROOT, git("branch", "--show-current"))
+    require(not git("status", "--porcelain"))
     if mode == "export":
         origin = f"{time.time_ns()}-1"
         folder = OUT / origin
@@ -141,6 +143,8 @@ def mac(mode, commit, bridge):
 
 
 def authorized(env, commit, receiver):
+    target.workflow(env, commit)
+    target.candidate(ROOT, env["GITHUB_REF"].removeprefix("refs/heads/"))
     owner = REPO.split("/")[0]
     expected = dict(GITHUB_REPOSITORY=REPO, GITHUB_REF="refs/heads/" + BRANCH,
                     GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_SHA=commit,

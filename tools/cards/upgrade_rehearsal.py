@@ -11,6 +11,8 @@ import sys
 import tempfile
 
 from offline_runtime import offline_cargo_env
+import release_readiness
+import release_target
 from upgrade_check import check_path, compare, connect, version
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,7 +23,8 @@ OLD = {"039": "50274e461aff05950b443f51df5597e86531a952",
        "042": "e5e124793c6a750511fe061a7caf55745b0b41d4",
        "043": "abb8e56c25ecc635e955f901435749bf0e7b5420",
        "044": "9ddfc51addafcdd0dc3021242eb6487ceae94e2e",
-       "045": "eb4c41d6be1779c8bf4f6460681ea3c61d5a61ac"}
+       "045": "eb4c41d6be1779c8bf4f6460681ea3c61d5a61ac",
+       "046": release_target.PREVIOUS_COMMIT}
 TARGET_SCHEMA = 46
 
 # 仅把这个测试追加到临时检出的旧代码中，原迁移、详情读取与库内视图均由对应版本提供。
@@ -29,6 +32,7 @@ DRIVER = r'''
 #[test]
 fn m1_open_paired_preimage() {
     let expected = env!("FSL_EXPECT_SCHEMA");
+    assert_eq!(env!("CARGO_PKG_VERSION"), env!("FSL_EXPECT_VERSION"));
     let path = std::path::PathBuf::from(env!("FSL_ROLLBACK_COPY"));
     assert_eq!(crate::db::migrations::latest_migration().version, expected);
     for _ in 0..2 {
@@ -45,8 +49,20 @@ fn m1_open_paired_preimage() {
             AND rating=5 AND summary_zh='人工摘要' AND json_extract(tags_json,'$[0]')='我的标签') AND
           EXISTS (SELECT 1 FROM inbox_items WHERE repository_id='acct:42' AND user_note='个人标记') AND
           EXISTS (SELECT 1 FROM ai_jobs WHERE id='used' AND input_tokens+output_tokens=1000) AND
+          NOT EXISTS (SELECT 1 FROM inbox_items WHERE id='later') AND
+          NOT EXISTS (SELECT 1 FROM ai_jobs WHERE id='later-used') AND
           NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check)",[expected],|r|r.get(0)).unwrap();
         assert!(valid);
+        if expected == "046" {
+            let valid: bool = c.query_row("SELECT
+              EXISTS (SELECT 1 FROM discover_channels c JOIN discover_channel_snapshots s
+                ON c.id=s.channel_id WHERE name='演练频道' AND items_json='[]') AND
+              EXISTS (SELECT 1 FROM reading_sources JOIN reading_translations USING(repo_id,source_kind)
+                WHERE markdown='public' AND translated_json='[]') AND
+              EXISTS (SELECT 1 FROM ai_spend_requests WHERE request_id='anonymous-spend'
+                AND account_id IS NULL AND input_tokens+output_tokens=1000)", [], |r|r.get(0)).unwrap();
+            assert!(valid);
+        }
         if expected>="043" {
             assert_eq!(c.query_row("SELECT count(*) FROM local_targets WHERE github_repository_id='42'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
         }
@@ -80,10 +96,16 @@ def digest(path):
         return h.digest()
 
 
-def pair(folder, number, commit, target):
+def pair(folder, number, commit, target, candidate):
+    if OLD.get(number) != commit:
+        raise RuntimeError("旧程序与快照登记不匹配")
+    info = release_readiness.validate_pair(commit, candidate)
+    if info["before"] != number or int(info["after"]) != TARGET_SCHEMA:
+        raise RuntimeError("配对程序迁移号不符")
+    versions = info["sourceVersion"], info["targetVersion"]
     before, upgraded, preserved = [folder/f"{number}-{kind}.db" for kind in ("before", "upgraded", "preserved")]
     hashes = [digest(p) for p in (before, upgraded, preserved)]
-    check = compare(before, upgraded)
+    check = compare(before, upgraded, versions=versions)
     if not check["ok"] or check["before"] != int(number) or check["after"] != TARGET_SCHEMA:
         raise RuntimeError(f"配套快照不一致 {check}")
     old = folder / number
@@ -110,7 +132,8 @@ def pair(folder, number, commit, target):
             raise RuntimeError("禁止把不匹配的库交给旧程序")
     run_case(old, "m1_open_paired_preimage", dict(os.environ, CARGO_NET_OFFLINE="true",
              CARGO_TARGET_DIR=str(target), TMPDIR=str(folder), TMP=str(folder), TEMP=str(folder),
-             FSL_EXPECT_SCHEMA=number,FSL_ROLLBACK_COPY=str(restored)))
+             FSL_EXPECT_SCHEMA=number, FSL_EXPECT_VERSION=info["sourceVersion"],
+             FSL_ROLLBACK_COPY=str(restored)))
     with closing(connect(check_path(preserved))) as db:
         if db.execute("SELECT count(*) FROM local_captures JOIN local_origins ON id=source_id WHERE note='待还原'").fetchone() != (1,):
             raise RuntimeError("本机原文或出处未保全")
@@ -128,14 +151,19 @@ def pair(folder, number, commit, target):
     with closing(sqlite3.connect(damaged)) as db:
         db.execute("UPDATE annotations SET note_md='altered' WHERE repo_id='acct:42'")
         db.commit()
-    mismatch = compare(before, damaged)
+    mismatch = compare(before, damaged, versions=versions)
     if mismatch["ok"] or mismatch["checks"]["annotations"]:
         raise RuntimeError("未发现笔记差异")
-    print(json.dumps(dict(schema=number, commit=commit, restoredStarts=2, checks=check["checks"],
+    print(json.dumps(dict(schema=number, commit=commit, candidate=candidate, **info,
+                          candidateReopens=2, restoredStarts=2, checks=check["checks"],
                           preserved=True, snapshotsUnchanged=True, mismatchRejected=True)),flush=True)
 
 
 def main():
+    candidate = release_readiness.git("rev-parse", "HEAD")
+    if release_readiness.git("status", "--porcelain"):
+        raise RuntimeError("须从干净候选提交演练")
+    release_readiness.check_version(release_target.VERSION)
     with tempfile.TemporaryDirectory(prefix="fsl-rehearsal-") as temp:
         folder = Path(tempfile.mkdtemp(prefix='fsl-rollback-', dir=temp)).resolve()
         run_case(ROOT, "data_upgrade::rehearsal::paired_preimage_and_preserved_writes",
@@ -145,10 +173,13 @@ def main():
         # APFS 写时复制仅为复用第三方编译缓存。旧程序仍在独立目录按旧源和测试驱动重新构建。
         if sys.platform == "darwin" and (ROOT/TAURI/"target").is_dir():
             subprocess.run(["cp","-cR",ROOT/TAURI/"target",target],check=True)
-        if tuple(OLD) != ("039","040","041","042","043","044","045"):
+        if tuple(OLD) != ("039","040","041","042","043","044","045","046"):
             raise RuntimeError("缺少已发布的配套旧程序")
         for number,commit in OLD.items():
-            pair(folder,number,commit,target)
+            pair(folder, number, commit, target, candidate)
+        if (release_readiness.git("rev-parse", "HEAD") != candidate
+                or release_readiness.git("status", "--porcelain")):
+            raise RuntimeError("演练期间候选发生变化")
 
 
 if __name__ == "__main__":

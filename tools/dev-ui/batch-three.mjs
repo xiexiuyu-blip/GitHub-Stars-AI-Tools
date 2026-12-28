@@ -84,6 +84,22 @@ export async function runBatchThree(ctx, layoutOnly = false) {
         assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         await p.screenshot({path:join(output,name+'-restore-'+colorScheme+'.png'),fullPage:true});
       }
+      await p.goto(new URL('/startup-error.html',p.url()).href);
+      await p.getByRole('heading',{name:'本机资料库暂时无法打开',exact:true}).waitFor();
+      assert.match(await p.locator('main').innerText(),/没有启动同步、AI 任务或本机接口/);
+      const help=await p.locator('main').innerText();
+      assert.match(help,/完全退出.*Fox Stars Lab/);
+      assert.match(help,/macOS.*⌘.*Q/);
+      assert.match(help,/Windows.*关闭.*窗口/);
+      for(const path of ['~/Library/Application Support/','%APPDATA%\\']){
+        assert.ok(help.includes(path+'com.foxwork.fox-stars-lab'),path);
+      }
+      assert.doesNotMatch(help,/[/\\]Users[/\\]|其他实例/i);
+      assert.equal(await p.locator('ol li').count(),3);
+      assert.equal(await p.locator('script,link,img,a,iframe,meta[http-equiv]').count(),0);
+      assert.equal(messages.length,2);
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await p.screenshot({path:join(output,name+'-startup.png'),fullPage:true});
     },{desktopPlatform:'windows',viewport,deviceScaleFactor:scale});
   }
 }

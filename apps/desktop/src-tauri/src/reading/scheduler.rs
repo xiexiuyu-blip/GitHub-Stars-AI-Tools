@@ -256,7 +256,10 @@ pub fn read(
     }
     if !pending.is_empty() {
         let live = || {
-            if pending.iter().all(|j| j.valid(path)) {
+            // 最后一次检查位于账本写事务内，只读内存。库、账号和版本在预检与提交分别复核。
+            if pending.iter().all(|j| {
+                j.ticket.active() && j.doc.generation == generation() && source::active(&j.doc)
+            }) {
                 Ok(())
             } else {
                 Err(PAUSE.into())
@@ -275,7 +278,12 @@ pub fn read(
                 7000,
             )
         };
-        let result = live()
+        let result = pending
+            .iter()
+            .all(|job| job.valid(path))
+            .then_some(())
+            .ok_or_else(|| PAUSE.to_owned())
+            .and_then(|_| live())
             .and_then(|_| model.ask(system, &user, cap, &live))
             .and_then(|raw| model::parse(&pending, &raw, short));
         for (i, job) in pending.iter().enumerate() {
@@ -283,9 +291,7 @@ pub fn read(
                 let row = rows.get(i).ok_or(FORMAT)?;
                 model::checked(&job.segment, row).ok_or(FORMAT)?;
                 let json = serde_json::to_string(row).map_err(|_| FORMAT)?;
-                if !job.valid(path) {
-                    return Err(PAUSE.into());
-                }
+                // 页面关闭仅撤销订阅。已发送的有效译文仍可缓存，订阅者返回时另验自己的资格。
                 cache::save(path, &job.doc, &job.segment.hash, &json)?;
                 Ok(json)
             });

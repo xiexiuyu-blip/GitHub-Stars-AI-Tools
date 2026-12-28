@@ -55,11 +55,14 @@ describe('WIN-01 按系统隔离更新记录', () => {
     },
   );
 
-  it.each([['macos', 'aarch64'], ['windows', 'x86_64']] as const)(
-    '%s 从 2.2.2 升到 2.3.0 后，不再沿用旧缓存显示提醒和徽标',
-    async (platform, architecture) => {
+  it.each([
+    ['macos', 'aarch64', '2.2.2', '2.3.0'], ['windows', 'x86_64', '2.2.2', '2.3.0'],
+    ['macos', 'aarch64', '2.3.0', '2.3.1'], ['windows', 'x86_64', '2.3.0', '2.3.1'],
+  ] as const)(
+    '%s %s 从 %s 升到 %s 后，不再沿用旧缓存显示提醒和徽标',
+    async (platform, architecture, previous, version) => {
       const { storage } = fixture();
-      const release = { version: '2.3.0', tag: 'v2.3.0', date: '2026-12-26', summary: '双端更新' };
+      const release = { version, tag: 'v' + version, date: '2026-12-26', summary: '双端更新' };
       const open = (currentVersion: string) => createTrialNotice({
         platform, storage, now: () => Date.UTC(2026, 11, 26),
         read: async (mode): Promise<NoticeReply> => {
@@ -69,10 +72,10 @@ describe('WIN-01 按系统隔离更新记录', () => {
           return { ...identity, status: 'available', release };
         },
       });
-      const old = open('2.2.2');
+      const old = open(previous);
       await old.start();
       expect(old.getSnapshot()).toMatchObject({ prompt: true, badge: true, release });
-      const upgraded = open('2.3.0');
+      const upgraded = open(version);
       const flashed = vi.fn();
       const stop = upgraded.subscribe(() => {
         const { badge, prompt, release } = upgraded.getSnapshot();
@@ -81,7 +84,7 @@ describe('WIN-01 按系统隔离更新记录', () => {
       try {
         await upgraded.start();
         expect(upgraded.getSnapshot()).toMatchObject({
-          currentVersion: '2.3.0', prompt: false, badge: false, release: null,
+          currentVersion: version, prompt: false, badge: false, release: null,
         });
         expect(flashed).not.toHaveBeenCalled();
       } finally { stop(); }

@@ -6,7 +6,7 @@ import { LocalHistory } from '@/components/capture/local-history';
 import { LocalCapture } from '@/components/capture/local';
 import { useInboxWindow } from '@/hooks/use-inbox-window';
 import type { InboxStatusSession } from '@/lib/inbox-status-session';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CapturePreview, InboxItem } from '@/lib/contracts';
 import {
   commitCaptureBatch,
@@ -168,7 +168,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
         if (id || summary.remaining <= 0 || summary.done + summary.failed + summary.skipped === 0) break;
       }
     } catch (reason: unknown) {
-      if (!isMissingCommandError(reason) && mountedRef.current) toast.show({ title: describeInvokeError(reason) });
+      if (!isMissingCommandError(reason) && mountedRef.current) toast.show({ tone: 'error', title: describeInvokeError(reason) });
     } finally {
       fetchingRef.current = false;
       if (mountedRef.current) setFetching(false);
@@ -184,10 +184,10 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
     try {
       const context = `来自文章：${inboxHeading(item.title, item.normalizedUrl)}`.slice(0, 190);
       const result = await commitCaptureBatch(mentionText(summary), context);
-      toast.show({ title: describeCommit(result) });
+      toast.show({ title: describeCommit(result), tone: !result.linksFound || result.blocked ? 'warning' : result.created ? 'success' : 'info' });
       await refreshSilently();
     } catch (reason: unknown) {
-      toast.show({ title: describeInvokeError(reason) });
+      toast.show({ tone: 'error', title: describeInvokeError(reason) });
     } finally {
       if (mountedRef.current) setCollectingId(null);
     }
@@ -248,7 +248,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
       } else {
         const result = await commitCaptureBatch(text, context);
         if (!editor.complete() || !mountedRef.current) return;
-        toast.show({ title: describeCommit(result) });
+        toast.show({ title: describeCommit(result), tone: !result.linksFound || result.blocked ? 'warning' : result.created ? 'success' : 'info' });
       }
       setPreview(null);
       setPreviewFor('');
@@ -294,6 +294,15 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
     setNoteMessage(null);
     if (list.archived) list.toggle(false);
   }
+
+  useLayoutEffect(() => {
+    // 从其他页面直达本机记录时，关闭原文后仍留在对应的本机页签。
+    // 收集预览里临时查看关联原帖，则继续保留用户自己的筛选和页码。
+    if (editor.origin?.kind !== 'local' || editor.origin.fromPreview) return;
+    userPickedTabRef.current = true;
+    setLocalTab(true);
+    list.origins();
+  }, [editor.origin]);
 
   function chooseArchivedScope(scope: 'account' | 'local') {
     setArchivedScope(scope);
@@ -355,7 +364,7 @@ export function CapturePage({ editor, viewingLibrary, onPreviewRepository, sessi
       setDraft('');
       setNoteMessage(null);
     } catch (reason: unknown) {
-      toast.show({ title: describeInvokeError(reason) });
+      toast.show({ tone: 'error', title: describeInvokeError(reason) });
     } finally {
       savingNoteRef.current = false;
       setSavingNote(false);

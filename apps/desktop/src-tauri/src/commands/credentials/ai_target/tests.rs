@@ -41,3 +41,21 @@ fn same_slot_is_not_consent_to_another_recipient_after_save_or_restart() {
         );
     }
 }
+
+#[test]
+fn rc2_unreadable_then_valid_settings_keep_original_endpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("prefs.json");
+    std::fs::create_dir(&path).unwrap();
+    observe_settings(&path);
+    assert_eq!(legacy_scope(), None);
+    std::fs::remove_dir(&path).unwrap();
+    let stored =
+        json!({"ai":{"provider":"openai-compatible","baseUrl":"https://api.deepseek.com/v1"}});
+    crate::local_api::control_file::write(&path, &stored).unwrap();
+    observe_settings(&path);
+    assert_eq!(
+        legacy_scope(),
+        Some(original_scope(&stored).unwrap().as_str())
+    );
+}

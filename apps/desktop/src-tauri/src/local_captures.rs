@@ -6,9 +6,13 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 pub(crate) mod candidates;
 pub(crate) mod delivery;
+mod discovery;
+pub(crate) use discovery::{active_discoveries, active_discovery_alias};
 mod identity;
 pub(crate) use identity::confirm_project;
 mod store;
+#[cfg(test)]
+pub(crate) use store::save as save_for_test;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -21,7 +25,7 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct Draft {
     request_id: String,
@@ -36,6 +40,8 @@ pub(crate) struct Draft {
     #[serde(skip_serializing_if = "Option::is_none")]
     preview_stamps: Option<std::collections::BTreeMap<String, String>>,
     read_later: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    github_repository_id: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

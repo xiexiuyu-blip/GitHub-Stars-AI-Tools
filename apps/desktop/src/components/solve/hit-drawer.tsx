@@ -49,9 +49,12 @@ export function HitDrawer(props: {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus({ preventScroll: true });
     function onKey(event: KeyboardEvent) {
+      // 阅读窗在顶层时，包含提示按钮在内的键盘操作都由它处理。
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          document.querySelector('dialog:modal')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        closeFromKeyboard();
+        if (!event.repeat) closeFromKeyboard();
         return;
       }
       if (event.key !== 'Tab' || !dialogRef.current) return;
@@ -129,7 +132,7 @@ export function HitDrawer(props: {
             onConfirm={() => {
               void confirmLibraryCard(props.hit.id)
                 .then(() => toast.show({ title: '已确认' }))
-                .catch((reason: unknown) => toast.show({ title: describeInvokeError(reason) }));
+                .catch((reason: unknown) => toast.show({ tone: 'error', title: describeInvokeError(reason) }));
             }}
             onRegenerate={() => { void regenerate(props.hit.id); }}
             onOpenToolbox={props.onOpenToolbox}

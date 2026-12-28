@@ -43,13 +43,32 @@ pub(super) fn bind(
 ) -> Result<String, String> {
     let c = v2_ops::open_db(path)?;
     current(&c, account)?;
-    let url: String = c
+    let stored: Option<String> = c
         .query_row(
             "SELECT url FROM local_targets WHERE id=?1 AND kind='项目'",
             [target],
             |r| r.get(0),
         )
-        .map_err(|_| "本机没有这条项目记录。")?;
+        .optional()
+        .map_err(|_| "未能核对本机项目记录。")?;
+    let url = if let Some(url) = stored {
+        url
+    } else {
+        // 改名重收只保留原始推荐地址。点击收藏后，先用回执中的稳定 ID 复核本次预览。
+        let (_, number) = crate::local_captures::active_discovery_alias(&c, target)?
+            .ok_or("本机没有这条项目记录。")?;
+        let repo = remote.repository(account, RepositoryLookup::Id(number))?;
+        current(&c, account)?;
+        let url = format!("https://github.com/{}", repo.full_name.to_ascii_lowercase());
+        let current = capture::source_url_link(&url).map(crate::local_captures::candidates::target);
+        if repo.account_id != account
+            || repo.github_repository_id() != Some(number.to_string().as_str())
+            || current.is_none_or(|t| t.kind != "项目" || t.id != target)
+        {
+            return Err("项目身份或名称已变化，请刷新后重试。".into());
+        }
+        url
+    };
     let name = url
         .strip_prefix("https://github.com/")
         .filter(|_| {
@@ -62,6 +81,7 @@ pub(super) fn bind(
         .github_repository_id()
         .filter(|_| repo.account_id == account && repo.full_name.eq_ignore_ascii_case(name))
         .ok_or("项目已改名，请核对新地址。")?;
+    current(&c, account)?;
     identity::confirm_after_read(remote, account, id, name)?;
     bind_identity(c, account, name, id, Some(target))
 }

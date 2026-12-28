@@ -59,6 +59,10 @@ window.addEventListener('DOMContentLoaded', async () => {
       verify(left.join(',')==='本机设置,GitHub 令牌,清空进度记录','中断进度错误');
       await click('只重试未完成的步骤');
     } else {
+      if(mode==='disconnect'){
+        await invoke('save_ai_api_key',{provider:'openai',apiKey:'fixture-only'});
+        verify(await invoke('has_ai_api_key',{provider:'openai'}),'测试模型密钥未按端点绑定');
+      }
       await click('打开设置');
       if (mode==='restore') {
         await click('备份、恢复与导出');
@@ -70,13 +74,50 @@ window.addEventListener('DOMContentLoaded', async () => {
       await click('清空本机数据');
       if(mode==='interrupt') await emit('fixture-occupy-settings');
       await click('确认清空');
-      if (mode==='restore' || mode==='unknown') {
-        const reason=mode==='restore'?'待完成的恢复':'待核对用量';
-        await until(()=>document.querySelector('dialog [role=alert]')?.textContent.includes(reason),reason);
+      if (['restore','unknown','review','disconnect'].includes(mode)) {
+        // 旧记录只有日期，不能当作有确切请求时刻的可结转估算。
+        const incomplete=mode==='unknown' || mode==='disconnect';
+        const reason=mode==='restore'?'待完成的恢复':
+          incomplete?'有用量记录无法核实，已保留资料库':'待核对用量';
+        const alertText=()=>document.querySelector('dialog [role=alert]')?.textContent;
+        await until(()=>alertText()?.includes(reason),reason);
+        if(incomplete){
+          verify(!alertText().includes('结转') && !button('按预留量结转'),'不可核实的记录不应提示结转');
+          const rejected=await invoke('review_ai_estimates',{previewId:null,confirmed:false})
+            .then(()=>false,error=>String(error).includes('无法确认待核对用量的来源'));
+          verify(rejected,'只有日期的旧记录不应生成可确认的预览');
+          const s=await invoke('get_ai_spend_snapshot');
+          verify(s.onDemandPending===10000 && s.onDemandLimit===0 && s.pauseAllPaidAi,'拒绝后待核对用量或授权异常');
+        }
+        if(mode==='review') verify(alertText().includes('按预留量结转'),'可核实的历史估算缺少结转指引');
         verify(!!button(mode==='restore'?'查看备份、恢复与导出':'查看额度与自动整理'),'清空拒绝后没有指向正确的设置');
         verify(!document.body.innerText.includes('重试中'),'确认弹窗不应同时显示背景重试');
         verify(!button('开始设置') && (await invoke('get_github_auth_state')).hasToken,'拒绝后登录丢失');
-        return await receipt({reason,connected:true});
+        if(mode==='disconnect'){
+          verify(await invoke('has_ai_api_key',{provider:'openai'}),'拒绝后模型密钥丢失');
+          await invoke('clear_ai_api_key',{provider:'openai'});
+          verify(!await invoke('has_ai_api_key',{provider:'openai'}),'未能单独移除模型密钥');
+          await invoke('clear_github_token');
+          verify(!(await invoke('get_github_auth_state')).hasToken,'未断开');
+          return await receipt({reason,disconnected:true});
+        }
+        if(mode!=='review') return await receipt({reason,connected:true});
+        const check = async (demand,background)=>{
+          const s=await invoke('get_ai_spend_snapshot');
+          verify(s.onDemandPending===demand && s.backgroundPending===background && s.onDemandLimit===0 &&
+            s.backgroundLimit===0 && s.pauseAllPaidAi, '待核对范围或授权错误 '+JSON.stringify(s));
+        };
+        await check(10000,12000);
+        await click('查看额度与自动整理');
+        await click('按预留量结转');
+        await text('已满 24 小时，确认后不再占额');
+        await check(10000,12000);
+        await click('确认结转');
+        await text('已按预留量结转');
+        await check(0,0);
+        await click('外观与关于');
+        await click('清空本机数据');
+        await click('确认清空');
       }
       if(mode==='interrupt'){
         await text('资料库已清空，还有步骤未完成');

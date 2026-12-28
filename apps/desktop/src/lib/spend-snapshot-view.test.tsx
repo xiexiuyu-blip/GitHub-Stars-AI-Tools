@@ -78,3 +78,22 @@ it('只有双零、无活跃授权且总停已解除时显示未暂停，明细�
     expect(html).toContain('还没收到实际用量的请求会继续占用额度，不会重复计入已用。暂时不能清空资料库，可以先备份。');
   }
 });
+
+it('按需与后台分别列结转保护，已确认量只记一次，结转不冒充实付或待核对', () => {
+  const snapshot = readAiSpendSnapshot(spendSample({
+    onDemandUsed: 3, onDemandCarried: 997, onDemandLimit: 20_000, onDemandRemaining: 19_000,
+    backgroundUsed: 7, backgroundCarried: 13, backgroundLimit: 100_000, backgroundRemaining: 99_980,
+    total24h: 10,
+  }));
+  const html = renderToStaticMarkup(<SpendMetrics snapshot={snapshot} />);
+  for (const copy of ['已用 3 token', '已用 7 token', '还剩 19,000 token', '还剩 99,980 token',
+    '已结转 997 token', '后台共结转 13 token', '24 小时全部 AI 已用约 10 token',
+    '不计入已用']) expect(html).toContain(copy);
+  expect(html).not.toContain('待核对');
+  expect(html).not.toContain('暂时不能清空资料库');
+  for (const field of ['onDemandCarried', 'backgroundCarried']) {
+    for (const bad of [-1, 1.5, null, '1', NaN]) {
+      expect(() => readAiSpendSnapshot({ ...snapshot, [field]: bad })).toThrow();
+    }
+  }
+});

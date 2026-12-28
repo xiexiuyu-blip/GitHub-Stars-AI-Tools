@@ -18,16 +18,20 @@ type ToastApi = {
 const ToastContext = createContext<ToastApi | null>(null);
 const ToastVisibility = createContext(false);
 type DockPosition = 'page' | 'dialog';
-const ToastDockRef = createContext<Record<DockPosition, (node: HTMLDivElement | null) => void> | null>(null);
+type RegisterDock = (position: DockPosition, node: HTMLDivElement) => () => void;
+const ToastDockRef = createContext<RegisterDock | null>(null);
 
 export function ToastDock({ position = 'page' }: { position?: DockPosition }) {
-  const ref = useContext(ToastDockRef)?.[position];
+  const register = useContext(ToastDockRef);
+  const ref = useCallback((node: HTMLDivElement | null) => {
+    if (node && register) return register(position, node);
+  }, [position, register]);
   return (
     <div
       ref={ref}
       className={position === 'dialog'
         ? 'pointer-events-none absolute top-12 right-3 left-3 z-[70] empty:hidden'
-        : 'shrink-0 border-b border-border bg-background/95 px-3 py-1.5 empty:hidden'}
+        : 'max-h-[25dvh] shrink-0 overflow-auto overscroll-contain border-b border-border bg-background/95 px-3 py-1.5 empty:hidden'}
     />
   );
 }
@@ -41,9 +45,18 @@ export function useToast(): ToastApi {
 }
 
 export function ToastProvider(props: { children: ReactNode }) {
+  // 抽屉上还可以打开阅读窗。只移动同一组提示，关闭某一层时只注销它自己的节点。
+  const [dialogs, setDialogs] = useState<HTMLDivElement[]>([]);
   const [pageDock, setPageDock] = useState<HTMLDivElement | null>(null);
-  const [dialogDock, setDialogDock] = useState<HTMLDivElement | null>(null);
-  const dockRefs = useMemo(() => ({ page: setPageDock, dialog: setDialogDock }), []);
+  const register = useCallback<RegisterDock>((position, node) => {
+    if (position === 'page') {
+      setPageDock(node);
+      return () => setPageDock(current => current === node ? null : current);
+    }
+    setDialogs(current => [...current, node]);
+    return () => setDialogs(current => current.filter(item => item !== node));
+  }, []);
+  const dialogDock = dialogs.at(-1);
   const dock = dialogDock ?? pageDock;
   const [items, setItems] = useState<ToastRecord[]>([]);
   const itemsRef = useRef<ToastRecord[]>([]);
@@ -113,13 +126,14 @@ export function ToastProvider(props: { children: ReactNode }) {
           : 'flex flex-wrap items-center justify-end gap-1.5'
         : 'pointer-events-none fixed top-[54px] right-4 z-[70] flex w-max max-w-[min(420px,calc(100vw-1.5rem))] flex-col items-end gap-1.5 max-[900px]:right-3 max-[900px]:left-3 max-[900px]:w-auto max-[900px]:items-stretch'}>
         {visibleItems.map((item) => {
-          const iconName = item.tone === 'error' ? 'error' : item.tone === 'warning' ? 'warning' : 'check_circle';
+          const iconName = item.tone === 'error' ? 'error' : item.tone === 'warning' ? 'warning' : item.tone === 'info' ? 'info' : 'check_circle';
           const iconTone = item.tone === 'error' ? 'text-error' : item.tone === 'warning' ? 'text-warning' : 'text-accent-foreground';
           const borderTone = item.tone === 'error' ? 'border-error/40' : item.tone === 'warning' ? 'border-warning/40' : 'border-border';
           return (
             <div
               key={item.id}
               role="status"
+              data-tone={item.tone ?? 'success'}
               className={`pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border bg-card py-1.5 pr-2 pl-2.5 text-xs text-foreground shadow-sm ${borderTone}`}
               onMouseEnter={() => pause(item.id)}
               onMouseLeave={() => resume(item.id)}
@@ -162,7 +176,7 @@ export function ToastProvider(props: { children: ReactNode }) {
   );
   return (
     <ToastContext.Provider value={api}>
-      <ToastDockRef.Provider value={dockRefs}>
+      <ToastDockRef.Provider value={register}>
         <ToastVisibility.Provider value={items.length > 0}>{props.children}</ToastVisibility.Provider>
       </ToastDockRef.Provider>
       {dock ? createPortal(rack, dock) : rack}

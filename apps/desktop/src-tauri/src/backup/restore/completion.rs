@@ -2,18 +2,9 @@
 use super::*;
 
 pub(super) fn reconcile_before_snapshot(c: &mut Connection) -> Result<(), String> {
-    let version: Option<String> = c
-        .query_row("SELECT max(version) FROM schema_migrations", [], |r| {
-            r.get(0)
-        })
-        .map_err(|e| format!("无法核实原库迁移版本，已保留资料库：{e}"))?;
-    if matches!(version.as_deref(), Some("044" | "045" | "046")) {
+    if crate::db::migrations::has_registered_ledger(c)? {
         // 已持 live 的 SQLite 独占锁。不按路径重新连接、不启动 worker、不重试网络。
         crate::spend_guard::ledger::recover_in_connection(c)?;
-        let tx = c.transaction().map_err(|e| e.to_string())?;
-        crate::spend_settlement::recover(&tx).map_err(|e| format!("核对原库整理回执失败：{e}"))?;
-        tx.commit()
-            .map_err(|e| format!("保存原库整理回执失败：{e}"))?;
     }
     Ok(())
 }

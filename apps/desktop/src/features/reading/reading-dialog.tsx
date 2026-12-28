@@ -1,13 +1,14 @@
-import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
+import {useEffect,useEffectEvent,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {useReader} from '@/hooks/use-reading-language';
+import {ToastDock} from '@/components/kit/toast';
 import {Button,CoverImage} from '@/components/kit';
 import {LocalSources,TrialRecord} from '@/components/library/trial-record';
 import {ReadingSegmented} from '@/components/library/reading-segmented';
 import {ReadmeRenderer} from '@/components/readme-renderer';
 import {describeInvokeError,getLibraryDetail,setLibraryReading} from '@/lib/api';
 import type {LibraryDetail,ReadingGroup} from '@/lib/contracts';
-import {saveDiscovery} from '@/lib/local-captures';
+import {ReadingCollect} from './reading-collect';
 import {onWithdrawal,withdrawn,openDocument,type ReadingDocument,type Ref} from './types';
 import {Patches} from './markdown';
 import {coverAsset} from './media';
@@ -21,10 +22,38 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
   const [doc,set]=useState<ReadingDocument>();
   const [error,warn]=useState('');
   const [attempt,retry]=useState(0);
+  const dismiss=useEffectEvent(close);
   useLayoutEffect(()=>{
     const el=dialog.current!;
+    const trigger=document.activeElement;
     el.showModal();
-    return ()=>el.close();
+    // 提示、编辑按钮消失后焦点可能落到 body。只接管顶层阅读窗的导航键。
+    function navigate(event:KeyboardEvent){
+      if(event.defaultPrevented||!el.open||!el.matches(':modal'))return;
+      const target=event.target;
+      if(target!==document.body&&target!==document&&!(target instanceof Node&&el.contains(target)))return;
+      if(target instanceof Element&&target.closest('dialog:modal')!==el&&target!==document.body)return;
+      if(event.key==='Escape'){
+        event.preventDefault();
+        if(!event.isComposing&&event.keyCode!==229&&!event.repeat)dismiss();
+      }else if(event.key==='Tab'&&!event.isComposing){
+        const items=Array.from(el.querySelectorAll<HTMLElement>('button,a[href],input,select,textarea,[tabindex]'))
+          .filter(node=>node.tabIndex>=0&&!node.matches(':disabled')&&node.getClientRects().length>0);
+        const first=items[0],last=items.at(-1);
+        if(!first||!last)return;
+        if(!items.includes(document.activeElement as HTMLElement)||document.activeElement===(event.shiftKey?first:last)){
+          event.preventDefault();
+          (event.shiftKey?last:first).focus();
+        }
+      }
+    }
+    window.addEventListener('keydown',navigate);
+    return ()=>{
+      window.removeEventListener('keydown',navigate);
+      el.close();
+      if(trigger instanceof HTMLElement&&trigger.isConnected&&!trigger.matches(':disabled')&&trigger.getClientRects().length)
+        trigger.focus({preventScroll:true});
+    };
   },[]);
   useEffect(()=>{
     let live=true;
@@ -39,9 +68,8 @@ export function ReadingDialog({source,close}:{source:Ref;close:()=>void}){
     }
   }),[source]);
   return <dialog ref={dialog} className="reader-dialog" aria-modal="true" aria-label="站内项目说明"
-    onCancel={e=>{e.preventDefault();close()}} onKeyDown={e=>{
-      if(e.key==='Escape'&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();e.stopPropagation();close()}
-    }}>
+    onCancel={e=>{e.preventDefault();close()}}>
+    <ToastDock position="dialog"/>
     <header className="reader-heading">
       <Button size="sm" variant="text" onClick={close}>返回列表</Button>
       <strong className="truncate flex-1">{source.fullName}</strong>
@@ -69,7 +97,6 @@ function DocumentView({doc}:{doc:ReadingDocument}){
   const [busy,working]=useState(false);
   const repair=star==='pending'||star==='uncertain';
   const [message,say]=useState('');
-  const [added,setAdded]=useState(false);
   const request=useRef(0);
   const href='https://github.com/'+doc.fullName;
   const key=(r.account||'')+'|'+doc.revision;
@@ -90,10 +117,6 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     }).catch(()=>{if(live)say('本机详情暂未读取，请重新打开项目。')});
     return ()=>{live=false}
   },[library,r.account,doc.fullName]);
-  async function collect(){
-    try{await saveDiscovery(doc.fullName,href);setAdded(true);say('');window.dispatchEvent(new Event('discovery-marks'))}
-    catch{say('没能放进收集箱，请重试。')}
-  }
   async function save(){
     if(busy||!r.account)return;
     const id=++request.current;
@@ -133,7 +156,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
     <div className="reader-meta">
       {library?<strong className="text-primary">已加入资料库</strong>:<>
         <span>公开 GitHub 项目（未在资料库）</span>
-        <Button size="sm" disabled={added} onClick={collect}>{added?'已放进收集箱':'先放进收集箱'}</Button>
+        <ReadingCollect doc={doc} onOpen={r.onOpenLocal}/>
         {r.account&&!doc.offline&&(star==='confirm'?<>
           <Button size="sm" disabled={busy} onClick={save}>确认收藏</Button><Button variant="text" size="sm" disabled={busy} onClick={()=>state('ready')}>取消</Button>
         </>:<>{star==='pending'&&<span>GitHub 已收藏，本机还没同步完成。</span>}
@@ -159,7 +182,7 @@ function DocumentView({doc}:{doc:ReadingDocument}){
       <aside className="reader-aside">
         {cover&&<CoverImage asset={cover} seed={doc.fullName} fit="contain" className="rounded-lg w-full h-32 mb-3"/>}
         {detail&&<div className="mb-4"><ReadingSegmented value={detail.readingGroup} onChange={change}/>
-          {detail.trial&&<TrialRecord key={detail.id} initial={detail.trial}/>}<LocalSources detail={detail}/></div>}
+          {detail.trial&&<TrialRecord key={detail.id} initial={detail.trial}/>}<LocalSources detail={detail} open={r.onOpenLocal}/></div>}
         <nav aria-label="项目说明目录"><b>目录</b>{doc.headings.map(h=><button key={h.id} onClick={()=>content.current?.querySelector('#'+CSS.escape(h.originalSlug))?.scrollIntoView({block:'start'})}>{h.title}</button>)}</nav>
       </aside>
     </div>
@@ -167,15 +190,24 @@ function DocumentView({doc}:{doc:ReadingDocument}){
 }
 function Progress({doc,plan:p}:{doc:ReadingDocument;plan:ReturnType<typeof useTranslation>}){
   const r=useReader()!,e=doc.estimate,total=doc.segments.length;
-  const available=e.availableTokens;
+  const [checking,wait]=useState(false);
+  async function refresh(){
+    if(checking)return;
+    wait(true);
+    const ready=await r.reload();
+    wait(false);
+    if(ready)p.confirm(true);
+  }
+  const available=r.remaining;
   if(!total||!p.ready)return null;
   return <div className="reader-progress" role="status">
     {p.blocked>0&&<span>已译 {p.finished} / {total} 段，{p.blocked} 段保留原文（无法对应正文，已跳过翻译）。</span>}
     {!p.blocked&&Object.keys(p.failures).length>0&&<span>已译 {p.finished} / {total} 段。</span>}
     {p.current?<>正在翻译第 {p.current} / {total} 段，代码、命令和链接保持原样。<Button size="sm" onClick={()=>r.change(true,true)}>暂停翻译</Button></>:
       !p.queue.length?p.finished===total&&!Object.keys(p.failures).length?<>{'全文已译（共 '+total+' 段）'}
+        {!doc.offline&&r.notice&&<>{r.notice[0]}<Button size="sm" onClick={r.configure}>{r.notice[1]}</Button></>}
         {r.canPay&&!doc.offline&&(p.refresh?<><span>用当前模型重新翻译这篇项目说明？预计使用约 {e.refreshTokens} token，按需额度还剩 {available} token。完成前会保留现在的译文。</span>
-        <Button size="sm" onClick={()=>void p.run(doc.segments[0],true)}>确认重译</Button><Button size="sm" onClick={()=>p.confirm(false)}>取消</Button></>:<Button size="sm" onClick={()=>p.confirm(true)}>重新翻译</Button>)}</>:null:
+        <Button size="sm" onClick={()=>void p.run(doc.segments[0],true)}>确认重译</Button><Button size="sm" onClick={()=>p.confirm(false)}>取消</Button></>:<Button size="sm" disabled={checking} onClick={()=>void refresh()}>{checking?'正在核对额度…':'重新翻译'}</Button>)}</>:null:
       doc.offline?'未译段落显示原文。':r.paused?'译文已暂停':r.notice?<>{r.notice[0]}<Button size="sm" onClick={r.configure}>{r.notice[1]}</Button></>:
       !p.started?<><span>还有 {p.queue.length} 段需要翻译，预计使用约 {e.estimatedTokens} token。按需额度还剩 {available} token。按阅读进度分段发送，实际用量以回执为准。</span>
         <Button size="sm" onClick={()=>void p.run()}>开始分段翻译</Button><Button size="sm" variant="text" onClick={()=>p.decline(true)}>只读原文</Button></>:

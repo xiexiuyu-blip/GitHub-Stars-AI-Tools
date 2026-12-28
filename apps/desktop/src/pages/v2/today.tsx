@@ -187,7 +187,7 @@ export function TodayPage(props: TodayPageProps) {
         const firstDisplay = refreshing && revision.requestId !== appliedRevision.current?.requestId;
         appliedRevision.current = revision;
         if (firstDisplay && revision.createdCount && filter !== 'week') {
-          toast.show({ title: `新增 ${revision.createdCount} 个收藏，当前筛选只显示「${FILTER_LABEL[filter]}」。` });
+          toast.show({ tone: 'info', title: `新增 ${revision.createdCount} 个收藏，当前筛选只显示「${FILTER_LABEL[filter]}」。` });
         }
       };
       if (refreshing) {
@@ -205,7 +205,7 @@ export function TodayPage(props: TodayPageProps) {
         setSyncFailed(true);
       } else if (filter === 'week' && today) {
         setPhase('ready');
-        toast.show({ title: describeInvokeError(reason), sub: '状态已经改了，数字可能还没刷新' });
+        toast.show({ tone: 'warning', title: describeInvokeError(reason), sub: '状态已经改了，数字可能还没刷新' });
       } else if (filter === 'week') {
         setPhase('error');
         setLoadError(describeInvokeError(reason));
@@ -257,7 +257,7 @@ export function TodayPage(props: TodayPageProps) {
       await confirmLibraryCard(id);
       setDetail((current) => (current && current.id === id ? { ...current, cardReview: 'confirmed' } : current));
     } catch (reason) {
-      toast.show({ title: describeInvokeError(reason) });
+      toast.show({ tone: 'error', title: describeInvokeError(reason) });
     }
   }
 
@@ -266,6 +266,7 @@ export function TodayPage(props: TodayPageProps) {
   const itemCopy = useItemCopy({ id: selectedId, detail, labelOf, hidden: hideDetail });
 
   useListKeys({
+    list: listScrollRef,
     ids: ordered.map((item) => item.id),
     currentId: selectedId,
     onMove: (id) => select(id),

@@ -22,7 +22,7 @@ export function useCopy(): (text: string, title: string, sub?: string) => Promis
       toast.show({ title, sub });
       return true;
     } catch {
-      if (latest()) toast.show({ title: COPY_FAILED_NOTICE });
+      if (latest()) toast.show({ tone: 'error', title: COPY_FAILED_NOTICE });
       return false;
     }
   }, [toast]);

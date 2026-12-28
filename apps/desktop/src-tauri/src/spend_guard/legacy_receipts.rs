@@ -20,7 +20,8 @@ pub(super) fn settle(
     let saved=tx.execute("INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
         SELECT lower(hex(randomblob(16))),account_id,'summarize','pending','legacy-charge-due:v1:'||id,
         json_object('owner',id,'input',?2,'output',?3,'pending',?4,'at',?5)
-        FROM ai_jobs WHERE id=?1 AND status IN ('running','cancelled')
+        FROM ai_jobs WHERE id=?1 AND (status IN ('running','cancelled') OR (?4=0 AND EXISTS(
+            SELECT 1 FROM jobs WHERE idempotency_key='spend-estimate:v1:'||?1 AND account_id=ai_jobs.account_id)))
         ON CONFLICT(idempotency_key) DO NOTHING",params![r.id,input,output,pending.min(input+output),now]).map_err(|e|e.to_string())?;
     if saved == 0 && !has_due(&tx, &r.id).map_err(|e| e.to_string())? {
         return Ok(false);
@@ -65,6 +66,20 @@ fn apply(c: &Connection, id: &str, source: Option<(&str, &str)>) -> rusqlite::Re
     let Some((input, output, pending, at)) = due else {
         return Ok(false);
     };
+    if pending == 0
+        && jobs::estimates::reconcile_amount(
+            c,
+            id,
+            u64::try_from(input).map_err(|_| rusqlite::Error::InvalidQuery)?,
+            u64::try_from(output).map_err(|_| rusqlite::Error::InvalidQuery)?,
+        )?
+    {
+        c.execute(
+            "DELETE FROM jobs WHERE idempotency_key='legacy-charge-due:v1:'||?1",
+            [id],
+        )?;
+        return Ok(true);
+    }
     let count=c.execute("UPDATE ai_jobs SET status=CASE WHEN status='cancelled' THEN status ELSE 'succeeded' END,
         provider=coalesce(?2,provider),model=coalesce(?3,model),input_tokens=?4,output_tokens=?5,reserved_tokens=0,
         finished_at=?6,updated_at=?6 WHERE id=?1 AND status IN ('running','cancelled')",
@@ -73,7 +88,17 @@ fn apply(c: &Connection, id: &str, source: Option<(&str, &str)>) -> rusqlite::Re
         return Err(rusqlite::Error::QueryReturnedNoRows);
     }
     if pending > 0 {
-        jobs::estimates::mark(c, id, id, pending, 0)?;
+        let known = input
+            .checked_add(output)
+            .and_then(|v| v.checked_sub(pending))
+            .filter(|n| *n >= 0)
+            .ok_or(rusqlite::Error::InvalidQuery)?;
+        jobs::estimates::mark(c, id, id, pending, known)?;
+        c.execute(
+            "UPDATE jobs SET payload_json=json_set(payload_json,'$.originalOutput',?2)
+            WHERE idempotency_key='spend-estimate:v1:'||?1",
+            params![id, output],
+        )?;
     }
     c.execute(
         "DELETE FROM jobs WHERE idempotency_key='legacy-charge-due:v1:'||?1",

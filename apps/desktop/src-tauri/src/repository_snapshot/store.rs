@@ -1,17 +1,19 @@
 //! 040 的 (account_id, full_name) 仍唯一。先释放发生冲突的名称，不改本地主键。
 use super::{compute_removed_repository_ids, Receipt, Snapshot};
 use rusqlite::{params, Transaction, TransactionBehavior};
-use std::{collections::HashMap, path::Path};
+use std::collections::HashMap;
 
 pub(super) fn commit(
-    path: &Path,
+    storage: &crate::storage::AppStorage,
     account: &str,
     snapshot: &Snapshot<'_>,
 ) -> Result<Receipt, String> {
-    let mut connection = crate::v2_ops::open_db(path)?;
+    let _active = storage.generation().enter()?;
+    let mut connection = crate::v2_ops::open_db(storage.database_path())?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("无法开始收藏同步：{e}"))?;
+    storage.check_session_in(&tx, Some(account))?;
     let previous = read_states(&tx, account).map_err(|e| format!("读取旧收藏失败：{e}"))?;
     let incoming = snapshot.rows.keys().copied().collect();
     let absent = compute_removed_repository_ids(&previous.status, &incoming);

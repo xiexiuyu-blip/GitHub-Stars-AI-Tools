@@ -22,22 +22,26 @@ export function displayName(row: Original) {
 export function hasLocalInput(draft: LocalDraft) {
   return Boolean(draft.body.trim() || draft.sourceUrl || draft.sourceId);
 }
+export type CaptureReceipt={id:string;archived:boolean;duplicate:boolean};
 export function saveLocal(draft: LocalDraft) {
   // 原关联只是界面快照，保存时只发送本次新增的候选 ID。
   const { examplePending: _example, supplement: _supplement, manualSource: _manual, ...request } = draft;
-  return invoke<{id:string; archived:boolean; duplicate:boolean}>('save_local_capture', { request });
+  return invoke<CaptureReceipt>('save_local_capture', { request });
 }
 const preview = (request: LocalDraft) => invoke<Target[]>('preview_local_capture', { request });
 export function archiveLocal(id: string, archived: boolean) {
   return invoke<void>('archive_local_capture', { id, archived });
 }
-export async function saveDiscovery(fullName: string, htmlUrl: string) {
-  const request = { ...emptyDraft(), title: fullName, body: htmlUrl || 'https://github.com/' + fullName, channel: '发现' };
+export async function saveDiscovery(fullName: string, htmlUrl: string, githubRepositoryId?: string) {
+  if (githubRepositoryId != null && !/^[1-9][0-9]*$/.test(githubRepositoryId)) throw Error('请核对项目身份。');
+  const request = { ...emptyDraft(), ...(githubRepositoryId ? {githubRepositoryId} : {}), title: fullName, body: htmlUrl || 'https://github.com/' + fullName, channel: '发现' };
   const [repo] = await preview(request);
   if (repo?.kind !== '项目' || repo.label.toLowerCase() !== fullName.toLowerCase()) throw Error('请核对项目地址。');
-  request.requestId = 'discover-' + repo.id;
-  request.selected = [repo.id];
-  const receipt=await saveLocal(request);
+  if (githubRepositoryId && repo.repositoryId && repo.repositoryId.split(':').at(-1) !== githubRepositoryId)
+    throw Error('项目身份已变化，请重新打开项目。');
+  const receipt=await saveLocal({...request, requestId:'discover-'+repo.id, selected:[repo.id]});
+  if (!receipt?.id || typeof receipt.archived!=='boolean' || typeof receipt.duplicate!=='boolean')
+    throw Error('未能确认收集结果，请查看本机收集箱。');
   return {...repo,receipt};
 }
 export async function starLocal(accountId: string, targetId: string, repair: boolean) {

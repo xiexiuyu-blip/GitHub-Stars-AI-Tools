@@ -68,9 +68,18 @@ fn seed(db: &Path, settings: &Path, mode: &str) {
     let control = jobs::queue_control_path(db);
     jobs::set_daily_budget(&control, 100000).unwrap();
     jobs::set_on_demand_budget(&control, 20000).unwrap();
-    if mode == "unknown" {
+    if matches!(mode, "unknown" | "review" | "disconnect") {
         conn.execute_batch("BEGIN; INSERT INTO ai_spend_requests(request_id,usage_scope,status,reserved_tokens,reserved_at,sent_at)
             VALUES('timeout','solve-rerank','sent',10000,'2025-01-01','2025-01-01'); COMMIT;").unwrap();
+    }
+    if mode == "review" {
+        conn.execute_batch("BEGIN;
+            UPDATE ai_spend_requests SET reserved_at='2025-01-01T01:00:00.000Z',sent_at='2025-01-01T01:00:00.000Z' WHERE request_id='timeout';
+            INSERT INTO ai_jobs(id,account_id,job_type,target_type,target_id,status,spend_scope,input_tokens,started_at,finished_at)
+            VALUES('failed','42','repo_card','repository','42:2','failed','background',12000,'2025-01-01T01:00:00.000Z','2025-01-01T01:00:01.000Z');
+            INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
+            VALUES('estimate','42','summarize','succeeded','spend-estimate:v1:failed',json_object('owner','failed','tokens',12000,'known',0));
+            COMMIT;").unwrap();
     }
     drop(conn);
     if mode == "restore" {
@@ -119,6 +128,21 @@ fn inspect(db: &Path) -> Value {
 
 fn verify(mode: &str, db: &Path, settings: &Path) -> Value {
     let slots = present();
+    if mode == "disconnect" {
+        let state = inspect(db);
+        assert_eq!(slots, [false, true, true, true, false]);
+        assert_eq!(state["connected"], 0);
+        assert_eq!(state["repos"], 4);
+        assert!(settings.is_file());
+        assert_eq!(
+            spend_guard::ledger::snapshot(db).unwrap().on_demand_pending,
+            10000
+        );
+        return json!({"library":state,"credentials":slots,"pending":10000});
+    }
+    if mode == "review" {
+        assert!(backup::list_backups(&db.with_file_name("backups")).is_empty());
+    }
     if matches!(mode, "restore" | "unknown") {
         let state = inspect(db);
         assert_eq!(slots, [true; 5]);
@@ -198,7 +222,15 @@ pub(super) fn run() {
     let mode = std::env::var("FSL_CLEAR_PROBE").unwrap();
     assert!(matches!(
         mode.as_str(),
-        "restore" | "unknown" | "clear" | "interrupt" | "resume" | "guest" | "again"
+        "restore"
+            | "unknown"
+            | "review"
+            | "disconnect"
+            | "clear"
+            | "interrupt"
+            | "resume"
+            | "guest"
+            | "again"
     ));
     let context = tauri::generate_context!("examples/clear_flow/tauri.conf.json");
     let id = "com.foxwork.fsl.sync-acl.dev";
@@ -218,6 +250,7 @@ pub(super) fn run() {
             commands::accounts::save_github_token,
             commands::accounts::clear_github_token,
             commands::credentials::save_ai_api_key,
+            commands::credentials::has_ai_api_key,
             commands::credentials::clear_ai_api_key,
             commands::credentials::clear_embedding_api_key,
             commands::backup::get_backup_status,
@@ -226,6 +259,7 @@ pub(super) fn run() {
             commands::jobs::list_ai_jobs,
             commands::jobs::get_ai_automation,
             commands::spend::get_ai_spend_snapshot,
+            commands::spend::review_ai_estimates,
             commands::sync::sync_github_stars,
             commands::inbox::commit_capture_batch,
             commands::inbox::list_inbox,

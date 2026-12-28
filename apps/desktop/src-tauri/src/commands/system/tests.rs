@@ -32,5 +32,11 @@ fn updater_endpoints_are_empty_and_version_matches_desktop_release() {
         .and_then(serde_json::Value::as_str)
         .expect("顶层 version 应当是字符串");
     assert_eq!(version, env!("CARGO_PKG_VERSION"));
-    assert_eq!(version, "2.3.0");
+    for manifest in [
+        include_str!("../../../../package.json"),
+        include_str!("../../../../../../package.json"),
+    ] {
+        let package: serde_json::Value = serde_json::from_str(manifest).expect("包声明可读取");
+        assert_eq!(package["version"], version);
+    }
 }

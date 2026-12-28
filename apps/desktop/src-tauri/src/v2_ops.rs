@@ -4,8 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize)]
@@ -442,15 +441,15 @@ pub(crate) fn retry_failed_row(
     // status 由 failed 变为 queued 后，账本改读 updated_at；重排不能刷新原费用的年龄。
     let sql = format!("WITH {}, keep_cost AS (
         SELECT a.id FROM ai_jobs a LEFT JOIN pending_cost p ON p.owner=a.id
-        WHERE a.id=?1 AND (coalesce(a.finished_at,a.updated_at)>?2 OR a.reserved_tokens>0 OR p.amount>0))
+        WHERE a.id=?2 AND (coalesce(a.finished_at,a.updated_at)>?1 OR a.reserved_tokens>0 OR p.amount>0 OR p.carried>0 OR p.dated>0))
         UPDATE OR IGNORE ai_jobs SET status='queued', attempts=0, error_message=NULL, finished_at=NULL, not_before=NULL,
             input_tokens=CASE WHEN id IN keep_cost THEN input_tokens ELSE 0 END,
             output_tokens=CASE WHEN id IN keep_cost THEN output_tokens ELSE 0 END,
             updated_at=CASE WHEN input_tokens+output_tokens>0 THEN coalesce(finished_at,updated_at)
                             ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END
-        WHERE id=?1 AND status='failed'", crate::jobs::estimates::PENDING_CTE);
+        WHERE id=?2 AND status='failed'", crate::jobs::estimates::PENDING_CTE);
     connection
-        .execute(&sql, params![id, cutoff])
+        .execute(&sql, params![cutoff, id])
         .map_err(|error| format!("失败任务重试失败：{error}"))
 }
 
@@ -1116,53 +1115,10 @@ pub fn backup_database_file(database_path: &Path, backup_dir: &Path) -> Result<P
     Ok(destination)
 }
 
-/// 导出成 Markdown：全部有效收藏，一行一个，逐行写。返回写了几个。
-/// 一句话取中文一句话，没有就退用中文摘要，再没有（还没有 AI 文档行）就退用 GitHub 简介。
-pub fn export_markdown(path: &Path, destination: &Path) -> Result<usize, String> {
-    let connection = open_db(path)?;
-    let mut statement = connection
-        .prepare(
-            r#"
-SELECT repositories.full_name,
-       COALESCE(
-         NULLIF(trim(repo_ai_documents.one_liner_zh), ''),
-         NULLIF(trim(repo_ai_documents.summary_zh), ''),
-         NULLIF(trim(repositories.description), ''),
-         ''
-       )
-FROM repositories
-LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-WHERE repositories.sync_status = 'active'
-ORDER BY repositories.starred_at DESC
-"#,
-        )
-        .map_err(|error| format!("导出准备失败：{error}"))?;
-    write_export_file(destination, "导出", |out| {
-        writeln!(out, "# Fox Stars Lab 资料库")
-            .map_err(|error| export_write_error("导出", &error))?;
-        writeln!(out).map_err(|error| export_write_error("导出", &error))?;
-        let mut rows = statement
-            .query([])
-            .map_err(|error| format!("导出查询失败：{error}"))?;
-        let mut count = 0_usize;
-        while let Some(row) = rows
-            .next()
-            .map_err(|error| format!("导出读取失败：{error}"))?
-        {
-            let full_name: String = row
-                .get(0)
-                .map_err(|error| format!("导出读取失败：{error}"))?;
-            let one_liner: String = row
-                .get(1)
-                .map_err(|error| format!("导出读取失败：{error}"))?;
-            let flat = one_liner.replace(['\n', '\r'], " ");
-            writeln!(out, "- {full_name}：{flat}")
-                .map_err(|error| export_write_error("导出", &error))?;
-            count += 1;
-        }
-        Ok(count)
-    })
-}
+mod exports;
+#[cfg(test)]
+use exports::write_export_file;
+pub use exports::{export_csv, export_markdown};
 
 pub fn log_usage(
     path: &Path,
@@ -1191,130 +1147,6 @@ pub fn log_usage(
         params![id, account, entity_id, verdict, note, via],
     ).map_err(|error| format!("使用记录写入失败：{error}"))?;
     Ok(())
-}
-
-/// UTF-8 的字节顺序标记（BOM），3 个字节。Excel（尤其是 Mac 上双击打开）看到它才认出这是 UTF-8，
-/// 没有它会把中文当成别的编码读成乱码。只给 CSV 写；Markdown 是给人和 AI 读的文本，不加。
-const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
-
-/// 导出成 CSV：全部有效收藏，逐行写。返回写了几个。一句话取中文一句话，没有就退用中文摘要。
-/// 文件开头是 3 个字节的 UTF-8 BOM（`UTF8_BOM`），后面第一行才是表头：用 Excel 打开中文不会乱码。
-pub fn export_csv(path: &Path, destination: &Path) -> Result<usize, String> {
-    let connection = open_db(path)?;
-    let mut statement = connection
-        .prepare(
-            r#"
-SELECT repositories.full_name,
-       IFNULL(repositories.language, ''),
-       annotations.read_status,
-       COALESCE(
-         NULLIF(trim(repo_ai_documents.one_liner_zh), ''),
-         NULLIF(trim(repo_ai_documents.summary_zh), ''),
-         ''
-       )
-FROM repositories
-LEFT JOIN annotations ON annotations.repo_id = repositories.id AND annotations.account_id = repositories.account_id
-LEFT JOIN repo_ai_documents ON repo_ai_documents.repo_id = repositories.id
-WHERE repositories.sync_status = 'active'
-ORDER BY repositories.starred_at DESC
-"#,
-        )
-        .map_err(|error| format!("CSV 导出准备失败：{error}"))?;
-    write_export_file(destination, "CSV 导出", |out| {
-        out.write_all(&UTF8_BOM)
-            .map_err(|error| export_write_error("CSV 导出", &error))?;
-        writeln!(out, "full_name,language,reading,one_liner")
-            .map_err(|error| export_write_error("CSV 导出", &error))?;
-        let mut rows = statement
-            .query([])
-            .map_err(|error| format!("CSV 导出查询失败：{error}"))?;
-        let mut count = 0_usize;
-        while let Some(row) = rows
-            .next()
-            .map_err(|error| format!("CSV 导出读取失败：{error}"))?
-        {
-            let full_name: String = row
-                .get(0)
-                .map_err(|error| format!("CSV 导出读取失败：{error}"))?;
-            let language: String = row
-                .get(1)
-                .map_err(|error| format!("CSV 导出读取失败：{error}"))?;
-            let reading: Option<String> = row
-                .get(2)
-                .map_err(|error| format!("CSV 导出读取失败：{error}"))?;
-            let one_liner: String = row
-                .get(3)
-                .map_err(|error| format!("CSV 导出读取失败：{error}"))?;
-            writeln!(
-                out,
-                "{},{},{},{}",
-                csv_cell(&full_name),
-                csv_cell(&language),
-                csv_cell(&reading_label(reading.as_deref())),
-                csv_cell(&one_liner)
-            )
-            .map_err(|error| export_write_error("CSV 导出", &error))?;
-            count += 1;
-        }
-        Ok(count)
-    })
-}
-
-fn export_write_error(label: &str, error: &std::io::Error) -> String {
-    format!("{label}失败：没能写入文件（{error}）。原来的文件没有被改动。")
-}
-
-/// 导出文件的写法：先写到同一个文件夹里的临时文件，全部写完才改名成目标文件。
-/// 中途出错（读库、写盘都算）就删掉临时文件，原来的目标文件一个字都不动，不会留下半截文件。
-/// 目标文件夹不存在就报一句话，不替用户建文件夹。写的时候是边读边写，不把整个资料库读进内存。
-fn write_export_file(
-    destination: &Path,
-    label: &str,
-    produce: impl FnOnce(&mut dyn Write) -> Result<usize, String>,
-) -> Result<usize, String> {
-    let parent = match destination.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    if !parent.is_dir() {
-        return Err(format!("{label}失败：目标文件夹不存在，请先建好它再导出。"));
-    }
-    let Some(file_name) = destination.file_name() else {
-        return Err(format!("{label}失败：目标文件名不对。"));
-    };
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or_default();
-    let temp_path = parent.join(format!(
-        ".{}.{}-{nanos}.exporting",
-        file_name.to_string_lossy(),
-        std::process::id()
-    ));
-    let outcome = (|| -> Result<usize, String> {
-        let file = File::create(&temp_path).map_err(|error| export_write_error(label, &error))?;
-        let mut writer = std::io::BufWriter::new(file);
-        let count = produce(&mut writer)?;
-        writer
-            .flush()
-            .map_err(|error| export_write_error(label, &error))?;
-        let file = writer
-            .into_inner()
-            .map_err(|error| export_write_error(label, error.error()))?;
-        file.sync_all()
-            .map_err(|error| export_write_error(label, &error))?;
-        drop(file);
-        fs::rename(&temp_path, destination).map_err(|error| export_write_error(label, &error))?;
-        Ok(count)
-    })();
-    if outcome.is_err() {
-        let _ = fs::remove_file(&temp_path);
-    }
-    outcome
-}
-
-fn csv_cell(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "\"\""))
 }
 
 pub fn list_ranking_board(path: &Path) -> Result<Vec<RankingRow>, String> {
@@ -2393,7 +2225,9 @@ mod tests {
         Connection::open(&path)
             .unwrap()
             .execute_batch(
-                "CREATE TABLE repositories(id, account_id, full_name, language, sync_status, starred_at);
+                "CREATE TABLE github_accounts(id, updated_at, connection_status);
+                 INSERT INTO github_accounts VALUES('acct','2026-10-01','connected');
+                 CREATE TABLE repositories(id, account_id, full_name, language, sync_status, starred_at);
                  CREATE TABLE annotations(repo_id, account_id, read_status);
                  CREATE TABLE repo_ai_documents(repo_id, one_liner_zh, summary_zh);
                  INSERT INTO repositories VALUES ('r1', 'acct', 12345, 'Rust', 'active', '2026-10-01T00:00:00Z');",
@@ -2458,3 +2292,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod exports_tests;

@@ -38,7 +38,7 @@ export function useItemCopy({ id, detail, hidden, problem, labelOf, installNotic
       if (message.includes('这个功能还没接上') && detail?.id === id) {
         text = codexFallbackText(detail);
       } else {
-        toast.show({ title: message });
+        toast.show({ tone: 'error', title: message });
         return;
       }
     }

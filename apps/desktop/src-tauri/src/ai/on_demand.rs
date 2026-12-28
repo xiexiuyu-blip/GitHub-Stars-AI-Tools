@@ -54,15 +54,9 @@ pub(crate) fn tracked(
     };
     // 业务内容无效时也优先按响应中的真实回执结算。
     let usage = serde_json::from_str::<serde_json::Value>(&response.body)
-        .ok()
-        .and_then(|v| {
-            if anthropic {
-                usage_from_json(&v["usage"], "input_tokens", "output_tokens")
-            } else {
-                usage_from_json(&v["usage"], "prompt_tokens", "completion_tokens")
-            }
-        });
-    spend_guard::record_after_request(
+        .map(|v| Receipt::from_usage(&v["usage"], anthropic))
+        .unwrap_or_default();
+    spend_guard::record_receipt(
         &config.provider,
         &config.model,
         &prompt,

@@ -19,7 +19,11 @@ fn verify_refusal(d: &Dir, expected: &str) {
             Ok(())
         });
     }
-    assert!(result.unwrap_err().contains(expected));
+    let reason = result.unwrap_err();
+    assert!(
+        reason.contains(expected),
+        "expected {expected}, got {reason}"
+    );
     assert_eq!(controller.status(), Status::Ready);
     assert!(effects.is_empty());
     assert!(p.is_file());
@@ -69,6 +73,8 @@ fn aged_unknown_remains_reserved_after_two_launches_and_clear_refusal() {
         (10000, 0, 310)
     );
     assert!(spend_guard::solve_rerank(|| spend_guard::check_before_request("test")).is_err());
+    // 只有日期的旧行无法证明原请求时刻。清空和手动结转必须同时拒绝。
+    assert!(spend_guard::review::review(p, None, false).is_err());
     verify_refusal(&d, "待核对用量");
     let snap = spend_guard::ledger::snapshot(p).unwrap();
     assert_eq!(
@@ -76,6 +82,33 @@ fn aged_unknown_remains_reserved_after_two_launches_and_clear_refusal() {
         (10000, 0, 310)
     );
     assert!(snap.pause_all_paid_ai);
+}
+
+#[test]
+fn pending_settlement_and_reviewable_estimates_explain_different_clear_refusals() {
+    let d = Dir::new();
+    let _scope = d.use_in_this_thread();
+    d.control(r#"{"onDemandDailyBudgetTokens":20000}"#);
+    let permit = spend_guard::solve_rerank(|| spend_guard::check_before_request("test")).unwrap();
+    spend_guard::before_send().unwrap();
+    spend_guard::account_slow_failure(4096);
+    drop(permit);
+    let p = d.path();
+    spend_guard::review::review(p, None, false).unwrap();
+    verify_refusal(&d, "资料库有待核对用量");
+    let c = Connection::open(p).unwrap();
+    c.execute_batch(
+        "BEGIN; INSERT INTO jobs(id,account_id,type,status,idempotency_key,payload_json)
+        VALUES('due','acct','summarize','pending','spend-due:v1:j','{}'); COMMIT;",
+    )
+    .unwrap();
+    drop(c);
+    assert!(spend_guard::review::review(p, None, false).is_err());
+    verify_refusal(&d, "等待落账");
+    assert_eq!(
+        spend_guard::ledger::snapshot(p).unwrap().on_demand_pending,
+        10000
+    );
 }
 
 #[test]

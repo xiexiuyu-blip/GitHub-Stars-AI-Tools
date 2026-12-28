@@ -99,6 +99,15 @@ describe('candidateStatus', () => {
     expect(candidateStatus(candidate(), none)).toBe('new');
   });
 
+  it('同名换主不继承刚收集的状态，改名后的同一仓库保留', () => {
+    const added = new Set(['42']);
+    expect(candidateStatus({...candidate(), repoId:'43'}, added)).toBe('new');
+    expect(candidateStatus({...candidate(), repoId:'42', localId:null}, added)).toBe('new');
+    expect(candidateStatus({...candidate({inInbox:true}), repoId:'42', localId:null}, added)).toBe('inbox');
+    expect(candidateStatus({...candidate({fullName:'foo/new'}), repoId:'42'}, added)).toBe('inbox');
+    expect(candidateStatus({...candidate(), repoId:'43'}, new Set(['foo/bar']))).toBe('new');
+  });
+
   it('刚在这个页面放进去的也算已在收集箱', () => {
     expect(candidateStatus(candidate(), new Set(['foo/bar']))).toBe('inbox');
   });

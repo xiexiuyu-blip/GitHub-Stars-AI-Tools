@@ -29,11 +29,12 @@ import {
 } from '@/lib/automation-view';
 import type { SpendPreview } from '@/lib/contracts';
 import { getAiAutomationWithRecent } from '@/lib/api';
-import { mergeSpendStatus } from '@/lib/ai-spend-view';
+import { hasPendingUsage, mergeSpendStatus } from '@/lib/ai-spend-view';
 import { cn } from '@/lib/utils';
 import { desktop, MAC_WINDOW_NOTE } from '@/lib/desktop-platform';
 import { useSpendSettings } from '@/hooks/use-spend-settings';
 import { GlobalPauseBar, OnDemandPanel, SpendingStatus, SpendMetrics } from './spend-controls';
+import { EstimateReview } from './estimate-review';
 import { errorText, Section } from './shared';
 
 /** 「整理现有收藏」：按 fullScanPanel 的 kind 画。确认面板不调用命令，只有「确认开始」才开始。 */
@@ -190,10 +191,10 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
   }
 
   const lastReceipt = useRef<{ title: string; dismiss: () => void } | null>(null);
-  function say(title: string) {
+  function say(title: string, tone: 'error' | 'warning' | 'success' = 'success') {
     if (!mounted.current) return;
     if (lastReceipt.current?.title === title) lastReceipt.current.dismiss();
-    lastReceipt.current = { title, dismiss: toast.show({ title }) };
+    lastReceipt.current = { title, dismiss: toast.show({ title, tone }) };
   }
 
   async function applyAutomation(next: AutomationStatus) {
@@ -218,12 +219,12 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
   }
 
   function readSettings() {
-    void Promise.all([spendActions.refresh(), refreshAutomation()]).catch(reason => say(errorText(reason)));
+    void Promise.all([spendActions.refresh(), refreshAutomation()]).catch(reason => say(errorText(reason), 'error'));
   }
 
   useEffect(() => {
     mounted.current = true;
-    refreshAutomation().catch((reason: unknown) => say(errorText(reason)));
+    refreshAutomation().catch((reason: unknown) => say(errorText(reason), 'error'));
     return () => { mounted.current = false; statusRead.current++; };
   }, []);
 
@@ -278,7 +279,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
   function requestSaveCustom() {
     const parsed = parseDailyBudget(budgetInput);
     if (typeof parsed === 'string') {
-      say(parsed);
+      say(parsed, 'warning');
       return;
     }
     chooseBudget(parsed);
@@ -298,7 +299,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
     if (!confirmation) {
       setPendingFullScan(false);
       setPinnedPreview(null);
-      say(preview ? '确认已过期，已刷新最新范围，请重新确认。' : '整理范围尚未就绪，已刷新最新状态，请重新确认。');
+      say(preview ? '确认已过期，已刷新最新范围，请重新确认。' : '整理范围尚未就绪，已刷新最新状态，请重新确认。', 'warning');
       void refreshAutomation().catch(() => undefined);
       return;
     }
@@ -312,7 +313,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
         if (receipt) say(FULL_SCAN_STARTED);
       })
       .catch((reason: unknown) => {
-        say(errorText(reason));
+        say(errorText(reason), 'error');
         setPendingFullScan(false);
         setPinnedPreview(null);
         void refreshAutomation().catch(() => undefined);
@@ -330,7 +331,7 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       .then(async (next) => {
         if (await applyAutomation(next)) say(FULL_SCAN_STOPPED);
       })
-      .catch((reason: unknown) => say(errorText(reason)))
+      .catch((reason: unknown) => say(errorText(reason), 'error'))
       .finally(() => {
         unlockControls();
         if (mounted.current) setFullScanBusy((current) => (current === 'stop' ? null : current));
@@ -384,6 +385,14 @@ export function OrganizeSection({ onOpenAiSettings }: { onOpenAiSettings?: () =>
       {spend.snapshot ? (
         <>
           <GlobalPauseBar paused={globallyPaused} busy={controlsBusy || spend.saving !== null} onChange={setGlobalPause} />
+          {hasPendingUsage(spend.snapshot) && <EstimateReview busy={controlsBusy || spend.saving !== null}
+            lock={lockControls} unlock={unlockControls} refresh={spendActions.refresh} say={say}
+            onPreview={() => {
+              spendActions.cancelBudget();
+              setPendingBudget(null);
+              setPendingFullScan(false);
+              setPinnedPreview(null);
+            }} />}
           <OnDemandPanel state={spend} session={spendActions} say={say} locked={controlsBusy} onIntent={() => {
             setPendingBudget(null);
             setPendingFullScan(false);

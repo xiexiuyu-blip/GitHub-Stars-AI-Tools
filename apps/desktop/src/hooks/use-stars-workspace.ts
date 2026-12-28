@@ -97,6 +97,7 @@ export function useStarsWorkspace() {
   const solveSession = useSolveSession();
   // 请求发起时取值。同一个 GitHub ID 断开再连，旧连接的 401 也不能影响新任务。
   const connectionEpoch = useRef(0);
+  const activeGist = useRef<string | null>(null);
   const syncSequence = useRef(0);
   const activeSync = useRef<SyncRequest | null>(null);
   const [starsRevision, setStarsRevision] = useState<StarsRevision | null>(null);
@@ -158,13 +159,19 @@ export function useStarsWorkspace() {
 
   function discardConnection() {
     connectionEpoch.current++;
+    activeGist.current = null;
+    setGistIdDraft('');
+    setIsExportingAnnotations(false);
+    setIsExportingRepositoryLibrary(false);
+    setIsImportingAnnotations(false);
+    setIsImportingRepositoryLibrary(false);
     legacyActive.current = false;
     repositoryLoadSequence.current++;
     annotationLoadSequence.current++;
     setRepositoryPage(emptyRepositoryPage);
     setIsLoadingRepositories(false);
     setSelectedRepositoryId(null);
-    setTaskProgress(p => p?.taskId === 'sync-stars' || p?.taskId === 'fetch-repository-readme' ? null : p);
+    setTaskProgress(p => p?.taskId.endsWith('-gist') || p?.taskId === 'sync-stars' || p?.taskId === 'fetch-repository-readme' ? null : p);
     solveSession.reset();
     activeSync.current = null;
     setIsSyncingStars(false);
@@ -173,9 +180,9 @@ export function useStarsWorkspace() {
     setLastSyncedAt(null);
   }
 
-  function setAuthState(next: GitHubAuthState) {
+  function setAuthState(next: GitHubAuthState, reconnect = false) {
     // 欢迎页可能在连接成功的同一轮回调里发起同步。
-    if (currentUser.current?.id !== next.user?.id) discardConnection();
+    if (reconnect || currentUser.current?.id !== next.user?.id) discardConnection();
     currentUser.current = next.user;
     updateAuthState(next);
   }
@@ -211,6 +218,8 @@ export function useStarsWorkspace() {
     }).catch(() => null); // 监听不可用时由同步结果补发变化。
     void listen<TaskProgressEvent>('task-progress', (event) => {
       const { taskId, status, syncCommit } = event.payload;
+      // Gist 事件不带请求号，最终结果只接收绑定当前连接的命令返回值。
+      if (taskId.endsWith('-gist') && (taskId !== activeGist.current || status !== 'running')) return;
       if (taskId === 'sync-stars' && !activeSync.current) return;
       if (taskId === 'sync-stars' && status === 'succeeded') {
         const request = syncCommit && matchingRequest(syncCommit);
@@ -374,6 +383,7 @@ export function useStarsWorkspace() {
   }
 
   async function loadRepositoryLanguages(accountIdOverride?: string) {
+    const connection = connectionEpoch.current;
     try {
       const accountId = accountIdOverride ?? (authState.user ? String(authState.user.id) : undefined);
       if (!accountId) {
@@ -385,14 +395,16 @@ export function useStarsWorkspace() {
         invoke<string[]>('list_repository_languages', { request: { accountId } }),
         invoke<RepositoryFilterCounts>('get_repository_filter_counts', { request: { accountId } }),
       ]);
+      if (connection !== connectionEpoch.current) return;
       setRepositoryLanguages(languages);
       setRepositoryFilterCounts(counts);
     } catch (reason) {
-      setError(toErrorMessage(reason));
+      if (connection === connectionEpoch.current) setError(toErrorMessage(reason));
     }
   }
 
   async function loadTags(accountId = authState.user ? String(authState.user.id) : undefined) {
+    const connection = connectionEpoch.current;
     try {
       if (!accountId) {
         setTags([]);
@@ -400,9 +412,9 @@ export function useStarsWorkspace() {
       }
 
       const nextTags = await invoke<TagItem[]>('list_tags', { request: { accountId } });
-      setTags(nextTags);
+      if (connection === connectionEpoch.current) setTags(nextTags);
     } catch (reason) {
-      setError(toErrorMessage(reason));
+      if (connection === connectionEpoch.current) setError(toErrorMessage(reason));
     }
   }
 
@@ -493,7 +505,7 @@ export function useStarsWorkspace() {
 
     try {
       const user = await invoke<GitHubUser>('save_github_token', { token });
-      setAuthState({ hasToken: true, user });
+      setAuthState({ hasToken: true, user }, true);
       setToken('');
       setAuthMessage('GitHub 账号已连接，可以同步收藏。');
       setTaskProgress(buildSucceededTaskProgress('connect-github', 'auth', `GitHub 账号 @${user.login} 已连接。`));
@@ -529,7 +541,7 @@ export function useStarsWorkspace() {
     ));
     try {
       const user = await invoke<GitHubUser>('save_github_token', { token: trimmed });
-      setAuthState({ hasToken: true, user });
+      setAuthState({ hasToken: true, user }, true);
       setToken('');
       setAuthMessage('GitHub 账号已连接，可以同步收藏。');
       setTaskProgress(buildSucceededTaskProgress('connect-github', 'auth', `GitHub 账号 @${user.login} 已连接。`));
@@ -620,7 +632,7 @@ export function useStarsWorkspace() {
       setTaskProgress(buildFailedTaskProgress('sync-stars', 'sync', displayMessage));
       if (isGitHubConnectionUnavailableError(message)) {
         resetWorkspaceAfterGitHubDisconnect();
-        setAuthMessage('令牌已失效，已断开连接。请重新输入令牌后再同步。');
+        setError('令牌已失效，已断开连接。请重新输入令牌后再同步。');
       } else {
         await refreshRepositoryWorkspace();
       }
@@ -652,7 +664,6 @@ export function useStarsWorkspace() {
     setRepositoryDetail(null);
     setNoteDraft('');
     setReadingStatusDraft('unread');
-    setGistIdDraft('');
     setRepositoryReadmeError(null);
     setRepositoryAiError(null);
   }
@@ -663,7 +674,7 @@ export function useStarsWorkspace() {
     const message = toErrorMessage(reason);
     if (isGitHubConnectionUnavailableError(message)) {
       resetWorkspaceAfterGitHubDisconnect();
-      setAuthMessage('令牌已失效，已断开连接。请重新输入令牌后再继续。');
+      return '令牌已失效，已断开连接。请重新输入令牌后再继续。';
     }
     return message;
   }
@@ -692,8 +703,8 @@ export function useStarsWorkspace() {
       // 断开或切换账号后不回填旧任务的结果。
       if (connection !== connectionEpoch.current) return null;
       const readmeMessage = `项目说明已处理 ${summary.totalCount} 个：更新 ${summary.fetchedCount}，跳过 ${summary.skippedCount}，缺失 ${summary.missingCount}，失败 ${summary.failedCount}。`;
-      setAuthMessage(readmeMessage);
       const readmeFailureMessage = buildReadmeFailureMessage(summary);
+      if (!readmeFailureMessage) setAuthMessage(readmeMessage);
       if (readmeFailureMessage) {
         setError(readmeFailureMessage);
         setTaskProgress(buildPartialTaskProgress(
@@ -725,6 +736,7 @@ export function useStarsWorkspace() {
 
   async function handleExportAnnotations() {
     const connection = connectionEpoch.current;
+    activeGist.current = 'export-annotation-gist';
     setIsExportingAnnotations(true);
     setError(null);
     setAuthMessage(null);
@@ -738,6 +750,7 @@ export function useStarsWorkspace() {
 
     try {
       const summary = await invoke<GistAnnotationExportSummary>('export_annotation_gist');
+      if (connection !== connectionEpoch.current) return;
       setGistIdDraft(summary.gistId);
       setAuthMessage(`标记已上传到 GitHub（私密 Gist ${summary.gistId}）：${summary.tagCount} 个标签，${summary.repositoryCount} 条工具的标记。`);
       setTaskProgress(buildSucceededTaskProgress('export-annotation-gist', 'backup', '标记已上传到 GitHub。'));
@@ -747,12 +760,16 @@ export function useStarsWorkspace() {
       setError(message);
       setTaskProgress(buildFailedTaskProgress('export-annotation-gist', 'backup', message, 'GitHub Gist'));
     } finally {
-      setIsExportingAnnotations(false);
+      if (connection === connectionEpoch.current) {
+        activeGist.current = null;
+        setIsExportingAnnotations(false);
+      }
     }
   }
 
   async function handleExportRepositoryLibrary() {
     const connection = connectionEpoch.current;
+    activeGist.current = 'export-repository-library-gist';
     setIsExportingRepositoryLibrary(true);
     setError(null);
     setAuthMessage(null);
@@ -766,6 +783,7 @@ export function useStarsWorkspace() {
 
     try {
       const summary = await invoke<GistRepositoryLibraryExportSummary>('export_repository_library_gist');
+      if (connection !== connectionEpoch.current) return;
       setGistIdDraft(summary.gistId);
       setAuthMessage(`清单已上传到 GitHub（私密 Gist ${summary.gistId}）：${summary.repositoryCount} 个工具，${summary.tagCount} 个标签。`);
       setTaskProgress(buildSucceededTaskProgress('export-repository-library-gist', 'backup', '整个清单已上传到 GitHub。'));
@@ -775,7 +793,10 @@ export function useStarsWorkspace() {
       setError(message);
       setTaskProgress(buildFailedTaskProgress('export-repository-library-gist', 'backup', message, 'GitHub Gist'));
     } finally {
-      setIsExportingRepositoryLibrary(false);
+      if (connection === connectionEpoch.current) {
+        activeGist.current = null;
+        setIsExportingRepositoryLibrary(false);
+      }
     }
   }
 
@@ -796,6 +817,7 @@ export function useStarsWorkspace() {
       return;
     }
 
+    activeGist.current = 'import-annotation-gist';
     setIsImportingAnnotations(true);
     setError(null);
     setAuthMessage(null);
@@ -814,8 +836,10 @@ export function useStarsWorkspace() {
       if (connection !== connectionEpoch.current) return;
       setImportRevision(n => n + 1);
       await refreshRepositoryWorkspace();
+      if (connection !== connectionEpoch.current) return;
       if (selectedRepository) {
         await loadAnnotationWorkspace(selectedRepository);
+        if (connection !== connectionEpoch.current) return;
       }
       setAuthMessage(
         `标记已导入：${summary.tagCount} 个标签，${summary.repositoryCount} 条工具的标记，跳过 ${summary.skippedRepositoryCount} 条这台电脑上没有、或你已取消收藏的工具。`,
@@ -827,7 +851,10 @@ export function useStarsWorkspace() {
       setError(message);
       setTaskProgress(buildFailedTaskProgress('import-annotation-gist', 'backup', message, `Gist ${gistId}`));
     } finally {
-      setIsImportingAnnotations(false);
+      if (connection === connectionEpoch.current) {
+        activeGist.current = null;
+        setIsImportingAnnotations(false);
+      }
     }
   }
 
@@ -844,6 +871,7 @@ export function useStarsWorkspace() {
       return;
     }
 
+    activeGist.current = 'import-repository-library-gist';
     setIsImportingRepositoryLibrary(true);
     setError(null);
     setAuthMessage(null);
@@ -862,8 +890,10 @@ export function useStarsWorkspace() {
       if (connection !== connectionEpoch.current) return;
       setImportRevision(n => n + 1);
       await refreshRepositoryWorkspace();
+      if (connection !== connectionEpoch.current) return;
       if (selectedRepository) {
         await loadAnnotationWorkspace(selectedRepository);
+        if (connection !== connectionEpoch.current) return;
       }
       setAuthMessage(
         `清单已导入：新增 ${summary.createdRepositoryCount} 个工具，更新 ${summary.updatedRepositoryCount} 个工具，恢复 ${summary.tagCount} 个标签。`,
@@ -875,7 +905,10 @@ export function useStarsWorkspace() {
       setError(message);
       setTaskProgress(buildFailedTaskProgress('import-repository-library-gist', 'backup', message, `Gist ${gistId}`));
     } finally {
-      setIsImportingRepositoryLibrary(false);
+      if (connection === connectionEpoch.current) {
+        activeGist.current = null;
+        setIsImportingRepositoryLibrary(false);
+      }
     }
   }
 

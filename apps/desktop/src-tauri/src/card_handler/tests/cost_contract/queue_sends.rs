@@ -19,6 +19,7 @@ fn breakdown(c: &Connection, scope: &str) -> (i64, i64) {
 }
 fn receipt() -> JobSuccess {
     JobSuccess {
+        estimated_tokens: 0,
         input_tokens: 700,
         output_tokens: 300,
         provider: "fake".into(),
@@ -318,3 +319,124 @@ fn changed_claim_nonce_and_bad_control_cannot_authorize_or_settle_another_claim(
     assert!(jobs::admit_card_send(db.path(), &j, 1, 0, 1000).is_err());
     assert_eq!(breakdown(&db.open(), "background"), (0, 12_000));
 }
+
+#[test]
+fn v231_queued_partial_receipts_are_not_paid_or_retried() {
+    for (index, (input, output, known, pending)) in [
+        (Some(0), Some(0), 0, false),
+        (Some(0), Some(3), 3, false),
+        (None, Some(3), 3, true),
+        (Some(700), None, 700, true),
+        (None, None, 0, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (db, j) = daily(&format!("usage-{index}"), 60000);
+        seed_catalog(&db.open());
+        insert_readme(&db.open(), "acct:90");
+        let mut response = reply(&valid_json(), "test", 0, 0).unwrap();
+        response.input_tokens = input;
+        response.output_tokens = output;
+        let (handler, calls) = scripted(Ok(ok_config()), vec![Ok(response)]);
+        let result = handler.run(&j, db.path());
+        assert!(result.is_ok(), "{result:?}");
+        let c = db.open();
+        if index == 3 {
+            c.execute_batch("CREATE TRIGGER deny_write BEFORE UPDATE OF input_tokens ON ai_jobs BEGIN SELECT RAISE(ABORT,'retry');END").unwrap();
+        }
+        assert_eq!(
+            jobs::finish_job(db.path(), &j, &jobs::now_db_time(), result, 0.).is_err(),
+            index == 3
+        );
+        if index == 3 {
+            c.execute_batch("DROP TRIGGER deny_write").unwrap();
+        }
+        for _ in 0..2 {
+            jobs::recover_running_jobs(&db.open(), &jobs::now_db_time()).unwrap();
+        }
+        let status = crate::spend_guard::ledger::snapshot(db.path()).unwrap();
+        println!(
+            "queue in={input:?} out={output:?} paid={} pending={} reserved={}",
+            status.background_used, status.background_pending, status.background_reserved
+        );
+        assert_eq!(status.background_used, known);
+        assert_eq!(status.background_reserved, 0);
+        if pending {
+            assert!(
+                status.background_pending + known >= j.reserved as u64
+                    && status.background_pending > 0
+            );
+        } else {
+            assert_eq!(status.background_pending, 0);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(claim(&db).is_none());
+        if pending {
+            for _ in 0..2 {
+                assert!(
+                    !jobs::finish_job(db.path(), &j, &jobs::now_db_time(), Ok(receipt()), 0.)
+                        .unwrap()
+                );
+            }
+            let after = crate::spend_guard::ledger::snapshot(db.path()).unwrap();
+            assert_eq!((after.background_used, after.background_pending), (1000, 0));
+        }
+    }
+}
+
+#[test]
+fn v231_reopen_sent_claim_protects_unused_reservation_until_real_receipt() {
+    use crate::spend_guard::{ledger, review::review};
+    for (seq, prior, last) in [(1, 0, 10000), (2, 700, 1000)] {
+        let (db, job) = daily(&format!("interrupted-v231-{seq}"), 22_000);
+        assert_eq!(job.reserved, 12_000);
+        if seq > 1 {
+            jobs::admit_card_send(db.path(), &job, 1, 0, 11_000).unwrap();
+        }
+        jobs::admit_card_send(db.path(), &job, seq, prior, last).unwrap();
+        insert_repo(&db.open(), "acct:91", "active");
+        enqueue_new_stars(db.path(), &["acct:91".into()]).unwrap();
+        let now = jobs::now_db_time();
+        let pending = 12_000 - prior;
+        let reopen = || {
+            jobs::recover_running_jobs(&db.open(), &now).unwrap();
+            ledger::recover(db.path()).unwrap();
+            let s = ledger::snapshot(db.path()).unwrap();
+            (
+                s.background_used,
+                s.background_pending,
+                s.background_carried,
+                s.background_remaining,
+            )
+        };
+        for _ in 0..2 {
+            let state = reopen();
+            let blocked = claim(&db).is_none();
+            println!(
+                "after restart seq={seq} last={last} snapshot={state:?} second_blocked={blocked}"
+            );
+            assert_eq!((state, blocked), ((prior, pending, 0, 10000), true));
+            assert!(jobs::admit_card_send(db.path(), &job, seq + 1, prior, 100).is_err());
+        }
+        let preview = serde_json::to_value(review(db.path(), None, false).unwrap()).unwrap();
+        assert_eq!(preview["background"].as_array().unwrap().len(), 1);
+        assert_eq!(preview["background"][0]["reserved"], pending);
+        assert_eq!(preview["background"][0]["known"], prior);
+        let id = preview["previewId"].as_str().unwrap().to_owned();
+        review(db.path(), Some(id.clone()), true).unwrap();
+        assert!(review(db.path(), Some(id), true).is_err());
+        for _ in 0..2 {
+            assert_eq!(reopen(), (prior, 0, pending, 10000));
+            assert!(claim(&db).is_none());
+        }
+        for _ in 0..2 {
+            assert!(!jobs::finish_job(db.path(), &job, &now, Ok(receipt()), 0.).unwrap());
+            assert_eq!(reopen(), (1000, 0, 0, 21000));
+        }
+        assert_eq!(claim(&db).unwrap().target_id, "acct:91");
+        assert!(claim(&db).is_none());
+    }
+}
+
+mod wire;

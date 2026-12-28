@@ -20,9 +20,11 @@ class DispatchTests(unittest.TestCase):
         owner = m.REPO.split("/")[0]
         context = dict(GITHUB_REPOSITORY=m.REPO, GITHUB_REF="refs/heads/" + m.BRANCH,
                        GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_SHA=HEAD,
+                       GITHUB_WORKFLOW_REF=f"{m.REPO}/.github/workflows/win-01.yml@refs/heads/{m.BRANCH}",
                        GITHUB_ACTOR=owner, GITHUB_TRIGGERING_ACTOR=owner,
                        RUNNER_OS="Linux", RUNNER_ARCH="X64",
                        RUNNER_ENVIRONMENT="github-hosted", GITHUB_ACTIONS="true")
+        self.assertEqual(m.BRANCH, "release/v2.3.1-dual-platform")
         m.authorized(context, HEAD, True)
         m.authorized(dict(context, RUNNER_OS="Windows"), HEAD, False)
         for key in context:
@@ -30,6 +32,12 @@ class DispatchTests(unittest.TestCase):
                 m.authorized(dict(context, **{key: "other"}), HEAD, True)
         with self.assertRaises(ValueError):
             m.authorized(context, "2" * 40, True)
+        for suffix in ("-copy", "/next", ".1"):
+            with self.assertRaises(ValueError):
+                m.authorized(dict(context, GITHUB_REF=context["GITHUB_REF"] + suffix,
+                                  GITHUB_WORKFLOW_REF=context["GITHUB_WORKFLOW_REF"] + suffix), HEAD, True)
+        with self.assertRaises(ValueError):
+            m.authorized(dict(context, GITHUB_SHA="bad"), "bad", True)
 
     def test_upload_never_accepts_an_input_path(self):
         result = subprocess.run([sys.executable, "-I", "-B", m.__file__, "export", "some.sqlite3"],

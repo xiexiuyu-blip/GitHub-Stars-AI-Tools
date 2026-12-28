@@ -158,7 +158,13 @@ export async function runBatchTwo({run,nav,output},layout=false) {
       await note(p).fill('组字未结束');
       await note(p).dispatchEvent('keydown',{key:'Escape',isComposing:true,bubbles:true});
       assert.equal(await note(p).inputValue(),'组字未结束');
+      assert.equal(await button(trial(p),'放弃修改').count(),0);
       await note(p).press('Escape');
+      await button(trial(p),'继续编辑').click();
+      assert.equal(await note(p).inputValue(),'组字未结束');
+      await noWrite(p);
+      await note(p).press('Escape');
+      await button(trial(p),'放弃修改').click();
       await note(p).waitFor({state:'hidden'});
       await edit(p);
       assert.equal(await note(p).inputValue(),'');

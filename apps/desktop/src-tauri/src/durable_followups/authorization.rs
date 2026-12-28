@@ -223,7 +223,8 @@ pub(crate) fn before_request(path: &Path, job: &JobRecord) -> Result<(), String>
 pub(crate) fn usage_sql(periods: usize, scan_only: bool) -> String {
     let mut sql = format!(
         "WITH {}, charges AS (
-         SELECT id AS charge_id, spend_scope AS scope, input_tokens+output_tokens AS tokens,
+         SELECT id AS charge_id, spend_scope AS scope, input_tokens+output_tokens-coalesce(pending_cost.carried+pending_cost.dated,0) AS tokens,
+           coalesce(pending_cost.recent+pending_cost.recent_paid,0) AS dated,
            min(reserved_tokens+coalesce(pending_cost.amount,0),input_tokens+output_tokens) AS held,
            CASE WHEN status IN ('succeeded','skipped','failed','cancelled') THEN finished_at
                 ELSE updated_at END AS charged_at,
@@ -232,7 +233,7 @@ pub(crate) fn usage_sql(periods: usize, scan_only: bool) -> String {
                     length(rtrim(id,'0123456789'))-length('card-retry-reserve:')-1)
              ELSE id END AS owner
          FROM ai_jobs LEFT JOIN pending_cost ON pending_cost.owner=ai_jobs.id)",
-        jobs::estimates::PENDING_CTE
+        if scan_only { jobs::estimates::PENDING_CTE.replace("requested>?1","requested>=?1") } else { jobs::estimates::PENDING_CTE.to_owned() }
     );
     // 批次含开始时刻，滚动日额不含恰好过期的实付；未结占额不受下界影响。
     let in_window = if scan_only {
@@ -241,12 +242,12 @@ pub(crate) fn usage_sql(periods: usize, scan_only: bool) -> String {
         "charged_at>?1"
     };
     sql.push_str(&format!(
-        " SELECT coalesce(sum(CASE WHEN {in_window} THEN tokens ELSE held END),0)
+        " SELECT coalesce(sum(CASE WHEN {in_window} THEN tokens ELSE held END+dated),0)
          FROM charges LEFT JOIN ai_jobs ON ai_jobs.id=charges.owner "
     ));
     sql.push_str(FUNDING);
     // 未结清的预留不因时钟跳变或跨日漏掉，但不能把过窗实付重新记一遍。
-    sql.push_str(&format!(" WHERE ({in_window} OR held>0)"));
+    sql.push_str(&format!(" WHERE ({in_window} OR held>0 OR dated>0)"));
     if scan_only {
         sql.push_str(&format!(
             " AND ((scope='full-scan' AND (

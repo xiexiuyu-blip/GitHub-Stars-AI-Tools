@@ -29,7 +29,17 @@ describe('清空本机数据', () => {
     }
   });
 
+  it('记录来源不明或仍待落账时保留资料库，不引导用户确认估算', () => {
+    for (const reason of ['无法确认待核对用量的来源，已保留原记录。', '还有请求正在处理或等待落账，请稍后再核对。']) {
+      const result = refusal(reason);
+      expect(result.tab).toBe('organize');
+      expect(result.message).toContain('已保留资料库');
+      expect(result.message).not.toContain('结转');
+    }
+  });
+
   it('待核对占额说明持续影响，物理占用不会误导用户操作恢复', () => {
+    expect(refusal('资料库有待核对用量，不能清空。').message).toContain('按预留量结转');
     expect(refusal('资料库有待核对用量，不能清空。')).toMatchObject({tab:'organize', message:expect.stringContaining('超过 24 小时')});
     expect(refusal('当前资料库无法独占或收齐日志，已停止恢复：busy').tab).toBeNull();
   });

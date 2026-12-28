@@ -47,7 +47,8 @@ it('找方案抽屉重渲染保留焦点，Escape 使用新回调，仅卸载时
     getClientRects() { return [{}]; }
   }
   const opener = new FocusTarget();
-  const doc = { activeElement: opener };
+  let modal = true;
+  const doc = { activeElement: opener, querySelector: (selector: string) => modal && selector === 'dialog:modal' ? {} : null };
   const win = new EventTarget();
   vi.stubGlobal('HTMLElement', FocusTarget);
   vi.stubGlobal('document', doc);
@@ -63,6 +64,9 @@ it('找方案抽屉重渲染保留焦点，Escape 使用新回调，仅卸载时
   doc.activeElement = new FocusTarget();
   render(latest);
   expect(opener.focus).not.toHaveBeenCalled();
+  win.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+  expect(latest).not.toHaveBeenCalled();
+  modal = false;
   win.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
   expect(first).not.toHaveBeenCalled();
   expect(latest).toHaveBeenCalledTimes(1);

@@ -3,12 +3,61 @@ use super::AppStorage;
 use crate::auth::GitHubUser;
 use rusqlite::{params, OptionalExtension};
 
+const EXPIRED: &str = "GitHub 连接或资料库已变化，这次操作已停止。请确认账号后重试。";
+
+pub(super) struct GitHubSession {
+    account: String,
+    epoch: u64,
+}
+
 impl AppStorage {
+    // 在加入后台队列前绑定。只有真正读库、写库时进入活动世代。
+    pub(crate) fn bind_github(mut self) -> Result<Self, String> {
+        let epoch = self.generation.github_epoch()?;
+        let account = self.read(|db| crate::local_captures::delivery::require(db))?;
+        self.github_session = Some(GitHubSession { account, epoch });
+        self.check_github()?;
+        Ok(self.into_idle_handle())
+    }
+
+    pub(crate) fn is_current_github_account(&self, id: &str) -> Result<bool, String> {
+        self.read(|db| Ok(crate::local_captures::delivery::connected(db)?.as_deref() == Some(id)))
+    }
+
+    pub(crate) fn check_github(&self) -> Result<&str, String> {
+        let session = self.github_session.as_ref().ok_or(EXPIRED)?;
+        self.read(|_| Ok(()))?;
+        Ok(&session.account)
+    }
+
+    // 必须在对应读快照或拿到 IMMEDIATE 写锁后调用。换库和断连重登均会使旧命令失效。
+    pub(crate) fn check_session_in(
+        &self,
+        db: &rusqlite::Connection,
+        account: Option<&str>,
+    ) -> Result<(), String> {
+        if let Some(session) = &self.github_session {
+            if account.is_some_and(|a| a != session.account)
+                || crate::local_captures::delivery::connected(db)?.as_deref()
+                    != Some(session.account.as_str())
+                || self.generation.github_epoch()? != session.epoch
+            {
+                return Err(EXPIRED.into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn upsert_github_account(&self, user: &GitHubUser) -> Result<(), String> {
         self.write(|tx| {
+            // 只有本次登录保持连接。保留其他账号的更新时间，确保离线资料库仍能区分归属。
+            tx.execute("UPDATE github_accounts SET connection_status='disconnected'
+                WHERE connection_status='connected' AND id<>?1",[user.id.to_string()]).at("切换账号")?;
             tx.execute(
                 "INSERT INTO github_accounts (id, login, avatar_url, token_ref, connection_status, updated_at)
-                 VALUES (?1, ?2, ?3, 'macos-keychain:github-pat', 'connected', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                 VALUES (?1, ?2, ?3, 'macos-keychain:github-pat', 'connected',
+                   strftime('%Y-%m-%dT%H:%M:%fZ',max(julianday('now'),
+                     coalesce((SELECT max(julianday(updated_at)) FROM github_accounts),0)+1.0/86400000)))
                  ON CONFLICT(id) DO UPDATE SET
                    login = excluded.login,
                    avatar_url = excluded.avatar_url,
@@ -18,7 +67,7 @@ impl AppStorage {
                 params![user.id.to_string(), user.login, user.avatar_url],
             )
             .at("保存 GitHub 账号")?;
-            Ok(())
+            self.generation.advance_github_epoch()
         })
     }
 
@@ -26,12 +75,12 @@ impl AppStorage {
         self.write(|tx| {
             tx.execute(
                 "UPDATE github_accounts
-                 SET connection_status = 'disconnected', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 SET connection_status = 'disconnected'
                  WHERE connection_status = 'connected'",
                 [],
             )
             .at("更新 GitHub 账号断开状态")?;
-            Ok(())
+            self.generation.advance_github_epoch()
         })
     }
 

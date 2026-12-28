@@ -41,7 +41,13 @@ pub(super) fn recover(c: &Connection, not_before: &str) -> Result<usize> {
                 input_tokens=max(0,input_tokens-?2),reserved_tokens=0,started_at=NULL,error_kind='interrupted',
                 not_before=?3 WHERE id=?1",params![id,initial,not_before])?;
         } else {
-            let pending = last.unwrap_or((initial.saturating_add(extra) - prior).max(0));
+            let pending = i64::try_from(estimates::unresolved(
+                initial,
+                extra,
+                prior as u64,
+                last.unwrap_or_default() as u64,
+            ))
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
             c.execute("UPDATE ai_jobs SET status=CASE WHEN status='cancelled' THEN status ELSE 'failed' END,
                 input_tokens=max(0,input_tokens-?2)+?3+?4,reserved_tokens=0,error_kind='interrupted',
                 error_message='上次请求未收到用量回执，待核对。',finished_at=updated_at

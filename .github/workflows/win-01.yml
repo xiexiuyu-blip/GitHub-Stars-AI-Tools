@@ -8,7 +8,7 @@ on:
         required: false
         type: string
   push:
-    branches: [feat/win-01-windows-x64, release/v2.3.0-dual-platform]
+    branches: [feat/win-01-windows-x64, release/v2.3.1-dual-platform]
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   mac_export:
-    if: github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && github.ref == 'refs/heads/release/v2.3.0-dual-platform'
+    if: github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && github.ref == 'refs/heads/release/v2.3.1-dual-platform'
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_packet != '' && 'ubuntu-24.04' || 'macos-15' }}
     timeout-minutes: 60
     outputs:
@@ -87,7 +87,7 @@ jobs:
   windows-x64:
     needs: mac_export
     # A skipped handoff must not block verify branches. A failed handoff still runs Windows diagnostics.
-    if: "!cancelled() && (github.event_name != 'workflow_dispatch' || inputs.mac_packet == '' || needs.mac_export.result == 'success') && github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && (github.ref == 'refs/heads/release/v2.3.0-dual-platform' || github.ref == 'refs/heads/feat/win-01-windows-x64' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))"
+    if: "!cancelled() && (github.event_name != 'workflow_dispatch' || inputs.mac_packet == '' || needs.mac_export.result == 'success') && github.repository == 'xiexiuyu-blip/GitHub-Stars-AI-Tools' && (github.ref == 'refs/heads/release/v2.3.1-dual-platform' || github.ref == 'refs/heads/feat/win-01-windows-x64' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))"
     runs-on: windows-2022
     env:
       PYTHONIOENCODING: utf-8
@@ -128,7 +128,7 @@ jobs:
         if: ${{ !cancelled() && steps.build_installers.outcome == 'success' }}
         run: ./tools/win-01/smoke.ps1
       - name: Retrieve the synthetic Mac backup from this run
-        if: ${{ !cancelled() && github.ref == 'refs/heads/release/v2.3.0-dual-platform' && needs.mac_export.result == 'success' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/release/v2.3.1-dual-platform' && needs.mac_export.result == 'success' }}
         uses: actions/download-artifact@v4
         with:
           name: data-016-mac-${{ needs.mac_export.outputs.run }}
@@ -137,7 +137,7 @@ jobs:
         if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' }}
         run: ./tools/win-01/rust-tests.ps1
       - name: Restore the Mac backup and return a new Windows backup
-        if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' && github.ref == 'refs/heads/release/v2.3.0-dual-platform' }}
+        if: ${{ !cancelled() && steps.web_inputs.outcome == 'success' && github.ref == 'refs/heads/release/v2.3.1-dual-platform' }}
         env:
           FSL_MAC_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_packet != '' && 'local-macos-arm64' || 'hosted-macos-arm64' }}
           FSL_MAC_EXPORT_RUN: ${{ needs.mac_export.outputs.run }}
@@ -161,7 +161,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: win-01-x64-${{ github.ref == 'refs/heads/release/v2.3.0-dual-platform' && 'candidate' || 'verify' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: win-01-x64-${{ github.ref == 'refs/heads/release/v2.3.1-dual-platform' && 'candidate' || 'verify' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: target/verification/win-01/work/packaging/package/
           if-no-files-found: error
           retention-days: 7

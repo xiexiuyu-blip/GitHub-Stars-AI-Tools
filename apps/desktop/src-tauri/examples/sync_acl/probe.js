@@ -31,6 +31,9 @@ window.addEventListener('DOMContentLoaded', async () => {
       }),
     });
     result.ready = (await invoke('get_backend_status')).backend;
+    const review = await invoke('review_ai_estimates', {previewId:null,confirmed:false});
+    result.estimates = [review.previewId, review.onDemand.length, review.background.length,
+      String(await rejection('review_ai_estimates',{previewId:'stale',confirmed:true})).includes('已失效')];
     const original = await invoke('get_ai_spend_snapshot');
     const demand = await invoke('set_ai_on_demand_budget', {tokens:50000});
     const pause = await invoke('set_all_paid_ai_paused', {paused:true});
@@ -122,6 +125,16 @@ window.addEventListener('DOMContentLoaded', async () => {
     result.spend = [preview.estimateTokens,preview.stopTokens,scan.total,stopped.reason];
     result.replay = await rejection('start_full_scan',args);
     result.current = await rejection('sync_github_stars', { requestId: 7 });
+    result.disconnected = await rejection('sync_github_stars', {});
+    // 首次鉴权失败后已经断连。等独立测试账号重连的原生回执，再覆盖旧版无参数入口。
+    let acknowledge;
+    const connected = new Promise(resolve => { acknowledge = resolve; });
+    await invoke('plugin:event|listen', {
+      event: 'sync-probe-reconnected', target: { kind: 'Any' },
+      handler: transformCallback(acknowledge, true),
+    });
+    await invoke('plugin:event|emit', {event: 'sync-probe-reconnect', payload: null});
+    await connected;
     result.legacy = await rejection('sync_github_stars', {});
     // 同步命令回执与最后一条事件可乱序抵达。
     for (let i = 0; i < 100 && (result.stages.length < 6 || result.searchStream.length < 6 || result.searchProgress.length < 4); i++) {

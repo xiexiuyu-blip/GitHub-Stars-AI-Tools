@@ -65,6 +65,7 @@ impl Runner<'_> {
             return Ok(result);
         };
         let target = Target {
+            session: Some(self.storage),
             path,
             account: self.account,
             repo: id,
