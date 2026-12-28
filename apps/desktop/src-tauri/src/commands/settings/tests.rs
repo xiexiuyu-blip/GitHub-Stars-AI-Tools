@@ -1,5 +1,6 @@
 use super::*;
 use crate::local_api::control_file;
+use std::fs;
 
 #[test]
 fn external_url_validation_allows_only_http_and_https() {
@@ -113,4 +114,95 @@ fn settings_refuse_multiple_links_and_allow_retry_after_unlink() {
     assert_eq!(settings["ai"]["unknown"], "kept");
     assert_eq!(settings["ai"]["model"], "fixture-model");
     assert_eq!(settings["ai"]["apiKey"], "");
+}
+
+#[test]
+fn rc2_transient_failure_keeps_disk_preferences_and_trusted_fingerprint() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(APP_SETTINGS_FILE);
+    let field = "legacyAiEndpointFingerprint";
+    let original = json!({"theme":{"mode":"dark"},"sync":{"enableAutoSync":true,"autoSyncInterval":45},
+      "ai":{"apiKey":"","provider":"openai-compatible","baseUrl":"https://api.deepseek.com/v1"},"later":[2,3],(field):"original"});
+    control_file::write(&path, &original).unwrap();
+    let held = dir.path().join("held");
+    fs::rename(&path, &held).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(file::load(&path).is_err());
+    fs::remove_dir(&path).unwrap();
+    fs::rename(&held, &path).unwrap();
+    file::save(
+        &path,
+        json!({"general":{"showWelcomeOnStartup":false},(field):"forged"}),
+    )
+    .unwrap();
+    let stored = control_file::read(&path).unwrap();
+    for key in ["theme", "sync", "ai", "later", field] {
+        assert_eq!(stored[key], original[key], "{key}");
+    }
+    for bad in ["{", "null", "[]"] {
+        fs::write(&path, bad).unwrap();
+        assert!(file::load(&path).is_err());
+        assert!(file::save(&path, json!({"theme":{"mode":"light"}})).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), bad);
+    }
+    fs::remove_file(&path).unwrap();
+    file::save(&path, json!({"theme":{"mode":"dark"},(field):"forged"})).unwrap();
+    assert_eq!(
+        control_file::read(&path).unwrap()[field],
+        serde_json::Value::Null
+    );
+}
+
+#[test]
+fn rc2_only_absence_initializes_and_client_cannot_rebind_old_key() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(APP_SETTINGS_FILE);
+    assert_eq!(file::load(&path).unwrap(), None);
+    let field = "legacyAiEndpointFingerprint";
+    let a = json!({"provider":"openai-compatible","baseUrl":"https://api.deepseek.com/v1"});
+    let b = json!({"provider":"openai-compatible","baseUrl":"https://example.org/v1"});
+    let disk = json!({"ai":a});
+    let scope = crate::ai::credential_scope(
+        &super::super::ai_config::ai_request_config_from_settings_value(&disk).unwrap(),
+    )
+    .unwrap();
+    control_file::write(&path, &disk).unwrap();
+    file::save(&path, json!({"ai":b,(field):"forged"})).unwrap();
+    let next = file::load(&path).unwrap().unwrap();
+    assert_eq!(next[field], scope);
+    assert_eq!(next["ai"]["baseUrl"], b["baseUrl"]);
+    control_file::write(&path, &json!({"ai":a,(field):null})).unwrap();
+    file::save(&path, json!({"ai":b,(field):scope})).unwrap();
+    assert_eq!(
+        file::load(&path).unwrap().unwrap()[field],
+        serde_json::Value::Null
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn rc2_deny_delete_keeps_old_file_until_handle_released() {
+    use serde_json::json;
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(APP_SETTINGS_FILE);
+    let old = json!({"theme":{"mode":"dark"}});
+    control_file::write(&path, &old).unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1 | 2)
+        .open(&path)
+        .unwrap();
+    let patch = json!({"theme":{"mode":"light"}});
+    assert!(file::save(&path, patch.clone()).is_err());
+    assert_eq!(file::load(&path).unwrap().unwrap(), old);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    drop(held);
+    file::save(&path, patch).unwrap();
+    assert_eq!(
+        file::load(&path).unwrap().unwrap()["theme"]["mode"],
+        "light"
+    );
 }

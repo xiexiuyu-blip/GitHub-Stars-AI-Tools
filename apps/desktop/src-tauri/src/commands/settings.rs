@@ -2,7 +2,6 @@ use crate::storage::{
     local_clear::{Step, PROCESS},
     AppStorage,
 };
-use std::fs;
 use std::path::Path;
 use tauri::Manager;
 
@@ -13,16 +12,7 @@ pub(crate) fn get_app_settings(
     app_handle: tauri::AppHandle,
 ) -> Result<Option<serde_json::Value>, String> {
     let settings_path = app_settings_path(&app_handle)?;
-    if !settings_path.exists() {
-        return Ok(None);
-    }
-
-    let content =
-        fs::read_to_string(&settings_path).map_err(|error| format!("应用设置读取失败：{error}"))?;
-    let settings = serde_json::from_str::<serde_json::Value>(&content)
-        .map_err(|error| format!("应用设置解析失败：{error}"))?;
-
-    Ok(Some(sanitize_app_settings_value(settings)))
+    Ok(load_snapshot(&settings_path)?.map(sanitize_app_settings_value))
 }
 
 #[tauri::command]
@@ -36,6 +26,12 @@ pub(crate) fn save_app_settings(
 }
 
 mod file;
+
+fn load_snapshot(path: &Path) -> Result<Option<serde_json::Value>, String> {
+    let value = file::load(path)?;
+    super::credentials::observe_snapshot(value.as_ref());
+    Ok(value)
+}
 
 #[tauri::command]
 pub(crate) fn clear_app_settings(app_handle: tauri::AppHandle) -> Result<(), String> {
@@ -78,12 +74,7 @@ pub(crate) fn read_app_settings_value(
     app_handle: &tauri::AppHandle,
 ) -> Result<serde_json::Value, String> {
     let settings_path = app_settings_path(app_handle)?;
-    if !settings_path.exists() {
-        return Ok(serde_json::json!({}));
-    }
-    let content =
-        fs::read_to_string(&settings_path).map_err(|error| format!("应用设置读取失败：{error}"))?;
-    serde_json::from_str(&content).map_err(|error| format!("应用设置解析失败：{error}"))
+    Ok(load_snapshot(&settings_path)?.unwrap_or_else(|| serde_json::json!({})))
 }
 
 pub(crate) fn display_path(path: &Path) -> String {

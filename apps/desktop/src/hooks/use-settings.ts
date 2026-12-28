@@ -12,7 +12,7 @@ import {
 import type { AppSettings } from '@/types-settings';
 import { DEFAULT_SETTINGS } from '@/types-settings';
 
-const SETTINGS_NOT_READ = '设置没读出来，先用了默认设置。你的资料都还在。重启应用再试一次；还不行就把这条截图发给开发者。';
+const SETTINGS_NOT_READ = '设置没读出来，暂时无法保存设置或密钥。请重启应用再试。';
 const SETTINGS_NOT_SAVED = '设置未保存，仍使用之前的配置。';
 type AiKeySaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 type AppSettingsPatch = {
@@ -36,29 +36,43 @@ export function useSettings() {
   const settingsRef = useRef<AppSettings>(settings);
   const persistChainRef = useRef<Promise<void>>(Promise.resolve());
   const persistEpochRef = useRef(0);
+  const trusted = useRef(false);
   const retired = useRef(false);
   const aiKeyEpochRef = useRef(0);
   const embeddingKeyEpochRef = useRef(0);
   settingsRef.current = settings;
 
   useEffect(() => {
-    loadSettings();
+    let active = true;
+    void loadSettings(() => active && !retired.current);
     return () => {
+      active = false;
       clearAiKeySaveTimer();
       const pendingAiKey = pendingAiKeyRef.current;
-      if (pendingAiKey !== null) {
+      if (trusted.current && pendingAiKey !== null) {
         pendingAiKeyRef.current = null;
         void persistAiApiKey(pendingAiKey, pendingAiKeyProviderRef.current).catch(() => undefined);
       }
     };
   }, []);
 
-  async function loadSettings() {
+  function canWrite() {
+    if (retired.current) return false;
+    if (trusted.current) return true;
+    setSettingsError(SETTINGS_NOT_READ);
+    return false;
+  }
+
+  async function loadSettings(active: () => boolean) {
     let nextSettings = DEFAULT_SETTINGS;
     let nextError: string | null = null;
 
     try {
       const stored = await loadPersistedSettingsSnapshot();
+      if (!active()) return;
+      if (stored !== null && (!stored || typeof stored !== 'object' || Array.isArray(stored))) {
+        throw new Error(SETTINGS_NOT_READ);
+      }
       if (stored) {
         const parsed = stored;
         nextSettings = {
@@ -76,8 +90,11 @@ export function useSettings() {
         };
       }
     } catch {
-      nextError = SETTINGS_NOT_READ;
-      nextSettings = DEFAULT_SETTINGS;
+      if (active()) {
+        setSettingsError(SETTINGS_NOT_READ);
+        setIsLoading(false);
+      }
+      return;
     }
 
     let apiKey = '';
@@ -103,6 +120,8 @@ export function useSettings() {
       }
     }
 
+    if (!active()) return;
+    trusted.current = true;
     const hydratedSettings = {
       ...nextSettings,
       ai: { ...nextSettings.ai, apiKey },
@@ -115,6 +134,7 @@ export function useSettings() {
     } catch {
       nextError = mergeSettingsError(nextError, SETTINGS_NOT_SAVED);
     }
+    if (!active()) return;
     setSettingsError(nextError);
     setIsLoading(false);
   }
@@ -126,6 +146,7 @@ export function useSettings() {
   }
 
   async function persistPatch(partial: AppSettingsPatch): Promise<boolean> {
+    if (!canWrite()) return false;
     const epoch = persistEpochRef.current;
     const base = settingsRef.current;
     const partialAiIncludesApiKey = Boolean(
@@ -305,6 +326,7 @@ export function useSettings() {
   }
 
   async function flushEmbeddingKey(apiKey = settingsRef.current.embedding.apiKey) {
+    if (!canWrite()) throw new Error(SETTINGS_NOT_READ);
     const epoch = persistEpochRef.current;
     const embeddingKeyEpoch = ++embeddingKeyEpochRef.current;
     return enqueuePersist(async () => {
@@ -341,6 +363,7 @@ export function useSettings() {
   }
 
   async function updateAIKeyDraft(apiKey: string) {
+    if (!canWrite()) return;
     aiKeyEpochRef.current += 1;
     const updated = {
       ...settingsRef.current,
@@ -366,6 +389,7 @@ export function useSettings() {
   }
 
   async function flushAIKey(apiKey = settingsRef.current.ai.apiKey) {
+    if (!canWrite()) throw new Error(SETTINGS_NOT_READ);
     const ai = settingsRef.current.ai;
     if (apiKey !== ai.apiKey) throw new Error('服务或密钥已更改，请重试。');
     if (!apiKey.trim() || isSavedAiApiKeyPlaceholder(apiKey)) return;
@@ -445,7 +469,7 @@ export function useSettings() {
   }
 
   async function persistAiApiKey(apiKey: string, provider: string) {
-    if (retired.current) return;
+    if (retired.current || !trusted.current) return;
     if (provider === 'none') {
       return;
     }
@@ -464,7 +488,7 @@ export function useSettings() {
     apiKey: string,
     embedding: AppSettings['embedding'],
   ) {
-    if (retired.current) return;
+    if (retired.current || !trusted.current) return;
     const normalizedApiKey = apiKey.trim();
     if (isSavedAiApiKeyPlaceholder(normalizedApiKey)) {
       return;
@@ -481,7 +505,7 @@ export function useSettings() {
   }
 
   async function persistSettingsSnapshot(nextSettings: AppSettings) {
-    if (retired.current) return;
+    if (retired.current || !trusted.current) return;
     const sanitizedSettings = sanitizeSettingsForStorage(nextSettings);
     await invoke('save_app_settings', { settings: sanitizedSettings });
   }

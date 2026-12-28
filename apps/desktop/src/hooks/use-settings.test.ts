@@ -15,6 +15,7 @@ const slotState = vi.hoisted(() => ({
   didMount: false,
   cursor: 0,
   effects: [] as (() => void)[],
+  cleanup: undefined as undefined | (() => void),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
@@ -41,7 +42,8 @@ vi.mock('react', () => ({
   useEffect: (effect: () => void | (() => void), deps?: unknown[]) => {
     if (!slotState.didMount && Array.isArray(deps) && deps.length === 0) {
       slotState.effects.push(() => {
-        effect();
+        const cleanup = effect();
+        if (cleanup) slotState.cleanup = cleanup;
       });
     }
   },
@@ -343,5 +345,70 @@ describe('清空后迟到的设置写入', () => {
     next.render();
     await vi.waitFor(() => expect(next.render().settings.ai.baseUrl).toBe(b));
     expect(next.render().settings.ai.apiKey).toBe('');
+  });
+});
+
+describe('启动设置读取失败时的写入隔离', () => {
+  it('首次没有设置时正常初始化，已卸载的旧读取不能再写入', async () => {
+    const old = deferred<null>();
+    invokeMock.mockReset().mockImplementationOnce(() => old.promise).mockResolvedValue(null);
+    mountSettings().render();
+    slotState.cleanup?.();
+    const host = mountSettings();
+    host.render();
+    await vi.waitFor(() => expect(host.render().isLoading).toBe(false));
+    old.resolve(null);
+    await old.promise;
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'save_app_settings')).toHaveLength(1);
+    expect(await host.render().updateSync({enableAutoSync:true})).toBe(true);
+    expect(host.render().settingsError).toBeNull();
+  });
+
+  it('关闭欢迎、修改设置、保存或清除密钥、定时和卸载都不能覆盖恢复可读的配置', async () => {
+    const saved = { ...DEFAULT_SETTINGS, theme: { mode: 'dark' }, sync: { enableAutoSync: true, autoSyncInterval: 45 }, legacyAiEndpointFingerprint: 'original' };
+    let disk = saved;
+    const writes: string[] = [];
+    let fail = true;
+    invokeMock.mockImplementation(async (command: string, args) => {
+      if (command === 'get_app_settings') {
+        if (fail) throw new Error('暂时无法读取');
+        return disk;
+      }
+      if (command.startsWith('save_') || command.startsWith('clear_')) writes.push(command);
+      if (command === 'save_app_settings') disk = args.settings;
+      return false;
+    });
+    const host = mountSettings();
+    host.render();
+    await vi.waitFor(() => expect(host.render().isLoading).toBe(false));
+    expect(host.render().settingsError).toContain('设置没读出来');
+    expect.soft(writes.slice()).toEqual([]);
+    fail = false;
+    vi.useFakeTimers();
+    try {
+      await host.render().updateGeneral({showWelcomeOnStartup:false});
+      await host.render().updateTheme({mode:'light'});
+      expect.soft(await host.render().updateSync({enableAutoSync:false})).toBe(false);
+      expect.soft(await host.render().updateAI({provider:'openai',apiKey:''})).toBe(false);
+      await host.render().updateEmbedding({provider:'openai',apiKey:''});
+      await host.render().updateAIKeyDraft('synthetic');
+      await vi.runAllTimersAsync();
+      await host.render().updateAIKeyDraft('next');
+      const attempts = await Promise.allSettled([
+        host.render().flushAIKey(), host.render().flushEmbeddingKey(''), host.render().flushEmbeddingKey('synthetic'),
+      ]);
+      expect(attempts.map(item => item.status)).toEqual(['rejected', 'rejected', 'rejected']);
+      await host.render().updateAIKeyDraft('last');
+      slotState.cleanup?.();
+      await vi.runAllTimersAsync();
+      expect.soft(host.render().settingsError).toBeTruthy();
+      expect.soft(writes).toEqual([]);
+      expect.soft(disk).toEqual(saved);
+    } finally { vi.useRealTimers(); }
+    const restart = mountSettings();
+    restart.render();
+    await vi.waitFor(() => expect(restart.render().isLoading).toBe(false));
+    expect(restart.render().settings.theme.mode).toBe('dark');
+    expect(restart.render().settings.sync).toMatchObject(saved.sync);
   });
 });
