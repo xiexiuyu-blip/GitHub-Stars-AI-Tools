@@ -233,10 +233,30 @@ export async function readingLayers({run,nav,find,output}){
           assert.ok(await trigger.evaluate(el=>el===document.activeElement),action);
           states.push(state);
         }
+        await trigger.click();
+        await r.locator('.reader-text').waitFor();
+        await p.evaluate(()=>{
+          window.heldEscape=[];
+          window.addEventListener('keydown',e=>{
+            if(e.key==='Escape')window.heldEscape.push([e.isTrusted,e.repeat]);
+          },true);
+        });
+        try{
+          for(const repeat of [false,true]){
+            await p.keyboard.down('Escape');
+            await settle(p);
+            assert.equal(await r.count(),0);
+            assert.equal(await drawer.count(),1,'按住 Escape 只能关闭阅读窗');
+            assert.ok(await trigger.evaluate(el=>el===document.activeElement));
+            assert.deepEqual(await p.evaluate(()=>window.heldEscape.at(-1)),[true,repeat]);
+          }
+        }finally{await p.keyboard.up('Escape')}
+        const heldEscape=await p.evaluate(()=>window.heldEscape);
+        assert.deepEqual(heldEscape,[[true,false],[true,true]]);
         await p.keyboard.press('Escape');
         await drawer.waitFor({state:'detached'});
         assert.ok(await opener.evaluate(el=>el===document.activeElement&&el.isConnected));
-        return {width,height,states};
+        return {width,height,states,heldEscape};
       },{backend,viewport:{width,height},prepare:()=>{
         const api=window.__TAURI_INTERNALS__,raw=api.invoke;
         let saved;

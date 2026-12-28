@@ -54,7 +54,7 @@ export function HitDrawer(props: {
           document.querySelector('dialog:modal')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        closeFromKeyboard();
+        if (!event.repeat) closeFromKeyboard();
         return;
       }
       if (event.key !== 'Tab' || !dialogRef.current) return;
